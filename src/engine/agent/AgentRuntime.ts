@@ -9929,6 +9929,46 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'vo_latch': {
+        const id = String(args.id ?? '').trim()
+        const clip = String(args.clip ?? '').trim()
+        const ms = Number(args.ms ?? 0)
+        const visemes = String(args.visemes ?? '').trim()
+        if (!id || id.length > 32 || id.includes(' ')) throw new Error('id required')
+        if (!clip || clip.length > 32 || !/^[A-Za-z0-9_]+$/.test(clip)) throw new Error('clip required')
+        if (!Number.isInteger(ms) || ms < 40 || ms > 60000) throw new Error('ms out of range')
+        const codes = new Set(['AA', 'EE', 'IH', 'OH', 'UW', 'PP', 'FF', 'TH', 'DD', 'KK', 'SS', 'NN', 'RR', 'sil'])
+        const parts = visemes.split(',').filter(Boolean)
+        if (parts.length < 2 || parts.length > 16) throw new Error('visemes required')
+        let prev = -1
+        for (const p of parts) {
+          const [code, atRaw] = p.split(':')
+          const at = Number(atRaw)
+          if (!code || !codes.has(code) || !Number.isInteger(at) || at < 0 || at >= ms || at <= prev) {
+            throw new Error('visemes required')
+          }
+          prev = at
+        }
+        const payload = `vo|${id}|${clip}|${ms}|${visemes}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          vo_hash: h.toString(16).padStart(8, '0'),
+          id,
+          clip,
+          ms,
+          visemes: parts.length,
+          technique: 'vo_latch',
+          not: 'metahuman_wave_lipsync',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, clip, ms, visemes }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod vo_latch;
 mod painting_latch;
 mod curtain_latch;
 mod wardrobe_latch;
@@ -841,6 +842,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "vo_latch", // VoLatch: recorded clip + timed visemes (not MetaHuman/Wave lip panels)
     "painting_latch", // PaintingLatch: 0.5 canvas, bottom edge y=1.5
     "curtain_latch", // CurtainLatch: rod y=2.25 span 1.5, hem y=0.25
     "wardrobe_latch", // WardrobeLatch: doors y=1 span 0.75, rail y=1.75
@@ -9370,6 +9372,27 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_painting_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn vo_latch_seals_clip() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "vo_latch",
+                json!({"id": "v1", "clip": "dawn", "ms": 800, "visemes": "AA:0,PP:400"}),
+            )
+            .unwrap();
+        assert_eq!(out["visemes"], 2);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 15);
+        assert_eq!(out["not"], "metahuman_wave_lipsync");
+        assert!(rt
+            .call("vo_latch", json!({"id": "v1", "clip": "dawn", "ms": 800, "visemes": "NOPE:0,PP:1"}))
+            .is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_vo_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

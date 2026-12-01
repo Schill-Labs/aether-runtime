@@ -4472,6 +4472,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang',
     ),
+    axis(
+      'agent_vo_latch',
+      15,
+      64,
+      69,
+      43,
+      51,
+      'tokens',
+      true,
+      'VoLatch: one-shot recorded clip + timed visemes, measured schema tokens — NOT MetaHuman/Wave lip panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

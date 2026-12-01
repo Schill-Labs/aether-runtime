@@ -419,7 +419,8 @@
     "nightstand_latch",
     "wardrobe_latch",
     "curtain_latch",
-    "painting_latch"
+    "painting_latch",
+    "vo_latch"
   ],
-  "tool_count": 406
+  "tool_count": 407
 }

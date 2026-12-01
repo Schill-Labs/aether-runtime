@@ -3430,6 +3430,13 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "vo_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let clip = args.get("clip").and_then(|v| v.as_str()).unwrap_or("");
+                let ms = args.get("ms").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                let visemes = args.get("visemes").and_then(|v| v.as_str()).unwrap_or("");
+                crate::vo_latch::seal(id, clip, ms, visemes)
+            }
             "painting_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
