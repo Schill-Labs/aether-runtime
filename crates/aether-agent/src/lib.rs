@@ -37,6 +37,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod combo_latch;
 mod radar_latch;
 mod photo_latch;
 mod ping_latch;
@@ -144,6 +145,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use combo_latch::ComboLatch;
 pub use radar_latch::RadarLatch;
 pub use photo_latch::PhotoLatch;
 pub use ping_latch::PingLatch;
@@ -418,6 +420,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "combo_latch", // ComboLatch: combat combo seal (not Combo Graph panels)
     "radar_latch", // RadarLatch: proximity radar seal (not radar widgets)
     "trail_latch", // TrailLatch trail/breadcrumb seal — not trail renderer panels
     "hint_latch",  // HintLatch: tutorial/hint seal (not onboarding panels)
@@ -1055,6 +1058,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn combo_latch_combat_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "combo_latch",
+                json!({ "id": "light_3", "steps": "l,l,h", "window_ms": 400 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "combo_latch");
+        assert_eq!(out["not"], "ue_combo_graph_unity_combo_panels");
+        assert!(out["combo_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_combo_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn photo_latch_seal() {
         let mut rt = ToolRuntime::new();

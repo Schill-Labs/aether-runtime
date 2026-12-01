@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'combo_latch': {
+        // ComboLatch — NOT UE Combo Graph / Unity combo panels.
+        const id = String(args.id ?? '').trim()
+        const steps = String(args.steps ?? '').trim()
+        if (!id || !steps) throw new Error('id and steps required')
+        const window_ms = Math.floor(Number(args.window_ms ?? 400))
+        if (!(window_ms >= 50 && window_ms <= 5000)) {
+          throw new Error('window_ms must be 50..=5000')
+        }
+        const payload = `combo|${id}|${steps}|${window_ms}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const combo_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _comboHash?: string })._comboHash = combo_hash
+        return {
+          ok: true,
+          combo_hash,
+          id,
+          window_ms,
+          technique: 'combo_latch',
+          not: 'ue_combo_graph_unity_combo_panels',
+          one_shot: true,
+        }
+      }
       case 'radar_latch': {
         // RadarLatch — NOT UE Radar / Unity radar widgets.
         const id = String(args.id ?? '').trim()

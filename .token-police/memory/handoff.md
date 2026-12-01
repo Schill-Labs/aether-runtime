@@ -104,6 +104,11 @@
 - Append-only wins_at/scorecard agent_ping_latch; tip beats_all; left Dialog #132 / Cover #127 / Loot #122 alone
 - Branch cursor/ping-latch-938d; store docs/ping-latch.md
 
+## 2026-12-01 (ComboLatch)
+- Invented ComboLatch: combo_latch id+steps+window_ms → combo_hash (NOT Combo Graph panels)
+- Append-only wins_at/scorecard agent_combo_latch; tip beats_all; left Ping #137 / Dialog #132 alone
+- Branch cursor/combo-latch-938d; store docs/combo-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
