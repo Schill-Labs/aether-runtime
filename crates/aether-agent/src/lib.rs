@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod stackup_latch;
 mod flare_latch;
 mod emp_latch;
 mod overwatchfire_latch;
@@ -256,6 +257,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use stackup_latch::StackupLatch;
 pub use flare_latch::FlareLatch;
 pub use emp_latch::EmpLatch;
 pub use overwatchfire_latch::OverwatchfireLatch;
@@ -678,6 +680,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "stackup_latch", // StackupLatch: door-stack seal (not stack panels)
     "flare_latch", // FlareLatch: illumination flare seal (not flare panels)
     "emp_latch", // EmpLatch: EMP pulse seal (not EMP panels)
     "overwatchfire_latch", // OverwatchfireLatch: overwatch-fire seal (not overwatch-fire panels)
@@ -6786,6 +6789,28 @@ mod tests {
             .iter()
             .any(|v| v == "agent_flare_latch"));
     }
+    #[test]
+    fn stackup_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "stackup_latch",
+                json!({ "id": "door1", "side": "left", "order": "tight" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "stackup_latch");
+        assert_eq!(out["not"], "ue_unity_stack_panels");
+        assert_eq!(out["side"], "left");
+        assert!(out["stackup_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_stackup_latch"));
+    }
+
 }
 
 #[cfg(test)]

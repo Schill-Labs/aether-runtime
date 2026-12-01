@@ -6971,6 +6971,35 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'stackup_latch',
+      description:
+        'StackupLatch: door-stack recipe → stackup_hash. NOT UE/Unity stack panels — id+side+order seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'order'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Stackup context id',
+          },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'both'],
+            description: 'Stack side',
+          },
+          order: {
+            type: 'string',
+            enum: ['tight', 'loose', 'stagger'],
+            description: 'Stack order density',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
