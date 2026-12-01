@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::content_weave::ContentWeave;
 use crate::assist_apply::AssistApply;
 use crate::studio_latch::StudioLatch;
 use crate::genre_pack::GenrePack;
@@ -216,6 +217,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    content_weave: ContentWeave,
     assist_apply: AssistApply,
     slice_gate: SliceGate,
     studio: StudioLatch,
@@ -324,6 +326,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            content_weave: ContentWeave::default(),
             assist_apply: AssistApply::default(),
             slice_gate: SliceGate::default(),
             studio: StudioLatch::default(),
@@ -742,6 +745,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.content_weave.clear();
                     self.assist_apply.clear();
                     self.slice_gate.clear();
                     self.studio.clear();
@@ -996,6 +1000,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.content_weave.clear();
                 self.assist_apply.clear();
                 self.slice_gate.clear();
                 self.studio.clear();
@@ -2262,6 +2267,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "content_weave" => self.content_weave_call(args),
             "assist_apply" => self.assist_apply_call(args),
             "slice_gate" => self.slice_gate(args),
             "studio_latch" => self.studio_latch(args),
@@ -4993,6 +4999,27 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ContentWeave — one-shot art/audio/VFX/UI bind. Not per-panel GenOps.
+    fn content_weave_call(&mut self, args: Value) -> Result<Value, String> {
+        let title = args
+            .get("title")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "title required".to_string())?;
+        let channels = args
+            .get("channels")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "channels required".to_string())?;
+        let channels: Vec<String> = channels
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| "channels must be strings".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.content_weave.weave(title, &channels)
     }
 
     /// AssistApply — execute AssistLatch stage chain. Not Hub wizards / Gauntlet.

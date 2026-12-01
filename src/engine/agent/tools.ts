@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'content_weave',
+      description:
+        'ContentWeave: one-shot art/audio/VFX/UI bind batch → weave_hash. NOT per-panel GenOps — AAA easy content channels in one call.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'channels'],
+        properties: {
+          title: {
+            type: 'string',
+            description: 'Content title / slice name',
+          },
+          channels: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 16,
+            items: {
+              type: 'string',
+              enum: ['art', 'audio', 'vfx', 'ui', 'sfx', 'music', 'hud'],
+            },
+            description: 'Content channels to weave (1..16, deduped)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'assist_apply',
       description:
         'AssistApply: execute AssistLatch stage chain → apply_hash. NOT Hub wizards / Gauntlet — AAA one-shot apply (plan>gen_ops>prefab>cook>playtest>ship).',

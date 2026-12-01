@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — ContentWeave one-shot content batch (not per-panel GenOps)
+    "agent_content_weave",
     // Append-only Wave 3 — AssistApply stage chain execute (not Hub/Gauntlet)
     "agent_assist_apply",
     // Append-only Wave 3 — SliceGate (AAA vertical-slice acceptance; not UTF/Gauntlet)
@@ -1026,6 +1028,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — ContentWeave (per-panel GenOps literature/est).
+        axis(
+            "agent_content_weave",
+            1.05,
+            0.30,
+            0.28,
+            0.14,
+            0.16,
+            "index",
+            false,
+            "ContentWeave: one-shot art/audio/VFX/UI bind → weave_hash — NOT per-panel GenOps babysit (AAA easy)",
+        ),
         // Append-only Wave 3 — AssistApply (Hub wizard / Gauntlet literature/est).
         axis(
             "agent_assist_apply",
@@ -2618,6 +2632,57 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn content_weave_beats_all_keep_gen_ops() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_content_weave")
+            .expect("missing axis agent_content_weave");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("genops"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_content_weave"));
+        let gen = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_gen_ops")
+            .expect("gen_ops axis");
+        assert_eq!(gen["beats_all"], true, "agent_gen_ops held");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_content_weave"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

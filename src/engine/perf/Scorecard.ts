@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — ContentWeave. Not per-panel GenOps.
+    axis(
+      'agent_content_weave',
+      1.05,
+      0.30,
+      0.28,
+      0.14,
+      0.16,
+      'index',
+      false,
+      'ContentWeave: one-shot art/audio/VFX/UI bind → weave_hash — NOT per-panel GenOps babysit (AAA easy)',
+    ),
     // Append-only Wave 3 — AssistApply. Not Hub wizards / Gauntlet.
     axis(
       'agent_assist_apply',

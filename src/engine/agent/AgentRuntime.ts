@@ -1450,6 +1450,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'content_weave': {
+        // ContentWeave — NOT per-panel GenOps (AAA one-shot content bind).
+        const title = String(args.title ?? '').trim()
+        if (!title) throw new Error('title required')
+        const raw = args.channels
+        if (!Array.isArray(raw) || raw.length < 1 || raw.length > 16) {
+          throw new Error('channels must be 1..16')
+        }
+        const allowed = new Set(['art', 'audio', 'vfx', 'ui', 'sfx', 'music', 'hud'])
+        const channels: string[] = []
+        for (const c of raw) {
+          const ch = String(c ?? '').trim().toLowerCase()
+          if (!ch) throw new Error('empty channel')
+          if (!allowed.has(ch)) throw new Error(`unknown channel ${ch}`)
+          channels.push(ch)
+        }
+        channels.sort()
+        const dedup = [...new Set(channels)]
+        const payload = `content_weave|${title}|${dedup.join(',')}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const weave_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _weaveHash?: string })._weaveHash = weave_hash
+        return {
+          ok: true,
+          weave_hash,
+          title,
+          channels: dedup,
+          technique: 'content_weave',
+          not: 'per_panel_genops',
+          one_shot: true,
+          aaa_easy: true,
+        }
+      }
       case 'assist_apply': {
         // AssistApply — NOT Hub wizards / Gauntlet (AAA stage-chain apply).
         const assist_hash = String(args.assist_hash ?? '').trim()
