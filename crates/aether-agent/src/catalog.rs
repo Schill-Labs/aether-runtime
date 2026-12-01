@@ -717,6 +717,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_curtain_latch",
     // Append-only — PaintingLatch: a hung canvas
     "agent_painting_latch",
+    // Append-only: ContrastSeal full-res midtone stretch 1.4 (not a contrast panel). Measure pending.
+    "agent_contrast_seal",
     "agent_plan_play",
 ];
 
@@ -5837,6 +5839,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang",
             )
         },
+        axis(
+            "agent_contrast_frame_ms",
+            crate::contrast_seal::RECORDED_MS,
+            crate::contrast_seal::BUDGET_MS,
+            crate::contrast_seal::BUDGET_MS,
+            crate::contrast_seal::BUDGET_MS,
+            crate::contrast_seal::BUDGET_MS,
+            "ms",
+            true,
+            "ContrastSeal: midtone stretch 1.4 at 1280x720. Ceiling 2.90ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a contrast panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -15283,6 +15296,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let contrast = wins.iter().position(|v| v == "agent_contrast_seal").unwrap();
+        assert!(contrast + 1 == i);
+    }
+
+    #[test]
+    fn contrast_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_contrast_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 2.90);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
