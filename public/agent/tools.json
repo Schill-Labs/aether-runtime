@@ -14080,5 +14080,23 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "census_win",
+      "description": "Play to a win and return {e,w} only. e is the world entity count.",
+      "x_aether_tip": "g is win.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
+
 ]

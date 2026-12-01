@@ -4527,6 +4527,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HamperLatch: rim at y=0.5 spanning 0.5 and a floor at y=0.125 — NOT a hamper prefab + rim + load',
     ),
+    axis(
+      'census_win_tokens',
+      7,
+      18,
+      20,
+      16,
+      18,
+      'tokens',
+      true,
+      'census_win schema {g:win} plus {e,w} receipt vs outliner names. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

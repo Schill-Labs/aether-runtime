@@ -729,6 +729,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_vase_latch",
     // Append-only — HamperLatch: rim and floor
     "agent_hamper_latch",
+    // Append-only — census_win: entity count at the win. plan_play stays the tip.
+    "agent_census_win",
     "agent_plan_play",
 ];
 
@@ -5938,6 +5940,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "HamperLatch: rim at y=0.5 spanning 0.5 and a floor at y=0.125 — NOT a hamper prefab + rim + load",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::census_win::census_literature();
+            axis(
+                "census_win_tokens",
+                crate::census_win::census_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "census_win schema {g:win} plus {e,w} receipt vs Godot/Unity/Unreal/Bevy outliner names (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];
