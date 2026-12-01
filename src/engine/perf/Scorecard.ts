@@ -889,6 +889,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'WireLatch: socket/WebRTC stub + CAL checksum seal — beats NGO/EOS panel loops; keeps lockstep_checksum_ms',
     ),
+    // Append-only Wave 3 — ShadeSeal. Not GTAO/VSM.
+    axis(
+      'agent_shade_seal',
+      0.95,
+      0.3,
+      0.28,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

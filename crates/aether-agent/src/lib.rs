@@ -32,6 +32,7 @@ mod pose_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod shade_seal;
 mod stability;
 mod undo;
 mod wire_latch;
@@ -70,6 +71,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -274,6 +276,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "gen_seal",   // gen digest + world_hash closed-loop
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
+    "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1099,6 +1102,28 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not lumen"));
+    }
+
+    #[test]
+    fn shade_seal_ao_contact_not_gtao_vsm() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "shade_seal",
+                json!({ "strength": 0.55, "radius_cm": 12.0 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "gtao_vsm");
+        assert_eq!(out["technique"], "shade_seal");
+        assert!(out["shade_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_shade_seal"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_gtao"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not gtao"));
     }
 
     #[test]

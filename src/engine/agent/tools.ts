@@ -823,6 +823,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'shade_seal',
+      description:
+        'ShadeSeal: bake contact AO recipe → shade_hash. NOT GTAO/VSM — agent AO/contact seal, not screen-space AO or variance shadow maps.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          strength: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0.55,
+            description: 'Contact AO strength 0..1',
+          },
+          radius_cm: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            maximum: 500,
+            default: 12,
+            description: 'Sample radius in cm',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'wire_latch',
       description:
         'WireLatch: in-process socket/WebRTC stub + CAL checksum seal (not NGO/EOS panels). Keeps lockstep_checksum margins.',

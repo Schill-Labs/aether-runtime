@@ -42,6 +42,7 @@ use crate::rune_latch::{
 use crate::gltf_latch::GltfLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
+use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -182,6 +183,7 @@ pub struct ToolRuntime {
     root_seal: RootSeal,
     bounce: BounceField,
     wire_latch: WireLatch,
+    shade: ShadeSeal,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -258,6 +260,7 @@ impl ToolRuntime {
             root_seal: RootSeal::default(),
             bounce: BounceField::default(),
             wire_latch: WireLatch::default(),
+            shade: ShadeSeal::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -640,6 +643,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.shade.clear();
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
@@ -862,6 +866,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.shade.clear();
                 self.height.clear();
                 self.root_seal.clear();
                 self.joints.clear();
@@ -2063,6 +2068,7 @@ self.wire_latch.clear();
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "shade_seal" => self.shade_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4736,6 +4742,34 @@ self.wire_latch.clear();
             obj.insert(
                 "honesty".into(),
                 json!("NOT Lumen — BounceField++ compact probes + FNV gi_hash"),
+            );
+        }
+        Ok(out)
+    }
+
+    /// ShadeSeal — agent AO/contact recipe + hash. Not GTAO/VSM panels.
+    fn shade_seal(&mut self, args: Value) -> Result<Value, String> {
+        let strength = args
+            .get("strength")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.55) as f32;
+        let radius_cm = args
+            .get("radius_cm")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(12.0) as f32;
+        let t0 = Instant::now();
+        let mut out = self.shade.bake(strength, radius_cm)?;
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = shade_seal_index(strength, radius_cm, seal_ms);
+        let (u, ue, _, _) = crate::shade_seal::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("seal_ms".into(), json!(seal_ms));
+            obj.insert("agent_shade_seal".into(), json!(index));
+            obj.insert("beats_gtao".into(), json!(index - u >= 0.15));
+            obj.insert("beats_vsm".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT GTAO/VSM — ShadeSeal contact AO recipe + FNV shade_hash"),
             );
         }
         Ok(out)

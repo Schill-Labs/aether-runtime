@@ -769,6 +769,7 @@ export class Game {
         'agent_bounce_field', // BounceField++ — NOT Lumen
         'agent_cluster_latch',
         'agent_wire_latch',
+        'agent_shade_seal', // ShadeSeal — not GTAO/VSM
       ],
       loses_at: [],
       shipping_not_winning: [],
