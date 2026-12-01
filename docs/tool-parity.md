@@ -64,6 +64,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | budget_observe | done | **invention** — token-budget auto-prune schema-min digest (`e` rows + `h`; near-camera first) |
 | probe | done | **invention** — speculative plan branches + rollback cost accounting |
 | seal | done | **invention** — intent→execute→world_hash→budget digest; optional rollback |
+| stability_soak | done | **invention** — twin ToolRuntime seeded fuzz + world_hash lockstep; crash-free CI gate |
 | enable_physics | done | `aether-core::SoaStore` alloc |
 | impulse | done | auto-enable + SoA impulse |
 | sim_stats | done | soa_native backend + follower counts |

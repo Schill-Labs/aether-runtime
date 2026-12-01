@@ -59,7 +59,8 @@ npm run bench:navmesh
 npm run bench:raster
 npm run bench:agent          # JS RTT p50/p99 + observe tokens
 npm run bench:tool-runtime   # native ToolRuntime JSON (cargo bench-agent)
-npm run bench:agent-loop     # agent + verify + tool-runtime
+npm run bench:stability      # twin ToolRuntime world_hash lockstep soak (crash-free gate)
+npm run bench:agent-loop     # agent + verify + tool-runtime + stability
 npm run bench:verify
 npm run bench:cold
 npm run bench:density
@@ -68,6 +69,7 @@ npm run ci:eval-game-build   # CI wrapper → evals/recordings/*
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
 cargo bench-agent                            # tool_dispatch p50/p99 JSON
+cargo bench-stability                        # crash-free + hash lockstep CI gate
 cargo bench -p aether-render --bench frame_smoke     # clear + PBR smoke
 cargo bench -p aether-render --bench pbr_instances   # 1/256/1k/4k GGX instances
 cargo bench -p aether-render --bench density_fps -- --json  # 5k GPU density FPS

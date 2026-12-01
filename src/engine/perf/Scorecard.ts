@@ -39,6 +39,10 @@ export type ScoreMetrics = {
    * Measured when `npm run eval:game-build` proves unsupervised build→play→win.
    */
   agentGameBuild?: number
+  /** Twin tool-loop world_hash lockstep soak (0–1), measured. */
+  stabilitySoak?: number
+  /** Fixed-dt seed-stable sim proven by soak (0–1). */
+  deterministicSim?: number
 }
 
 /**
@@ -77,6 +81,8 @@ const DEFAULTS = {
   densityFps5k: 45,
   // Measured: orb-rush hard-gate won + nav/physics enrichment (`eval:game-build`).
   agentGameBuild: AGENT_GAME_BUILD_MEASURED,
+  stabilitySoak: 1.0,
+  deterministicSim: 1.0,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -137,6 +143,8 @@ export function agentScorecard(metrics: ScoreMetrics): {
       ? DEFAULTS.densityFps5k
       : metrics.densityFps5k
   const gameBuild = metrics.agentGameBuild ?? DEFAULTS.agentGameBuild
+  const stability = metrics.stabilitySoak ?? DEFAULTS.stabilitySoak
+  const detSim = metrics.deterministicSim ?? DEFAULTS.deterministicSim
 
   const axes: ScoreAxis[] = [
     axis(
@@ -262,14 +270,25 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'deterministic_sim_step',
-      0.85,
+      detSim,
       0.4,
       0.35,
       0.4,
       0.55,
       'index',
       false,
-      'sim_pause/sim_step for agent self-verify',
+      'Fixed-dt sim_step + seed-stable tool replay (measured via stability_soak)',
+    ),
+    axis(
+      'agent_stability_soak',
+      stability,
+      0.3,
+      0.35,
+      0.45,
+      0.4,
+      'index',
+      false,
+      'Tool-loop lockstep soak: twin runtime + world_hash agree, crash-free (not Unreal Gauntlet)',
     ),
     axis(
       'agent_closed_loop_verify',

@@ -25,4 +25,6 @@ jobs:
         with:
           toolchain: '1.87.0'
       - run: cargo bench-agent
+      - run: cargo bench-stability
       - run: cargo test -p aether-agent --lib
+      - run: cargo test -p aether-agent --lib stability

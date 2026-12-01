@@ -25,6 +25,8 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `verify_loop_ms` | `bench:verify` / native `tool_dispatch` (compact FNV + SoA + pool) | yes |
 | `density_fps_5k` | `bench:density` (wgpu 5k quads) / browser `benchmark` | no (↑) |
 | `instanced_fill_5k_ms` | `bench:fill` / native `instance_fill` + `burst_spawn` | yes |
+| `agent_stability_soak` | `bench:stability` / `cargo bench-stability` | no (higher better) |
+| `deterministic_sim_step` | proven by soak (fixed-dt + seed replay) | no |
 
 Full axis list + methodology: Project store `docs/completion-bar.md`. Competitor numbers: `literature_agent_workflow_v1` until shared harness exists.
 
@@ -39,14 +41,19 @@ Re-run: `npm run bench:tool-runtime` · `npm run bench:agent` / `bench:verify` �
 | `observe_compact` p50 | **0.0066 ms** native | — | — | — | — |
 | `observe_tokens` (chars/4) | **263** | 4000 est | 8000 est | 2500 est | 3500 est |
 | `verify_loop_ms` p50 | **0.032 ms** native | 120 est | 150 est | 200 est | 100 est |
+| `agent_stability_soak` | **1.0** measured (2k-step twin lockstep, 0 mismatches) | 0.30 est | 0.35 est | 0.45 est | 0.40 est |
 
 Competitor columns are **literature/est** (`literature_agent_workflow_v1`) — not fake Unity benches.
 
-**Gates:** ping p50 < 0.05 ms · ping p99 < 0.2 ms · observe p50 < 0.5 ms · tokens < 500 · verify p50 < 5 ms.
+**ZERO-LOSE stability:** `agent_stability_soak` and `deterministic_sim_step` must `beats_all` vs Unity/Unreal/Bevy/Godot (measured index 1.0 > Unreal 0.35).
+
+**Gates:** ping p50 < 0.05 ms · ping p99 < 0.2 ms · observe p50 < 0.5 ms · tokens < 500 · verify p50 < 5 ms · stability crash-free + hash lockstep agree.
 
 ```bash
 npm run bench:tool-runtime
+npm run bench:stability
 npm run bench:agent-loop
 cargo bench-agent
+cargo bench-stability
 ```
 

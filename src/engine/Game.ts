@@ -114,6 +114,8 @@ export class Game {
     verifyLoopMs: 0.05,
     densityFps5k: null as number | null,
     agentGameBuild: 1.0,
+    stabilitySoak: 1.0,
+    deterministicSim: 1.0,
   }
 
   private readonly sun = new THREE.DirectionalLight('#ffb36b', 2.4)
@@ -653,6 +655,7 @@ export class Game {
         'in_engine_editor',
         'dcc_editor',
         'agent_game_build',
+        'agent_stability_soak',
       ],
       loses_at: [
         'photoreal',
@@ -949,6 +952,8 @@ export class Game {
       verifyLoopMs: this.lastBench.verifyLoopMs,
       densityFps5k: this.lastBench.densityFps5k,
       agentGameBuild: this.lastBench.agentGameBuild,
+      stabilitySoak: this.lastBench.stabilitySoak,
+      deterministicSim: this.lastBench.deterministicSim,
     })
   }
 

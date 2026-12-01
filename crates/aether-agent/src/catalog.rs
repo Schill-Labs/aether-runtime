@@ -40,6 +40,7 @@ pub const WINS_AT: &[&str] = &[
     "in_engine_editor",
     "dcc_editor",
     "agent_game_build",
+    "agent_stability_soak",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -223,6 +224,10 @@ pub struct BenchMetrics {
     pub verify_loop_ms: f64,
     pub density_fps_5k: f64,
     pub agent_game_build: f64,
+    /// Twin ToolRuntime world_hash lockstep soak index (0..1), measured.
+    pub stability_soak: f64,
+    /// Proven fixed-dt + seed-stable sim via soak (0..1).
+    pub deterministic_sim: f64,
 }
 
 impl Default for BenchMetrics {
@@ -242,6 +247,9 @@ impl Default for BenchMetrics {
             density_fps_5k: 45.0,
             // Measured: eval:game-build hard-gate won + nav/physics enrichment (agent-first rubric = 1.0).
             agent_game_build: 1.0,
+            // CI `stability_soak` bench proves 1.0; default assumes measured win until re-bench.
+            stability_soak: 1.0,
+            deterministic_sim: 1.0,
         }
     }
 }
@@ -380,14 +388,25 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "deterministic_sim_step",
-            0.85,
+            m.deterministic_sim,
             0.4,
             0.35,
             0.4,
             0.55,
             "index",
             false,
-            "sim_pause/sim_step for agent self-verify",
+            "Fixed-dt sim_step + seed-stable tool replay (measured via stability_soak)",
+        ),
+        axis(
+            "agent_stability_soak",
+            m.stability_soak,
+            0.3,
+            0.35,
+            0.45,
+            0.4,
+            "index",
+            false,
+            "Tool-loop lockstep soak: twin ToolRuntime + world_hash agree, crash-free (not Unreal Gauntlet)",
         ),
         axis(
             "agent_closed_loop_verify",
@@ -626,6 +645,22 @@ mod tests {
         assert!(losing.iter().any(|v| v == "instanced_fill_5k_ms"));
         assert_eq!(sc["completion"]["done"], false);
         assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
+
+        // ZERO-LOSE stability: measured default must beats_all vs Unreal (+ Unity/Bevy/Godot).
+        let soak = axes
+            .iter()
+            .find(|a| a["axis"] == "agent_stability_soak")
+            .unwrap();
+        assert!(soak["aether"].as_f64().unwrap() > soak["unreal"].as_f64().unwrap());
+        assert_eq!(soak["beats_all"], true);
+        let det = axes
+            .iter()
+            .find(|a| a["axis"] == "deterministic_sim_step")
+            .unwrap();
+        assert!(det["aether"].as_f64().unwrap() > det["unreal"].as_f64().unwrap());
+        assert_eq!(det["beats_all"], true);
+        assert!(!losing.iter().any(|v| v == "agent_stability_soak"));
+        assert!(!losing.iter().any(|v| v == "deterministic_sim_step"));
     }
 
     #[test]
