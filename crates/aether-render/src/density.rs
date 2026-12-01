@@ -320,6 +320,9 @@ impl DensityScene {
                 gpu: false,
                 instances: self.instances,
                 triangles: 0,
+                ibl: false,
+                ssr: false,
+                bounce_field: false,
             },
             RenderBackend::Wgpu => {
                 let gpu = self.gpu.as_ref().expect("wgpu density without Gpu");
@@ -378,6 +381,9 @@ impl DensityScene {
                     gpu: true,
                     instances: gpu.instance_count,
                     triangles: (gpu.vertex_count / 3) * gpu.instance_count,
+                    ibl: false,
+                    ssr: false,
+                    bounce_field: false,
                 }
             }
         }

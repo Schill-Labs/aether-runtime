@@ -30,3 +30,27 @@ jobs:
       - run: cargo test -p aether-agent --lib
       - run: cargo test -p aether-agent --lib stability
       - run: cargo run -p aether-agent --example ecs_compose_bench --release
+
+  # ZERO-LOSE density: lavapipe ICD so headless CI measures real GPU FPS (no fake numbers).
+  density-fps-lavapipe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.87.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install lavapipe (mesa Vulkan ICD)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mesa-vulkan-drivers
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json
+      - name: Density FPS (wgpu / lavapipe)
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+        run: |
+          out=$(npm run -s bench:density)
+          echo "$out"
+          node -e 'const j=JSON.parse(process.argv[1]); if(!j.gpu_measured){console.error("gpu_measured required");process.exit(2)} if(!j.beats_all_density){console.error("beats_all_density required");process.exit(3)}' "$out"

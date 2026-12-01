@@ -4,10 +4,24 @@
  * `soa_step_ms` prefers native `aether-core` cargo bench when available.
  */
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// Headless ZERO-LOSE: prefer lavapipe ICD for density + weave wgpu benches.
+if (!process.env.VK_ICD_FILENAMES) {
+  for (const p of [
+    '/usr/share/vulkan/icd.d/lvp_icd.json',
+    '/usr/share/vulkan/icd.d/lvp_icd.x86_64.json',
+  ]) {
+    if (existsSync(p)) {
+      process.env.VK_ICD_FILENAMES = p
+      break
+    }
+  }
+}
 
 function run(script) {
   const r = spawnSync(process.execPath, [join(root, 'scripts', script)], {
@@ -135,9 +149,11 @@ const axes = [
     aether: aether.density_fps_5k,
     ...baselines.density_fps_5k,
     lower: false,
+    // Dual path: live wgpu/lavapipe measure wins; CPU proxy never claims beat-all.
+    // Catalog `density_fps_native` ∈ wins_at only after a measured GPU win (no fake FPS).
     note: density.gpu_measured
-      ? 'wgpu_instanced_5k_unlit_quads'
-      : 'headless_cpu_proxy_not_gpu',
+      ? `wgpu_instanced_5k_unlit_quads:${density.adapter ?? density.path ?? 'gpu'}`
+      : 'headless_cpu_proxy_not_gpu — install mesa-vulkan-drivers + VK_ICD_FILENAMES=lvp',
     force_lose: !density.gpu_measured,
   },
   {
