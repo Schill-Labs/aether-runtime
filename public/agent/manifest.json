@@ -334,7 +334,8 @@
     "quickpeek_latch",
     "narrowhall_latch",
     "stairwell_latch",
-    "vehicleclear_latch"
+    "vehicleclear_latch",
+    "rooftop_latch"
 ],
-  "tool_count": 321
+  "tool_count": 322
 }

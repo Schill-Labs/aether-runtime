@@ -7995,6 +7995,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'rooftop_latch',
+      description:
+        'RooftopLatch: rooftop seal → rooftop_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'RooftopLatch id (e.g. r1)' },
+          edge: {
+            type: 'string',
+            enum: ['parapet', 'open', 'skylight'],
+            default: 'parapet',
+            description: 'edge',
+          },
+          overwatch: {
+            type: 'string',
+            enum: ['hold', 'scan', 'bound'],
+            default: 'hold',
+            description: 'overwatch',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

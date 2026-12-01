@@ -7871,6 +7871,33 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'rooftop_latch': {
+        // RooftopLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const edge = String(args.edge ?? 'parapet').trim().toLowerCase()
+        if (!['parapet', 'open', 'skylight'].includes(edge)) throw new Error('edge must be parapet|open|skylight')
+        const overwatch = String(args.overwatch ?? 'hold').trim().toLowerCase()
+        if (!['hold', 'scan', 'bound'].includes(overwatch)) throw new Error('overwatch must be hold|scan|bound')
+        const payload = `rooftop|${id}|${edge}|${overwatch}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const rooftop_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _rooftopHash?: string })._rooftopHash = rooftop_hash
+        return {
+          ok: true,
+          rooftop_hash,
+          id,
+          edge,
+          overwatch,
+          technique: 'rooftop_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

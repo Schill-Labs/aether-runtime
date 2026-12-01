@@ -3594,6 +3594,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'VehicleclearLatch: vehicle-clear seal→vehicleclear_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_rooftop_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'RooftopLatch: rooftop seal→rooftop_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

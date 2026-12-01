@@ -1002,6 +1002,7 @@ export class Game {
         'agent_narrowhall_latch', // NarrowhallLatch — not CQB panels
         'agent_stairwell_latch', // StairwellLatch — not UE/Unity CQB panels
         'agent_vehicleclear_latch', // VehicleclearLatch — not UE/Unity CQB panels
+        'agent_rooftop_latch', // RooftopLatch — not UE/Unity CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],
