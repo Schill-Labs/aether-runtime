@@ -3206,6 +3206,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "fog_off" => self.fog_off(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4640,6 +4641,19 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn fog_off(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("fog off takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("fog off takes no args".into());
+        }
+        self.call("weather_latch", json!({ "preset": "clear", "intensity": 0.0, "time_of_day": "day" }))?;
+        self.blackboard.insert("session.weather".into(), json!("clear"));
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {

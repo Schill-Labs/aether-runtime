@@ -6028,6 +6028,12 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'fog_off': {
+        if (args.i != null) throw new Error('fog off takes no args')
+        this.dispatch('weather_latch', { preset: 'clear', intensity: 0, time_of_day: 'day' })
+        this.dispatch('bb_set', { key: 'session.weather', value: 'clear' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
