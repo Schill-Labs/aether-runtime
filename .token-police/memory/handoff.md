@@ -129,3 +129,9 @@
 - Axes agent_port_steps=2 (19× vs Godot rewrite) + port_fidelity~0.76–0.88 beats_all; LOSES_AT=[]
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
+
+## 2026-12-01 (BasementLatch Wave 4)
+- Invented BasementLatch: basement_latch seals id + layout + threat → FNV basement_hash
+- Append-only wins_at/scorecard axis agent_basement_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity CQB panels; left Quickpeek #303 alone
+- Branch cursor/basement-latch-938d

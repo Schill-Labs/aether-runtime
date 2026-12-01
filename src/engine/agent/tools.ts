@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'basement_latch',
+      description:
+        'BasementLatch: basement seal → basement_hash. NOT UE/Unity CQB panels — agent id+layout+threat seal.',
+      x_aether_tip:
+        'One-shot basement — id + layout + threat; verify basement_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'layout', 'threat'],
+        properties: {
+          id: { type: 'string', description: 'Basement id (e.g. b1)' },
+          layout: {
+            type: 'string',
+            enum: ['open', 'rooms', 'tunnel'],
+            description: 'Basement layout',
+          },
+          threat: {
+            type: 'string',
+            enum: ['clear', 'hold', 'hostile'],
+            description: 'Threat state',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
