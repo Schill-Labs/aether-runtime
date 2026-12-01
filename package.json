@@ -2,5 +2,29 @@
   "name": "aether-engine",
   "private": true,
   "version": "0.1.0",
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "agent:manifest": "node scripts/emit-agent-manifest.mjs",
+    "asbuild": "cd assembly && npx asc assembly/index.ts --target release",
+    "predev": "npm run agent:manifest && npm run asbuild",
+    "dev": "vite --host 0.0.0.0 --port 3847",
+    "prebuild": "npm run agent:manifest && npm run asbuild",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3847",
+    "bench:soa": "node scripts/bench-soa.mjs",
+    "bench:wasm": "node scripts/bench-wasm.mjs",
+    "bench:navmesh": "node scripts/bench-navmesh.mjs",
+    "bench:raster": "node scripts/bench-raster.mjs",
+    "bench:agent": "node scripts/bench-agent.mjs",
+    "bench:verify": "node scripts/bench-verify.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "assemblyscript": "^0.28.21",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
 }
