@@ -37,6 +37,32 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'query_latch',
+      description:
+        'QueryLatch: seal spatial overlap/sweep/ray recipe → query_hash (NOT Unity Overlap / UE Sweep panels). Keeps verify_loop / query rtt.',
+      x_aether_tip:
+        'One-shot spatial query seal — kind overlap|sweep|ray; verify query_hash; not Overlap/Sweep panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['overlap', 'sweep', 'ray'],
+            default: 'overlap',
+          },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          radius: { type: 'number', exclusiveMinimum: 0, maximum: 10000, default: 1 },
+          layer: { type: 'integer', minimum: 0, default: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'foliage_latch',
       description:
         'FoliageLatch: foliage scatter bind → foliage_hash. NOT UE Foliage / Terrain paint — agent recipe+hash seal, not paint tools.',

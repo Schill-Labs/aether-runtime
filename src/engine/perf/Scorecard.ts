@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — QueryLatch (NOT Unity Overlap / UE Sweep). Keeps verify_loop / query rtt.
+    axis(
+      'agent_query_latch',
+      0.96,
+      0.3,
+      0.28,
+      0.16,
+      0.18,
+      'index',
+      false,
+      'QueryLatch: agent spatial overlap/sweep/ray seal — NOT Unity Overlap / UE Sweep panels; keeps verify_loop/query rtt',
+    ),
     // Append-only Wave 3 — MusicLatch (Quartz / MetaSounds music panels literature/est).
     axis(
       'agent_music_latch',

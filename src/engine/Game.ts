@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_query_latch',
         'agent_music_latch',
         'agent_foliage_latch', // FoliageLatch — not UE Foliage paint
         'agent_morph_latch', // MorphLatch — not Mecanim BlendShapes

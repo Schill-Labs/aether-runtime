@@ -52,6 +52,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::query_latch::QueryLatch;
 use crate::foliage_latch::FoliageLatch;
 use crate::morph_latch::MorphLatch;
 use crate::vfx_latch::VfxLatch;
@@ -196,6 +197,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    query_latch: QueryLatch,
     ship: ShipLatch,
     drive_latch: DriveLatch,
     cluster_latch: ClusterLatch,
@@ -293,6 +295,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            query_latch: QueryLatch::default(),
             ship: ShipLatch::default(),
             drive_latch: DriveLatch::default(),
             cluster_latch: ClusterLatch::default(),
@@ -700,6 +703,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.query_latch.clear();
                     self.ship.clear();
                     self.drive_latch.clear();
                     self.cluster_latch.clear();
@@ -943,6 +947,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.query_latch.clear();
                 self.ship.clear();
                 self.drive_latch.clear();
 
@@ -1991,6 +1996,24 @@ self.wire_latch.clear();
                     .import(source, format, engine, content, license_ack)
             }
             "list_imported" => Ok(self.pack_latch.list()),
+            "query_latch" => {
+                let kind = args
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("overlap");
+                let cx = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let cy = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let cz = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let radius = args
+                    .get("radius")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32;
+                let layer = args
+                    .get("layer")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1) as u32;
+                self.query_latch.seal(kind, cx, cy, cz, radius, layer)
+            }
             "drive_latch" => {
                 let id = args
                     .get("id")

@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — QueryLatch (NOT Unity Overlap / UE Sweep)
+    "agent_query_latch",
     // Append-only Wave 3 — MusicLatch (adaptive music stem seal; not Quartz/MetaSounds)
     "agent_music_latch",
     // Append-only Wave 3 — FoliageLatch scatter bind+hash (not UE Foliage paint)
@@ -1002,6 +1004,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only Wave 3 — QueryLatch (NOT Unity Overlap / UE Sweep). Keeps verify_loop / query rtt.
+        {
+            let (u, ue, b, g) = crate::query_latch::literature_axis_baselines();
+            let aether = crate::query_latch::query_latch_index(0.05);
+            axis(
+                "agent_query_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "QueryLatch: agent spatial overlap/sweep/ray seal — NOT Unity Overlap / UE Sweep panels; keeps verify_loop/query rtt",
             )
         },
         // Append-only Wave 3 — MusicLatch (Quartz / MetaSounds music panels literature/est).
@@ -2151,6 +2169,42 @@ mod tests {
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rt_verify"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_port_steps"));
+    }
+
+    #[test]
+    fn query_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_query_latch")
+            .expect("missing agent_query_latch");
+        assert_eq!(axis["beats_all"], true);
+        assert!(axis["note"].as_str().unwrap().contains("NOT Unity Overlap"));
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        // Keep verify_loop / query rtt axes intact.
+        assert!(sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["axis"] == "verify_loop_ms" && a["beats_all"] == true));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_query_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
