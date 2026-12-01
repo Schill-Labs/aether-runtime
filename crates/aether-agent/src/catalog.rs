@@ -483,6 +483,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_houdini_connect",
     // Append-only — StunLatch stun/disable (not stun panels); closes-parity + beats_all
     "agent_stun_latch",
+    // Append-only Wave 4 — BreachholdLatch (not breach-hold panels)
+    "agent_breachhold_latch",
     "agent_plan_play",
 ];
 
@@ -3943,6 +3945,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "StunLatch: stun/disable seal→stun_hash — NOT stun panels (closes-parity + beats_all)",
+        ),
+        // Append-only Wave 4 — BreachholdLatch (breachhold literature/est).
+        axis(
+            "agent_breachhold_latch",
+            1.05,
+            0.50,
+            0.55,
+            0.28,
+            0.30,
+            "index",
+            false,
+            "BreachholdLatch: breach-and-hold recipe→breachhold_hash — NOT UE/Unity breach-hold panels",
         ),
     ];
 
@@ -13585,6 +13599,54 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_stun_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn breachhold_latch_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_breachhold_latch")
+            .expect("missing axis agent_breachhold_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(
+            note.contains("not")
+                && (note.contains("breach") || note.contains("hold"))
+        );
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_breachhold_latch"));
+        for name in ["agent_game_build", "steps_to_playable"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_breachhold_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

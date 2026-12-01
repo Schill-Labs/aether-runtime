@@ -10179,5 +10179,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "breachhold_latch",
+      "description": "BreachholdLatch: breach-and-hold recipe \u2192 breachhold_hash. NOT UE/Unity breach-hold panels \u2014 id+entry+posture seal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "entry",
+          "posture"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Breachhold context id"
+          },
+          "entry": {
+            "type": "string",
+            "enum": [
+              "door",
+              "window",
+              "wall"
+            ],
+            "description": "Entry type"
+          },
+          "posture": {
+            "type": "string",
+            "enum": [
+              "stack",
+              "spread",
+              "anchor"
+            ],
+            "description": "Hold posture"
+          }
+        }
+      }
+    }
   }
 ]

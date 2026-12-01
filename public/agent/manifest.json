@@ -306,7 +306,8 @@
     "rappel_latch",
     "flashbang_latch",
     "substance_connect",
-    "substance_export"
+    "substance_export",
+    "breachhold_latch"
   ],
-  "tool_count": 293
+  "tool_count": 294
 }
