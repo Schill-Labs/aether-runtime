@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_quest_latch', // QuestLatch — not UE/Unity quest panels
         'agent_market_latch', // MarketLatch — not Asset Store/Fab; keeps pack_latch
         'agent_ecs_pack', // EcsPack — not DOTS/Mass panels
         'agent_hud_bind', // HudBind — not UMG ViewModels / UI Toolkit panels

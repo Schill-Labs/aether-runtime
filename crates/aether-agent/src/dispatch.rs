@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::quest_latch::QuestLatch;
 use crate::ecs_pack::EcsPack;
 use crate::mat_latch::MatLatch;
 use crate::job_latch::JobLatch;
@@ -233,6 +234,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    quest: QuestLatch,
     ecs_pack: EcsPack,
     mat_latch: MatLatch,
     job_latch: JobLatch,
@@ -352,6 +354,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            quest: QuestLatch::default(),
             ecs_pack: EcsPack::default(),
             mat_latch: MatLatch::default(),
             job_latch: JobLatch::default(),
@@ -781,6 +784,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.quest.clear();
                     self.ecs_pack.clear();
                     self.mat_latch.clear();
                     self.job_latch.clear();
@@ -1047,6 +1051,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.quest.clear();
                 self.ecs_pack.clear();
                 self.mat_latch.clear();
                 self.job_latch.clear();
@@ -2320,6 +2325,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "quest_latch" => self.quest_latch(args),
             "market_latch" => self.market_latch(args),
             "ecs_pack" => self.ecs_pack_call(args),
             "hud_bind" => self.hud_bind(args),
@@ -5108,6 +5114,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// QuestLatch — agent objective seal. Not UE/Unity quest panels.
+    fn quest_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let objectives = args
+            .get("objectives")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "objectives required".to_string())?;
+        let state = args
+            .get("state")
+            .and_then(|v| v.as_str())
+            .unwrap_or("active");
+        self.quest.seal(id, objectives, state)
     }
 
     /// MarketLatch — agent marketplace pack import seal. Not Asset Store / Fab panels.
