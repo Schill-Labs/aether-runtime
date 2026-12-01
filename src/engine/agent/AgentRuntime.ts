@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'lean_latch': {
+        // LeanLatch — NOT UE Lean / Unity peek panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? '')
+          .trim()
+          .toLowerCase()
+        const amount = String(args.amount ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'up'].includes(side)) {
+          throw new Error('side must be left|right|up')
+        }
+        if (!['peek', 'half', 'full'].includes(amount)) {
+          throw new Error('amount must be peek|half|full')
+        }
+        const payload = `lean|${id}|${side}|${amount}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const lean_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _leanHash?: string })._leanHash = lean_hash
+        return {
+          ok: true,
+          lean_hash,
+          id,
+          side,
+          amount,
+          technique: 'lean_latch',
+          not: 'ue_lean_unity_peek_panels',
+          one_shot: true,
+        }
+      }
       case 'scan_latch': {
         // ScanLatch — NOT UE Scan / Unity reveal panels.
         const id = String(args.id ?? '').trim()

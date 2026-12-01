@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — LeanLatch. Not lean/peek panels.
+    axis(
+      'agent_lean_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'LeanLatch: id+side+amount → lean_hash — NOT UE Lean / Unity peek panels',
+    ),
     // Append-only — SlideLatch. Not slide panels. closes-parity + beats_all.
     axis(
       'agent_slide_latch',

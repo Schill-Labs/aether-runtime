@@ -81,6 +81,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::lean_latch::LeanLatch;
 use crate::scan_latch::ScanLatch;
 use crate::crouch_latch::CrouchLatch;
 use crate::throw_latch::ThrowLatch;
@@ -307,6 +308,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    lean_latch: LeanLatch,
     slide_latch: SlideLatch,
     scan_latch: ScanLatch,
     pierce_latch: PierceLatch,
@@ -494,6 +496,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            lean_latch: LeanLatch::default(),
             slide_latch: SlideLatch::default(),
             scan_latch: ScanLatch::default(),
             pierce_latch: PierceLatch::default(),
@@ -991,6 +994,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.lean_latch.clear();
                     self.slide_latch.clear();
                     self.scan_latch.clear();
                     self.pierce_latch.clear();
@@ -1325,6 +1329,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.lean_latch.clear();
                 self.slide_latch.clear();
                 self.scan_latch.clear();
                 self.pierce_latch.clear();
@@ -2662,6 +2667,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "lean_latch" => self.lean_latch_call(args),
             "slide_latch" => self.slide_latch_call(args),
             "scan_latch" => self.scan_latch_call(args),
             "pierce_latch" => self.pierce_latch_call(args),
@@ -5518,6 +5524,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// LeanLatch — agent cover lean seal. Not lean/peek panels.
+    fn lean_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "side required".to_string())?;
+        let amount = args
+            .get("amount")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "amount required".to_string())?;
+        self.lean_latch.seal(id, side, amount)
     }
 
     fn slide_latch_call(&mut self, args: Value) -> Result<Value, String> {
