@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'toast_latch': {
+        // ToastLatch — NOT UE Notification / Unity toast panels.
+        const id = String(args.id ?? '').trim()
+        const severity = String(args.severity ?? '').trim().toLowerCase()
+        const text_key = String(args.text_key ?? '').trim()
+        if (!id || !text_key) throw new Error('id and text_key required')
+        if (!['info', 'success', 'warn', 'error'].includes(severity)) {
+          throw new Error('severity must be info|success|warn|error')
+        }
+        const payload = `toast|${id}|${severity}|${text_key}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const toast_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _toastHash?: string })._toastHash = toast_hash
+        return {
+          ok: true,
+          toast_hash,
+          id,
+          severity,
+          text_key,
+          technique: 'toast_latch',
+          not: 'ue_notification_unity_toast_panels',
+          one_shot: true,
+        }
+      }
       case 'rank_latch': {
         // RankLatch — NOT UE Progression / Unity XP panels.
         const owner = String(args.owner ?? '').trim()
