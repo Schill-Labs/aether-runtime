@@ -1,3 +1,5 @@
+import type { GamepadInput } from './GamepadInput'
+
 type ButtonPress = {
   code: string
   observed: boolean
@@ -6,6 +8,7 @@ type ButtonPress = {
 
 export class Input {
   readonly keys = new Set<string>()
+  gamepad?: GamepadInput
   readonly mouse = { x: 0, y: 0, dx: 0, dy: 0, down: false, locked: false }
   private lookPointer?: { id: number; x: number; y: number }
   private readonly presses = new Map<number, ButtonPress>()
@@ -57,6 +60,11 @@ export class Input {
 
   pressed(code: string): boolean {
     if (this.keys.has(code) || this.activations.has(code)) return true
+    if (
+      (code === 'Space' && this.gamepad?.jump) ||
+      (code === 'ShiftLeft' && this.gamepad?.sprint) ||
+      (code === 'ControlLeft' && this.gamepad?.descend)
+    ) return true
     for (const press of this.presses.values()) {
       if (press.code === code) return true
     }

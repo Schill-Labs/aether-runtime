@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Input } from './core/Input'
+import { GAMEPAD_LOOK_PIXELS_PER_SECOND, pollGamepad } from './core/GamepadInput'
 import { Time } from './core/Time'
 import { FlyCamera } from './core/FlyCamera'
 import { CharacterController } from './core/CharacterController'
@@ -2078,9 +2079,16 @@ export class Game {
     const dt = this.time.tick()
     this.audio.setListener(this.fly.position.x, this.fly.position.y, this.fly.position.z)
     if (!this.time.paused) {
+      const pad = pollGamepad()
+      this.input.gamepad = pad
+      if (pad) {
+        const lookScale = GAMEPAD_LOOK_PIXELS_PER_SECOND * dt
+        this.input.injectLook(pad.lookX * lookScale, pad.lookY * lookScale)
+      }
       const steps = this.time.consumeFixedSteps()
       for (let i = 0; i < steps; i++) this.schedule.runFixed(this.time.fixedDelta)
       this.schedule.runUpdate(dt)
+      this.input.gamepad = undefined
     }
     this.schedule.runLate(dt)
     this.renderer.render(this.time.elapsed)

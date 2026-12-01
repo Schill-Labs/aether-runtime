@@ -46,7 +46,12 @@ export class CharacterController {
     if (input.pressed('KeyS')) this.wish.sub(this.forward)
     if (input.pressed('KeyD')) this.wish.add(this.right)
     if (input.pressed('KeyA')) this.wish.sub(this.right)
-    if (this.wish.lengthSq() > 0) this.wish.normalize()
+    const pad = input.gamepad
+    if (pad) {
+      this.wish.addScaledVector(this.forward, pad.forward)
+      this.wish.addScaledVector(this.right, pad.strafe)
+    }
+    if (this.wish.lengthSq() > 1) this.wish.normalize()
 
     const sprint = input.pressed('ShiftLeft') || input.pressed('ShiftRight') ? this.sprintMul : 1
     this.position.addScaledVector(this.wish, this.speed * sprint * dt)

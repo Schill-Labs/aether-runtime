@@ -41,7 +41,12 @@ export class FlyCamera {
     if (input.pressed('Space')) this.wish.y += 1
     if (input.pressed('ControlLeft') || input.pressed('KeyC')) this.wish.y -= 1
 
-    if (this.wish.lengthSq() > 0) this.wish.normalize()
+    const pad = input.gamepad
+    if (pad) {
+      this.wish.addScaledVector(this.forward, pad.forward)
+      this.wish.addScaledVector(this.right, pad.strafe)
+    }
+    if (this.wish.lengthSq() > 1) this.wish.normalize()
     const sprint = input.pressed('ShiftLeft') || input.pressed('ShiftRight') ? 2.2 : 1
     this.position.addScaledVector(this.wish, this.speed * sprint * dt)
     this.position.y = Math.max(0.6, this.position.y)
