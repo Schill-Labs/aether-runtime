@@ -681,6 +681,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_chair_latch",
     // Append-only — BedLatch: raised head, lower foot
     "agent_bed_latch",
+    // Append-only: ChromaSeal full-res 3-tap split (not a grade panel).
+    "agent_chroma_seal",
     "agent_plan_play",
 ];
 
@@ -5531,6 +5533,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "BedLatch: head at y=0.5 and foot at y=0.25 two units on — NOT a bed prefab + headboard + snap",
             )
         },
+        axis(
+            "agent_chroma_frame_ms",
+            crate::chroma_seal::RECORDED_MS,
+            crate::chroma_seal::BUDGET_MS,
+            crate::chroma_seal::BUDGET_MS,
+            crate::chroma_seal::BUDGET_MS,
+            crate::chroma_seal::BUDGET_MS,
+            "ms",
+            true,
+            crate::chroma_seal::NOTE,
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14977,6 +14990,34 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let chroma = wins.iter().position(|v| v == "agent_chroma_seal").unwrap();
+        assert!(chroma + 1 == i);
+    }
+
+    #[test]
+    fn chroma_seal_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_chroma_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], crate::chroma_seal::RECORDED_MS);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("16ms"));
+        assert!(note.contains("Not a grade panel"));
+        if !crate::chroma_seal::MEASURED {
+            assert!(note.contains("measure-pending"));
+        }
+        assert!(LOSES_AT.is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].as_array().unwrap().clone();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let chroma = wins.iter().position(|v| v == "agent_chroma_seal").unwrap();
+        assert!(chroma + 1 == plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]

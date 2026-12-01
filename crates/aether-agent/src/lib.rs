@@ -325,6 +325,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod chroma_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -613,6 +614,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use chroma_seal::ChromaSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -827,6 +829,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "chair_latch", // ChairLatch: seat at xz, back half a unit behind
     "table_latch", // TableLatch: 1x1 top at y=0.75
     "sign_latch", // SignLatch: post y=0 and board y=2
+    "chroma_seal", // ChromaSeal: full-res 3-tap chromatic split (not a grade panel)
     "shelf_latch", // ShelfLatch: board at y=1.25 from xz to x+1
     "chest_latch", // ChestLatch: base y=0.25 and lid y=0.5
     "lamp_latch", // LampLatch: post at y=0, head at y=2.5
