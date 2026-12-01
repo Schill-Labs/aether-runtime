@@ -26,6 +26,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod music_latch;
 mod morph_latch;
 mod vfx_latch;
 mod bus_latch;
@@ -83,6 +84,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use music_latch::MusicLatch;
 pub use morph_latch::MorphLatch;
 pub use vfx_latch::VfxLatch;
 pub use bus_latch::BusLatch;
@@ -315,6 +317,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "music_latch", // MusicLatch: adaptive music stem seal (not Quartz/MetaSounds)
     "foliage_latch", // FoliageLatch: scatter bind+hash (not UE Foliage paint)
     "morph_latch", // MorphLatch: morph/blendshape weights→hash (not Mecanim BlendShapes)
     "ship_latch", // ShipLatch publish/cook digest — not Hub/UBT panels
@@ -900,6 +903,27 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn music_latch_stem_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "music_latch",
+                json!({ "id": "combat", "stems": ["drums", "bass"], "intensity": 0.7 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "music_latch");
+        assert_eq!(out["not"], "quartz_metasounds");
+        assert_eq!(out["stem_count"], 2);
+        assert!(out["music_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_music_latch"));
+    }
     #[test]
     fn morph_latch_weight_seal() {
         let mut rt = ToolRuntime::new();

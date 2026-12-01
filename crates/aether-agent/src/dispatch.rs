@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::music_latch::MusicLatch;
 use crate::bus_latch::BusLatch;
 use crate::trace_digest::TraceDigest;
 use crate::shader_intent::ShaderIntent;
@@ -201,6 +202,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    music_latch: MusicLatch,
     foliage: FoliageLatch,
     morph: MorphLatch,
     cook_seal: CookSeal,
@@ -297,6 +299,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
@@ -703,6 +706,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.music_latch.clear();
                     self.foliage.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
@@ -945,6 +949,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.music_latch.clear();
                 self.foliage.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
@@ -2184,6 +2189,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "music_latch" => self.music_latch(args),
             "foliage_latch" => self.foliage_latch(args),
             "morph_latch" => self.morph_latch(args),
             "ship_latch" => self.ship_latch(args),
@@ -4893,6 +4899,29 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn music_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let stems: Vec<String> = args
+            .get("stems")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "stems required".to_string())?
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(|x| x.to_string())
+                    .ok_or_else(|| "stem must be string".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let intensity = args
+            .get("intensity")
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| "intensity required".to_string())? as f32;
+        self.music_latch.bind(id, &stems, intensity)
     }
 
     /// FoliageLatch — agent foliage scatter bind+hash. Not UE Foliage paint.

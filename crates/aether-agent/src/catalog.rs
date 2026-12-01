@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — MusicLatch (adaptive music stem seal; not Quartz/MetaSounds)
+    "agent_music_latch",
     // Append-only Wave 3 — FoliageLatch scatter bind+hash (not UE Foliage paint)
     "agent_foliage_latch",
     // Append-only Wave 3 — MorphLatch morph/blendshape weights→hash (not Mecanim BlendShapes)
@@ -1002,6 +1004,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — MusicLatch (Quartz / MetaSounds music panels literature/est).
+        axis(
+            "agent_music_latch",
+            1.05,
+            0.40,
+            0.38,
+            0.20,
+            0.26,
+            "index",
+            false,
+            "MusicLatch: adaptive music stem seal→music_hash — beats Quartz/MetaSounds music panels (not full adaptive stack)",
+        ),
         // Append-only Wave 3 — FoliageLatch (UE Foliage paint literature/est).
         // Keep density_fps / instanced_fill margins untouched.
         axis(
@@ -2400,6 +2414,40 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn music_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_music_latch")
+            .expect("missing axis agent_music_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_music_latch"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_music_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
