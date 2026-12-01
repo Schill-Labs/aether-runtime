@@ -574,6 +574,9 @@ fn fs_temporal(in: VsOut) -> TemporalOut {
         let previous_px = (previous_ndc * vec2<f32>(0.5, -0.5) + 0.5) * frame.viewport_jitter.xy;
         let current_px = in.clip.xy - frame.viewport_jitter.zw;
         out.motion = clamp(previous_px - current_px, vec2<f32>(-65504.0), vec2<f32>(65504.0));
+        out.hdr.a = clamp(in.previous_clip.w, 0.0, 65504.0);
+    } else {
+        out.hdr.a = 0.0;
     }
     return out;
 }

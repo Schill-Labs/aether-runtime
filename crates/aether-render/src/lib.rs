@@ -35,6 +35,7 @@ mod ray_shadows;
 mod rt;
 mod rt_engine;
 mod surface;
+mod taa;
 mod temporal;
 mod texture;
 mod weave;
@@ -67,6 +68,7 @@ use pbr::{
 };
 use post::{PostUniformsV2, POST_WGSL_V2};
 use ray_shadows::{RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
+use taa::TaaGpu;
 use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
 use texture::{MaterialGpu, UploadedMaps};
 use wgpu::util::DeviceExt;
@@ -214,6 +216,7 @@ struct GpuState {
     pbr: PbrGpu,
     post: PostGpu,
     temporal: Option<TemporalGpu>,
+    taa: Option<TaaGpu>,
 }
 
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
@@ -229,6 +232,7 @@ pub struct Renderer {
     bounce_enabled: bool,
     ibl_intensity: f32,
     sun_half_angle_sin_sq: f32,
+    taa_enabled: bool,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
     stub_rgba: Option<Vec<u8>>,
@@ -255,6 +259,7 @@ impl Renderer {
             bounce_enabled: true,
             ibl_intensity: 1.0,
             sun_half_angle_sin_sq: 0.0,
+            taa_enabled: false,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
         }
@@ -325,6 +330,26 @@ impl Renderer {
             wgpu::TextureFormat::Rgba8UnormSrgb,
             false,
         )
+    }
+
+    /// Open an offscreen renderer with temporal inputs and native TAA enabled.
+    pub async fn open_offscreen_taa_on_adapter(
+        width: u32,
+        height: u32,
+        adapter: &wgpu::Adapter,
+        ray_traced_shadows: bool,
+    ) -> Result<Self, RenderError> {
+        let (device, queue) = Self::request_device(adapter, ray_traced_shadows, true).await?;
+        let mut renderer = Self::on_device(
+            width,
+            height,
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            true,
+        )?;
+        renderer.set_temporal_aa(true)?;
+        Ok(renderer)
     }
 
     async fn request_device(
@@ -755,6 +780,7 @@ impl Renderer {
             bounce_enabled: true,
             ibl_intensity: 1.15,
             sun_half_angle_sin_sq: 0.0,
+            taa_enabled: false,
             gpu: Some(GpuState {
                 device,
                 queue,
@@ -791,6 +817,7 @@ impl Renderer {
                     _sampler: sampler,
                 },
                 temporal,
+                taa: None,
             }),
             stub_rgba: None,
         })
@@ -857,10 +884,61 @@ impl Renderer {
         Ok(())
     }
 
+    /// Enable or disable native temporal antialiasing on a temporal renderer.
+    pub fn set_temporal_aa(&mut self, enabled: bool) -> Result<(), RenderError> {
+        if enabled {
+            let gpu = self.gpu.as_mut().ok_or_else(temporal::disabled)?;
+            let temporal = gpu.temporal.as_mut().ok_or_else(temporal::disabled)?;
+            if gpu.taa.is_none() {
+                let extent = wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                };
+                gpu.taa = Some(TaaGpu::new(
+                    &gpu.device,
+                    extent,
+                    &temporal.color_view,
+                    &gpu.pbr.depth_view,
+                    &temporal.motion_view,
+                ));
+            }
+            if !self.taa_enabled {
+                temporal.reset();
+                if let Some(taa) = &mut gpu.taa {
+                    taa.reset();
+                }
+            }
+            self.taa_enabled = true;
+            Ok(())
+        } else {
+            self.taa_enabled = false;
+            if let Some(gpu) = self.gpu.as_mut() {
+                if let Some(taa) = &mut gpu.taa {
+                    taa.reset();
+                }
+                if let Some(temporal) = &mut gpu.temporal {
+                    temporal.jitter = [0.0; 2];
+                    temporal.reset();
+                }
+            }
+            Ok(())
+        }
+    }
+
+    pub fn temporal_aa(&self) -> bool {
+        self.taa_enabled
+    }
+
     /// Clear prior transforms after a scene change, camera cut, or consumer failure.
     pub fn reset_temporal_history(&mut self) {
-        if let Some(temporal) = self.gpu.as_mut().and_then(|gpu| gpu.temporal.as_mut()) {
-            temporal.reset();
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(temporal) = gpu.temporal.as_mut() {
+                temporal.reset();
+            }
+            if let Some(taa) = gpu.taa.as_mut() {
+                taa.reset();
+            }
         }
     }
 
@@ -1101,8 +1179,13 @@ impl Renderer {
         let n = instances.len().min(MAX_INSTANCES as usize);
         self.instances.clear();
         self.instances.extend_from_slice(&instances[..n]);
-        if let Some(temporal) = self.gpu.as_mut().and_then(|gpu| gpu.temporal.as_mut()) {
-            temporal.set_ordered_ids(n);
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(temporal) = gpu.temporal.as_mut() {
+                temporal.set_ordered_ids(n);
+            }
+            if let Some(taa) = gpu.taa.as_mut() {
+                taa.reset();
+            }
         }
     }
 
@@ -1221,15 +1304,25 @@ impl Renderer {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (unjittered, eye) = self.camera.view_proj(aspect);
         let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
-        let (previous, jitter) = gpu
-            .temporal
-            .as_ref()
-            .map_or((unjittered, [0.0; 2]), |temporal| {
-                (
-                    temporal.previous_view_proj.unwrap_or(unjittered),
-                    temporal.jitter,
-                )
-            });
+        let (previous, jitter) = if self.taa_enabled {
+            let temporal = gpu.temporal.as_mut().expect("taa requires temporal state");
+            let taa = gpu.taa.as_mut().expect("taa enabled without TaaGpu");
+            if temporal.previous_view_proj.is_none() {
+                taa.reset();
+            }
+            let jitter = taa.jitter();
+            temporal.jitter = jitter;
+            (temporal.previous_view_proj.unwrap_or(unjittered), jitter)
+        } else {
+            gpu.temporal
+                .as_ref()
+                .map_or((unjittered, [0.0; 2]), |temporal| {
+                    (
+                        temporal.previous_view_proj.unwrap_or(unjittered),
+                        temporal.jitter,
+                    )
+                })
+        };
         let vp = if jitter == [0.0; 2] {
             unjittered
         } else {
@@ -1422,6 +1515,18 @@ impl Renderer {
             }
         }
 
+        if self.taa_enabled {
+            if let Some(taa) = &mut gpu.taa {
+                taa.resolve(
+                    &gpu.queue,
+                    &mut encoder,
+                    &gpu.pbr.scene_color_view,
+                    [self.camera.znear, self.camera.zfar],
+                    jitter,
+                );
+            }
+        }
+
         // Provider composition owns the final image when requested by the surface.
         if draw_post {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1599,6 +1704,15 @@ mod tests {
         let px = pollster::block_on(r.capture_rgba()).expect("capture");
         assert_eq!(px.len(), 4 * 2 * 4);
         assert_eq!(&px[0..4], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn native_taa_requires_temporal_renderer() {
+        let mut r = Renderer::stub(4, 2);
+        assert!(!r.temporal_aa());
+        assert!(r.set_temporal_aa(false).is_ok());
+        assert!(r.set_temporal_aa(true).is_err());
+        assert!(!r.temporal_aa());
     }
 
     #[test]
