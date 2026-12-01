@@ -129,3 +129,6 @@
 - Axes agent_port_steps=2 (19× vs Godot rewrite) + port_fidelity~0.76–0.88 beats_all; LOSES_AT=[]
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
+
+## UsdConnect (invent)
+- branch cursor/usd-connect-6527 base GltfLatch #61; usd_export/usd_connect → GltfLatch; agent_usd_connect; not Unity/UE docks; no merge
