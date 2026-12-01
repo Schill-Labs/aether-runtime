@@ -60,6 +60,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::lockdown_latch::LockdownLatch;
 use crate::escort_latch::EscortLatch;
 use crate::fortify_latch::FortifyLatch;
 use crate::resupply_latch::ResupplyLatch;
@@ -378,6 +379,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    lockdown_latch: LockdownLatch,
     recon_latch: ReconLatch,
     interrogate_latch: InterrogateLatch,
     fortify_latch: FortifyLatch,
@@ -624,6 +626,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            lockdown_latch: LockdownLatch::default(),
             recon_latch: ReconLatch::default(),
             interrogate_latch: InterrogateLatch::default(),
             fortify_latch: FortifyLatch::default(),
@@ -1169,6 +1172,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.lockdown_latch.clear();
                     self.recon_latch.clear();
                     self.interrogate_latch.clear();
                     self.escort.clear();
@@ -1562,6 +1566,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.lockdown_latch.clear();
                 self.recon_latch.clear();
                 self.interrogate_latch.clear();
                 self.escort.clear();
@@ -2957,6 +2962,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "lockdown_latch" => self.lockdown_latch_call(args),
             "recon_latch" => self.recon_latch_call(args),
             "interrogate_latch" => self.interrogate_latch_call(args),
             "escort_latch" => self.escort_latch(args),
@@ -5872,6 +5878,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// LockdownLatch — agent area lockdown seal. Not lockdown panels.
+    fn lockdown_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let scope = args
+            .get("scope")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "scope required".to_string())?;
+        let level = args
+            .get("level")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "level required".to_string())?;
+        self.lockdown_latch.seal(id, scope, level)
     }
 
     /// ReconLatch — agent recon sweep seal. Not recon panels.

@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'lockdown_latch': {
+        // LockdownLatch — NOT UE/Unity lockdown panels.
+        const id = String(args.id ?? '').trim()
+        const scope = String(args.scope ?? '').trim().toLowerCase()
+        const level = String(args.level ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['room', 'floor', 'wing'].includes(scope)) {
+          throw new Error('scope must be room|floor|wing')
+        }
+        if (!['soft', 'hard', 'total'].includes(level)) {
+          throw new Error('level must be soft|hard|total')
+        }
+        const payload = `lockdown|${id}|${scope}|${level}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const lockdown_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _lockdownHash?: string })._lockdownHash = lockdown_hash
+        return {
+          ok: true,
+          lockdown_hash,
+          id,
+          scope,
+          level,
+          technique: 'lockdown_latch',
+          not: 'ue_unity_lockdown_panels',
+          one_shot: true,
+        }
+      }
       case 'recon_latch': {
         // ReconLatch — NOT UE/Unity recon panels.
         const id = String(args.id ?? '').trim()

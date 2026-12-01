@@ -56,6 +56,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod lockdown_latch;
 mod recon_latch;
 mod interrogate_latch;
 mod fortify_latch;
@@ -263,6 +264,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use lockdown_latch::LockdownLatch;
 pub use recon_latch::ReconLatch;
 pub use interrogate_latch::InterrogateLatch;
 pub use fortify_latch::FortifyLatch;
@@ -618,6 +620,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "lockdown_latch", // LockdownLatch: area lockdown seal (not lockdown panels)
     "recon_latch",  // ReconLatch recon sweep seal — not recon panels
     "interrogate_latch", // InterrogateLatch: interrogate seal (not dialogue-force panels)
     "escort_latch", // EscortLatch: escort/protect seal (not escort panels)
@@ -4025,6 +4028,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn lockdown_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "lockdown_latch",
+                json!({ "id": "wing_c", "scope": "floor", "level": "hard" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "lockdown_latch");
+        assert_eq!(out["not"], "ue_unity_lockdown_panels");
+        assert_eq!(out["scope"], "floor");
+        assert!(out["lockdown_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_lockdown_latch"));
     }
 
     #[test]
