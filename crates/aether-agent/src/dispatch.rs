@@ -50,6 +50,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::breath_latch::BreathLatch;
 use crate::flash_latch::FlashLatch;
 use crate::carry_latch::CarryLatch;
 use crate::brace_latch::BraceLatch;
@@ -299,6 +300,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    breath: BreathLatch,
     carry: CarryLatch,
     hack: HackLatch,
     trail_latch: TrailLatch,
@@ -497,6 +499,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            breath: BreathLatch::default(),
             carry: CarryLatch::default(),
             hack: HackLatch::default(),
             trail_latch: TrailLatch::default(),
@@ -1024,6 +1027,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.breath.clear();
                     self.mantle_latch.clear();
                     self.dual_latch.clear();
                     self.push_latch.clear();
@@ -1369,6 +1373,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.breath.clear();
                 self.mantle_latch.clear();
                 self.dual_latch.clear();
                 self.push_latch.clear();
@@ -2717,6 +2722,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "breath_latch" => self.breath_latch(args),
             "mantle_latch" => self.mantle_latch_call(args),
             "dual_latch" => self.dual_latch_call(args),
             "push_latch" => self.push_latch_call(args),
@@ -5584,6 +5590,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// BreathLatch — breath-hold seal. Not UE Breath / Unity stamina panels.
+    fn breath_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("hold");
+        let capacity = args
+            .get("capacity")
+            .and_then(|v| v.as_str())
+            .unwrap_or("normal");
+        self.breath.seal(id, mode, capacity)
     }
 
     /// MantleLatch — agent mantle/ledge seal. Not vault/mantle panels.

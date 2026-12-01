@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod breath_latch;
 mod carry_latch;
 mod hack_latch;
 mod sprint_latch;
@@ -180,6 +181,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use breath_latch::BreathLatch;
 pub use carry_latch::CarryLatch;
 pub use hack_latch::HackLatch;
 pub use sprint_latch::SprintLatch;
@@ -522,6 +524,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "breath_latch", // BreathLatch: breath-hold seal (not stamina panels)
     "mantle_latch", // MantleLatch mantle/ledge seal — not vault/mantle panels
     "dual_latch", // DualLatch: dual-wield seal (not dual panels)
     "push_latch", // PushLatch: push/pull seal (not physics-interact panels)
@@ -1211,6 +1214,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn breath_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "breath_latch",
+                json!({ "id": "yard_dive", "mode": "hold", "capacity": "deep" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "breath_latch");
+        assert_eq!(out["not"], "ue_breath_unity_stamina_panels");
+        assert!(out["breath_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_breath_latch"));
+    }
     #[test]
     fn dual_latch_dual_wield_seal() {
         let mut rt = ToolRuntime::new();

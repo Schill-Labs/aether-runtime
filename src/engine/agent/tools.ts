@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'breath_latch',
+      description:
+        'BreathLatch: breath-hold seal → breath_hash. NOT UE Breath / Unity stamina panels — agent breath-hold without stamina UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Breath context id (e.g. yard_dive)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['hold', 'release', 'sip'],
+            default: 'hold',
+            description: 'Breath mode',
+          },
+          capacity: {
+            type: 'string',
+            enum: ['short', 'normal', 'deep'],
+            default: 'normal',
+            description: 'Lung capacity band',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'mantle_latch',
       description:
         'MantleLatch: mantle/ledge seal (id+ledge_key+height → mantle_hash). NOT UE Mantle / Unity vault panels.',
