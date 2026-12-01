@@ -16,6 +16,19 @@ pub struct Vertex {
     pub normal: [f32; 3],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct DrawVertex {
+    pub vertex: Vertex,
+    pub uv: [f32; 2],
+}
+
+impl From<Vertex> for DrawVertex {
+    fn from(vertex: Vertex) -> Self {
+        Self { vertex, uv: [0.0; 2] }
+    }
+}
+
 /// CPU-side instance — converted to a model matrix + MR params on upload.
 #[derive(Clone, Copy, Debug)]
 pub struct MeshInstance {
@@ -327,6 +340,8 @@ struct FrameUniforms {
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(1) @binding(0) var base_color_map: texture_2d<f32>;
+@group(1) @binding(1) var base_color_sampler: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -337,6 +352,7 @@ struct VsIn {
     @location(5) i_model3: vec4<f32>,
     @location(6) albedo_metallic: vec4<f32>,
     @location(7) roughness_pad: vec4<f32>,
+    @location(13) uv: vec2<f32>,
 };
 
 struct VsOut {
@@ -348,6 +364,7 @@ struct VsOut {
     @location(4) previous_clip: vec4<f32>,
     @location(5) @interpolate(flat) history_valid: f32,
     @location(6) @interpolate(flat) emission: vec3<f32>,
+    @location(7) uv: vec2<f32>,
 };
 
 struct PriorIn {
@@ -378,6 +395,7 @@ fn vertex(in: VsIn) -> VsOut {
     out.world_pos = world.xyz;
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.albedo_metallic = in.albedo_metallic;
+    out.uv = in.uv;
     out.roughness = max(in.roughness_pad.x, 0.04);
     out.emission = in.roughness_pad.yzw;
     out.previous_clip = vec4<f32>(0.0);
@@ -459,7 +477,8 @@ fn shade(in: VsOut) -> TemporalOut {
     let NoH = max(dot(n, h), 0.0);
     let VoH = max(dot(v, h), 0.0);
 
-    let albedo = in.albedo_metallic.xyz;
+    // Opaque albedo consumes RGB. The sRGB view decodes it before lighting.
+    let albedo = in.albedo_metallic.xyz * textureSample(base_color_map, base_color_sampler, in.uv).rgb;
     let metallic = clamp(in.albedo_metallic.w, 0.0, 1.0);
     let roughness = in.roughness;
 
@@ -515,6 +534,11 @@ const VERTEX_ATTRS: &[wgpu::VertexAttribute] = &[
         shader_location: 1,
         format: wgpu::VertexFormat::Float32x3,
     },
+    wgpu::VertexAttribute {
+        offset: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
+        shader_location: 13,
+        format: wgpu::VertexFormat::Float32x2,
+    },
 ];
 
 const INSTANCE_ATTRS: &[wgpu::VertexAttribute] = &[
@@ -552,7 +576,7 @@ const INSTANCE_ATTRS: &[wgpu::VertexAttribute] = &[
 
 pub fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout {
-        array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
+        array_stride: std::mem::size_of::<DrawVertex>() as wgpu::BufferAddress,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: VERTEX_ATTRS,
     }

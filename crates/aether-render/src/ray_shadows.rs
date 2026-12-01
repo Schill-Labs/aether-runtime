@@ -1,4 +1,4 @@
-use crate::{rt::instance_affine, IndexedGeometry, MeshInstance, Vertex};
+use crate::{pbr::DrawVertex, rt::instance_affine, IndexedGeometry, MeshInstance};
 
 pub(crate) const SUN_VISIBILITY: &str = "
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
@@ -7,7 +7,7 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
 ";
 
 pub(crate) const TRACED_SUN_VISIBILITY: &str = "
-@group(1) @binding(0) var occluders: acceleration_structure;
+@group(2) @binding(0) var occluders: acceleration_structure;
 
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
     if dot(normal, light) <= 0.0 {
@@ -95,7 +95,7 @@ impl RayShadows {
                                 size: &size,
                                 vertex_buffer: &geometry.vertices,
                                 first_vertex: draw.vertices.start,
-                                vertex_stride: std::mem::size_of::<Vertex>() as u64,
+                                vertex_stride: std::mem::size_of::<DrawVertex>() as u64,
                                 index_buffer: Some(&geometry.indices),
                                 first_index: Some(draw.indices.start),
                                 transform_buffer: None,

@@ -1,0 +1,34 @@
+# Native studio base color
+
+The native indexed PBR pass accepts an optional opaque base-color map per draw.
+It multiplies the existing linear base-color factor by sampled sRGB RGB.
+Each draw without a map samples a shared white texture. A supplied map requires
+one finite UV per vertex and exactly four bytes per texel.
+
+The fixture uses the Lantern body from the browser studio's GLB, including the
+authored node transform, manifest model transform, and camera. It exercises opaque
+albedo with single-mip repeat filtering under the native analytic environment.
+The full browser studio additionally uses the metallic-roughness, normal, and
+emissive maps, HDRI, and baked ground visibility.
+
+## Reproduce on a hardware adapter
+
+```powershell
+cargo test --locked -p aether-render --lib texture_requires_exact_uv_and_pixel_counts
+cargo test --locked -p aether-host --example textured_studio
+cargo run --locked -p aether-host --example textured_studio -- vulkan evidence/aether-native-textured-studio/vulkan
+cargo run --locked -p aether-host --example textured_studio -- dx12 evidence/aether-native-textured-studio/dx12
+```
+
+MikeTest's RTX 5060 Ti rendered 640 x 360 on Vulkan and DX12 with NVIDIA driver
+596.49. In each run, 14,043 RGB pixels changed by at least three codes versus the
+white fallback and 14,041 versus constant UVs. The missing map matched the old
+indexed path byte-for-byte. Missing UVs were rejected without changing the
+previous draw. Zeroing texture alpha left the opaque capture identical.
+
+The evidence directories contain both PNGs and the adapter receipt for each API.
+Both base-color PNGs have SHA-256
+`c38cbb4716125512cf8ac1526f3fbd12537d8206329b4c8ade1f4cf34ada1244`.
+The source [studio manifest](../public/scenes/photoreal_studio.json) identifies the
+fixture and its [glTF material rules](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials)
+define the base-color transfer function and opaque alpha.
