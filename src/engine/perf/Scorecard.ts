@@ -4439,6 +4439,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'NightstandLatch: top at y=0.625 and one drawer at y=0.375 — NOT a stand prefab + drawer + lamp',
     ),
+    axis('kefir_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'KefirCard: kefir|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
