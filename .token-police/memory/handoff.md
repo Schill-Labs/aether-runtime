@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (DecoyLatch Wave 4)
+- Invented DecoyLatch: decoy_latch seals id + kind + lifespan → FNV decoy_hash
+- Append-only wins_at/scorecard axis agent_decoy_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity decoy panels; left Hackdoor #247 alone
+- Branch cursor/decoy-latch-938d
+
 ## 2026-12-01 (HackdoorLatch Wave 4)
 - Invented HackdoorLatch: hackdoor_latch seals id + method + noise → FNV hackdoor_hash
 - Append-only wins_at/scorecard axis agent_hackdoor_latch; tip beats_all kept

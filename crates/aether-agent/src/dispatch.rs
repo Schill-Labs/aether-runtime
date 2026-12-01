@@ -124,6 +124,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::decoy_latch::DecoyLatch;
 use crate::hackdoor_latch::HackdoorLatch;
 use crate::drone_latch::DroneLatch;
 use crate::recon_latch::ReconLatch;
@@ -392,6 +393,7 @@ pub struct ToolRuntime {
     gltf_latch: GltfLatch,
     blender_connect: BlenderConnect,
     gens: GenStore,
+    decoy_latch: DecoyLatch,
     breachcharge_latch: BreachchargeLatch,
     hackdoor_latch: HackdoorLatch,
     drone_latch: DroneLatch,
@@ -647,6 +649,7 @@ impl ToolRuntime {
             gltf_latch: GltfLatch::default(),
             blender_connect: BlenderConnect::default(),
             gens: GenStore::default(),
+            decoy_latch: DecoyLatch::default(),
             breachcharge_latch: BreachchargeLatch::default(),
             hackdoor_latch: HackdoorLatch::default(),
             drone_latch: DroneLatch::default(),
@@ -1199,6 +1202,7 @@ impl ToolRuntime {
                     self.gltf_latch.clear();
                     self.blender_connect.clear();
                     self.gens.clear();
+                    self.decoy_latch.clear();
                     self.breachcharge_latch.clear();
                     self.intercept.clear();
                     self.hackdoor_latch.clear();
@@ -1601,6 +1605,7 @@ impl ToolRuntime {
                 self.gltf_latch.clear();
                 self.blender_connect.clear();
                 self.gens.clear();
+                self.decoy_latch.clear();
                 self.breachcharge_latch.clear();
                 self.intercept.clear();
                 self.hackdoor_latch.clear();
@@ -3004,6 +3009,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "decoy_latch" => self.decoy_latch_call(args),
             "breachcharge_latch" => self.breachcharge_latch_call(args),
             "intercept_latch" => self.intercept_latch(args),
             "blender_connect" => self.blender_connect_tool(args),
@@ -5929,6 +5935,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// DecoyLatch — agent decoy/dummy seal. Not UE/Unity decoy panels.
+    fn decoy_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let kind = args
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "kind required".to_string())?;
+        let lifespan = args
+            .get("lifespan")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "lifespan required".to_string())?;
+        self.decoy_latch.seal(id, kind, lifespan)
     }
 
     fn breachcharge_latch_call(&mut self, args: Value) -> Result<Value, String> {

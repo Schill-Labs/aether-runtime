@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'decoy_latch',
+      description:
+        'DecoyLatch: decoy/dummy seal → decoy_hash. NOT UE/Unity decoy panels — agent id+kind+lifespan seal.',
+      x_aether_tip:
+        'One-shot decoy — id + kind + lifespan; verify decoy_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'kind', 'lifespan'],
+        properties: {
+          id: { type: 'string', description: 'Decoy id (e.g. d1)' },
+          kind: {
+            type: 'string',
+            enum: ['hologram', 'dummy', 'audio'],
+            description: 'Decoy kind',
+          },
+          lifespan: {
+            type: 'string',
+            enum: ['brief', 'medium', 'long'],
+            description: 'Decoy lifespan',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'intercept_latch',
       description:
         'InterceptLatch: intercept/cut-off seal → intercept_hash. NOT UE/Unity intercept panels — agent intercept without intercept UI.',
