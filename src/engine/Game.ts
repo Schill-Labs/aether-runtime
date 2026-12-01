@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_pet_latch', // PetLatch — not pet/companion panels
         'agent_bounty_latch', // BountyLatch — not bounty/contract panels
         'agent_stealth_latch', // StealthLatch — not stealth/detection panels
         'agent_travel_latch', // TravelLatch — not fast-travel/warp panels

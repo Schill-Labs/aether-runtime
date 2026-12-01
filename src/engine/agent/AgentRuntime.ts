@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'pet_latch': {
+        // PetLatch — NOT UE Pet / Unity companion panels.
+        const id = String(args.id ?? '').trim()
+        const species_key = String(args.species_key ?? '').trim()
+        const bond = String(args.bond ?? 'tame').trim().toLowerCase()
+        if (!id || !species_key) throw new Error('id and species_key required')
+        if (!['wild', 'tame', 'loyal', 'bonded'].includes(bond)) {
+          throw new Error('bond must be wild|tame|loyal|bonded')
+        }
+        const payload = `pet|${id}|${species_key}|${bond}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const pet_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _petHash?: string })._petHash = pet_hash
+        return {
+          ok: true,
+          pet_hash,
+          id,
+          species_key,
+          bond,
+          technique: 'pet_latch',
+          not: 'ue_pet_unity_companion_panels',
+          one_shot: true,
+        }
+      }
       case 'bounty_latch': {
         // BountyLatch — NOT UE Bounty / Unity contract panels.
         const id = String(args.id ?? '').trim()
