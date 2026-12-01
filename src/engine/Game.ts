@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_vault_latch', // VaultLatch — not vault/obstacle panels
         'agent_sprint_latch', // SprintLatch — not sprint/stamina panels
         'agent_mark_latch', // MarkLatch — not mark/tag panels
         'agent_heal_latch', // HealLatch — not heal/health panels

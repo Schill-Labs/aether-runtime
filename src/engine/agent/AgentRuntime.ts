@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'vault_latch': {
+        // VaultLatch — NOT UE Vault / Unity obstacle panels.
+        const id = String(args.id ?? '').trim()
+        const obstacle_key = String(args.obstacle_key ?? '').trim()
+        const height = String(args.height ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !obstacle_key) throw new Error('id and obstacle_key required')
+        if (!['low', 'mid', 'high', 'ledge'].includes(height)) {
+          throw new Error('height must be low|mid|high|ledge')
+        }
+        const payload = `vault|${id}|${obstacle_key}|${height}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const vault_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _vaultHash?: string })._vaultHash = vault_hash
+        return {
+          ok: true,
+          vault_hash,
+          id,
+          obstacle_key,
+          height,
+          technique: 'vault_latch',
+          not: 'ue_vault_unity_obstacle_panels',
+          one_shot: true,
+        }
+      }
       case 'sprint_latch': {
         // SprintLatch — NOT UE Sprint / Unity stamina panels.
         const id = String(args.id ?? '').trim()
