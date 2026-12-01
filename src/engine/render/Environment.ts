@@ -94,7 +94,7 @@ export const MOODS: Record<string, Mood> = {
   },
 }
 
-export function createGround(color: THREE.ColorRepresentation): THREE.Mesh {
+export function createGround(color: THREE.ColorRepresentation) {
   const geo = new THREE.CircleGeometry(80, 96)
   const mat = new THREE.MeshStandardMaterial({
     color,

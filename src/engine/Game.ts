@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+import { bakeGroundEnvironmentOcclusion } from './render/GroundEnvironmentOcclusion'
 import { Input } from './core/Input'
 import { GAMEPAD_LOOK_PIXELS_PER_SECOND, pollGamepad } from './core/GamepadInput'
 import { Time } from './core/Time'
@@ -157,7 +158,7 @@ export class Game {
   private readonly sun = new THREE.DirectionalLight('#ffb36b', 2.4)
   private readonly ambient = new THREE.AmbientLight('#1a2430', 0.7)
   private readonly hemi = new THREE.HemisphereLight('#6ea8c9', '#2a1a12', 0.85)
-  private readonly ground: THREE.Mesh
+  private readonly ground: ReturnType<typeof createGround>
   private grid: THREE.GridHelper
   private readonly particles: ParticleField
   private mood: Mood = MOODS.dusk!
@@ -1292,7 +1293,7 @@ export class Game {
     let entities = doc.entities.length
     if (studio && model && hdr) {
       this.mountGltf(studio.model.url, ...studio.model.translation, studio.model.scale, model)
-      this.applyStudio(studio, hdr)
+      this.applyStudio(studio, hdr, model.root)
       this.rebuildNav()
       this.board.set('entity_count', ++entities)
     }
@@ -2073,7 +2074,11 @@ export class Game {
     }
   }
 
-  private applyStudio(studio: NonNullable<SceneDoc['studio']>, hdr: THREE.Texture): void {
+  private applyStudio(
+    studio: NonNullable<SceneDoc['studio']>,
+    hdr: THREE.DataTexture,
+    model: THREE.Object3D,
+  ): void {
     const { scene } = this
     const camera = this.fly.camera
     const renderer = this.renderer.renderer
@@ -2091,7 +2096,8 @@ export class Game {
     }
     const hidden = [this.ambient, this.hemi, this.sun, this.grid, this.particles.points]
     const visibility = hidden.map((object) => object.visible)
-    const ground = new THREE.MeshStandardMaterial(environment.ground)
+    const aoMap = bakeGroundEnvironmentOcclusion(model, this.ground, hdr)
+    const ground = new THREE.MeshStandardMaterial({ ...environment.ground, aoMap })
     this.restoreStudio = () => {
       scene.fog = previous.fog
       scene.environment = previous.environment
@@ -2105,6 +2111,7 @@ export class Game {
       this.character.enabled = previous.character
       hidden.forEach((object, i) => { object.visible = visibility[i] ?? true })
       ground.dispose()
+      aoMap?.dispose()
       hdr.dispose()
     }
 

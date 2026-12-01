@@ -4,6 +4,9 @@ The scene uses [the documented asset transform, camera, and lighting values](../
 Aether renders the equirectangular HDRI at its authored yaw using Three.js image-based lighting.
 The fixed exposure is 1. The baseline uses Three.js ACES Filmic, SMAA, and a solid backdrop.
 The matte floor receives the HDRI and this fixture has no analytical lights.
+A 256-by-256 static ambient occlusion map accounts for the Lantern blocking the HDR environment.
+The bake projects the imported opaque triangles along 128 cosine-weighted directions weighted by the HDR image luminance.
+It scales the floor's indirect lighting in its PBR material, including in linear HDR captures.
 
 ## Lantern
 

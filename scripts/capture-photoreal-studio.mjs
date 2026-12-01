@@ -67,6 +67,7 @@ try {
             roughness: Boolean(m.roughnessMap), emissive: Boolean(m.emissiveMap),
           })
         })
+        const { image: visibility } = aether.scene.getObjectByName('ground').material.aoMap
         const camera = aether.fly.camera
         const renderer = aether.renderer.renderer
         const gl = renderer.getContext()
@@ -78,6 +79,12 @@ try {
           fov: camera.fov, near: camera.near, far: camera.far,
           exposure: renderer.toneMappingExposure, environment_intensity: aether.scene.environmentIntensity,
           hdr_loaded: Boolean(aether.scene.environment?.isDataTexture),
+          ground_visibility: {
+            width: visibility.width, height: visibility.height,
+            occluded_texels: visibility.data.reduce((count, value) => count + (value < 255), 0),
+            minimum: visibility.data.reduce((min, value) => Math.min(value, min), 255) / 255,
+            corner: visibility.data[0] / 255,
+          },
           meshes,
         }
       })
@@ -86,6 +93,9 @@ try {
       assert.equal(metadata.fov, scene.studio.camera.fov)
       assert.equal(metadata.exposure, scene.studio.environment.exposure)
       assert(metadata.hdr_loaded)
+      assert.equal(metadata.ground_visibility.corner, 1)
+      assert(metadata.ground_visibility.minimum < 0.25)
+      assert(metadata.ground_visibility.occluded_texels > 100)
       assert(metadata.meshes.length === 3 && metadata.meshes.every((mesh) =>
         mesh.base_color && mesh.normal && mesh.metalness && mesh.roughness && mesh.emissive))
       await page.addStyleTag({ content: '.overlay { display: none !important }' })
@@ -143,10 +153,12 @@ try {
           hdri_removed: !aether.scene.environment?.isDataTexture,
           fog_restored: Boolean(aether.scene.fog),
           model_removed: aether.world.tagged('gltf').length === 0,
+          ground_visibility_removed: aether.scene.getObjectByName('ground').material.aoMap === null,
         }
       })
       assert.deepEqual(restored, {
         loaded: true, fov: 65, hdri_removed: true, fog_restored: true, model_removed: true,
+        ground_visibility_removed: true,
       })
       assert.deepEqual(errors, [])
     } finally {
