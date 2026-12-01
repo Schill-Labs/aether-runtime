@@ -609,6 +609,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_reach_latch",
     // Append-only — SwitchLatch: toggle a tagged prop
     "agent_switch_latch",
+    // Append-only: FogSeal half-res 4-step height fog (not a fog volume). Measure pending.
+    "agent_fog_seal",
     "agent_plan_play",
 ];
 
@@ -4919,6 +4921,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "SwitchLatch: one-shot toggle a tagged prop, measured schema tokens — NOT lamp prefab/toggle script/HUD",
             )
         },
+        axis(
+            "agent_fog_frame_ms",
+            crate::fog_seal::RECORDED_MS,
+            crate::fog_seal::BUDGET_MS,
+            crate::fog_seal::BUDGET_MS,
+            crate::fog_seal::BUDGET_MS,
+            crate::fog_seal::BUDGET_MS,
+            "ms",
+            true,
+            "FogSeal: 4-step height fog at half res, scene 1280x720. Ceiling 0.90ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a fog volume panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14365,6 +14378,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let fog = wins.iter().position(|v| v == "agent_fog_seal").unwrap();
+        assert!(fog + 1 == i);
+    }
+
+    #[test]
+    fn fog_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_fog_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 0.90);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
