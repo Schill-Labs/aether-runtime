@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'jam_latch': {
+        // JamLatch — NOT UE Jam / Unity malfunction panels.
+        const id = String(args.id ?? '').trim()
+        const severity = String(args.severity ?? '').trim().toLowerCase()
+        const clearMode = String(args.clear ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['soft', 'hard', 'fail'].includes(severity)) {
+          throw new Error('severity must be soft|hard|fail')
+        }
+        if (!['tap', 'rack', 'field'].includes(clearMode)) {
+          throw new Error('clear must be tap|rack|field')
+        }
+        const payload = `jam|${id}|${severity}|${clearMode}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const jam_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _jamHash?: string })._jamHash = jam_hash
+        return {
+          ok: true,
+          jam_hash,
+          id,
+          severity,
+          clear: clearMode,
+          technique: 'jam_latch',
+          not: 'ue_jam_unity_malfunction_panels',
+          one_shot: true,
+        }
+      }
       case 'recover_latch': {
         // RecoverLatch — NOT UE Recover / Unity stun panels.
         const id = String(args.id ?? '').trim()
