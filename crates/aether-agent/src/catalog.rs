@@ -577,6 +577,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_timer_latch",
     // Append-only — PublishLatch: pack the current playable (not Spark boot)
     "agent_publish_latch",
+    // Recorded orb-rush harness tail. Tip stays agent_plan_play.
+    "agent_scorecard_ms",
+    "agent_catalog_ms",
     "agent_plan_play",
 ];
 
@@ -4643,6 +4646,34 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "PublishLatch: one-shot pack of the current playable, measured schema tokens — NOT build/cook/addressables/upload",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::harness_ms::literature();
+            axis(
+                "scorecard_ms",
+                crate::harness_ms::scorecard_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "scorecard entry in evals/recordings/orb-rush-full-game.json vs one published agent_ping_ms sample",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::harness_ms::literature();
+            axis(
+                "list_catalog_ms",
+                crate::harness_ms::catalog_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "list_catalog entry in evals/recordings/orb-rush-full-game.json vs one published agent_ping_ms sample",
             )
         },
     ];
@@ -14091,6 +14122,15 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_catalog_ms");
+        assert_eq!(wins[i - 2], "agent_scorecard_ms");
+        let axes = sc["axes"].as_array().unwrap();
+        let score = axes.iter().find(|a| a["axis"] == "scorecard_ms").unwrap();
+        let listed = axes.iter().find(|a| a["axis"] == "list_catalog_ms").unwrap();
+        assert_eq!(score["beats_all"], true);
+        assert_eq!(listed["beats_all"], true);
+        assert!((score["aether"].as_f64().unwrap() - 1.361).abs() < 1e-9);
+        assert!((listed["aether"].as_f64().unwrap() - 0.12).abs() < 1e-9);
     }
 
     #[test]
