@@ -760,6 +760,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — TrayLatch. plan_play stays last.
     "agent_tray_latch",
     // Append-only — CoasterLatch: 0.25 pad. plan_play stays last.
+    // Append-only — LabnehCard: labneh|n tip before coaster so coaster stays next to plan_play
+    "agent_labneh_card",
     "agent_coaster_latch",
     "agent_plan_play",
 ];
@@ -6211,6 +6213,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::labneh_card::literature_round_baselines();
+            axis("labneh_card_round_tokens", crate::labneh_card::round_tokens(), u, ue, b, g, "tokens", true, "LabnehCard: labneh|n tip, at most five tokens")
         },
     ];
 
@@ -19646,3 +19652,21 @@ fn console_host_beats_all_keep_tip() {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
 }
+
+    #[test]
+    fn labneh_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "labneh_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let coaster = wins.iter().position(|v| v == "agent_coaster_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_labneh_card").unwrap();
+        assert!(i < coaster && coaster + 1 == plan);
+        assert_eq!(plan + 1, wins.len());
+    }
