@@ -50,6 +50,10 @@ name = "gen_ops"
 harness = false
 
 [[bench]]
+name = "ik_intent"
+harness = false
+
+[[bench]]
 name = "volume_intent"
 harness = false
 
