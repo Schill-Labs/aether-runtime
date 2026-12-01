@@ -37,6 +37,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'perk_latch',
+      description:
+        'PerkLatch: progression/perk seal (id+tree+rank → perk_hash). NOT UE Skill Tree / Unity talent panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tree', 'rank'],
+        properties: {
+          id: { type: 'string', description: 'Perk id' },
+          tree: { type: 'string', description: 'Perk tree name' },
+          rank: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 10,
+            description: 'Perk rank 1..=10',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'cover_latch',
       description:
         'CoverLatch: cover/combat stance seal → cover_hash. NOT UE Cover system / Unity cover panels — agent id+stance+facing seal.',

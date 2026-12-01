@@ -1451,6 +1451,32 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'perk_latch': {
+        // PerkLatch — NOT UE Skill Tree / Unity talent panels.
+        const id = String(args.id ?? '').trim()
+        const tree = String(args.tree ?? '').trim()
+        const rank = Math.floor(Number(args.rank ?? 0))
+        if (!id || !tree) throw new Error('id and tree required')
+        if (rank < 1 || rank > 10) throw new Error('rank must be 1..=10')
+        const payload = `perk|${id}|${tree}|${rank}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const perk_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _perkHash?: string })._perkHash = perk_hash
+        return {
+          ok: true,
+          perk_hash,
+          id,
+          tree,
+          rank,
+          technique: 'perk_latch',
+          not: 'ue_skill_tree_unity_talent_panels',
+          one_shot: true,
+        }
+      }
       case 'cover_latch': {
         // CoverLatch — NOT UE Cover system / Unity cover panels.
         const id = String(args.id ?? '').trim()

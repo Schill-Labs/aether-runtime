@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — PerkLatch. Not skill tree / talent panels.
+    axis(
+      'agent_perk_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'PerkLatch: id+tree+rank → perk_hash — NOT UE Skill Tree / Unity talent panels',
+    ),
     // Append-only — ReplayLatch. Not DemoNet/Recorder. closes-parity + beats_all.
     axis(
       'agent_replay_latch',

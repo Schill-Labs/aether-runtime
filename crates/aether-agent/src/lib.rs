@@ -80,6 +80,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod perk_latch;
 mod trade_latch;
 mod cut_latch;
 mod market_latch;
@@ -167,6 +168,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use perk_latch::PerkLatch;
 pub use trade_latch::TradeLatch;
 pub use cut_latch::CutLatch;
 pub use market_latch::{market_latch_index, MarketLatch};
@@ -392,6 +394,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "perk_latch", // PerkLatch progression seal — not skill tree/talent panels
     "replay_latch", // ReplayLatch: demo/replay seal (not DemoNet/Recorder panels)
     "cover_latch", // CoverLatch: cover stance seal (not UE/Unity cover panels)
     "weather_latch", // WeatherLatch: weather seal (not Sky/Weather panels)
@@ -2043,6 +2046,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn perk_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "perk_latch",
+                json!({ "id": "dash_boost", "tree": "mobility", "rank": 2 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_skill_tree_unity_talent_panels");
+        assert_eq!(out["technique"], "perk_latch");
+        assert!(out["perk_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_perk_latch"));
     }
 
     #[test]

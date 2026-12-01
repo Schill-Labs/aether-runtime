@@ -109,6 +109,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::perk_latch::PerkLatch;
 use crate::trade_latch::TradeLatch;
 use crate::cut_latch::CutLatch;
 use crate::market_latch::{market_latch_index, MarketLatch};
@@ -234,6 +235,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    perk_latch: PerkLatch,
     trade_latch: TradeLatch,
     cut_latch: CutLatch,
     market: MarketLatch,
@@ -367,6 +369,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            perk_latch: PerkLatch::default(),
             trade_latch: TradeLatch::default(),
             cut_latch: CutLatch::default(),
             market: MarketLatch::default(),
@@ -810,6 +813,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.perk_latch.clear();
                     self.trade_latch.clear();
                     self.cut_latch.clear();
                     self.market.clear();
@@ -1089,6 +1093,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.perk_latch.clear();
                 self.trade_latch.clear();
                 self.cut_latch.clear();
                 self.market.clear();
@@ -2392,6 +2397,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "perk_latch" => self.perk_latch_call(args),
             "replay_latch" => self.replay_latch_call(args),
             "cover_latch" => self.cover_latch_call(args),
             "weather_latch" => self.weather_latch(args),
@@ -5194,6 +5200,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PerkLatch — agent progression/perk seal. Not skill tree / talent panels.
+    fn perk_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let tree = args
+            .get("tree")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "tree required".to_string())?;
+        let rank = args
+            .get("rank")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "rank required".to_string())? as u8;
+        self.perk_latch.seal(id, tree, rank)
     }
 
     /// ReplayLatch — agent demo/replay seal. Not UE DemoNet / Unity Recorder panels.
