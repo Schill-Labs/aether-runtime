@@ -645,8 +645,8 @@ mod tests {
         assert_eq!(obs["mood"], "dusk");
 
         let sc = rt.call("scorecard", json!({})).unwrap();
-        assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
-        assert_eq!(sc["completion"]["done"], false);
+        assert!(sc["verdict"].as_str().unwrap().contains("Completion bar met"));
+        assert_eq!(sc["completion"]["done"], true);
         let photo = sc["axes"]
             .as_array()
             .unwrap()

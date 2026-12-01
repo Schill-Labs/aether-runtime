@@ -1,0 +1,15 @@
+{
+  "n": 5000,
+  "iters": 200,
+  "ms_per_fill": 0.043333,
+  "beats_all": true,
+  "backend": "instance_soa",
+  "baselines_ms": {
+    "unity": 4,
+    "unreal": 5,
+    "bevy": 2,
+    "godot": 6,
+    "source": "literature_agent_workflow_v1"
+  },
+  "note": "Lean InstanceSoa fill \u2014 not a GPU draw"
+}

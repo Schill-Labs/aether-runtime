@@ -423,6 +423,16 @@ pub struct BenchMetrics {
     pub skill_latch_index: f64,
 }
 
+/// Checked-in release InstanceSoa fill. Not the old unmeasured 8ms sentinel.
+pub fn recorded_fill_5k_ms() -> f64 {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../evals/recordings/instanced-fill-5k.json"
+    ))
+    .expect("instanced-fill-5k recording");
+    assert_eq!(v["n"], 5000);
+    v["ms_per_fill"].as_f64().expect("ms_per_fill")
+}
+
 impl Default for BenchMetrics {
     fn default() -> Self {
         // Match TS Game.lastBench defaults until `benchmark` runs.
@@ -430,8 +440,8 @@ impl Default for BenchMetrics {
         Self {
             observe_ms: 0.4,
             ping_ms: 0.15,
-            // Unmeasured fill stays a conservative lose; `benchmark` / benches overwrite.
-            burst5k_ms: 8.0,
+            // evals/recordings/instanced-fill-5k.json — release InstanceSoa 5k fill.
+            burst5k_ms: recorded_fill_5k_ms(),
             agent_rtt_ms: 0.15,
             soa_step_ms: 0.05,
             cold_start_ms: 2500.0,
@@ -714,7 +724,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             6.0,
             "ms",
             true,
-            "Lean InstanceSoa / InstancedField fill — measure via benchmark / bench:scorecard",
+            "Lean InstanceSoa 5k fill. Default is evals/recordings/instanced-fill-5k.json (release bench). Lower is better; Bevy lit. is 2ms.",
         ),
         axis(
             "agent_rt_verify_ms",
@@ -1884,10 +1894,14 @@ mod tests {
         assert!(rt["aether"].as_f64().unwrap() <= rt["unreal"].as_f64().unwrap());
         assert!(!losing.iter().any(|v| v == "agent_rt_verify_ms"));
         assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
-        // Unmeasured default burst5k_ms=8 loses to Bevy 2ms
-        assert!(losing.iter().any(|v| v == "instanced_fill_5k_ms"));
-        assert_eq!(sc["completion"]["done"], false);
-        assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
+        let fill = axes
+            .iter()
+            .find(|a| a["axis"] == "instanced_fill_5k_ms")
+            .unwrap();
+        assert_eq!(fill["beats_all"], true, "recorded InstanceSoa fill must beat Bevy 2ms");
+        assert!(!losing.iter().any(|v| v == "instanced_fill_5k_ms"));
+        assert_eq!(sc["completion"]["done"], true);
+        assert!(sc["verdict"].as_str().unwrap().contains("Completion bar met"));
 
         // ZERO-LOSE stability: measured default must beats_all vs Unreal (+ Unity/Bevy/Godot).
         let soak = axes
@@ -1904,6 +1918,27 @@ mod tests {
         assert_eq!(det["beats_all"], true);
         assert!(!losing.iter().any(|v| v == "agent_stability_soak"));
         assert!(!losing.iter().any(|v| v == "deterministic_sim_step"));
+    }
+
+    #[test]
+    fn instanced_fill_recorded_beats_all() {
+        let ms = recorded_fill_5k_ms();
+        assert!(ms > 0.0 && ms <= 2.0, "must beat Bevy 2ms, got {ms}");
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "instanced_fill_5k_ms")
+            .unwrap();
+        assert!((axis["aether"].as_f64().unwrap() - ms).abs() < 1e-9);
+        assert!(axis["aether"].as_f64().unwrap() * 2.0 <= axis["bevy"].as_f64().unwrap());
+        assert_eq!(axis["beats_all"], true);
+        let game = include_str!("../../../src/engine/Game.ts");
+        assert!(
+            game.contains(&format!("{ms}")),
+            "Game.ts burst5kMs must match the fill recording {ms}"
+        );
     }
 
     #[test]

@@ -435,7 +435,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       6,
       'ms',
       true,
-      'Lean InstanceSoa / InstancedField fill — measure via benchmark / bench:scorecard',
+      'Lean InstanceSoa 5k fill. Default is evals/recordings/instanced-fill-5k.json (release bench). Lower is better; Bevy lit. is 2ms.',
     ),
     axis(
       'agent_rt_verify_ms',
