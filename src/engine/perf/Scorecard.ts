@@ -2432,6 +2432,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis('quiet_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'QuietSeal: omitted args pause the sim and mute master, reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

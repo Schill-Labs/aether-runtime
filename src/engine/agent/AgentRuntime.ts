@@ -4380,6 +4380,12 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'quiet_seal': {
+        if (args.i != null) throw new Error('quiet takes no args')
+        this.dispatch('sim_pause', { paused: true })
+        this.dispatch('set_bus_gain', { channel: 'master', value: 0 })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
