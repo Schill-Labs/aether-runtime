@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::deliberate_latch::DeliberateLatch;
 use crate::roomdominate_latch::RoomdominateLatch;
 use crate::threshold_latch::ThresholdLatch;
 use crate::mirror_latch::MirrorLatch;
@@ -388,6 +389,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    deliberate_latch: DeliberateLatch,
     roomdominate: RoomdominateLatch,
     threshold_latch: ThresholdLatch,
     mirror: MirrorLatch,
@@ -672,6 +674,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            deliberate_latch: DeliberateLatch::default(),
             roomdominate: RoomdominateLatch::default(),
             threshold_latch: ThresholdLatch::default(),
             mirror: MirrorLatch::default(),
@@ -1288,6 +1291,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.deliberate_latch.clear();
                     self.roomdominate.clear();
                     self.threshold_latch.clear();
                     self.mirror.clear();
@@ -1721,6 +1725,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.deliberate_latch.clear();
                     self.roomdominate.clear();
                     self.threshold_latch.clear();
                     self.mirror.clear();
@@ -3152,6 +3157,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "deliberate_latch" => self.deliberate_latch_call(args),
             "roomdominate_latch" => self.roomdominate_latch(args),
             "threshold_latch" => self.threshold_latch_call(args),
             "mirror_latch" => self.mirror_latch(args),
@@ -10574,6 +10580,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.roomdominate.seal(id, corners, pace)
+    }
+
+    /// DeliberateLatch — agent deliberate-clear seal. Not CQB panels.
+    fn deliberate_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let sector = args
+            .get("sector")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "sector required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.deliberate_latch.seal(id, sector, pace)
     }
 
 }

@@ -7328,6 +7328,35 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'deliberate_latch',
+      description:
+        'DeliberateLatch: deliberate-clear recipe → deliberate_hash. NOT UE/Unity CQB panels — id+sector+pace seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'sector', 'pace'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Deliberate-clear context id',
+          },
+          sector: {
+            type: 'string',
+            enum: ['near', 'mid', 'far'],
+            description: 'Clear sector depth',
+          },
+          pace: {
+            type: 'string',
+            enum: ['crawl', 'walk', 'bound'],
+            description: 'Clear pace',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

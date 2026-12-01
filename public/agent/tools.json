@@ -10775,5 +10775,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "deliberate_latch",
+      "description": "DeliberateLatch: deliberate-clear recipe \u2192 deliberate_hash. NOT UE/Unity CQB panels \u2014 id+sector+pace seal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "sector",
+          "pace"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Deliberate-clear context id"
+          },
+          "sector": {
+            "type": "string",
+            "enum": [
+              "near",
+              "mid",
+              "far"
+            ],
+            "description": "Clear sector depth"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "crawl",
+              "walk",
+              "bound"
+            ],
+            "description": "Clear pace"
+          }
+        }
+      }
+    }
   }
 ]

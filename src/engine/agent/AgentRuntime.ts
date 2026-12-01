@@ -7019,6 +7019,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'deliberate_latch': {
+        // DeliberateLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const sector = String(args.sector ?? '').trim().toLowerCase()
+        const pace = String(args.pace ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['near', 'mid', 'far'].includes(sector)) {
+          throw new Error('sector must be near|mid|far')
+        }
+        if (!['crawl', 'walk', 'bound'].includes(pace)) {
+          throw new Error('pace must be crawl|walk|bound')
+        }
+        const payload = `deliberate|${id}|${sector}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const deliberate_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _deliberateHash?: string })._deliberateHash = deliberate_hash
+        return {
+          ok: true,
+          deliberate_hash,
+          id,
+          sector,
+          pace,
+          technique: 'deliberate_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

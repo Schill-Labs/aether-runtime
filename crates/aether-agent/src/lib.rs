@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod deliberate_latch;
 mod roomdominate_latch;
 mod threshold_latch;
 mod mirror_latch;
@@ -267,6 +268,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use deliberate_latch::DeliberateLatch;
 pub use roomdominate_latch::RoomdominateLatch;
 pub use threshold_latch::ThresholdLatch;
 pub use mirror_latch::MirrorLatch;
@@ -700,6 +702,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "deliberate_latch", // DeliberateLatch: deliberate-clear seal (not CQB panels)
     "roomdominate_latch", // RoomdominateLatch: room-dominate seal (not CQB panels)
     "threshold_latch", // ThresholdLatch: door-threshold seal (not threshold panels)
     "mirror_latch", // MirrorLatch: mirror-corner seal (not UE/Unity mirror panels)
@@ -7073,6 +7076,28 @@ mod tests {
             .iter()
             .any(|v| v == "agent_roomdominate_latch"));
     }
+    #[test]
+    fn deliberate_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "deliberate_latch",
+                json!({ "id": "d1", "sector": "near", "pace": "walk" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "deliberate_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["sector"], "near");
+        assert!(out["deliberate_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_deliberate_latch"));
+    }
+
 }
 
 #[cfg(test)]
