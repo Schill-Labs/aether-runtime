@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'clear_latch': {
+        // ClearLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const pattern = String(args.pattern ?? 'pie').trim().toLowerCase()
+        const pace = String(args.pace ?? 'normal').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['pie', 'stack', 'cross'].includes(pattern)) {
+          throw new Error('pattern must be pie|stack|cross')
+        }
+        if (!['slow', 'normal', 'fast'].includes(pace)) {
+          throw new Error('pace must be slow|normal|fast')
+        }
+        const payload = `clear|${id}|${pattern}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const clear_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _clearHash?: string })._clearHash = clear_hash
+        return {
+          ok: true,
+          clear_hash,
+          id,
+          pattern,
+          pace,
+          technique: 'clear_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'overwatch_latch': {
         // OverwatchLatch — NOT UE/Unity overwatch panels.
         const id = String(args.id ?? '').trim()
