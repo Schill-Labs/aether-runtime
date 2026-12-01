@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'loot_latch',
+      description:
+        'LootLatch: drop/loot table seal → loot_hash. NOT UE Loot tables / Unity loot drop panels — agent id+drops+seed seal.',
+      x_aether_tip:
+        'One-shot loot table — id + drops CSV (item:weight) + seed; verify loot_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'drops'],
+        properties: {
+          id: { type: 'string', description: 'Loot table id (e.g. chest_a)' },
+          drops: {
+            type: 'string',
+            description: 'Drops CSV e.g. orb:0.5,key:0.1',
+          },
+          seed: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'Deterministic roll seed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'zone_latch',
       description:
         'ZoneLatch: streaming zone seal → zone_hash. NOT World Partition / Addressables panels — agent zone graph without streaming UI.',

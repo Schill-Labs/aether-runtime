@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_loot_latch', // LootLatch — not UE/Unity loot panels
         'agent_zone_latch', // ZoneLatch — not World Partition / Addressables
         'agent_cut_latch', // CutLatch — not Sequencer/Timeline director panels
         'agent_inv_latch', // InvLatch — not UE/Unity inventory panels
