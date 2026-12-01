@@ -2455,6 +2455,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_repair_latch',
+      6,
+      62,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'RepairLatch: restore a tagged prop to full scale, measured schema tokens — NOT a repair script + mesh + cost',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

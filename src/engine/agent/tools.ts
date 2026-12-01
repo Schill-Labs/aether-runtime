@@ -3868,6 +3868,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'repair_latch',
+      description:
+        'RepairLatch: restore the first entity with this tag to scale 1, add tag repaired, and set playable.repaired. NOT a repair script + mesh + cost.',
+      x_aether_tip: 'Spawn the broken prop first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Prop tag (e.g. wall)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
