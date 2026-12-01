@@ -152,6 +152,26 @@ impl SoaStore {
         Vec3::new(self.px[i], self.py[i], self.pz[i])
     }
 
+    pub fn pos_of(&self, entity_id: i32) -> Option<Vec3> {
+        self.index_of(entity_id).map(|i| self.pos(i))
+    }
+
+    pub fn inv_mass_of(&self, entity_id: i32) -> Option<f32> {
+        self.index_of(entity_id).map(|i| self.inv_mass[i])
+    }
+
+    /// Wake + write position (joint constraint corrections).
+    pub fn correct(&mut self, entity_id: i32, x: f32, y: f32, z: f32) -> bool {
+        let Some(i) = self.index_of(entity_id) else {
+            return false;
+        };
+        self.sleep[i] = 0;
+        self.px[i] = x;
+        self.py[i] = y;
+        self.pz[i] = z;
+        true
+    }
+
     /// Visit alive bodies as (entity_id, x, y, z).
     pub fn for_each_alive(&self, mut f: impl FnMut(i32, f32, f32, f32)) {
         for i in 0..self.count {

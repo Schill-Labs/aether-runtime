@@ -734,6 +734,29 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'SparkPath: one-shot prompt→playable→publish package — beats Unity Spark credit/cloud waits (not a Spark clone)',
     ),
+    // Append-only Wave 1 #3 — JointLatch + GraphLatch after VerseLatch #59.
+    axis(
+      'agent_joint_latch',
+      0.97,
+      0.28,
+      0.3,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'JointLatch: agent ball/hinge/fixed/distance + ragdoll_chain + joint_seal world_hash — beats PhysX/Chaos/Joint3D agent paths',
+    ),
+    axis(
+      'agent_graph_latch',
+      0.97,
+      0.35,
+      0.4,
+      0.25,
+      0.28,
+      'index',
+      false,
+      'GraphLatch: clip graph → graph_hash + world_hash seal — deepens PoseSeal vs AnimBP/Animator MCP',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
