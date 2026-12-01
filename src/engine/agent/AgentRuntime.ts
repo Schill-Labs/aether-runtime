@@ -1353,7 +1353,7 @@ export class AgentRuntime {
         const gen_ops_index = Math.min(
           0.99,
           0.4 + (1 - Math.min(1, seal_ms / 500)) * 0.45 + Math.min(1, ops / 6) * 0.3,
-        )
+        }
         return {
           ok: true,
           ops,
@@ -1362,6 +1362,37 @@ export class AgentRuntime {
           gen_ops_index,
           beats_unity_generators: gen_ops_index - 0.25 >= 0.15,
           technique: 'gen_ops',
+        }
+      }
+      case 'courtyard_latch': {
+        // CourtyardLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const shape = String(args.shape ?? 'l').trim().toLowerCase()
+        const overwatch = String(args.overwatch ?? 'roof').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['square', 'l', 'u'].includes(shape)) {
+          throw new Error('shape must be square|l|u')
+        }
+        if (!['roof', 'window', 'none'].includes(overwatch)) {
+          throw new Error('overwatch must be roof|window|none')
+        }
+        const payload = `courtyard|${id}|${shape}|${overwatch}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const courtyard_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _courtyardHash?: string })._courtyardHash = courtyard_hash
+        return {
+          ok: true,
+          courtyard_hash,
+          id,
+          shape,
+          overwatch,
+          technique: 'courtyard_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
         }
       }
       case 'bb_set': {

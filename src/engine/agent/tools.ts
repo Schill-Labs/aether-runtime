@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'courtyard_latch',
+      description:
+        'CourtyardLatch: courtyard seal → courtyard_hash. NOT UE/Unity CQB panels — agent courtyard without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Courtyard context id (e.g. c1)',
+          },
+          shape: {
+            type: 'string',
+            enum: ['square', 'l', 'u'],
+            default: 'l',
+            description: 'Courtyard shape',
+          },
+          overwatch: {
+            type: 'string',
+            enum: ['roof', 'window', 'none'],
+            default: 'roof',
+            description: 'Overwatch post',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
