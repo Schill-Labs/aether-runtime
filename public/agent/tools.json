@@ -12389,5 +12389,22 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ship_win",
+      "description": "Pack a playable and prove the win in one call. Receipt is {s,w} only.",
+      "x_aether_tip": "g is aaa.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 ]

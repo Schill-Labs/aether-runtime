@@ -367,7 +367,8 @@
     "hold_latch",
     "swap_latch",
     "stamina_latch",
-    "grow_latch"
+    "grow_latch",
+    "ship_win"
   ],
-  "tool_count": 354
+  "tool_count": 355
 }

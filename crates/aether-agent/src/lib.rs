@@ -78,6 +78,7 @@ mod reach_latch;
 mod play_loop;
 mod build_round;
 mod ship_act;
+mod ship_win;
 mod plan_act;
 mod see_act;
 mod checkpoint_latch;
@@ -1140,6 +1141,7 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "ship_win", // pack + win; receipt is {s,w}
 ];
 
 #[cfg(test)]

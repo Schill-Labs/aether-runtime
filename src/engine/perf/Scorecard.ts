@@ -3922,6 +3922,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'GrowLatch: one crop scales to 2 and marks ripe, measured schema tokens — NOT a grow script + stage + harvest',
     ),
+    axis(
+      'ship_win_tokens',
+      8,
+      44,
+      40,
+      27,
+      43,
+      'tokens',
+      true,
+      'ship_win schema {g:aaa} plus {s,w} receipt vs export-then-assert panels. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

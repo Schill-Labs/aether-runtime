@@ -3428,6 +3428,7 @@ impl ToolRuntime {
             "play_loop" => self.play_loop_call(args),
             "build_round" => self.build_round_call(args),
             "ship_act" => self.ship_act_call(args),
+            "ship_win" => self.ship_win_call(args),
             "plan_act" => self.plan_act_call(args),
             "see_act" => self.see_act_call(args),
             "checkpoint_latch" => {
@@ -11886,6 +11887,56 @@ impl ToolRuntime {
         let step_args = act.get("args").cloned().unwrap_or(json!({}));
         self.call(tool, step_args)?;
         Ok(crate::plan_act::tip(tool))
+    }
+
+    /// Pack a playable, keep driving until the win check, receipt is `{s,w}`.
+    fn ship_win_call(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("aaa");
+        let shipped = self.call("ship_playable", json!({ "goal": goal }))?;
+        let scene = shipped
+            .get("scene")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut won = shipped.get("won").and_then(|v| v.as_bool()).unwrap_or(false);
+        if !won {
+            self.ensure_play_pair();
+            let (pid, px, pz, gx, gz) = {
+                let player = self
+                    .world
+                    .tagged("player")
+                    .next()
+                    .ok_or_else(|| "no entity tagged 'player'".to_string())?;
+                let goal_e = self
+                    .world
+                    .tagged("goal")
+                    .next()
+                    .ok_or_else(|| "no entity tagged 'goal'".to_string())?;
+                (player.id, player.x, player.z, goal_e.x, goal_e.z)
+            };
+            self.call("possess", json!({ "id": pid }))?;
+            self.world.camera.yaw = aim_yaw(px, pz, gx, gz);
+            self.call("inject_key", json!({ "code": "KeyW", "down": true }))?;
+            let mut hops = 0;
+            loop {
+                let probe = self.call("check_goal", json!({ "radius": 2.5 }))?;
+                if probe["won"].as_bool() == Some(true) || hops >= 4 {
+                    break;
+                }
+                self.call("sim_step", json!({ "seconds": 2.0 }))?;
+                hops += 1;
+            }
+            let win = self.call(
+                "check_goal",
+                json!({ "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }),
+            )?;
+            won = win["won"].as_bool().unwrap_or(false);
+        }
+        Ok(crate::ship_win::receipt(&scene, won))
     }
 
     /// Pack the playable, then return the first observe as `{s,n}` only.

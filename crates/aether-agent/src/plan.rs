@@ -70,6 +70,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("ship win") {
+        return json!({
+            "goal": goal,
+            "rationale": ["ship_win — pack the playable and prove the win. Receipt is {s,w}."],
+            "steps": [{ "tool": "ship_win", "args": { "g": "aaa" } }],
+            "efficiency_notes": ["ship_win_tokens is schema plus receipt. Export panels stay inside."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 
