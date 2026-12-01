@@ -34,6 +34,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod replay_latch;
 mod cover_latch;
 mod craft_latch;
 mod ai_latch;
@@ -127,6 +128,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use replay_latch::ReplayLatch;
 pub use cover_latch::CoverLatch;
 pub use craft_latch::CraftLatch;
 pub use ai_latch::AiLatch;
@@ -390,6 +392,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "replay_latch", // ReplayLatch: demo/replay seal (not DemoNet/Recorder panels)
     "cover_latch", // CoverLatch: cover stance seal (not UE/Unity cover panels)
     "weather_latch", // WeatherLatch: weather seal (not Sky/Weather panels)
     "trade_latch", // TradeLatch economy/trade seal — not UE Economy / Unity IAP
@@ -1013,6 +1016,32 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn replay_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "replay_latch",
+                json!({
+                    "id": "run_1",
+                    "tick_start": 0,
+                    "tick_end": 1200,
+                    "checksum": "ck_abc",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "replay_latch");
+        assert_eq!(out["not"], "ue_demonet_unity_recorder_panels");
+        assert_eq!(out["tick_end"], 1200);
+        assert!(out["replay_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_replay_latch"));
+    }
     #[test]
     fn cover_latch_stance_seal() {
         let mut rt = ToolRuntime::new();
