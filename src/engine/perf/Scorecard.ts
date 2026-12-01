@@ -4010,6 +4010,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FishLatch: stay by water to catch, leaving resets, measured schema tokens — NOT a rod + bobber + bite UI',
     ),
+    axis('puff_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'PuffCard: puff|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
