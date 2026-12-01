@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'evac_latch',
+      description:
+        'EvacLatch: civilian-evac seal → evac_hash. NOT UE/Unity evac panels — agent evac without evac UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Evac context id (e.g. civ_1)',
+          },
+          route: {
+            type: 'string',
+            enum: ['main', 'alt', 'rooftop'],
+            default: 'main',
+            description: 'Evacuation route',
+          },
+          urgency: {
+            type: 'string',
+            enum: ['calm', 'urgent', 'critical'],
+            default: 'calm',
+            description: 'Evac urgency',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'drone_latch',
       description:
         'DroneLatch: recon-drone seal (id+flight+feed → drone_hash). NOT UE/Unity drone panels.',

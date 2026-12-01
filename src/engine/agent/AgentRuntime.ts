@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'evac_latch': {
+        // EvacLatch — NOT UE/Unity evac panels.
+        const id = String(args.id ?? '').trim()
+        const route = String(args.route ?? 'main').trim().toLowerCase()
+        const urgency = String(args.urgency ?? 'calm').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['main', 'alt', 'rooftop'].includes(route)) {
+          throw new Error('route must be main|alt|rooftop')
+        }
+        if (!['calm', 'urgent', 'critical'].includes(urgency)) {
+          throw new Error('urgency must be calm|urgent|critical')
+        }
+        const payload = `evac|${id}|${route}|${urgency}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const evac_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _evacHash?: string })._evacHash = evac_hash
+        return {
+          ok: true,
+          evac_hash,
+          id,
+          route,
+          urgency,
+          technique: 'evac_latch',
+          not: 'ue_unity_evac_panels',
+          one_shot: true,
+        }
+      }
       case 'drone_latch': {
         // DroneLatch — NOT UE/Unity drone panels.
         const id = String(args.id ?? '').trim()
