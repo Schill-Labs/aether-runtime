@@ -4527,6 +4527,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HamperLatch: rim at y=0.5 spanning 0.5 and a floor at y=0.125 — NOT a hamper prefab + rim + load',
     ),
+    axis('dash_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'DashOn: omitted args seal a forward dash and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

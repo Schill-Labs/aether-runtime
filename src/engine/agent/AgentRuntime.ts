@@ -10049,6 +10049,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'dash_on': {
+        if (args.i != null) throw new Error('dash on takes no args')
+        this.dispatch('dash_latch', { id: 'player', direction: 'forward', i_frames_ms: 120 })
+        this.dispatch('bb_set', { key: 'session.dash', value: 'forward' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
