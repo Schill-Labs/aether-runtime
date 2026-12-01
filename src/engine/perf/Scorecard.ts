@@ -3721,6 +3721,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ScoreLatch: one-shot points + win threshold, measured schema tokens — NOT score manager/event/HUD',
     ),
+    axis(
+      'agent_timer_latch',
+      6,
+      75,
+      78,
+      58,
+      53,
+      'tokens',
+      true,
+      'TimerLatch: one-shot countdown, measured schema tokens — NOT timer script/HUD/game mode',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

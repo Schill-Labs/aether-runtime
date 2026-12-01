@@ -348,7 +348,8 @@
     "jetway_latch",
     "collect_latch",
     "life_latch",
-    "score_latch"
+    "score_latch",
+    "timer_latch"
   ],
-  "tool_count": 335
+  "tool_count": 336
 }

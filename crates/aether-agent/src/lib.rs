@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod timer_latch;
 mod score_latch;
 mod life_latch;
 mod collect_latch;
@@ -304,6 +305,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use timer_latch::TimerLatch;
 pub use score_latch::ScoreLatch;
 pub use life_latch::LifeLatch;
 pub use collect_latch::CollectLatch;
@@ -759,6 +761,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "timer_latch", // TimerLatch: countdown, playable.timeup (not timer script/HUD)
     "score_latch", // ScoreLatch: add points, win at goal (not score manager/HUD)
     "life_latch", // LifeLatch: hp + hazard overlap fail (not health component/UI)
     "collect_latch", // CollectLatch: spawn pickups + overlap win (not trigger/score/UI)
@@ -7772,6 +7775,20 @@ mod tests {
         assert_eq!(won["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_score_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn timer_latch_sim_hits_zero() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("timer_latch", json!({"id": "t1", "secs": 1})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["done"], false);
+        rt.call("sim_step", json!({"seconds": 1.0})).unwrap();
+        let flag = rt.call("bb_get", json!({"key": "playable.timeup"})).unwrap();
+        assert_eq!(flag["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_timer_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

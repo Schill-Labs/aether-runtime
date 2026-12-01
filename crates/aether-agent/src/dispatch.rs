@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::timer_latch::TimerLatch;
 use crate::score_latch::ScoreLatch;
 use crate::life_latch::LifeLatch;
 use crate::collect_latch::CollectLatch;
@@ -424,6 +425,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    timer: TimerLatch,
     score: ScoreLatch,
     life: LifeLatch,
     collect: CollectLatch,
@@ -737,6 +739,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            timer: TimerLatch::default(),
             score: ScoreLatch::default(),
             life: LifeLatch::default(),
             collect: CollectLatch::default(),
@@ -1375,6 +1378,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.timer.clear();
                     self.score.clear();
                     self.life.clear();
                     self.collect.clear();
@@ -1681,6 +1685,9 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.timer.tick(secs) {
+                    self.blackboard.insert("playable.timeup".into(), json!(true));
+                }
                 if self.life.tick(&self.world) {
                     self.blackboard.insert("playable.lost".into(), json!(true));
                 }
@@ -1843,6 +1850,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.timer.clear();
                     self.score.clear();
                     self.life.clear();
                     self.collect.clear();
@@ -3310,6 +3318,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "timer_latch" => self.timer_latch_call(args),
             "score_latch" => self.score_latch_call(args),
             "life_latch" => self.life_latch_call(args),
             "collect_latch" => self.collect_latch_call(args),
@@ -11580,6 +11589,15 @@ impl ToolRuntime {
         Ok(out)
     }
 
+
+    fn timer_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let secs = args
+            .get("secs")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "secs required".to_string())? as u32;
+        self.timer.seal(id, secs)
+    }
 }
 
 struct FoundPath {

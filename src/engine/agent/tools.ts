@@ -8245,6 +8245,24 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'timer_latch',
+      description:
+        'TimerLatch: one-shot countdown. sim_step drains it and sets playable.timeup at zero. NOT a timer script + HUD + game mode.',
+      x_aether_tip: 'One call: id + secs (1..180).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'secs'],
+        properties: {
+          id: { type: 'string' },
+          secs: { type: 'integer', minimum: 1, maximum: 180 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
