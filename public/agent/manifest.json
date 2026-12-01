@@ -299,7 +299,8 @@
     "smoke_latch",
     "zbrush_connect",
     "zbrush_export",
-    "breachseal_latch"
+    "breachseal_latch",
+    "coverfire_latch"
   ],
-  "tool_count": 286
+  "tool_count": 287
 }

@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::coverfire_latch::CoverfireLatch;
 use crate::breachseal_latch::BreachsealLatch;
 use crate::zbrush_connect::{ZbrushConnect, OPS as ZBRUSH_OPS};
 use crate::cloak_latch::CloakLatch;
@@ -370,6 +371,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    coverfire_latch: CoverfireLatch,
     breachseal_latch: BreachsealLatch,
     zbrush_connect: ZbrushConnect,
     cloak_latch: CloakLatch,
@@ -636,6 +638,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            coverfire_latch: CoverfireLatch::default(),
             breachseal_latch: BreachsealLatch::default(),
             zbrush_connect: ZbrushConnect::default(),
             cloak_latch: CloakLatch::default(),
@@ -1234,6 +1237,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.coverfire_latch.clear();
                     self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
                     self.cloak_latch.clear();
@@ -1649,6 +1653,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.coverfire_latch.clear();
                     self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
                     self.cloak_latch.clear();
@@ -3062,6 +3067,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "coverfire_latch" => self.coverfire_latch_call(args),
             "breachseal_latch" => self.breachseal_latch_call(args),
             "zbrush_connect" => self.zbrush_connect_tool(args),
             "zbrush_export" => self.zbrush_export_oneshot(args),
@@ -9886,6 +9892,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "hold required".to_string())?;
         self.breachseal_latch.seal(id, barrier, hold)
+    }
+
+    /// CoverfireLatch — agent covering-fire seal. Not UE/Unity cover-fire panels.
+    fn coverfire_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let pattern = args
+            .get("pattern")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pattern required".to_string())?;
+        let intensity = args
+            .get("intensity")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "intensity required".to_string())?;
+        self.coverfire_latch.seal(id, pattern, intensity)
     }
 
 }

@@ -962,6 +962,7 @@ export class Game {
         'agent_cloak_latch', // CloakLatch — not cloak panels
         'agent_zbrush_connect', // ZbrushConnect — not ZBrush DCC sync panels
         'agent_breachseal_latch', // BreachsealLatch — not breach-seal panels
+        'agent_coverfire_latch', // CoverfireLatch — not cover-fire panels
       ],
       loses_at: [],
       shipping_not_winning: [],

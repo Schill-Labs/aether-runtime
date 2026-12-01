@@ -391,3 +391,10 @@
 - Append-only wins_at/scorecard axis agent_smoke_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity smoke panels; left Decoy #252 alone
 - Branch cursor/smoke-latch-938d
+
+
+## 2026-12-01 (CoverfireLatch Wave 4)
+- Invented CoverfireLatch: coverfire_latch seals id + pattern + intensity → FNV coverfire_hash
+- Append-only wins_at/scorecard axis agent_coverfire_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity cover-fire panels; left Smoke #259 alone
+- Branch cursor/coverfire-latch-938d

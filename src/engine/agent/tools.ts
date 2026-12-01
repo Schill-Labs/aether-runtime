@@ -6823,6 +6823,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'coverfire_latch',
+      description:
+        'CoverfireLatch: covering-fire seal → coverfire_hash. NOT UE/Unity cover-fire panels — agent id+pattern+intensity seal.',
+      x_aether_tip:
+        'One-shot cover fire — id + pattern + intensity; verify coverfire_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'pattern', 'intensity'],
+        properties: {
+          id: { type: 'string', description: 'Coverfire id (e.g. lane_a)' },
+          pattern: {
+            type: 'string',
+            enum: ['sweep', 'pin', 'arc'],
+            description: 'Fire pattern',
+          },
+          intensity: {
+            type: 'string',
+            enum: ['light', 'medium', 'heavy'],
+            description: 'Fire intensity',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

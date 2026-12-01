@@ -3164,6 +3164,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'BreachsealLatch: post-breach seal-off recipe→breachseal_hash — NOT UE/Unity breach-seal panels',
     ),
+    // Append-only Wave 4 — CoverfireLatch. Not cover-fire panels.
+    axis(
+      'agent_coverfire_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'CoverfireLatch: covering-fire seal→coverfire_hash — NOT UE/Unity cover-fire panels (agent pattern+intensity seal)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
