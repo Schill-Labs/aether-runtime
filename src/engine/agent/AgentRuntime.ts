@@ -1711,6 +1711,22 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'rappel_latch': {
+        const id = String(args.id ?? '').trim()
+        const height = String(args.height ?? '').trim().toLowerCase()
+        const speed = String(args.speed ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['low', 'mid', 'high'].includes(height)) throw new Error('height must be low|mid|high')
+        if (!['slow', 'controlled', 'fast'].includes(speed)) throw new Error('speed must be slow|controlled|fast')
+        const payload = `rappel|${id}|${height}|${speed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const rappel_hash = h.toString(16).padStart(8, '0')
+        return { ok: true, rappel_hash, id, height, speed, technique: 'rappel_latch', not: 'ue_unity_rappel_panels', one_shot: true }
+      }
       case 'flashbang_latch': {
         // FlashbangLatch — NOT UE/Unity stun panels.
         const id = String(args.id ?? '').trim()

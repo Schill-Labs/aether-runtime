@@ -768,6 +768,7 @@ export class Game {
         'agent_blender_connect', // BlenderConnect — not DCC sync panels
         'agent_maya_connect', // MayaConnect — not Maya DCC sync panels
         'agent_flashbang_latch', // FlashbangLatch — not stun panels
+        'agent_rappel_latch', // RappelLatch — not rappel panels
         'agent_hackdoor_latch', // HackdoorLatch — not hack panels
         'agent_evac_latch', // EvacLatch — not evac panels
         'agent_drone_latch', // DroneLatch — not drone panels

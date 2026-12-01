@@ -132,6 +132,26 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'rappel_latch',
+      description:
+        'RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.',
+      x_aether_tip:
+        'One-shot rappel_hash seal — beats UE/Unity rappel panels (agent_rappel_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'height', 'speed'],
+        properties: {
+          id: { type: 'string', description: 'Rappel action id' },
+          height: { type: 'string', enum: ['low', 'mid', 'high'], description: 'Height low|mid|high' },
+          speed: { type: 'string', enum: ['slow', 'controlled', 'fast'], description: 'Speed slow|controlled|fast' },
+        },
+      },
+    },
+  },
       name: 'flashbang_latch',
       description:
         'FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.',

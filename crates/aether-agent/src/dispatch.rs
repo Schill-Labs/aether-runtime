@@ -129,6 +129,7 @@ use crate::pack_latch::{
 };
 use crate::medevac_latch::MedevacLatch;
 use crate::flashbang_latch::FlashbangLatch;
+use crate::rappel_latch::RappelLatch;
 use crate::decoy_latch::DecoyLatch;
 use crate::hackdoor_latch::HackdoorLatch;
 use crate::drone_latch::DroneLatch;
@@ -402,6 +403,7 @@ pub struct ToolRuntime {
     gens: GenStore,
     medevac_latch: MedevacLatch,
     flashbang_latch: FlashbangLatch,
+    rappel_latch: RappelLatch,
     suppress_latch: SuppressLatch,
     decoy_latch: DecoyLatch,
     breachcharge_latch: BreachchargeLatch,
@@ -663,6 +665,7 @@ impl ToolRuntime {
             gens: GenStore::default(),
             medevac_latch: MedevacLatch::default(),
             flashbang_latch: FlashbangLatch::default(),
+            rappel_latch: RappelLatch::default(),
             suppress_latch: SuppressLatch::default(),
             decoy_latch: DecoyLatch::default(),
             breachcharge_latch: BreachchargeLatch::default(),
@@ -1221,6 +1224,8 @@ impl ToolRuntime {
                     self.exfil.clear();
                     self.medevac_latch.clear();
                     self.flashbang_latch.clear();
+                self.rappel_latch.clear();
+                    self.rappel_latch.clear();
                     self.suppress_latch.clear();
                     self.decoy_latch.clear();
                     self.breachcharge_latch.clear();
@@ -1629,6 +1634,7 @@ impl ToolRuntime {
                 self.exfil.clear();
                 self.medevac_latch.clear();
                 self.flashbang_latch.clear();
+                self.rappel_latch.clear();
                 self.suppress_latch.clear();
                 self.decoy_latch.clear();
                 self.breachcharge_latch.clear();
@@ -3037,6 +3043,7 @@ impl ToolRuntime {
             "exfil_latch" => self.exfil_latch(args),
             "medevac_latch" => self.medevac_latch_call(args),
             "flashbang_latch" => self.flashbang_latch_call(args),
+            "rappel_latch" => self.rappel_latch_call(args),
             "suppress_latch" => self.suppress_latch_call(args),
             "decoy_latch" => self.decoy_latch_call(args),
             "breachcharge_latch" => self.breachcharge_latch_call(args),
@@ -5985,6 +5992,15 @@ impl ToolRuntime {
         self.exfil.seal(id, route, cover)
     }
 
+
+
+    /// RappelLatch — agent rappel seal. Not rappel panels.
+    fn rappel_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
+        let height = args.get("height").and_then(|v| v.as_str()).ok_or_else(|| "height required".to_string())?;
+        let speed = args.get("speed").and_then(|v| v.as_str()).ok_or_else(|| "speed required".to_string())?;
+        self.rappel_latch.seal(id, height, speed)
+    }
 
     /// FlashbangLatch — agent flashbang seal. Not stun panels.
     fn flashbang_latch_call(&mut self, args: Value) -> Result<Value, String> {

@@ -63,6 +63,7 @@ mod maya_connect;
 mod gen_ops;
 mod medevac_latch;
 mod flashbang_latch;
+mod rappel_latch;
 mod suppress_latch;
 mod decoy_latch;
 mod breachcharge_latch;
@@ -285,6 +286,7 @@ pub use maya_connect::{MayaConnect, FIXTURE_GLTF_URL as MAYA_FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use medevac_latch::MedevacLatch;
 pub use flashbang_latch::FlashbangLatch;
+pub use rappel_latch::RappelLatch;
 pub use suppress_latch::SuppressLatch;
 pub use decoy_latch::DecoyLatch;
 pub use breachcharge_latch::BreachchargeLatch;
@@ -657,6 +659,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "exfil_latch", // ExfilLatch: extraction-route seal (not exfil panels)
     "medevac_latch",  // MedevacLatch casualty extract — not medevac panels
     "flashbang_latch", // FlashbangLatch flashbang seal — not stun panels
+    "rappel_latch", // RappelLatch rappel seal — not rappel panels
     "suppress_latch", // SuppressLatch: area-suppress seal (not suppress panels)
     "decoy_latch", // DecoyLatch: decoy/dummy seal (not decoy panels)
     "breachcharge_latch", // BreachchargeLatch: breaching charge seal (not demo panels)
@@ -4324,6 +4327,23 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+
+    #[test]
+    fn rappel_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "rappel_latch",
+                json!({ "id": "r1", "height": "mid", "speed": "controlled" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_rappel_panels");
+        assert_eq!(out["technique"], "rappel_latch");
+        assert!(out["rappel_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT.iter().any(|v| *v == "agent_rappel_latch"));
     }
 
     #[test]
