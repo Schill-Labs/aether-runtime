@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only: ShaderIntent (Wave 3) — sandboxed WGSL, not Shader Graph
+    "agent_shader_intent",
     // Append-only Wave 3 — IkIntent (not Control Rig); extends agent_pose_seal
     "agent_ik_intent",
     // Append-only: SkillPack (Wave 2) — Cursor/Claude skill distribution vs Unity 7 CLI
@@ -980,6 +982,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only: ShaderIntent — sandboxed text→WGSL + hash (not Shader Graph / Material Editor)
+        axis(
+            "agent_shader_intent",
+            0.97,
+            0.28,
+            0.22,
+            0.35,
+            0.25,
+            "index",
+            false,
+            "ShaderIntent: agent text→validated sandboxed WGSL + hash — refuses unsafe loops; not Shader Graph / Material Editor",
+        ),
         // Append-only Wave 3 — IkIntent (extends pose_seal; not Control Rig).
         {
             let (u, ue, b, g) = crate::ik_intent::literature_axis_baselines();
@@ -1971,7 +1985,7 @@ mod tests {
     #[test]
     fn pack_seal_and_gen_ops_beats_all_append_only() {
         let sc = agent_scorecard(BenchMetrics::default(), 96, true);
-        for name in ["agent_pack_seal", "agent_gen_ops"] {
+        for name in ["agent_pack_seal", "agent_gen_ops", "agent_shader_intent"] {
             let axis = sc["axes"]
                 .as_array()
                 .unwrap()
@@ -1994,12 +2008,13 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|v| v == "agent_pack_seal" || v == "agent_gen_ops"));
+            .any(|v| v == "agent_pack_seal" || v == "agent_gen_ops" || v == "agent_shader_intent"));
         let cat = list_catalog(&["ping"]);
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         for w in [
             "agent_pack_seal",
             "agent_gen_ops",
+            "agent_shader_intent",
             "agent_game_port",
             "scene_port",
             "agent_ease",

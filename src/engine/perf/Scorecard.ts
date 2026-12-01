@@ -716,6 +716,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_shader_intent',
+      0.97,
+      0.28,
+      0.22,
+      0.35,
+      0.25,
+      'index',
+      false,
+      'ShaderIntent: agent text→validated sandboxed WGSL + hash — refuses unsafe loops; not Shader Graph / Material Editor',
+    ),
     // Append-only Wave 3 — IkIntent (not Control Rig; extends pose_seal).
     axis(
       'agent_ik_intent',
