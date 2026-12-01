@@ -8371,6 +8371,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'see_act',
+      description:
+        'One observe→act round. The digest stays inside the call. Reply is {w,h}. a=go possess-drives to the goal.',
+      x_aether_tip: 'Prefer over observe then a second tool. Schema is {a:"go"}.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { a: { type: 'string', enum: ['go'], default: 'go' } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

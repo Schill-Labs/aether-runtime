@@ -357,6 +357,7 @@ const result = {
     agent_hangar_latch: 'wins_at',
     agent_scripting: 'wins_at',
     rune_latch: 'wins_at',
+    agent_see_act: 'wins_at',
     agent_checkpoint_latch: 'wins_at',
     agent_arena_latch: 'wins_at',
     agent_respawn_latch: 'wins_at',

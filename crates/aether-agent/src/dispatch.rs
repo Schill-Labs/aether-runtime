@@ -3357,6 +3357,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "see_act" => self.see_act_call(args),
             "checkpoint_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let x = args.get("x").and_then(|v| v.as_i64()).ok_or_else(|| "x required".to_string())? as i32;
@@ -11776,6 +11777,19 @@ impl ToolRuntime {
         let lives = args.get("lives").and_then(|v| v.as_u64()).ok_or_else(|| "lives required".to_string())? as u32;
         self.respawn.seal(&mut self.world, id, lives)
     }
+    /// Look (digest stays here), then possess→win. Reply is `{w,h}` only.
+    fn see_act_call(&mut self, args: Value) -> Result<Value, String> {
+        let act = args.get("a").and_then(|v| v.as_str()).unwrap_or("go");
+        if act != "go" {
+            return Err("a must be go".into());
+        }
+        let _seen = self.call("observe", json!({ "digest": true, "limit": 16 }))?;
+        let played = self.plan_play_call(json!({ "s": "demo" }))?;
+        let won = played.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+        let (hash, _) = world_hash(&self.world, &self.assets.materials);
+        Ok(crate::see_act::reply(won, &hash))
+    }
+
 }
 
 struct FoundPath {

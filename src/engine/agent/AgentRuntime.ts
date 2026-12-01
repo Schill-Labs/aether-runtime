@@ -8475,6 +8475,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x: xi, z: zi }).length / 4),
         }
       }
+      case 'see_act': {
+        if (String(args.a ?? 'go') !== 'go') throw new Error('a must be go')
+        this.dispatch('observe', { digest: true, limit: 16 })
+        const { hash } = this.host.worldHash()
+        return { w: 0, h: hash }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

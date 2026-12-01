@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod see_act;
 mod checkpoint_latch;
 mod arena_latch;
 mod respawn_latch;
@@ -1112,6 +1113,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "script_list",
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
+    // see_act — observe stays inside; one round, reply is {w,h}
+    "see_act",
     "plan_play",
 ];
 
@@ -7941,6 +7944,32 @@ mod tests {
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
+
+    #[test]
+    fn see_act_drops_the_observe_round() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "observe act" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "see_act");
+        assert_eq!(estimate_tokens(&planned["steps"][0]["args"]), 3);
+
+        let act = rt.call("see_act", json!({ "a": "go" })).unwrap();
+        assert_eq!(act.as_object().unwrap().len(), 2);
+        assert_eq!(act["w"], 1);
+        assert_eq!(act["h"].as_str().unwrap().len(), 8);
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        assert!(
+            estimate_tokens(&act) * 2 < estimate_tokens(&digest),
+            "reply should be under half the digest"
+        );
+        assert!(rt.call("see_act", json!({ "a": "wait" })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_see_act"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
 }
 
 #[cfg(test)]

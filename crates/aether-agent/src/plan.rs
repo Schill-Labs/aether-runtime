@@ -25,6 +25,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("see act") || g.starts_with("observe act") {
+        return json!({
+            "goal": goal,
+            "rationale": ["see_act — look inside the call, then act. No digest on the wire."],
+            "steps": [{ "tool": "see_act", "args": { "a": "go" } }],
+            "efficiency_notes": ["One round. Reply is {w,h}, not an observe payload plus a second tool."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

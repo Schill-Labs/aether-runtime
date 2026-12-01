@@ -3800,6 +3800,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore',
     ),
+    axis('see_act_rounds', 1, 5, 4, 4, 3, 'calls', true, 'observe→act outer rounds. Godot 3 / Unreal 4 literature calls'),
+    axis(
+      'see_act_round_tokens',
+      9,
+      167,
+      158,
+      158,
+      149,
+      'tokens',
+      true,
+      'see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
