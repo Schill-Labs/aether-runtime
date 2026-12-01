@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether — API keys</title>
+    <meta
+      name="description"
+      content="How to use Aether workspace API keys with Bearer auth and the session cookie."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <nav class="site-nav" aria-label="Product">
+      <a href="/">Home</a>
+      <a href="/pricing">Pricing</a>
+    </nav>
+    <main class="hero doc">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="doc-panel">
+        <h1 class="brand">Aether<span>.</span></h1>
+        <p class="headline">API key usage</p>
+        <nav class="doc-nav" aria-label="Docs">
+          <a href="/docs">Getting started</a>
+          <a href="/docs/tools">tools.json</a>
+          <a href="/docs/api-keys" aria-current="page">API keys</a>
+        </nav>
+        <div class="doc-body">
+          <p>
+            Keys are minted at Checkout (or mock Checkout when Stripe env is unset). Format:
+            <code>aeth_…</code>. Stored hashed at rest — treat the plaintext as a secret.
+          </p>
+          <ul>
+            <li>
+              <strong style="color: var(--ink); font-weight: 600">Header</strong> —
+              <code>Authorization: Bearer aeth_…</code> on every gated request.
+            </li>
+            <li>
+              <strong style="color: var(--ink); font-weight: 600">Browser</strong> —
+              cookie <code>aether_key</code> set on <code>/success</code> for the same origin.
+            </li>
+            <li>
+              <strong style="color: var(--ink); font-weight: 600">Gated</strong> —
+              <code>/api/entitlement</code>, <code>/api/portal</code>, <code>/api/onboarding</code>,
+              <code>/agent/*</code>, <code>/app/*</code>.
+            </li>
+            <li>
+              <strong style="color: var(--ink); font-weight: 600">Public</strong> —
+              landing, docs, pricing, Checkout start, health.
+            </li>
+          </ul>
+          <pre class="snippet" tabindex="0">curl -sS -H "Authorization: Bearer $AETHER_KEY" \
+  https://&lt;workspace-host&gt;/api/entitlement
+
+curl -sS -H "Authorization: Bearer $AETHER_KEY" \
+  https://&lt;workspace-host&gt;/agent/tools.json</pre>
+          <p>
+            Inactive / canceled subscriptions return <code>401 subscription_required</code>.
+            Manage billing from home when entitled. Rotate by resubscribing or support — do not
+            commit keys to git or agent transcripts.
+          </p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/workspace">Open workspace</a>
+          <a class="btn btn-ghost" href="/docs">Getting started</a>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
