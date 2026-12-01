@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'breach_latch': {
+        // BreachLatch — NOT UE/Unity breach panels.
+        const id = String(args.id ?? '').trim()
+        const method = String(args.method ?? 'kick').trim().toLowerCase()
+        const side = String(args.side ?? 'latch').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['kick', 'charge', 'flash'].includes(method)) {
+          throw new Error('method must be kick|charge|flash')
+        }
+        if (!['hinge', 'latch', 'center'].includes(side)) {
+          throw new Error('side must be hinge|latch|center')
+        }
+        const payload = `breach|${id}|${method}|${side}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const breach_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _breachHash?: string })._breachHash = breach_hash
+        return {
+          ok: true,
+          breach_hash,
+          id,
+          method,
+          side,
+          technique: 'breach_latch',
+          not: 'ue_unity_breach_panels',
+          one_shot: true,
+        }
+      }
       case 'snipe_latch': {
         // SnipeLatch — NOT UE Sniper / Unity scope panels.
         const id = String(args.id ?? '').trim()

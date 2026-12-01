@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'breach_latch',
+      description:
+        'BreachLatch: door-breach seal → breach_hash. NOT UE/Unity breach panels — agent breach without breach UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Breach context id (e.g. door_a)',
+          },
+          method: {
+            type: 'string',
+            enum: ['kick', 'charge', 'flash'],
+            default: 'kick',
+            description: 'Breach method',
+          },
+          side: {
+            type: 'string',
+            enum: ['hinge', 'latch', 'center'],
+            default: 'latch',
+            description: 'Door side to hit',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'snipe_latch',
       description:
         'SnipeLatch: long-range aim seal → snipe_hash. NOT UE Sniper / Unity scope panels — agent id+range+hold seal.',
