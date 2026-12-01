@@ -30,6 +30,8 @@ dependencies = [
  "glam",
  "pollster",
  "serde_json",
+ "wgpu",
+ "windows",
 ]
 
 [[package]]

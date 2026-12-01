@@ -11,6 +11,7 @@ mod post;
 mod quality;
 mod rt;
 mod rt_engine;
+mod surface;
 mod weave;
 
 pub use knee_frame::KneeFrame;
@@ -26,6 +27,7 @@ pub use quality::{
 };
 pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
 pub use rt_engine::{TraceSealStats, TraceSealer};
+pub use surface::SurfaceRenderer;
 pub use weave::{
     demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats,
 };
@@ -91,6 +93,7 @@ pub enum RenderError {
     NoAdapter,
     RequestDevice(String),
     MapAsync(String),
+    Surface(&'static str),
 }
 
 impl std::fmt::Display for RenderError {
@@ -99,6 +102,7 @@ impl std::fmt::Display for RenderError {
             Self::NoAdapter => write!(f, "no wgpu adapter"),
             Self::RequestDevice(e) => write!(f, "request_device: {e}"),
             Self::MapAsync(e) => write!(f, "map_async: {e}"),
+            Self::Surface(e) => write!(f, "surface: {e}"),
         }
     }
 }
@@ -196,9 +200,6 @@ impl Renderer {
         height: u32,
         force_fallback: bool,
     ) -> Result<Self, RenderError> {
-        let width = width.max(1);
-        let height = height.max(1);
-
         let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
         instance_desc.backends = wgpu::Backends::VULKAN
             | wgpu::Backends::METAL
@@ -216,6 +217,17 @@ impl Renderer {
             .await
             .map_err(|_| RenderError::NoAdapter)?;
 
+        Self::on_adapter(width, height, &adapter, wgpu::TextureFormat::Rgba8UnormSrgb).await
+    }
+
+    async fn on_adapter(
+        width: u32,
+        height: u32,
+        adapter: &wgpu::Adapter,
+        output_format: wgpu::TextureFormat,
+    ) -> Result<Self, RenderError> {
+        let width = width.max(1);
+        let height = height.max(1);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("aether-render"),
@@ -243,7 +255,7 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format: output_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -539,7 +551,7 @@ impl Renderer {
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                    format: output_format,
                     blend: Some(wgpu::BlendState::REPLACE),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -704,7 +716,7 @@ impl Renderer {
                 }
             }
             RenderBackend::Wgpu => {
-                self.upload_and_draw();
+                self.upload_and_draw(None);
                 FrameStats {
                     backend: RenderBackend::Wgpu,
                     width: self.width,
@@ -720,7 +732,7 @@ impl Renderer {
         }
     }
 
-    fn upload_and_draw(&mut self) {
+    fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>) {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (vp, eye) = self.camera.view_proj(aspect);
         let inv_vp = vp.inverse();
@@ -853,7 +865,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-post-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &gpu.view,
+                    view: output_view.unwrap_or(&gpu.view),
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
