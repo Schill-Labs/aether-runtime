@@ -634,6 +634,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    dof_seal: crate::dof_seal::DofSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -944,6 +945,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            dof_seal: crate::dof_seal::DofSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1566,6 +1568,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.dof_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -2023,6 +2026,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.dof_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3288,6 +3292,10 @@ impl ToolRuntime {
             "attic_latch" => self.attic_latch(args),
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
+            "dof_seal" => {
+                let taps = args.get("taps").and_then(|v| v.as_u64()).unwrap_or(5) as u32;
+                self.dof_seal.seal(taps)
+            }
             "exfil_latch" => self.exfil_latch(args),
             "jetway_latch" => self.jetway_latch_call(args),
             "hangar_latch" => self.hangar_latch_call(args),

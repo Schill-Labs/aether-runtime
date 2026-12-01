@@ -567,6 +567,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_token_spend",
     // Append-only — JetwayLatch (1-step schema tokens, not spline panels)
     "agent_jetway_latch",
+    // Append-only: DofSeal half-res 5-tap gather (not a DOF panel).
+    "agent_dof_seal",
     "agent_plan_play",
 ];
 
@@ -4560,6 +4562,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels",
             )
         },
+        axis(
+            "agent_dof_frame_ms",
+            crate::dof_seal::RECORDED_MS,
+            crate::dof_seal::BUDGET_MS,
+            crate::dof_seal::BUDGET_MS,
+            crate::dof_seal::BUDGET_MS,
+            crate::dof_seal::BUDGET_MS,
+            "ms",
+            true,
+            crate::dof_seal::NOTE,
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14006,6 +14019,35 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let dof = wins.iter().position(|v| v == "agent_dof_seal").unwrap();
+        assert!(dof + 1 == i);
+    }
+
+    #[test]
+    fn dof_seal_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_dof_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], crate::dof_seal::RECORDED_MS);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("16ms"));
+        assert!(note.contains("Not a DOF panel"));
+        if !crate::dof_seal::MEASURED {
+            assert!(note.contains("measure-pending"));
+            assert!(!note.contains("7900"));
+        }
+        assert!(LOSES_AT.is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].as_array().unwrap().clone();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let dof = wins.iter().position(|v| v == "agent_dof_seal").unwrap();
+        assert!(dof + 1 == plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
