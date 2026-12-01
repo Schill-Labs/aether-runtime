@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod switch_latch;
 mod key_latch;
 mod reach_latch;
 mod play_loop;
@@ -321,6 +322,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use switch_latch::SwitchLatch;
 pub use arena_latch::ArenaLatch;
 pub use respawn_latch::RespawnLatch;
 pub use cull_compose::CullCompose;
@@ -784,6 +786,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
     "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
     "reach_latch", // ReachLatch: reach-point win (not goal prefab + trigger + HUD)
     "play_loop", // evidence loop inside; receipt is {w}
@@ -8102,6 +8105,21 @@ mod tests {
         assert!(rt.call("key_latch", json!({"id": "k1", "gate": "door"})).is_err());
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_key_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn switch_latch_flips_prop() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "lamp", "y": 0.0})).unwrap();
+        let up = rt.call("switch_latch", json!({"id": "sw", "tag": "lamp"})).unwrap();
+        assert_eq!(up["on"], true);
+        assert_eq!(up["y"].as_f64(), Some(3.0));
+        assert_eq!(up["schema_tokens"], 6);
+        let down = rt.call("switch_latch", json!({"id": "sw", "tag": "lamp"})).unwrap();
+        assert_eq!(down["on"], false);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_switch_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

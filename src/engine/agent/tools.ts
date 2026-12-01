@@ -8478,6 +8478,24 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'switch_latch',
+      description:
+        'SwitchLatch: one-shot toggle. Raises tagged props to y=3, and the next call lowers them to y=0. NOT a lamp prefab + toggle script + HUD.',
+      x_aether_tip: 'Spawn the prop first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Prop tag (e.g. lamp)' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

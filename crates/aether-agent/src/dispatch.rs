@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::switch_latch::SwitchLatch;
 use crate::arena_latch::ArenaLatch;
 use crate::respawn_latch::RespawnLatch;
 use crate::cull_compose::CullCompose;
@@ -432,6 +433,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    switch: SwitchLatch,
     arena: ArenaLatch,
     respawn: RespawnLatch,
     cull_compose: CullCompose,
@@ -754,6 +756,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            switch: SwitchLatch::default(),
             arena: ArenaLatch::default(),
             respawn: RespawnLatch::default(),
             cull_compose: CullCompose::default(),
@@ -1401,6 +1404,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.switch.clear();
                     self.arena.clear();
                     self.respawn.clear();
                     self.cull_compose.clear();
@@ -1887,6 +1891,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.switch.clear();
                     self.arena.clear();
                     self.respawn.clear();
                     self.cull_compose.clear();
@@ -3361,6 +3366,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "switch_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                self.switch.flip(&mut self.world, id, tag)
+            }
             "key_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let gate = args.get("gate").and_then(|v| v.as_str()).unwrap_or("");
