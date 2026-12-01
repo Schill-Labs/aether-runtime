@@ -717,6 +717,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'squeeze_latch',
+      description:
+        'SqueezeLatch: squeeze-point recipe → squeeze_hash. NOT UE/Unity CQB panels — id+width+pace seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'width', 'pace'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Squeeze context id',
+          },
+          width: {
+            type: 'string',
+            enum: ['tight', 'narrow', 'door'],
+            description: 'Squeeze width',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'rush'],
+            description: 'Crossing pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

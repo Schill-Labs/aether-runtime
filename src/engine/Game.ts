@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_squeeze_latch', // SqueezeLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],
