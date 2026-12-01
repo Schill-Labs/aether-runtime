@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — BoostLatch. Not GameplayEffect/buff panels (dual-tag).
+    axis(
+      'agent_boost_latch',
+      1.06,
+      0.32,
+      0.36,
+      0.16,
+      0.22,
+      'index',
+      false,
+      'BoostLatch: buff/boost seal→boost_hash — NOT UE GameplayEffect / Unity buff panels (dual-tag; AAA easy)',
+    ),
     // Append-only — StashLatch. Not stash/bank panels. closes-parity + beats_all.
     axis(
       'agent_stash_latch',

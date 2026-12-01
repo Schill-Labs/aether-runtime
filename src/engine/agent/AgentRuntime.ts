@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'boost_latch': {
+        // BoostLatch — NOT UE GameplayEffect / Unity buff panels.
+        const id = String(args.id ?? '').trim()
+        const effect = String(args.effect ?? '').trim().toLowerCase()
+        const duration_s = Number(args.duration_s ?? 10)
+        if (!id) throw new Error('id required')
+        if (!['speed', 'damage', 'shield', 'regen', 'stealth', 'jump'].includes(effect)) {
+          throw new Error('effect must be speed|damage|shield|regen|stealth|jump')
+        }
+        if (!(duration_s >= 0.1 && duration_s <= 600)) {
+          throw new Error('duration_s must be 0.1..=600')
+        }
+        const payload = `boost|${id}|${effect}|${duration_s.toFixed(4)}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const boost_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _boostHash?: string })._boostHash = boost_hash
+        return {
+          ok: true,
+          boost_hash,
+          id,
+          effect,
+          duration_s,
+          technique: 'boost_latch',
+          not: 'ue_gameplay_effect_unity_buff_panels',
+          one_shot: true,
+        }
+      }
       case 'combo_latch': {
         // ComboLatch — NOT UE Combo Graph / Unity combo panels.
         const id = String(args.id ?? '').trim()
