@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'scan_latch',
+      description:
+        'ScanLatch: area-scan seal → scan_hash. NOT UE/Unity scan panels — agent scan without scan UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Scan context id (e.g. scan1)',
+          },
+          sensor: {
+            type: 'string',
+            enum: ['thermal', 'radar', 'optic'],
+            default: 'optic',
+            description: 'Scan sensor',
+          },
+          sweep: {
+            type: 'string',
+            enum: ['narrow', 'wide', '360'],
+            default: 'narrow',
+            description: 'Sweep width',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

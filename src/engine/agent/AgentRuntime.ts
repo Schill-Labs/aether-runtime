@@ -1364,6 +1364,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'scan_latch': {
+        // ScanLatch — NOT UE/Unity scan panels.
+        const id = String(args.id ?? '').trim()
+        const sensor = String(args.sensor ?? 'optic').trim().toLowerCase()
+        const sweep = String(args.sweep ?? 'narrow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['thermal', 'radar', 'optic'].includes(sensor)) {
+          throw new Error('sensor must be thermal|radar|optic')
+        }
+        if (!['narrow', 'wide', '360'].includes(sweep)) {
+          throw new Error('sweep must be narrow|wide|360')
+        }
+        const payload = `scan|${id}|${sensor}|${sweep}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const scan_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _scanHash?: string })._scanHash = scan_hash
+        return {
+          ok: true,
+          scan_hash,
+          id,
+          sensor,
+          sweep,
+          technique: 'scan_latch',
+          not: 'ue_unity_scan_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
