@@ -48,6 +48,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod charge_latch;
 mod pin_latch;
 mod distract_latch;
 mod whistle_latch;
@@ -215,6 +216,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use charge_latch::ChargeLatch;
 pub use pin_latch::PinLatch;
 pub use distract_latch::DistractLatch;
 pub use whistle_latch::WhistleLatch;
@@ -538,6 +540,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "charge_latch", // ChargeLatch: charge/rush seal (not rush panels)
     "pin_latch",  // PinLatch pin/hold seal — not grapple panels
     "foot_latch", // FootLatch: footstep/surface seal (not surface panels)
     "distract_latch", // DistractLatch: distraction seal (not AI bait panels)
@@ -3313,6 +3316,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn charge_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "charge_latch",
+                json!({ "id": "yard_rush", "distance": "medium", "impact": "hard" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "charge_latch");
+        assert_eq!(out["not"], "ue_charge_unity_rush_panels");
+        assert_eq!(out["distance"], "medium");
+        assert!(out["charge_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_charge_latch"));
     }
 
     #[test]

@@ -52,6 +52,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::charge_latch::ChargeLatch;
 use crate::foot_latch::FootLatch;
 use crate::scope_latch::ScopeLatch;
 use crate::breath_latch::BreathLatch;
@@ -330,6 +331,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    charge_latch: ChargeLatch,
     pin_latch: PinLatch,
     distract_latch: DistractLatch,
     whistle_latch: WhistleLatch,
@@ -536,6 +538,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            charge_latch: ChargeLatch::default(),
             pin_latch: PinLatch::default(),
             distract_latch: DistractLatch::default(),
             whistle_latch: WhistleLatch::default(),
@@ -1048,6 +1051,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.charge_latch.clear();
                     self.pin_latch.clear();
                     self.foot.clear();
                     self.distract_latch.clear();
@@ -1401,6 +1405,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.charge_latch.clear();
                 self.pin_latch.clear();
                 self.foot.clear();
                 self.distract_latch.clear();
@@ -2757,6 +2762,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "charge_latch" => self.charge_latch_call(args),
             "pin_latch" => self.pin_latch_call(args),
             "foot_latch" => self.foot_latch(args),
             "distract_latch" => self.distract_latch_call(args),
@@ -5632,6 +5638,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ChargeLatch — agent charge/rush seal. Not rush panels.
+    fn charge_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let distance = args
+            .get("distance")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "distance required".to_string())?;
+        let impact = args
+            .get("impact")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "impact required".to_string())?;
+        self.charge_latch.seal(id, distance, impact)
     }
 
     /// PinLatch — agent pin/hold seal. Not grapple panels.
