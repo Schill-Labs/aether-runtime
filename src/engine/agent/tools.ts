@@ -129,15 +129,6 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
       name: 'smoke_latch',
       description:
         'SmokeLatch: smoke seal (id+density+drift → smoke_hash). NOT UE/Unity smoke panels.',
@@ -155,6 +146,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'rappel_latch',
       description:
         'RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.',
@@ -172,6 +166,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'flashbang_latch',
       description:
         'FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.',
@@ -197,6 +194,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'medevac_latch',
       description:
         'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
@@ -5270,6 +5270,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dresser_latch',
+      description:
+        'DresserLatch: place drawer fronts at y=0.25, y=0.625, and y=1, and set playable.folded. NOT a dresser prefab + pulls + fold.',
+      x_aether_tip: 'One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
@@ -7447,7 +7466,6 @@ export const AGENT_TOOLS = [
       },
     },
   },
-{
   {
     type: 'function' as const,
     function: {
@@ -7690,8 +7708,7 @@ export const AGENT_TOOLS = [
       },
     },
   },
-{
-    {
+  {
     type: 'function' as const,
     function: {
       name: 'highlow_latch',
@@ -7722,7 +7739,6 @@ export const AGENT_TOOLS = [
       },
     },
   },
-{
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

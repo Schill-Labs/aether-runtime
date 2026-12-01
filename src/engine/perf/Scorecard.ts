@@ -3514,6 +3514,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_dresser_latch',
+      6,
+      64,
+      68,
+      45,
+      41,
+      'tokens',
+      true,
+      'DresserLatch: drawer fronts at y=0.25, y=0.625, and y=1 — NOT a dresser prefab + pulls + fold',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
