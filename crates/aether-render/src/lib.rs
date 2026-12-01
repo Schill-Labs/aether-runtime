@@ -6,6 +6,10 @@
 
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
+#[cfg(all(windows, feature = "nvidia-dlss"))]
+pub mod nvidia_dlss;
+#[cfg(all(windows, any(feature = "amd-fsr", feature = "nvidia-dlss")))]
+mod dx12_upscale;
 mod density;
 mod knee_frame;
 mod pbr;
