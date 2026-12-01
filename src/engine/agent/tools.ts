@@ -9866,6 +9866,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'tray_latch',
+      description:
+        'TrayLatch: place a 1×0.5 serving tray at y=0.25 and set playable.carried. NOT a tray prefab + lip + carry.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63 and z in -64..63.5 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

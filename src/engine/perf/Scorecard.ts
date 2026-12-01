@@ -4681,6 +4681,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour',
     ),
+    axis(
+      'agent_tray_latch',
+      6,
+      62,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'TrayLatch: 1×0.5 serving tray at y=0.25 — NOT a tray prefab + lip + carry',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
