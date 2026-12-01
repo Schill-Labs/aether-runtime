@@ -1,0 +1,16 @@
+{
+  "targets": {
+    "release": {
+      "outFile": "../public/wasm/physics.wasm",
+      "textFile": "../public/wasm/physics.wat",
+      "optimizeLevel": 3,
+      "shrinkLevel": 1,
+      "converge": true,
+      "noAssert": true,
+      "runtime": "stub"
+    }
+  },
+  "options": {
+    "bindings": "raw"
+  }
+}

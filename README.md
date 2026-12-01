@@ -2,4 +2,58 @@
 
 **The 3D runtime built for coding agents.** Open a tab. Call tools. Ship worlds — without installing Unreal, Unity, or waiting on Live Coding.
 
-See full README after complete push.
+```js
+await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
+await aether.call('observe', { compact: true })
+```
+
+## Why this exists
+
+Pros keep saying the same things (2024–2026):
+
+- **Unreal** — editor waits + weak AI validation ([UE forums](https://forums.unrealengine.com/), [“Unreal isn’t ready for AI”](https://cra.mr/unreal-engine-isnt-ready-for-ai/))
+- **Unity / Godot** — agents need MCP bridges; scenes/editor clicks still block autonomy
+- **Bevy** — no official editor, compile-time iteration tax
+
+Aether’s product bet: **agent-native + zero-install + sub-ms tool loop**. See [`COMPETITIVE.md`](./COMPETITIVE.md).
+
+## Sellable loop (demo this)
+
+```bash
+npm install
+npm run dev   # http://localhost:3847
+```
+
+1. Wait for `aether:ready`
+2. `await aether.call('list_catalog')` — wins_at / loses_at honesty
+3. `await aether.call('run_plan', { goal: '4000 neon crowd' })`
+4. `await aether.call('benchmark')` + `scorecard`
+
+Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
+
+## Agent-speed features
+
+| Capability | Tool |
+|------------|------|
+| Compact world digest | `observe({ compact: true })` |
+| Offline goal → tool batch | `plan` / `run_plan` |
+| Deterministic clock | `sim_pause` / `sim_step` |
+| Closed-loop verify | `undo_checkpoint` / `undo` · `world_hash` · `inject_key` |
+| Hot scenes | `list_scenes` / `load_scene` (+ `/scenes/*.json`) |
+| Nav | mesh triangle raster → heightfield → watershed → contour → `path_follow` / `flow_*` |
+| Net foundation | lockstep + delta replica + predict/interp |
+| Editor for agents | `editor_*` select/translate/rotate/scale/export |
+
+## Honest non-claims
+
+Not AAAA. Not Lumen. Not full Recast. Not console SKUs. We optimize for **LLM tool callers** first; fidelity closes next.
+
+## Benches
+
+```bash
+npm run bench:soa
+npm run bench:navmesh
+npm run bench:raster
+npm run bench:agent
+npm run bench:verify
+```
