@@ -55,6 +55,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod extract_latch;
 mod overwatch_latch;
 mod flank_latch;
 mod takedown_latch;
@@ -252,6 +253,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use extract_latch::ExtractLatch;
 pub use overwatch_latch::OverwatchLatch;
 pub use flank_latch::FlankLatch;
 pub use takedown_latch::TakedownLatch;
@@ -598,6 +600,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "extract_latch", // ExtractLatch: exfil seal (not extraction panels)
     "clear_latch", // ClearLatch: room clear seal (not CQB panels)
     "overwatch_latch", // OverwatchLatch: overwatch hold seal (not overwatch panels)
     "flank_latch",  // FlankLatch flank-route seal — not flank AI panels
@@ -1325,6 +1328,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn extract_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "extract_latch",
+                json!({
+                    "id": "lz_1",
+                    "mode": "heli",
+                    "risk": "hot",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "extract_latch");
+        assert_eq!(out["not"], "ue_unity_extraction_panels");
+        assert_eq!(out["mode"], "heli");
+        assert!(out["extract_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_extract_latch"));
+    }
     #[test]
     fn clear_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
