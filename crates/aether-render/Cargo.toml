@@ -4,11 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + density + Intent Weave; stub fallback"
+description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal RT + density + Intent Weave; stub fallback"
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
 glam.workspace = true
+pollster.workspace = true
 rayon.workspace = true
 wgpu.workspace = true
 
@@ -34,4 +35,8 @@ harness = false
 
 [[bench]]
 name = "photoreal_measure"
+harness = false
+
+[[bench]]
+name = "trace_seal"
 harness = false

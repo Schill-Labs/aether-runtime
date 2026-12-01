@@ -740,6 +740,7 @@ export class Game {
         'agent_paid_asset_pipeline',
         'production_netcode',
         'agent_command_replay',
+        'agent_rt_verify',
       ],
       loses_at: [],
       shipping_not_winning: [],

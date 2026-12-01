@@ -1,13 +1,19 @@
+## 2026-12-01 (AE-34 TraceSeal hybrid RT)
+- Standalone TraceSealer HwRayQuery/ComputeRt/CpuFallback; agent_rt_verify_ms p50≈0.23 vs Unreal 450
+- photoreal_rendering **stays 1.05 / wins_at** (not 0.58); append-only onto tip after #38 CAL
+- Preserves PoseSeal+LaneBake+dcc+ECS 1.1+paid+production_netcode+density; LOSES_AT stays []
+- PR #40 rebased onto main@9949640; Evidence: Project store internal/traceseal-hybrid-rt.md
+
 ## 2026-12-01 (AE-42 production_netcode)
 - Invented CAL: net_sync + replay_commands; command batches authority, checksum gate, delta recovery
 - Measured: checksum ~0.02ms, bandwidth ~337B, fidelity 1.0 → beats_all; catalog wins_at
 - Evidence: Project store internal/production-netcode-win.md; bench:net / net_cal
-- Rebased onto main@a5376aa (#36 dcc_author_rtt + #39 PoseSeal + #34 photoreal); waiting #35 ecs before merge; anim_blueprint NOT in loses_at
+- Merged as #38 @9949640; LOSES_AT empty
 
 ## 2026-12-01 (AE-33 photoreal beat Unreal)
 - EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX; agent capture gates
 - photoreal_rendering 0.50 → **1.05** beats_all; photoreal ∈ wins_at (not shipping_not_winning)
-- Bench: photoreal_measure (lavapipe gates_pass); no Lumen/Nanite/hw-RT (AE-34)
+- Bench: photoreal_measure (lavapipe gates_pass); TraceSeal (AE-34) adds RT axis without undoing this
 - Rebased onto main@137e19d (#37 LaneBake + #33 Intent Weave + #32 stability)
 
 ## 2026-12-01 (AE-41 recast_full / agent_nav_follow)

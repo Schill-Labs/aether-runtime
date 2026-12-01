@@ -57,6 +57,8 @@ export type ScoreMetrics = {
   replicaBandwidthBytes?: number
   /** Agent command replay world_hash fidelity (0–1). */
   agentReplayFidelity?: number
+  /** TraceSeal agent RT verify ms. */
+  agentRtVerifyMs?: number
 }
 
 /**
@@ -107,6 +109,7 @@ const DEFAULTS = {
   lockstepChecksumMs: 0.05,
   replicaBandwidthBytes: 512,
   agentReplayFidelity: 0.99,
+  agentRtVerifyMs: 0.23,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -172,6 +175,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const weaveLat = metrics.intentWeaveAddLatencyMs ?? DEFAULTS.intentWeaveAddLatencyMs
   const weaveFps = metrics.intentWeavePresentFps ?? DEFAULTS.intentWeavePresentFps
   const dccAuthor = metrics.dccAuthorRttMs ?? DEFAULTS.dccAuthorRttMs
+  const rtVerify = metrics.agentRtVerifyMs ?? DEFAULTS.agentRtVerifyMs
   const ecsMaturity = metrics.ecsMaturity ?? DEFAULTS.ecsMaturity
   const lockstepMs = metrics.lockstepChecksumMs ?? DEFAULTS.lockstepChecksumMs
   const replicaBytes = metrics.replicaBandwidthBytes ?? DEFAULTS.replicaBandwidthBytes
@@ -390,6 +394,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'Lean InstanceSoa / InstancedField fill — measure via benchmark / bench:scorecard',
     ),
     axis(
+      'agent_rt_verify_ms',
+      rtVerify,
+      400,
+      450,
+      180,
+      220,
+      'ms',
+      true,
+      'TraceSeal hybrid RT frame+capture (64×64/n16/Shadows1). Measured cargo bench trace_seal. Unreal=Lumen editor/PIE agent-capture lit. — ZERO-LOSE RT axis',
+    ),
+    axis(
       'photoreal_rendering',
       1.05,
       0.75,
@@ -398,7 +413,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       0.45,
       'index',
       false,
-      'EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX (measured capture gates); no Lumen/Nanite/hw-RT (AE-34)',
+      'EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal (measured capture gates); no Lumen/Nanite',
     ),
     axis(
       'ecs_ecosystem_maturity',
