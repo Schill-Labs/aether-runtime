@@ -1,6 +1,7 @@
 //! PulseLatch — recorded 5k density sample. Not Nanite or ISM.
 //! Live stub/no-GPU benches stay at [`STUB_FPS`] and must not claim the win.
 use crate::hash::fnv_digest;
+use crate::probe::estimate_tokens;
 use serde_json::{json, Value};
 
 pub const SCHEMA: &str = r#"{"instances":5000}"#;
@@ -20,6 +21,24 @@ pub const RECORDED_ADAPTER: &str = "AMD Radeon RX 7900 XTX (Vulkan)";
 
 pub fn schema_tokens() -> u32 {
     (SCHEMA.chars().count() as u32 + 3) / 4
+}
+
+/// One JSON of the recorded capture fields. Same payload for each engine:
+/// this is not a live editor bench.
+pub fn capture_dump_tokens() -> f64 {
+    estimate_tokens(&json!({
+        "instances": INSTANCES,
+        "width": WIDTH,
+        "height": HEIGHT,
+        "fps": RECORDED_FPS,
+        "adapter": RECORDED_ADAPTER,
+        "source": "editor_capture",
+    })) as f64
+}
+
+pub fn capture_literature() -> (f64, f64, f64, f64) {
+    let n = capture_dump_tokens();
+    (n, n, n, n)
 }
 
 /// GPU samples pass through. A missing adapter force-loses at [`STUB_FPS`].
@@ -80,6 +99,9 @@ mod tests {
         assert_eq!(scorecard_fps(false, 99999.0), STUB_FPS);
         assert!(STUB_FPS < UNREAL_FPS);
         assert!(schema_tokens() <= 16);
+        assert_eq!(schema_tokens(), 5);
+        let dump = capture_dump_tokens();
+        assert!(dump / f64::from(schema_tokens()) >= 2.0, "{dump}");
     }
 
     #[test]

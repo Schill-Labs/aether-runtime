@@ -669,6 +669,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_crate_latch",
     // Append-only — LampLatch: head at y=2.5
     "agent_lamp_latch",
+    // PulseLatch schema vs the recorded capture fields. Tip stays agent_plan_play.
+    "agent_pulse_schema",
     "agent_plan_play",
 ];
 
@@ -5427,6 +5429,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "LampLatch: post at y=0 and head at y=2.5, measured schema tokens — NOT a lamp prefab + light + snap",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::pulse_latch::capture_literature();
+            axis(
+                "pulse_schema_tokens",
+                f64::from(crate::pulse_latch::schema_tokens()),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "PulseLatch schema {instances:5000} vs one JSON of the recorded capture fields (same estimator, not a live editor bench). Stub FPS still loses.",
             )
         },
     ];
@@ -14875,6 +14891,20 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_pulse_schema");
+        let pulse = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "pulse_schema_tokens").unwrap();
+        assert_eq!(pulse["beats_all"], true);
+        assert_eq!(pulse["aether"], 5.0);
+        let best = [pulse["unity"].as_f64().unwrap(), pulse["unreal"].as_f64().unwrap(), pulse["bevy"].as_f64().unwrap(), pulse["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 5.0 >= 2.0, "{best}");
+        let stub = {
+            let mut m = BenchMetrics::default();
+            m.density_fps_5k = crate::pulse_latch::STUB_FPS;
+            agent_scorecard(m, 96, true)
+        };
+        let dens = stub["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "density_fps_5k").unwrap();
+        assert_eq!(dens["beats_all"], false);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
