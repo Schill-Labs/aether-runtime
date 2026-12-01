@@ -318,7 +318,8 @@
     "limitedpen_latch",
     "mirror_latch",
     "threshold_latch",
-    "roomdominate_latch"
+    "roomdominate_latch",
+    "heat_card"
   ],
-  "tool_count": 305
+  "tool_count": 306
 }
