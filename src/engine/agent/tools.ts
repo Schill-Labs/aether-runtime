@@ -8163,6 +8163,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'jetway_latch',
+      description:
+        'JetwayLatch: one-shot jet-bridge seal → jetway_hash. NOT UE/Unity spline panels. 3 fields, 1 step.',
+      x_aether_tip:
+        'One call: id + span + lip. Read schema_tokens (chars/4) and jetway_hash. Replaces a multi-tool bridge loop.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'span', 'lip'],
+        properties: {
+          id: { type: 'string', description: 'Jetway id (e.g. j1)' },
+          span: {
+            type: 'string',
+            enum: ['short', 'long', 'flex'],
+            description: 'Bridge span',
+          },
+          lip: {
+            type: 'string',
+            enum: ['stowed', 'docked'],
+            description: 'Bridge lip',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

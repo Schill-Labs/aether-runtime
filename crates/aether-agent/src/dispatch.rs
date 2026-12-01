@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::jetway_latch::JetwayLatch;
 use crate::hangar_latch::HangarLatch;
 use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
@@ -420,6 +421,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    jetway: JetwayLatch,
     hangar: HangarLatch,
     narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
@@ -729,6 +731,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            jetway: JetwayLatch::default(),
             hangar: HangarLatch::default(),
             narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
@@ -1363,6 +1366,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.jetway.clear();
                     self.hangar.clear();
                     self.alley_latch.clear();
                     self.courtyard_latch.clear();
@@ -1821,6 +1825,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.jetway.clear();
                     self.hangar.clear();
                 self.alley_latch.clear();
                 self.courtyard_latch.clear();
@@ -3284,6 +3289,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "jetway_latch" => self.jetway_latch_call(args),
             "hangar_latch" => self.hangar_latch_call(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
@@ -11500,6 +11506,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "door required".to_string())?;
         self.hangar.seal(id, bay, door)
+    }
+
+    /// JetwayLatch — one-shot jet-bridge seal. Not UE/Unity spline panels.
+    fn jetway_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let span = args
+            .get("span")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "span required".to_string())?;
+        let lip = args
+            .get("lip")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "lip required".to_string())?;
+        self.jetway.seal(id, span, lip)
     }
 
 }

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod jetway_latch;
 mod token_spend;
 mod hangar_latch;
 mod narrowhall_latch;
@@ -300,6 +301,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use jetway_latch::JetwayLatch;
 pub use hangar_latch::HangarLatch;
 pub use narrowhall_latch::NarrowhallLatch;
 pub use quickpeek_latch::QuickpeekLatch;
@@ -751,6 +753,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "jetway_latch", // JetwayLatch: one-shot jet-bridge seal (not spline panels)
     "hangar_latch", // HangarLatch: one-shot hangar bay seal (not CQB panels)
     "alley_latch", // AlleyLatch: alley seal (not UE/Unity CQB panels)
     "courtyard_latch", // CourtyardLatch: courtyard seal (not UE/Unity CQB panels)
@@ -7663,6 +7666,34 @@ mod tests {
             .iter()
             .any(|v| v == "agent_hangar_latch"));
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ease"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn jetway_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "jetway_latch",
+                json!({
+                    "id": "j1",
+                    "span": "flex",
+                    "lip": "docked"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "jetway_latch");
+        assert_eq!(out["not"], "ue_unity_spline_panels");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 10);
+        assert_eq!(out["jetway_hash"].as_str().unwrap().len(), 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_jetway_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

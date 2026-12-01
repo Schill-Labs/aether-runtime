@@ -8041,6 +8041,41 @@ export class AgentRuntime {
           schema_tokens,
         }
       }
+      case 'jetway_latch': {
+        const id = String(args.id ?? '').trim()
+        const span = String(args.span ?? '')
+          .trim()
+          .toLowerCase()
+        const lip = String(args.lip ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['short', 'long', 'flex'].includes(span)) {
+          throw new Error('span must be short|long|flex')
+        }
+        if (!['stowed', 'docked'].includes(lip)) {
+          throw new Error('lip must be stowed|docked')
+        }
+        const payload = `jetway|${id}|${span}|${lip}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const schema_tokens = Math.ceil(JSON.stringify({ id, span, lip }).length / 4)
+        return {
+          ok: true,
+          jetway_hash: h.toString(16).padStart(8, '0'),
+          id,
+          span,
+          lip,
+          technique: 'jetway_latch',
+          not: 'ue_unity_spline_panels',
+          one_shot: true,
+          steps: 1,
+          schema_tokens,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

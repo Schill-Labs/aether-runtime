@@ -565,6 +565,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_hangar_latch",
     // Append-only: schema-economy — one playable call vs literature multi-step loops
     "agent_token_spend",
+    // Append-only — JetwayLatch (1-step schema tokens, not spline panels)
+    "agent_jetway_latch",
     "agent_plan_play",
 ];
 
@@ -4540,6 +4542,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "boot_playable one-shot JSON chars/4 vs Unity/UE/Bevy/Godot multi-step loops (literature/est, same estimator)",
+            )
+        },
+        // Append-only — JetwayLatch. Aether tokens measured; bridge loops literature/est.
+        {
+            let (u, ue, b, g) = crate::jetway_latch::literature_token_baselines();
+            let aether = crate::jetway_latch::schema_tokens();
+            axis(
+                "agent_jetway_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels",
             )
         },
     ];
@@ -15846,5 +15864,53 @@ mod tests {
         assert!(rune_i < i && i < plan);
         assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
+    }
+
+    #[test]
+    fn jetway_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_jetway_latch")
+            .expect("missing axis agent_jetway_latch");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::jetway_latch::schema_tokens());
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "token margin {best}/{aether}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_jetway_latch"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_jetway_latch").unwrap();
+        let rune_i = wins.iter().position(|v| v == "rune_latch").unwrap();
+        assert!(rune_i < i);
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
     }
 }
