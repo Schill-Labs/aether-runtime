@@ -270,6 +270,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only: WinSeal — {} replies observe.won. Not go/nod/pip/out/ship/plan_play.
+    "agent_win_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -2486,6 +2488,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::win_seal::literature_round_baselines();
+            let aether = crate::win_seal::round_tokens();
+            axis(
+                "win_round_tokens",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "WinSeal: {} replies observe.won only — not go_seal, nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch",
             )
         },
     ];
@@ -7516,6 +7533,47 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
+    }
+
+    #[test]
+    fn win_seal_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "win_round_tokens")
+            .expect("missing axis win_round_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::win_seal::round_tokens());
+        assert_eq!(aether, 2.0);
+        let godot = axis["godot"].as_f64().unwrap();
+        let unreal = axis["unreal"].as_f64().unwrap();
+        assert!(godot / aether >= 30.0, "godot {godot}");
+        assert!(unreal / aether >= 40.0, "unreal {unreal}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "win_round_tokens"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_win_seal").unwrap();
+        let prev = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(prev < i);
         assert_eq!(i, wins.len() - 1);
     }
 }

@@ -4437,6 +4437,22 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'win_seal',
+      description:
+        'WinSeal: {} boots the loop and replies observe.won only. Not go_seal, nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch.',
+      x_aether_tip: 'Call with {}. Optional i 0..5. The reply is the won bit, not an observe dump.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          i: { type: 'integer', minimum: 0, maximum: 5 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
