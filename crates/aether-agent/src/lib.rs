@@ -296,6 +296,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod ingot_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -1194,12 +1195,29 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "ingot_card", // IngotCard: ingot|n
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+
+    #[test]
+    fn ingot_card_seals_ingot() {
+        let mut rt = ToolRuntime::new();
+        assert!(rt.call("bb_get", json!({ "key": "session.ingot" })).unwrap()["value"].is_null());
+        assert_eq!(rt.call("ingot_card", serde_json::Value::Null).unwrap(), json!({ "ingot": 1 }));
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.ingot" })).unwrap()["value"], 1);
+        assert_eq!(rt.call("ingot_card", json!({ "n": 4 })).unwrap(), json!({ "ingot": 4 }));
+        assert!(rt.call("ingot_card", json!({ "i": 1 })).is_err());
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.ingot" })).unwrap()["value"], 4);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ingot_card"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(crate::ingot_card::round_tokens() <= 5.0);
+    }
 
     #[test]
     fn observe_roundtrip() {
