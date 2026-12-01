@@ -64,6 +64,7 @@ mod gen_ops;
 mod medevac_latch;
 mod flashbang_latch;
 mod rappel_latch;
+mod smoke_latch;
 mod suppress_latch;
 mod decoy_latch;
 mod breachcharge_latch;
@@ -287,6 +288,7 @@ pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use medevac_latch::MedevacLatch;
 pub use flashbang_latch::FlashbangLatch;
 pub use rappel_latch::RappelLatch;
+pub use smoke_latch::SmokeLatch;
 pub use suppress_latch::SuppressLatch;
 pub use decoy_latch::DecoyLatch;
 pub use breachcharge_latch::BreachchargeLatch;
@@ -656,10 +658,12 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "smoke_latch", // SmokeLatch: smoke-screen seal (not smoke panels)
     "exfil_latch", // ExfilLatch: extraction-route seal (not exfil panels)
     "medevac_latch",  // MedevacLatch casualty extract — not medevac panels
     "flashbang_latch", // FlashbangLatch flashbang seal — not stun panels
     "rappel_latch", // RappelLatch rappel seal — not rappel panels
+    "smoke_latch", // SmokeLatch smoke seal — not smoke panels
     "suppress_latch", // SuppressLatch: area-suppress seal (not suppress panels)
     "decoy_latch", // DecoyLatch: decoy/dummy seal (not decoy panels)
     "breachcharge_latch", // BreachchargeLatch: breaching charge seal (not demo panels)
@@ -4329,6 +4333,23 @@ mod tests {
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
     }
 
+
+
+    #[test]
+    fn smoke_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "smoke_latch",
+                json!({ "id": "t1", "density": "thick", "drift": "light" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_smoke_panels");
+        assert_eq!(out["technique"], "smoke_latch");
+        assert!(out["smoke_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT.iter().any(|v| *v == "agent_smoke_latch"));
+    }
 
     #[test]
     fn rappel_latch_seal() {

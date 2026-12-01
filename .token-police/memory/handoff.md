@@ -384,3 +384,10 @@
 - Headless ToolRuntime host digest: host_seal(tick_hz,max_entities)→host_hash; not UE dedicated panels
 - Append WINS_AT agent_host_seal; scorecard axis agent_host_seal 1.05 beats_all; LOSES=[]
 - Branch cursor/host-seal-34d3; paste→host_seal.rs; cargo test host_seal 4/4 + full aether-agent green
+
+
+## 2026-12-01 (SmokeLatch Wave 4)
+- Invented SmokeLatch: smoke_latch seals id + density + drift → FNV smoke_hash
+- Append-only wins_at/scorecard axis agent_smoke_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity smoke panels; left Decoy #252 alone
+- Branch cursor/smoke-latch-938d

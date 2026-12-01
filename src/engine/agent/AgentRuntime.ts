@@ -1711,6 +1711,22 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'smoke_latch': {
+        const id = String(args.id ?? '').trim()
+        const density = String(args.density ?? '').trim().toLowerCase()
+        const drift = String(args.drift ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['thin','medium','thick'].includes(density)) throw new Error('density must be thin|medium|thick')
+        if (!['still','light','heavy'].includes(drift)) throw new Error('drift must be still|light|heavy')
+        const payload = `smoke|${id}|${density}|${drift}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const smoke_hash = h.toString(16).padStart(8, '0')
+        return { ok: true, smoke_hash, id, density, drift, technique: 'smoke_latch', not: 'ue_unity_smoke_panels', one_shot: true }
+      }
       case 'rappel_latch': {
         const id = String(args.id ?? '').trim()
         const height = String(args.height ?? '').trim().toLowerCase()
