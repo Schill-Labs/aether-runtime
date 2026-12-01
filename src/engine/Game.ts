@@ -987,9 +987,6 @@ export class Game {
         'agent_cluster_latch',
         'agent_wire_latch',
         'agent_shade_seal', // ShadeSeal — not GTAO/VSM
-        'agent_cover_on',
-        'agent_rank_on',
-        'agent_weather_on',
         'agent_cloak_latch', // CloakLatch — not cloak panels
         'agent_zbrush_connect', // ZbrushConnect — not ZBrush DCC sync panels
         'agent_breachseal_latch', // BreachsealLatch — not breach-seal panels
@@ -1144,6 +1141,7 @@ export class Game {
         'agent_saucer_latch',
       ],
       loses_at: [],
+      unverified_comparisons: ['agent_cover_on', 'agent_rank_on', 'agent_weather_on'],
       shipping_not_winning: ['photoreal', 'agent_rt_verify'],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on compared scorecard axes + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',

@@ -1346,13 +1346,18 @@ mod tests {
     fn cover_on_seals() {
         let mut rt = ToolRuntime::new();
         assert_eq!(rt.call("cover_on", serde_json::Value::Null).unwrap(), true);
+        let commands = rt.call("command_log", json!({})).unwrap();
+        assert_eq!(commands["size"], 1);
+        assert_eq!(commands["entries"][0]["tool"], "cover_on");
         let after = rt.call("bb_get", json!({ "key": "session.cover" })).unwrap();
         assert_eq!(after["value"], "full");
         let seal = rt.call("cover_latch", json!({ "id": "player", "stance": "full", "facing": "north" })).unwrap();
         assert_eq!(seal["stance"], "full");
+        assert_eq!(seal["cover_hash"], "a34d636d");
         assert!(rt.call("cover_on", json!({ "extra": true })).is_err());
         let cat = rt.call("list_catalog", json!({})).unwrap();
-        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cover_on"));
+        assert!(!cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cover_on"));
+        assert!(cat["unverified_comparisons"].as_array().unwrap().iter().any(|v| v == "agent_cover_on"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
@@ -1360,13 +1365,18 @@ mod tests {
     fn rank_on_seals() {
         let mut rt = ToolRuntime::new();
         assert_eq!(rt.call("rank_on", serde_json::Value::Null).unwrap(), true);
+        let commands = rt.call("command_log", json!({})).unwrap();
+        assert_eq!(commands["size"], 1);
+        assert_eq!(commands["entries"][0]["tool"], "rank_on");
         let after = rt.call("bb_get", json!({ "key": "session.rank" })).unwrap();
         assert_eq!(after["value"], 1);
         let seal = rt.call("rank_latch", json!({ "owner": "player", "level": 1, "xp": 0 })).unwrap();
         assert_eq!(seal["level"], 1);
+        assert_eq!(seal["rank_hash"], "5ba39eb7");
         assert!(rt.call("rank_on", json!({ "extra": true })).is_err());
         let cat = rt.call("list_catalog", json!({})).unwrap();
-        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rank_on"));
+        assert!(!cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rank_on"));
+        assert!(cat["unverified_comparisons"].as_array().unwrap().iter().any(|v| v == "agent_rank_on"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
@@ -1374,13 +1384,18 @@ mod tests {
     fn weather_on_seals() {
         let mut rt = ToolRuntime::new();
         assert_eq!(rt.call("weather_on", serde_json::Value::Null).unwrap(), true);
+        let commands = rt.call("command_log", json!({})).unwrap();
+        assert_eq!(commands["size"], 1);
+        assert_eq!(commands["entries"][0]["tool"], "weather_on");
         let after = rt.call("bb_get", json!({ "key": "session.weather" })).unwrap();
         assert_eq!(after["value"], "clear");
         let seal = rt.call("weather_latch", json!({ "preset": "clear", "intensity": 0.0, "time_of_day": "day" })).unwrap();
         assert_eq!(seal["preset"], "clear");
+        assert_eq!(seal["weather_hash"], "00064666");
         assert!(rt.call("weather_on", json!({ "extra": true })).is_err());
         let cat = rt.call("list_catalog", json!({})).unwrap();
-        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_weather_on"));
+        assert!(!cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_weather_on"));
+        assert!(cat["unverified_comparisons"].as_array().unwrap().iter().any(|v| v == "agent_weather_on"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

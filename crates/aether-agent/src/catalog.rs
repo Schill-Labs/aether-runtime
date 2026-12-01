@@ -776,11 +776,10 @@ pub const WINS_AT: &[&str] = &[
     "agent_knife_latch",
     // Append-only — SaucerLatch: wide rim and a well. plan_play stays last.
     "agent_saucer_latch",
-    "agent_cover_on",
-    "agent_rank_on",
-    "agent_weather_on",
     "agent_plan_play",
 ];
+
+const UNVERIFIED_COMPARISONS: &[&str] = &["agent_cover_on", "agent_rank_on", "agent_weather_on"];
 
 pub const LOSES_AT: &[&str] = &[];
 
@@ -945,6 +944,7 @@ pub fn list_catalog_with_prefabs(tools: &[&str], extra_prefabs: &[String]) -> Va
         "runtime": "aether-agent-native",
         "wins_at": WINS_AT,
         "loses_at": LOSES_AT,
+        "unverified_comparisons": UNVERIFIED_COMPARISONS,
         "shipping_not_winning": SHIPPING_NOT_WINNING,
         "completion_bar": "beat Unity/Unreal/Bevy/Godot on compared scorecard axes + unsupervised agent game build",
         "not": "AAAA / Unreal / Unity / Bevy / Godot feature-complete engine",
@@ -6346,18 +6346,24 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "SaucerLatch: 0.75 rim at y=0.25 and a well at y=0.125 — NOT a saucer prefab + well + rest",
             )
         },
-        {
-            let (u, ue, b, g) = crate::cover_on::literature_round_baselines();
-            axis("cover_on_round_tokens", crate::cover_on::round_tokens(), u, ue, b, g, "tokens", true, "CoverOn: omitted args seal full cover and reply true")
-        },
-        {
-            let (u, ue, b, g) = crate::rank_on::literature_round_baselines();
-            axis("rank_on_round_tokens", crate::rank_on::round_tokens(), u, ue, b, g, "tokens", true, "RankOn: omitted args seal rank 1 and reply true")
-        },
-        {
-            let (u, ue, b, g) = crate::weather_on::literature_round_baselines();
-            axis("weather_on_round_tokens", crate::weather_on::round_tokens(), u, ue, b, g, "tokens", true, "WeatherOn: omitted args seal a clear day and reply true")
-        },
+        modeled_no_arg_axis(
+            "cover_on_round_tokens",
+            crate::cover_on::round_tokens(),
+            crate::cover_on::modeled_round_estimates(),
+            "CoverOn seals full cover.",
+        ),
+        modeled_no_arg_axis(
+            "rank_on_round_tokens",
+            crate::rank_on::round_tokens(),
+            crate::rank_on::modeled_round_estimates(),
+            "RankOn seals rank 1.",
+        ),
+        modeled_no_arg_axis(
+            "weather_on_round_tokens",
+            crate::weather_on::round_tokens(),
+            crate::weather_on::modeled_round_estimates(),
+            "WeatherOn seals a clear day.",
+        ),
         {
             let (u, ue, b, g) = crate::build_win::panel_literature();
             axis(
@@ -6448,6 +6454,24 @@ fn pending_axis(name: &str, aether: f64, unit: &str, lower_is_better: bool, note
         "comparison_pending": true,
         "note": note,
     })
+}
+
+fn modeled_no_arg_axis(
+    name: &str,
+    aether: f64,
+    (unity, unreal, bevy, godot): (f64, f64, f64, f64),
+    note: &str,
+) -> Value {
+    let note = format!("{note} Token counts are estimates from modeled workflows. Comparison unverified.");
+    let mut row = pending_axis(name, aether, "tokens", true, &note);
+    row["unity"] = json!(unity);
+    row["unreal"] = json!(unreal);
+    row["bevy"] = json!(bevy);
+    row["godot"] = json!(godot);
+    row["comparison_status"] = json!("unverified");
+    row["baseline_source"] = json!("modeled_workflow_steps");
+    row["modeled_steps"] = json!({"unity": 8, "unreal": 9, "bevy": 7, "godot": 6});
+    row
 }
 
 fn axis(
@@ -6543,11 +6567,17 @@ mod tests {
         let completion = &sc["completion"];
         assert_eq!(
             completion["pending"],
-            json!(["agent_rt_verify_ms", "photoreal_rendering"])
+            json!([
+                "agent_rt_verify_ms",
+                "photoreal_rendering",
+                "cover_on_round_tokens",
+                "rank_on_round_tokens",
+                "weather_on_round_tokens",
+            ])
         );
         assert_eq!(completion["published"], axes.len());
-        assert_eq!(completion["compared"], axes.len() - 2);
-        assert_eq!(completion["beats_all_count"], axes.len() - 2);
+        assert_eq!(completion["compared"], axes.len() - 5);
+        assert_eq!(completion["beats_all_count"], axes.len() - 5);
         assert!(sc["verdict"].as_str().unwrap().contains("Comparison pending"));
         assert!(!losing.iter().any(|v| v == "agent_rt_verify_ms"));
         assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
@@ -20041,58 +20071,48 @@ fn console_host_beats_all_keep_tip() {
         assert_eq!(plan + 1, wins.len());
     }
 
-    #[test]
-    fn cover_on_beats_all_append_only() {
-        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
-        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "cover_on_round_tokens").unwrap();
-        assert_eq!(axis["beats_all"], true);
+    fn assert_unverified_no_arg_axis(axis_name: &str, catalog_id: &str) {
+        let scorecard = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = scorecard["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|axis| axis["axis"] == axis_name)
+            .unwrap();
+        assert_eq!(axis["beats_all"], false);
+        assert_eq!(axis["comparison_pending"], true);
+        assert_eq!(axis["comparison_status"], "unverified");
+        assert_eq!(axis["baseline_source"], "modeled_workflow_steps");
+        assert_eq!(axis["modeled_steps"], json!({"unity": 8, "unreal": 9, "bevy": 7, "godot": 6}));
         assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["unity"], 77.0);
+        assert_eq!(axis["unreal"], 85.0);
+        assert_eq!(axis["bevy"], 69.0);
         assert_eq!(axis["godot"], 61.0);
-        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
-        let cat = list_catalog(&["ping"]);
-        assert!(cat["loses_at"].as_array().unwrap().is_empty());
-        let wins = cat["wins_at"].as_array().unwrap();
-        let i = wins.iter().position(|v| v == "agent_cover_on").unwrap();
-        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
-        assert!(sub < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
+        assert!(scorecard["completion"]["pending"].as_array().unwrap().contains(&json!(axis_name)));
+        assert!(!scorecard["completion"]["losing"].as_array().unwrap().contains(&json!(axis_name)));
+
+        let catalog = list_catalog(&["ping"]);
+        let wins = catalog["wins_at"].as_array().unwrap();
+        assert!(!wins.contains(&json!(catalog_id)));
+        assert!(catalog["unverified_comparisons"].as_array().unwrap().contains(&json!(catalog_id)));
+        assert!(catalog["loses_at"].as_array().unwrap().is_empty());
+        assert_eq!(wins.last().unwrap(), "agent_plan_play");
     }
 
     #[test]
-    fn rank_on_beats_all_append_only() {
-        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
-        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "rank_on_round_tokens").unwrap();
-        assert_eq!(axis["beats_all"], true);
-        assert_eq!(axis["aether"], 1.0);
-        assert_eq!(axis["godot"], 61.0);
-        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
-        let cat = list_catalog(&["ping"]);
-        assert!(cat["loses_at"].as_array().unwrap().is_empty());
-        let wins = cat["wins_at"].as_array().unwrap();
-        let i = wins.iter().position(|v| v == "agent_rank_on").unwrap();
-        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
-        assert!(sub < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
+    fn cover_on_comparison_is_pending() {
+        assert_unverified_no_arg_axis("cover_on_round_tokens", "agent_cover_on");
     }
 
     #[test]
-    fn weather_on_beats_all_append_only() {
-        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
-        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "weather_on_round_tokens").unwrap();
-        assert_eq!(axis["beats_all"], true);
-        assert_eq!(axis["aether"], 1.0);
-        assert_eq!(axis["godot"], 61.0);
-        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
-        let cat = list_catalog(&["ping"]);
-        assert!(cat["loses_at"].as_array().unwrap().is_empty());
-        let wins = cat["wins_at"].as_array().unwrap();
-        let i = wins.iter().position(|v| v == "agent_weather_on").unwrap();
-        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
-        assert!(sub < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
+    fn rank_on_comparison_is_pending() {
+        assert_unverified_no_arg_axis("rank_on_round_tokens", "agent_rank_on");
+    }
+
+    #[test]
+    fn weather_on_comparison_is_pending() {
+        assert_unverified_no_arg_axis("weather_on_round_tokens", "agent_weather_on");
     }
 
     #[test]

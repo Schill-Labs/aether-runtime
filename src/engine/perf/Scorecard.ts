@@ -13,6 +13,9 @@ export type ScoreAxis = {
   lower_is_better: boolean
   beats_all: boolean
   comparison_pending?: true
+  comparison_status?: 'unverified'
+  baseline_source?: 'modeled_workflow_steps'
+  modeled_steps?: { unity: number; unreal: number; bevy: number; godot: number }
   note: string
 }
 
@@ -208,6 +211,20 @@ function pendingAxis(
     beats_all: false,
     comparison_pending: true,
     note,
+  }
+}
+
+function modeledNoArgAxis(name: string, note: string): ScoreAxis {
+  const estimateNote = note + ' Token counts are estimates from modeled workflows. Comparison unverified.'
+  return {
+    ...pendingAxis(name, 1, 'tokens', true, estimateNote),
+    unity: 77,
+    unreal: 85,
+    bevy: 69,
+    godot: 61,
+    comparison_status: 'unverified',
+    baseline_source: 'modeled_workflow_steps',
+    modeled_steps: { unity: 8, unreal: 9, bevy: 7, godot: 6 },
   }
 }
 
@@ -4793,9 +4810,9 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SaucerLatch: 0.75 rim at y=0.25 and a well at y=0.125 — NOT a saucer prefab + well + rest',
     ),
-    axis('cover_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'CoverOn: omitted args seal full cover and reply true'),
-    axis('rank_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'RankOn: omitted args seal rank 1 and reply true'),
-    axis('weather_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'WeatherOn: omitted args seal a clear day and reply true'),
+    modeledNoArgAxis('cover_on_round_tokens', 'CoverOn seals full cover.'),
+    modeledNoArgAxis('rank_on_round_tokens', 'RankOn seals rank 1.'),
+    modeledNoArgAxis('weather_on_round_tokens', 'WeatherOn seals a clear day.'),
     axis(
       'build_win_tokens',
       7,
