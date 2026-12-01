@@ -1364,6 +1364,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mirror_latch': {
+        // MirrorLatch — NOT UE/Unity mirror panels.
+        const id = String(args.id ?? '').trim()
+        const hand = String(args.hand ?? 'left').trim().toLowerCase()
+        const angle = String(args.angle ?? 'tight').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right'].includes(hand)) {
+          throw new Error('hand must be left|right')
+        }
+        if (!['tight', 'wide', 'check'].includes(angle)) {
+          throw new Error('angle must be tight|wide|check')
+        }
+        const payload = `mirror|${id}|${hand}|${angle}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mirror_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _mirrorHash?: string })._mirrorHash = mirror_hash
+        return {
+          ok: true,
+          mirror_hash,
+          id,
+          hand,
+          angle,
+          technique: 'mirror_latch',
+          not: 'ue_unity_mirror_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_mirror_latch', // MirrorLatch — not UE/Unity mirror panels
       ],
       loses_at: [],
       shipping_not_winning: [],
