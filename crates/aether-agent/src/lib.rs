@@ -42,6 +42,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod play;
+mod pose_latch_plus;
 mod ik_intent;
 mod playtest_critic;
 mod pose_seal;
@@ -86,6 +87,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use pose_latch_plus::PoseLatchPlus;
 pub use music_latch::MusicLatch;
 pub use morph_latch::MorphLatch;
 pub use vfx_latch::VfxLatch;
@@ -320,6 +322,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "pose_latch_plus", // PoseLatch++ extended joints beyond humanoid-8 (not Mecanim)
     "music_latch", // MusicLatch: adaptive music stem seal (not Quartz/MetaSounds)
     "foliage_latch", // FoliageLatch: scatter bind+hash (not UE Foliage paint)
     "morph_latch", // MorphLatch: morph/blendshape weights→hash (not Mecanim BlendShapes)
@@ -1177,6 +1180,36 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_foliage_latch"));
+    }
+
+    #[test]
+    fn pose_latch_plus_extended_joints_not_mecanim() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "pose_latch_plus",
+                json!({
+                    "id": "hero",
+                    "joints": ["spine", "neck", "head", "jaw", "eye_L"]
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "pose_latch_plus");
+        assert_eq!(out["not"], "mecanim");
+        assert_eq!(out["joint_count"], 5);
+        assert!(out["pose_plus_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_pose_latch_plus"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_pose_seal"));
     }
 
     #[test]

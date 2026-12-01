@@ -37,6 +37,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pose_latch_plus',
+      description:
+        'PoseLatch++: bind extended joints beyond humanoid-8 → pose_plus_hash. NOT Mecanim/AnimBP — keeps agent_pose_seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'joints'],
+        properties: {
+          id: { type: 'string', minLength: 1, description: 'Skeleton / character id' },
+          joints: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 128,
+            items: { type: 'string', minLength: 1 },
+            description: 'Extra joint names beyond humanoid-8',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'query_latch',
       description:
         'QueryLatch: seal spatial overlap/sweep/ray recipe → query_hash (NOT Unity Overlap / UE Sweep panels). Keeps verify_loop / query rtt.',

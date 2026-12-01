@@ -1450,6 +1450,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'pose_latch_plus': {
+        // PoseLatch++ — NOT Mecanim (extended joints beyond humanoid-8).
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const joints = Array.isArray(args.joints)
+          ? (args.joints as unknown[]).map((j) => String(j ?? '').trim())
+          : []
+        if (joints.length < 1 || joints.length > 128) throw new Error('joints must be 1..128')
+        if (joints.some((j) => !j)) throw new Error('empty joint name')
+        const payload = `pose++|${id}|${joints.join(',')}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const pose_plus_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _posePlusHash?: string })._posePlusHash = pose_plus_hash
+        return {
+          ok: true,
+          pose_plus_hash,
+          id,
+          joint_count: joints.length,
+          technique: 'pose_latch_plus',
+          not: 'mecanim',
+          one_shot: true,
+        }
+      }
       case 'foliage_latch': {
         // FoliageLatch — NOT UE Foliage / Terrain paint (agent scatter bind + hash).
         const id = String(args.id ?? '').trim()
