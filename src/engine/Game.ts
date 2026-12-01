@@ -758,6 +758,8 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_gltf_latch',
+        'agent_blender_connect', // BlenderConnect — not DCC sync panels
         'agent_hackdoor_latch', // HackdoorLatch — not hack panels
         'agent_evac_latch', // EvacLatch — not evac panels
         'agent_drone_latch', // DroneLatch — not drone panels
