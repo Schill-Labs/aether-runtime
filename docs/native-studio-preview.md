@@ -55,19 +55,19 @@ The headless images, desktop capture, and receipts are under
 `evidence/aether-native-studio-full` on MikeTest.
 
 
-The package built from `96db926` ran from a fresh extraction with spaces
-in the path and with the temporary directory as its working directory.
-The Studio and Orb Rush launchers opened their DX12 windows. The explicit
-12° finite-sun command opened Orb Rush on Vulkan. Each presented 240 frames
-at 1280 x 720 on the RTX 5060 Ti and exited with code 0. The Studio receipt
-records three authored Lantern textures bound to its indexed draw.
+The HDR package built from `bfaa7e2` ran from a fresh extraction with
+spaces in the path and the temporary directory as its working directory.
+The Studio launcher opened the DX12 window with the bundled HDR at +60° yaw.
+The Orb Rush launcher opened the DX12 game, and the explicit 12° finite-sun
+command opened Orb Rush on Vulkan. Each presented 240 frames at 1280 x 720
+on the RTX 5060 Ti and exited with code 0.
 
-The archive is `releases/windows/96db926/AetherStudio-Windows-x64.zip` on
-MikeTest. SHA-256
-`793f075f8ecbab5345b622d460fb371f06eb11693e7fa776f3f767947fbb50cc`.
-The static CRT build's import table contains Windows system DLLs. Its live
-module lists record Windows and installed GPU-driver DLLs. The launch and
-dependency receipts are under `evidence/aether-native-studio-materials-package`.
+The archive is `releases/windows/bfaa7e2/AetherStudio-Windows-x64.zip` on
+MikeTest. Its SHA-256 is
+`89f606c3c3ba7380085a2fff2fed1df286f30a079d31f4b6124fcc40647ad71e`.
+The static CRT executable uses Windows system DLLs and installed GPU-driver
+modules. The package receipt and dependency checks are in
+`evidence/aether-native-hdr-package`.
 
 ## Native HDR environment verification
 
