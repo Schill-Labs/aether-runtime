@@ -3911,6 +3911,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'StaminaLatch: move-key spends a meter and an empty pawn stays put, measured schema tokens — NOT a stamina component + drain + regen',
     ),
+    axis(
+      'agent_grow_latch',
+      6,
+      63,
+      67,
+      43,
+      41,
+      'tokens',
+      true,
+      'GrowLatch: one crop scales to 2 and marks ripe, measured schema tokens — NOT a grow script + stage + harvest',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

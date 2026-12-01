@@ -615,6 +615,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_swap_latch",
     // Append-only — StaminaLatch: move-key spends a meter; empty pawn stays put
     "agent_stamina_latch",
+    // Append-only — GrowLatch: crop scales to ripe
+    "agent_grow_latch",
     "agent_plan_play",
 ];
 
@@ -4968,6 +4970,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "StaminaLatch: move-key spends a meter and an empty pawn stays put, measured schema tokens — NOT a stamina component + drain + regen",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::grow_latch::literature_token_baselines();
+            let aether = crate::grow_latch::schema_tokens();
+            axis(
+                "agent_grow_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "GrowLatch: one crop scales to 2 and marks ripe, measured schema tokens — NOT a grow script + stage + harvest",
             )
         },
     ];
@@ -16849,6 +16866,24 @@ mod tests {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
     }
+
+    #[test]
+    fn grow_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_grow_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_grow_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_grow_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16924,4 +16959,5 @@ mod tests {
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
         assert_eq!(play + 1, wins.len());
+    }
 }

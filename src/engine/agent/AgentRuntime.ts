@@ -8702,6 +8702,47 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, n }).length / 4),
         }
       }
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const grow = (this as unknown as { _grow?: { id: number; ripe: boolean } | null })._grow
+        if (grow && !grow.ripe) {
+          const crop = this.host.world.get(grow.id)
+          if (!crop) grow.ripe = true
+          else {
+            const s = Math.min(2, crop.object.scale.x + Math.max(0, seconds))
+            crop.object.scale.set(s, s, s)
+            if (s >= 2 - 1e-3) {
+              grow.ripe = true
+              crop.tags.add('ripe')
+            }
+          }
+        }
+        return step
+      }
+      case 'grow_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const crop = this.host.world.tagged(tag)[0]
+        if (!crop) throw new Error('crop missing')
+        const ripe = crop.object.scale.x >= 2 - 1e-3
+        ;(this as unknown as { _grow?: { id: number; ripe: boolean } | null })._grow = { id: crop.id, ripe }
+        if (ripe) crop.tags.add('ripe')
+        return {
+          ok: true,
+          id,
+          tag,
+          crop_id: crop.id,
+          ripe,
+          technique: 'grow_latch',
+          not: 'grow_script_stage_harvest',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

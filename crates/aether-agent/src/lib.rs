@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod grow_latch;
 mod stamina_latch;
 mod swap_latch;
 mod hold_latch;
@@ -790,6 +791,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "grow_latch", // GrowLatch: crop scales to 2 and marks ripe
     "stamina_latch", // StaminaLatch: move-key spends a meter; empty pawn stays put
     "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
@@ -8206,6 +8208,34 @@ mod tests {
         let x = v["position"]["x"].as_f64().unwrap_or(0.0);
         let z = v["position"]["z"].as_f64().unwrap_or(0.0);
         (x * x + z * z).sqrt()
+    }
+
+    #[test]
+    fn grow_latch_ripens() {
+        let mut rt = ToolRuntime::new();
+        let crop = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "crop", "scale": 1.0}))
+            .unwrap();
+        let out = rt.call("grow_latch", json!({"id": "g1", "tag": "crop"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["ripe"], false);
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let mid = rt.call("inspect_entity", json!({"id": crop["id"]})).unwrap();
+        let mid_s = mid["scale"].as_f64().unwrap();
+        assert!(mid_s > 1.2 && mid_s < 2.0, "growing {mid_s}");
+        rt.call("sim_step", json!({"seconds": 0.7})).unwrap();
+        let ripe = rt.call("inspect_entity", json!({"id": crop["id"]})).unwrap();
+        assert_eq!(ripe["scale"].as_f64(), Some(2.0));
+        assert!(ripe["tags"].as_array().unwrap().iter().any(|t| t == "ripe"));
+        let bb = rt.call("bb_get", json!({"key": "playable.ripe"})).unwrap();
+        assert_eq!(bb["value"], true);
+        rt.call("sim_step", json!({"seconds": 1.0})).unwrap();
+        let held = rt.call("inspect_entity", json!({"id": crop["id"]})).unwrap();
+        assert_eq!(held["scale"].as_f64(), Some(2.0));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_grow_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
 }
