@@ -4461,6 +4461,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CurtainLatch: rod at y=2.25 spanning 1.5 and a hem at y=0.25 — NOT a curtain prefab + drape + hem',
     ),
+    axis('reload_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'ReloadOn: omitted args seal a magazine reload and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

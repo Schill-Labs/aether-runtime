@@ -9909,6 +9909,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'reload_on': {
+        if (args.i != null) throw new Error('reload on takes no args')
+        this.dispatch('reload_latch', { id: 'player', weapon_key: 'weapon.rifle', mode: 'mag' })
+        this.dispatch('bb_set', { key: 'session.reload', value: 'mag' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
