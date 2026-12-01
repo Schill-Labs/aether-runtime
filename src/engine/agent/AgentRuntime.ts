@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'spectate_latch': {
+        // SpectateLatch — NOT UE Spectate / Unity spectator panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const mode = String(args.mode ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !target_key) throw new Error('id and target_key required')
+        if (!['follow', 'free', 'director', 'killcam'].includes(mode)) {
+          throw new Error('mode must be follow|free|director|killcam')
+        }
+        const payload = `spectate|${id}|${target_key}|${mode}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const spectate_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _spectateHash?: string })._spectateHash = spectate_hash
+        return {
+          ok: true,
+          spectate_hash,
+          id,
+          target_key,
+          mode,
+          technique: 'spectate_latch',
+          not: 'ue_spectate_unity_spectator_panels',
+          one_shot: true,
+        }
+      }
       case 'parry_latch': {
         // ParryLatch — NOT UE Parry / Unity block panels.
         const id = String(args.id ?? '').trim()
