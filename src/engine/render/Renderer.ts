@@ -156,6 +156,10 @@ export class Renderer {
     this.composer.render()
   }
 
+  get contextLost(): boolean {
+    return this.renderer.getContext().isContextLost()
+  }
+
   get drawCalls(): number {
     return this.renderer.info.render.calls
   }

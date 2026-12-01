@@ -5,6 +5,41 @@ import { AGENT_TOOLS, type AgentResult } from './engine/agent/tools'
 const canvas = document.querySelector<HTMLCanvasElement>('#viewport')
 if (!canvas) throw new Error('Missing #viewport canvas')
 
+const graphicsRecovery = document.getElementById('graphics-recovery')!
+const graphicsStatus = document.getElementById('graphics-recovery-status')!
+const graphicsRetry = document.getElementById('graphics-retry')!
+let recoveryTimeout: number | undefined
+
+function showGraphicsRecovery(reload: boolean) {
+  graphicsRecovery.hidden = false
+  graphicsStatus.textContent = reload ? 'Graphics could not recover.' : 'Restoring graphics…'
+  graphicsRetry.hidden = !reload
+}
+
+function onGraphicsLost() {
+  clearTimeout(recoveryTimeout)
+  showGraphicsRecovery(false)
+  recoveryTimeout = window.setTimeout(() => showGraphicsRecovery(true), 3000)
+}
+
+canvas.addEventListener('webglcontextlost', onGraphicsLost)
+canvas.addEventListener('webglcontextrestored', () => {
+  clearTimeout(recoveryTimeout)
+  graphicsRecovery.hidden = true
+})
+canvas.addEventListener('webglcontextcreationerror', () => showGraphicsRecovery(true))
+graphicsRetry.addEventListener('click', () => {
+  if (window.aether?.sceneName === 'photoreal_studio') {
+    const url = new URL(location.href)
+    url.searchParams.delete('first')
+    url.searchParams.delete('boot')
+    url.searchParams.set('scene', 'photoreal_studio')
+    location.replace(url)
+  } else {
+    location.reload()
+  }
+})
+
 const bootParams = new URLSearchParams(location.search)
 const studioRequested = bootParams.get('scene') === 'photoreal_studio'
   && !bootParams.has('first') && !bootParams.has('boot')
@@ -12,6 +47,7 @@ const packagedGoal = !studioRequested && !bootParams.has('first') && !bootParams
   ? document.documentElement.dataset.aetherDefaultGoal
   : undefined
 const game = new Game(canvas, document.getElementById('touch-controls'), !packagedGoal && !studioRequested)
+if (game.renderer.contextLost) onGraphicsLost()
 if (!packagedGoal) game.start()
 
 async function openStudio() {

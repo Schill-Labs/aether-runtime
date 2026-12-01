@@ -120,8 +120,8 @@ export function createGrid(accent: THREE.ColorRepresentation): THREE.GridHelper 
   return grid
 }
 
-/** Procedural equirect-ish env via scene background + lights; PMREM from a simple canvas. */
-export function createEnvMap(renderer: THREE.WebGLRenderer, mood: Mood): THREE.Texture {
+/** Retain the equirectangular source so WebGL can regenerate PMREM on demand. */
+export function createEnvMap(mood: Mood): THREE.DataTexture {
   const size = 256
   const data = new Uint8Array(size * size * 4)
   const sky = new THREE.Color(mood.hemiSky)
@@ -148,9 +148,5 @@ export function createEnvMap(renderer: THREE.WebGLRenderer, mood: Mood): THREE.T
   tex.needsUpdate = true
   tex.mapping = THREE.EquirectangularReflectionMapping
   tex.colorSpace = THREE.SRGBColorSpace
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const env = pmrem.fromEquirectangular(tex).texture
-  tex.dispose()
-  pmrem.dispose()
-  return env
+  return tex
 }

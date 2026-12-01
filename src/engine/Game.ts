@@ -421,6 +421,7 @@ export class Game {
     this.toastEl = document.getElementById('toast')
     this.agentLogEl = document.getElementById('agent-log')
 
+    canvas.addEventListener('webglcontextrestored', this.onGraphicsRestored)
     window.addEventListener('resize', this.onResize)
     window.addEventListener('message', this.onMessage)
     window.addEventListener('aether:agent', this.onAgentEvent as EventListener)
@@ -443,6 +444,7 @@ export class Game {
 
   dispose(): void {
     this.stop()
+    this.canvas.removeEventListener('webglcontextrestored', this.onGraphicsRestored)
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('message', this.onMessage)
     window.removeEventListener('aether:agent', this.onAgentEvent as EventListener)
@@ -451,6 +453,10 @@ export class Game {
     this.clearStudio()
     this.renderer.dispose()
     this.envMap?.dispose()
+  }
+
+  get sceneName(): string {
+    return this.activeScene
   }
 
   prompt(text: string): void {
@@ -2191,7 +2197,7 @@ export class Game {
 
     const environmentColors = `${mood.hemiSky}|${mood.hemiGround}|${mood.sun}`
     if (!this.envMap || this.environmentMapColors !== environmentColors) {
-      const environmentMap = createEnvMap(this.renderer.renderer, mood)
+      const environmentMap = createEnvMap(mood)
       this.envMap?.dispose()
       this.envMap = environmentMap
       this.environmentMapColors = environmentColors
@@ -2210,6 +2216,10 @@ export class Game {
   }
 
   private frame(): void {
+    if (this.renderer.contextLost) {
+      this.input.endFrame()
+      return
+    }
     const dt = this.time.tick()
     this.audio.setListener(this.fly.position.x, this.fly.position.y, this.fly.position.z)
     if (!this.time.paused) {
@@ -2260,6 +2270,13 @@ export class Game {
     ;(this.toastEl as HTMLElement & { _t?: number })._t = window.setTimeout(() => {
       this.toastEl!.hidden = true
     }, 2600)
+  }
+
+  private onGraphicsRestored = (): void => {
+    // The VSM targets belong to the old context and are rebuilt on the next draw.
+    this.sun.shadow.map = null
+    this.sun.shadow.mapPass = null
+    this.onResize()
   }
 
   private onResize = (): void => {

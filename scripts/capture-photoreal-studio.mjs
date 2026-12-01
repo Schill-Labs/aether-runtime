@@ -152,11 +152,12 @@ try {
       }
 
       const restored = await page.evaluate(async () => {
+        const studioEnvironment = aether.scene.environment
         const result = await aether.call('load_scene', { name: 'atrium' })
         return {
           loaded: result.ok && result.data.loaded,
           fov: aether.fly.camera.fov,
-          hdri_removed: !aether.scene.environment?.isDataTexture,
+          hdri_removed: aether.scene.environment !== studioEnvironment,
           fog_restored: Boolean(aether.scene.fog),
           model_removed: aether.world.tagged('gltf').length === 0,
           ground_visibility_removed: aether.scene.getObjectByName('ground').material.aoMap === null,
