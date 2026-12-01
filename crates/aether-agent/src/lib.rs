@@ -56,6 +56,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod host_connect;
 mod signal_latch;
 mod lockdown_latch;
 mod recon_latch;
@@ -265,6 +266,9 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use host_connect::{
+    adapters_catalog, export_schemas, format_host_result, parse_host_call, HostConnect, HostKind,
+};
 pub use signal_latch::SignalLatch;
 pub use lockdown_latch::LockdownLatch;
 pub use recon_latch::ReconLatch;
@@ -867,6 +871,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "gdscript_map",
     "bevy_schedule_bridge",
     "game_port",
+    // HostConnect — Claude / Codex / Cursor bridge (not Unity/Unreal Hub AI plugins)
+    "host_connect",
     // SkillLatch — Unity 7 CLI/skills/co-contributor beat (append-only)
     "skill_latch",
     // RuneLatch — agent hot scripts (load/edit/run + world_hash; not GDScript/C#/Bevy recompile)

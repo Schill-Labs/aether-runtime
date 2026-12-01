@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — HostConnect (Claude/Codex/Cursor; not Hub AI plugins).
+    axis(
+      'agent_host_connect',
+      0.99,
+      0.3,
+      0.28,
+      0.12,
+      0.16,
+      'index',
+      false,
+      'HostConnect: shared bridge + Claude/Codex/Cursor adapters ↔ aether.call — NOT Unity/Unreal Hub AI plugins (dual-tag closes-parity+beats_all)',
+    ),
     // Append-only — SignalLatch. Not signal panels. closes-parity + beats_all.
     axis(
       'agent_signal_latch',

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_host_connect', // HostConnect — not Unity/Unreal Hub AI plugins
         'agent_signal_latch', // SignalLatch — not signal panels
         'agent_lockdown_latch', // LockdownLatch — not lockdown panels
         'agent_recon_latch', // ReconLatch — not recon panels

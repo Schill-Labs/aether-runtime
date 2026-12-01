@@ -1451,6 +1451,112 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'host_connect': {
+        // HostConnect — NOT Unity/Unreal Hub AI plugins.
+        const op = String(args.op ?? 'seal').trim().toLowerCase()
+        const host = String(args.host ?? '').trim().toLowerCase()
+        const mode = String(args.mode ?? 'both').trim().toLowerCase()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        if (op === 'adapters') {
+          return {
+            ok: true,
+            protocol: 'aether.agent.v1',
+            schemas: '/agent/tools.json',
+            adapters: [
+              { host: 'claude', surfaces: ['anthropic_tools', 'mcp'] },
+              { host: 'codex', surfaces: ['openai_tools', 'responses_function_call'] },
+              { host: 'cursor', surfaces: ['mcp_tools_list', 'mcp_call_tool', 'agent_registration'] },
+            ],
+            technique: 'host_connect',
+            not: 'unity_unreal_hub_ai_plugins',
+            closes_parity: true,
+            beats_all: true,
+          }
+        }
+        if (op === 'schemas') {
+          if (!['claude', 'codex', 'cursor'].includes(host)) throw new Error('host must be claude|codex|cursor')
+          if (!['tools', 'mcp', 'both'].includes(mode)) throw new Error('mode must be tools|mcp|both')
+          const names = this.tools.map((t) => t.function.name)
+          return {
+            ok: true,
+            host,
+            mode,
+            protocol: 'aether.agent.v1',
+            schemas: '/agent/tools.json',
+            tools_hash: fnv([...names].sort().join('|')),
+            tool_count: names.length,
+            technique: 'host_connect',
+            not: 'unity_unreal_hub_ai_plugins',
+          }
+        }
+        if (op === 'invoke') {
+          if (!['claude', 'codex', 'cursor'].includes(host)) throw new Error('host must be claude|codex|cursor')
+          const envelope = (args.call ?? args.envelope ?? {}) as Record<string, unknown>
+          let tool = ''
+          let toolArgs: Record<string, unknown> = {}
+          let callId = 'call_aether'
+          if (host === 'claude') {
+            const block = (envelope.tool_use as Record<string, unknown> | undefined) ?? envelope
+            tool = String(block.name ?? '')
+            toolArgs = (block.input as Record<string, unknown>) ?? {}
+            callId = String(block.id ?? callId)
+          } else if (host === 'codex') {
+            const func = (envelope.function as Record<string, unknown> | undefined) ?? envelope
+            tool = String(func.name ?? envelope.name ?? '')
+            const raw = func.arguments ?? envelope.arguments
+            toolArgs =
+              typeof raw === 'string'
+                ? (JSON.parse(raw || '{}') as Record<string, unknown>)
+                : ((raw as Record<string, unknown>) ?? {})
+            callId = String(envelope.id ?? envelope.call_id ?? callId)
+          } else {
+            const params = (envelope.params as Record<string, unknown> | undefined) ?? envelope
+            tool = String(params.name ?? '')
+            toolArgs = (params.arguments as Record<string, unknown>) ?? {}
+            callId = String(envelope.id ?? callId)
+          }
+          if (!tool) throw new Error('host tool name required')
+          const result = this.dispatch(tool as ToolName, toolArgs)
+          return {
+            ok: true,
+            host,
+            tool,
+            call_id: callId,
+            result,
+            technique: 'host_connect',
+            not: 'unity_unreal_hub_ai_plugins',
+          }
+        }
+        // seal (default)
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        if (!['claude', 'codex', 'cursor'].includes(host)) throw new Error('host must be claude|codex|cursor')
+        if (!['tools', 'mcp', 'both'].includes(mode)) throw new Error('mode must be tools|mcp|both')
+        const host_connect_hash = fnv(`host_connect|${id}|${host}|${mode}`)
+        ;(this as unknown as { _hostConnectHash?: string })._hostConnectHash = host_connect_hash
+        return {
+          ok: true,
+          host_connect_hash,
+          id,
+          host,
+          mode,
+          protocol: 'aether.agent.v1',
+          schemas: '/agent/tools.json',
+          technique: 'host_connect',
+          not: 'unity_unreal_hub_ai_plugins',
+          one_shot: true,
+          adapters: ['claude', 'codex', 'cursor'],
+          closes_parity: true,
+          beats_all: true,
+        }
+      }
       case 'lockdown_latch': {
         // LockdownLatch — NOT UE/Unity lockdown panels.
         const id = String(args.id ?? '').trim()

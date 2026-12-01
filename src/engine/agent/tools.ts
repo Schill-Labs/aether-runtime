@@ -6324,6 +6324,48 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'host_connect',
+      description:
+        'HostConnect: shared bridge + Claude/Codex/Cursor adapters ↔ aether.call / tools.json. NOT Unity/Unreal Hub AI plugins. op=seal|schemas|invoke|adapters.',
+      x_aether_tip:
+        'Seal a host binding, export host-shaped schemas, or invoke a host tool-call through the bridge.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'schemas', 'invoke', 'adapters'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          host: {
+            type: 'string',
+            enum: ['claude', 'codex', 'cursor'],
+            description: 'Host adapter',
+          },
+          mode: {
+            type: 'string',
+            enum: ['tools', 'mcp', 'both'],
+            default: 'both',
+          },
+          call: {
+            type: 'object',
+            description: 'Host tool-call envelope (invoke)',
+            additionalProperties: true,
+          },
+          envelope: {
+            type: 'object',
+            description: 'Alias of call',
+            additionalProperties: true,
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
