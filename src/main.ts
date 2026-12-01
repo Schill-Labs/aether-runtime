@@ -1,0 +1,90 @@
+import './styles.css'
+import { Game } from './engine/Game'
+import { AGENT_TOOLS } from './engine/agent/tools'
+
+const canvas = document.querySelector<HTMLCanvasElement>('#viewport')
+if (!canvas) throw new Error('Missing #viewport canvas')
+
+const game = new Game(canvas)
+game.start()
+
+const form = document.querySelector<HTMLFormElement>('#ai-form')
+const input = document.querySelector<HTMLInputElement>('#prompt')
+
+form?.addEventListener('submit', (e) => {
+  e.preventDefault()
+  const text = input?.value.trim() ?? ''
+  if (!text) return
+  game.prompt(text)
+  if (input) input.value = ''
+  canvas.focus()
+})
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault()
+    input?.focus()
+    input?.select()
+  }
+  if (e.key === 'Escape') {
+    canvas.focus()
+    if (document.pointerLockElement) document.exitPointerLock()
+  }
+  if (e.key === 'e' && !(e.target instanceof HTMLInputElement) && !e.metaKey && !e.ctrlKey) {
+    const on = !game.editor.enabled
+    game.editor.setEnabled(on)
+    void game.agent.call('ping')
+    const toast = document.getElementById('toast')
+    if (toast) {
+      toast.hidden = false
+      toast.textContent = on ? 'Editor on — click to select' : 'Editor off'
+      setTimeout(() => {
+        toast.hidden = true
+      }, 2200)
+    }
+  }
+})
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!game.editor.enabled || e.button !== 0) return
+  if (document.pointerLockElement) return
+  const rect = canvas.getBoundingClientRect()
+  const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1
+  const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+  game.editor.pick(game.world, game.fly.camera, nx, ny)
+})
+
+declare global {
+  interface Window {
+    aether: Game & {
+      call: typeof game.agent.call
+      tools: typeof AGENT_TOOLS
+      manifest: () => ReturnType<typeof game.agent.manifest>
+    }
+  }
+}
+
+window.aether = Object.assign(game, {
+  call: game.agent.call.bind(game.agent),
+  tools: AGENT_TOOLS,
+  manifest: () => game.agent.manifest(),
+})
+
+// Boot signal for headless agents waiting on readiness
+window.dispatchEvent(
+  new CustomEvent('aether:ready', {
+    detail: { protocol: 'aether.agent.v1', tools: AGENT_TOOLS.length },
+  }),
+)
+
+game.agent.call('ping')
+setTimeout(() => {
+  const toast = document.getElementById('toast')
+  if (toast) {
+    toast.hidden = false
+    toast.textContent = 'Agent API live — window.aether.call("observe") · tools at /agent/tools.json'
+    setTimeout(() => {
+      toast.hidden = true
+    }, 4500)
+  }
+}, 600)
