@@ -9695,6 +9695,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'candle_latch',
+      description:
+        'CandleLatch: place a stick at y=0 and a flame at y=0.375, and set playable.waxed. NOT a candle prefab + flame + wax.',
+      x_aether_tip: 'One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
