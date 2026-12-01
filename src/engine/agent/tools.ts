@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'roomdominate_latch',
+      description:
+        'RoomdominateLatch: room-dominate seal → roomdominate_hash. NOT UE/Unity CQB panels — agent room dominate without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Roomdominate context id (e.g. r1)',
+          },
+          corners: {
+            type: 'string',
+            enum: ['near', 'far', 'all'],
+            default: 'all',
+            description: 'Corner coverage',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            default: 'flow',
+            description: 'Dominate pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
