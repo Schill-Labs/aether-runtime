@@ -8005,6 +8005,11 @@ export class AgentRuntime {
           not: 'ue_unity_cqb_panels',
           one_shot: true,
         }
+      case 'aim_on': {
+        if (args.i != null) throw new Error('aim on takes no args')
+        this.dispatch('aim_latch', { id: 'player', zoom: 'ads', stance: 'stand' })
+        this.dispatch('bb_set', { key: 'session.aim', value: 'ads' })
+        return true
       }
       case 'bb_set': {
         const key = String(args.key ?? '')

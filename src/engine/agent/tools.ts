@@ -8133,6 +8133,16 @@ export const AGENT_TOOLS = [
           },
         },
       },
+  {
+    type: 'function' as const,
+    function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'aim_on',
+      description: 'AimOn: no args. Seals an ads zoom and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
 ] as const
