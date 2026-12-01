@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_cover_latch', // CoverLatch — not UE/Unity cover panels
         'agent_weather_latch', // WeatherLatch — not Sky/Weather panels
         'agent_trade_latch', // TradeLatch — not UE Economy / Unity IAP panels
         'agent_craft_latch', // CraftLatch — not UE/Unity crafting panels

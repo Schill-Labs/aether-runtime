@@ -89,6 +89,11 @@
 - Append-only wins_at/scorecard agent_loot_latch; tip beats_all kept; left InputLatch #117 alone
 - Branch cursor/loot-latch-938d; store docs/loot-latch.md
 
+## 2026-12-01 (CoverLatch)
+- Invented CoverLatch: cover_latch id+stance+facing → cover_hash (NOT UE/Unity cover panels)
+- Append-only wins_at/scorecard agent_cover_latch; tip beats_all; left LootLatch #122 / InputLatch #117 alone
+- Branch cursor/cover-latch-938d; store docs/cover-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

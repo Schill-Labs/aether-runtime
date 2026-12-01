@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'cover_latch': {
+        // CoverLatch — NOT UE Cover system / Unity cover panels.
+        const id = String(args.id ?? '').trim()
+        const facing = String(args.facing ?? '').trim()
+        if (!id || !facing) throw new Error('id and facing required')
+        const stance = String(args.stance ?? 'half').trim().toLowerCase()
+        if (!['full', 'half', 'crouch', 'blind', 'none'].includes(stance)) {
+          throw new Error('stance must be full|half|crouch|blind|none')
+        }
+        const payload = `cover|${id}|${stance}|${facing}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const cover_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _coverHash?: string })._coverHash = cover_hash
+        return {
+          ok: true,
+          cover_hash,
+          id,
+          stance,
+          facing,
+          technique: 'cover_latch',
+          not: 'ue_unity_cover_panels',
+          one_shot: true,
+        }
+      }
       case 'weather_latch': {
         // WeatherLatch — NOT UE Sky Atmosphere / Unity Weather panels.
         const preset = String(args.preset ?? '').trim().toLowerCase()

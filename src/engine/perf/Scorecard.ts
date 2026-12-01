@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — CoverLatch. Not UE/Unity cover panels.
+    axis(
+      'agent_cover_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'CoverLatch: cover stance seal→cover_hash — NOT UE Cover system / Unity cover panels (agent stance seal)',
+    ),
     // Append-only Wave 4 — WeatherLatch. Not UE Sky / Unity Weather panels (dual-tag).
     axis(
       'agent_weather_latch',
