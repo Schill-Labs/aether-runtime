@@ -1364,6 +1364,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'alley_latch': {
+        // AlleyLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const length = String(args.length ?? '')
+          .trim()
+          .toLowerCase()
+        const cover = String(args.cover ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['short', 'mid', 'long'].includes(length)) {
+          throw new Error('length must be short|mid|long')
+        }
+        if (!['dumpster', 'door', 'open'].includes(cover)) {
+          throw new Error('cover must be dumpster|door|open')
+        }
+        const payload = `alley|${id}|${length}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const alley_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _alleyHash?: string })._alleyHash = alley_hash
+        return {
+          ok: true,
+          alley_hash,
+          id,
+          length,
+          cover,
+          technique: 'alley_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

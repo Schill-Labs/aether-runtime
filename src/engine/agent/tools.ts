@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'alley_latch',
+      description:
+        'AlleyLatch: alley seal → alley_hash. NOT UE/Unity CQB panels — agent id+length+cover seal.',
+      x_aether_tip:
+        'One-shot alley — id + length + cover; verify alley_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'length', 'cover'],
+        properties: {
+          id: { type: 'string', description: 'Alley id (e.g. a1)' },
+          length: {
+            type: 'string',
+            enum: ['short', 'mid', 'long'],
+            description: 'Alley length',
+          },
+          cover: {
+            type: 'string',
+            enum: ['dumpster', 'door', 'open'],
+            description: 'Cover type',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

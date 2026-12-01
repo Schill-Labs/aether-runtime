@@ -14,6 +14,7 @@ mod observe;
 mod paid_pack;
 mod pack_latch;
 mod gen_ops;
+mod alley_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -42,6 +43,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use alley_latch::AlleyLatch;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -241,6 +243,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "alley_latch", // AlleyLatch: alley seal (not CQB panels)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -787,6 +790,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn alley_latch_alley_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "alley_latch",
+                json!({
+                    "id": "a1",
+                    "length": "mid",
+                    "cover": "dumpster"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "alley_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["alley_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_alley_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
 
     #[test]
     fn pack_seal_multi_engine_and_gen_ops() {
