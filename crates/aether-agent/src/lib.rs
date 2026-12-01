@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod ent_card;
 mod assets;
 mod assist_latch;
 mod bounce_field;
@@ -247,6 +248,7 @@ pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
+pub use ent_card::EntCard;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -560,6 +562,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "ent_card", // EntCard: id|kind (≤5 tokens, not an inspector dump)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -3481,6 +3484,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn ent_card_orb() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("ent_card", json!({ "id": 7, "kind": "orb" })).unwrap();
+        assert_eq!(out["technique"], "ent_card");
+        assert_eq!(out["line"], "7|orb");
+        assert_eq!(out["ent_tokens"], 2);
+        assert!(out["ent_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]
