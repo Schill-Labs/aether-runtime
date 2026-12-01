@@ -78,3 +78,8 @@
 ## 2026-11-30 AE-39
 - Measured dcc_author_rtt_ms via editor_apply (~0.009ms p50) beats_all; catalog dcc_editor stays wins_at
 - cargo bench -p aether-agent --bench dcc_author / npm run bench:dcc
+
+## 2026-12-01 (AE-46 paid store)
+- convert_unity_pack / convert_unreal_export / import_paid_pack; DRM refuse + official export recipes
+- Catalog/scorecard append-only agent_paid_asset_pipeline beats_all; tip 38e293b; avoid #38/#40 fights
+- PR #42 cursor/paid-store-asset-recipes-eed4; evidence internal/paid-store-asset-recipes.md
