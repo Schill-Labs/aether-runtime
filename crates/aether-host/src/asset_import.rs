@@ -10,9 +10,8 @@ use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{Cursor, Read, Write};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 const DRM_SUFFIXES: &[&str] = &[
     ".uasset",
@@ -1102,7 +1101,7 @@ fn resolve_obj_index(idx: i32, len: usize) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
-// Image Decoding (PNG, HDR, TGA, BMP in Rust + batch Pillow for JPG/WebP)
+// Image Decoding (100% pure-Rust parallel PNG, JPEG, HDR, TGA, BMP decoders)
 // ---------------------------------------------------------------------------
 
 enum PendingImage {
@@ -1110,58 +1109,74 @@ enum PendingImage {
     Bytes { bytes: Vec<u8>, mime_hint: String },
 }
 
+fn decode_one_pending(item: &PendingImage, max_dim: u32) -> Result<DecodedImage, String> {
+    let img = match item {
+        PendingImage::File(path) => {
+            let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
+            try_decode_native(&bytes).ok_or_else(|| {
+                format!(
+                    "unsupported image encoding in {} (supported pure-Rust formats: PNG, baseline JPEG, TGA, BMP, HDR)",
+                    path.display()
+                )
+            })?
+        }
+        PendingImage::Bytes { bytes, mime_hint } => try_decode_native(bytes).ok_or_else(|| {
+            format!(
+                "unsupported embedded image encoding '{}' (supported pure-Rust formats: PNG, baseline JPEG, TGA, BMP, HDR)",
+                mime_hint
+            )
+        })?,
+    };
+    Ok(maybe_downsample(img, max_dim))
+}
+
 fn decode_images_batch(pending: &[PendingImage], max_dim: u32) -> Result<Vec<DecodedImage>, String> {
-    let mut results: Vec<Option<DecodedImage>> = vec![None; pending.len()];
-    let mut pillow_jobs: Vec<(usize, PathBuf)> = Vec::new();
-    let mut temp_files: Vec<PathBuf> = Vec::new();
-
-    for (idx, item) in pending.iter().enumerate() {
-        match item {
-            PendingImage::File(path) => {
-                let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
-                if let Some(img) = try_decode_native(&bytes) {
-                    results[idx] = Some(maybe_downsample(img, max_dim));
-                } else {
-                    pillow_jobs.push((idx, path.clone()));
-                }
-            }
-            PendingImage::Bytes { bytes, mime_hint } => {
-                if let Some(img) = try_decode_native(bytes) {
-                    results[idx] = Some(maybe_downsample(img, max_dim));
-                } else {
-                    let ext = if mime_hint.contains("webp") { "webp" } else { "jpg" };
-                    let tmp = std::env::temp_dir().join(format!(
-                        "aether_img_{}_{idx}.{ext}",
-                        std::process::id()
-                    ));
-                    fs::write(&tmp, bytes).map_err(|e| format!("write temp image: {e}"))?;
-                    temp_files.push(tmp.clone());
-                    pillow_jobs.push((idx, tmp));
-                }
-            }
-        }
+    if pending.len() <= 2 {
+        return pending
+            .iter()
+            .map(|item| decode_one_pending(item, max_dim))
+            .collect();
     }
-
-    if !pillow_jobs.is_empty() {
-        let decoded = decode_with_pillow(&pillow_jobs, max_dim);
-        for tmp in temp_files {
-            let _ = fs::remove_file(tmp);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(pending.len());
+    let chunk_size = pending.len().div_ceil(workers);
+    let mut chunk_results: Vec<Result<Vec<DecodedImage>, String>> = Vec::with_capacity(workers);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in pending.chunks(chunk_size) {
+            handles.push(scope.spawn(move || -> Result<Vec<DecodedImage>, String> {
+                chunk
+                    .iter()
+                    .map(|item| decode_one_pending(item, max_dim))
+                    .collect()
+            }));
         }
-        for (idx, img) in decoded? {
-            results[idx] = Some(img);
+        for handle in handles {
+            chunk_results.push(
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("image decoder worker panicked".into())),
+            );
         }
+    });
+    let mut flat = Vec::with_capacity(pending.len());
+    for res in chunk_results {
+        flat.extend(res?);
     }
-
-    results
-        .into_iter()
-        .enumerate()
-        .map(|(i, opt)| opt.ok_or_else(|| format!("failed to decode image slot {i}")))
-        .collect()
+    Ok(flat)
 }
 
 fn try_decode_native(bytes: &[u8]) -> Option<DecodedImage> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return decode_png_bytes(bytes).ok();
+    }
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        if let Ok((width, height, rgba)) = crate::jpeg::decode_jpeg_rgba(bytes) {
+            return Some(DecodedImage { width, height, rgba });
+        }
+        return None;
     }
     if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
         return decode_hdr_bytes(bytes).ok();
@@ -1169,8 +1184,7 @@ fn try_decode_native(bytes: &[u8]) -> Option<DecodedImage> {
     if bytes.starts_with(b"BM") && bytes.len() >= 54 {
         return decode_bmp_bytes(bytes).ok();
     }
-    // Check TGA heuristic only when not JPEG (`FF D8 FF`) or RIFF/WEBP.
-    if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) && !bytes.starts_with(b"RIFF") {
+    if !bytes.starts_with(b"RIFF") {
         if let Ok(tga) = decode_tga_bytes(bytes) {
             return Some(tga);
         }
@@ -1337,79 +1351,6 @@ pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
         height: h as u32,
         rgba,
     })
-}
-
-fn decode_with_pillow(
-    jobs: &[(usize, PathBuf)],
-    max_dim: u32,
-) -> Result<Vec<(usize, DecodedImage)>, String> {
-    let script = r#"
-import json, struct, sys
-from PIL import Image
-req = json.loads(sys.stdin.read())
-max_dim = int(req["max_dim"])
-out = sys.stdout.buffer
-for item in req["files"]:
-    im = Image.open(item["path"]).convert("RGBA")
-    if max_dim > 0 and max(im.width, im.height) > max_dim:
-        im.thumbnail((max_dim, max_dim), Image.Resampling.BILINEAR)
-    raw = im.tobytes()
-    out.write(struct.pack("<III", im.width, im.height, len(raw)))
-    out.write(raw)
-out.flush()
-"#;
-    let payload = json!({
-        "max_dim": max_dim,
-        "files": jobs.iter().map(|(_, p)| json!({ "path": p.display().to_string() })).collect::<Vec<_>>(),
-    })
-    .to_string();
-
-    let candidates: &[(&str, &[&str])] = if cfg!(windows) {
-        &[("py", &["-3", "-c", script]), ("python", &["-c", script]), ("python3", &["-c", script])]
-    } else {
-        &[("python3", &["-c", script]), ("python", &["-c", script])]
-    };
-
-    let mut last_err = String::new();
-    for (exe, args) in candidates {
-        let Ok(mut child) = Command::new(exe)
-            .args(*args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        else {
-            continue;
-        };
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(payload.as_bytes());
-        }
-        let output = child.wait_with_output().map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            last_err = String::from_utf8_lossy(&output.stderr).into_owned();
-            continue;
-        }
-        let mut cursor = Cursor::new(output.stdout);
-        let mut decoded = Vec::with_capacity(jobs.len());
-        for &(slot, _) in jobs {
-            let mut hdr = [0u8; 12];
-            cursor
-                .read_exact(&mut hdr)
-                .map_err(|e| format!("short Pillow header for slot {slot}: {e}"))?;
-            let width = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
-            let height = u32::from_le_bytes(hdr[4..8].try_into().unwrap());
-            let byte_len = u32::from_le_bytes(hdr[8..12].try_into().unwrap()) as usize;
-            let mut rgba = vec![0u8; byte_len];
-            cursor
-                .read_exact(&mut rgba)
-                .map_err(|e| format!("short Pillow pixels for slot {slot}: {e}"))?;
-            decoded.push((slot, DecodedImage { width, height, rgba }));
-        }
-        return Ok(decoded);
-    }
-    Err(format!(
-        "decoding compressed JPG/WebP texture requires Python + Pillow (`pip install pillow`): {last_err}"
-    ))
 }
 
 fn maybe_downsample(img: DecodedImage, max_dim: u32) -> DecodedImage {
