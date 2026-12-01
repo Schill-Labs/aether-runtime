@@ -260,6 +260,7 @@ mod skill_latch;
 mod ship_playable;
 mod rune_latch;
 mod patrol;
+mod build_win;
 mod plan;
 mod plan_play;
 mod play;
@@ -1124,6 +1125,7 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "build_win", // compose + win; receipt is {n,w}
 ];
 
 #[cfg(test)]
@@ -8217,6 +8219,30 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn build_win_receipt_is_spawn_and_win() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "build win" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "build_win");
+        assert_eq!(estimate_tokens(&planned["steps"][0]["args"]), 3);
+
+        let card = rt.call("build_win", json!({ "g": "yard" })).unwrap();
+        assert_eq!(card.as_object().unwrap().len(), 2);
+        assert_eq!(card["n"], 12);
+        assert_eq!(card["w"], 1);
+        assert_eq!(estimate_tokens(&card), 4);
+        assert!(rt.world.size() > 12);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_build_win"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

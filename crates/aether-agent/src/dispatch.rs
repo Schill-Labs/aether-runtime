@@ -2904,6 +2904,7 @@ impl ToolRuntime {
                 Ok(plan_goal(&goal))
             }
             "plan_play" => self.plan_play_call(args),
+            "build_win" => self.build_win_call(args),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -10039,6 +10040,50 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// Compose a playable, drive it to the goal, receipt is `{n,w}` only.
+    fn build_win_call(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("yard");
+        let prompt = crate::build_win::prompt_for(goal);
+        let built = self.call("compose", json!({ "prompt": prompt }))?;
+        let n = built.get("spawned").and_then(|v| v.as_i64()).unwrap_or(0);
+        self.ensure_play_pair();
+        let (pid, px, pz, gx, gz) = {
+            let player = self
+                .world
+                .tagged("player")
+                .next()
+                .ok_or_else(|| "no entity tagged 'player'".to_string())?;
+            let goal_e = self
+                .world
+                .tagged("goal")
+                .next()
+                .ok_or_else(|| "no entity tagged 'goal'".to_string())?;
+            (player.id, player.x, player.z, goal_e.x, goal_e.z)
+        };
+        self.call("possess", json!({ "id": pid }))?;
+        self.world.camera.yaw = aim_yaw(px, pz, gx, gz);
+        self.call("inject_key", json!({ "code": "KeyW", "down": true }))?;
+        let mut hops = 0;
+        loop {
+            let probe = self.call("check_goal", json!({ "radius": 2.5 }))?;
+            if probe["won"].as_bool() == Some(true) || hops >= 4 {
+                break;
+            }
+            self.call("sim_step", json!({ "seconds": 2.0 }))?;
+            hops += 1;
+        }
+        let win = self.call(
+            "check_goal",
+            json!({ "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }),
+        )?;
+        let won = if win["won"].as_bool().unwrap_or(false) { 1 } else { 0 };
+        Ok(json!({ "n": n, "w": won }))
     }
 
     /// Scene key in. Possess the tagged player, drive at the goal, reply `{w,h,n}`.

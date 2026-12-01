@@ -3856,6 +3856,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'play_loop schema {g:win} plus {w} receipt vs play-session panels. Loop ≤12',
     ),
+    axis(
+      'build_win_tokens',
+      7,
+      67,
+      67,
+      42,
+      69,
+      'tokens',
+      true,
+      'build_win schema {g:yard} plus {n,w} receipt vs build-then-assert panels. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

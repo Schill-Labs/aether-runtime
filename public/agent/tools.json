@@ -12196,5 +12196,22 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "build_win",
+      "description": "Compose a playable and prove the win in one call. Receipt is {n,w} only.",
+      "x_aether_tip": "g is yard.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 ]
