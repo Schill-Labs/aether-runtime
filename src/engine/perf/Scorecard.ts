@@ -4087,6 +4087,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FenceLatch: two posts at xz, measured schema tokens — NOT a fence prefab + snap + link',
     ),
+    axis('fume_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'FumeCard: fume|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
