@@ -62,6 +62,8 @@ try {
       const metadata = await page.evaluate(async () => {
         for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
         const model = aether.world.tagged('gltf')[0].object
+        const visibleLights = []
+        aether.scene.traverseVisible(object => { if (object.isLight) visibleLights.push(object.type) })
         const meshes = []
         model.traverse((object) => {
           if (!object.isMesh) return
@@ -83,6 +85,7 @@ try {
           eye: camera.position.toArray(), yaw: aether.fly.yaw, pitch: aether.fly.pitch,
           fov: camera.fov, near: camera.near, far: camera.far,
           exposure: renderer.toneMappingExposure, environment_intensity: aether.scene.environmentIntensity,
+          visible_lights: visibleLights,
           hdr_loaded: Boolean(aether.scene.environment?.isDataTexture),
           ground_visibility: {
             width: visibility.width, height: visibility.height,
@@ -99,6 +102,7 @@ try {
       assert.equal(metadata.fov, scene.studio.camera.fov)
       assert.equal(metadata.exposure, scene.studio.environment.exposure)
       assert(metadata.hdr_loaded)
+      assert.deepEqual(metadata.visible_lights, [], 'The studio must use its HDR environment as its only light source')
       assert.equal(metadata.ground_visibility.corner, 1)
       assert(metadata.ground_visibility.minimum < 0.25)
       assert(metadata.ground_visibility.occluded_texels > 100)
@@ -158,6 +162,7 @@ try {
           loaded: result.ok && result.data.loaded,
           fov: aether.fly.camera.fov,
           hdri_removed: aether.scene.environment !== studioEnvironment,
+          default_lights: aether.scene.children.filter(object => object.isLight && object.visible).map(object => object.type).sort(),
           fog_restored: Boolean(aether.scene.fog),
           model_removed: aether.world.tagged('gltf').length === 0,
           ground_visibility_removed: aether.scene.getObjectByName('ground').material.aoMap === null,
@@ -165,6 +170,7 @@ try {
       })
       assert.deepEqual(restored, {
         loaded: true, fov: 65, hdri_removed: true, fog_restored: true, model_removed: true,
+        default_lights: ['AmbientLight', 'DirectionalLight', 'DirectionalLight', 'HemisphereLight'],
         ground_visibility_removed: true,
       })
       assert.deepEqual(errors, [])

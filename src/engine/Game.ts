@@ -2118,7 +2118,8 @@ export class Game {
       exposure: renderer.toneMappingExposure,
       character: this.character.enabled,
     }
-    const hidden = [this.ambient, this.hemi, this.sun, this.grid, this.particles.points]
+    const defaultLights = scene.children.filter(object => object instanceof THREE.Light)
+    const hidden = [...defaultLights, this.grid, this.particles.points]
     const visibility = hidden.map((object) => object.visible)
     const { color, roughness, metalness } = environment.ground
     const ground = new THREE.MeshStandardMaterial({ color, roughness, metalness, aoMap: aoMap ?? null })

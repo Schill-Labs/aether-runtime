@@ -46,6 +46,7 @@ try {
   corruptOcclusion = false
   assert((await retry()).loaded)
   assert.equal(await page.evaluate(() => aether.world.tagged('gltf').length), 1)
+  assert.equal(await page.evaluate(() => aether.scene.children.filter(object => object.isLight && object.visible).length), 0)
   const planned = await page.evaluate(() => aether.call('plan', { goal: 'Open the photoreal studio' }))
   assert.deepEqual(planned.data.steps, [{ tool: 'load_scene', args: { name: 'photoreal_studio' } }])
   await page.evaluate(() => aether.loadScene('atrium'))
