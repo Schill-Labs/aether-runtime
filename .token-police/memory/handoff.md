@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (FinisherLatch Wave 4)
+- Invented FinisherLatch: finisher_latch seals id + style + from → FNV finisher_hash
+- Append-only wins_at/scorecard axis agent_finisher_latch; tip beats_all kept
+- Not UE Finisher / Unity execute panels; left Counter #197 alone
+- Branch cursor/finisher-latch-938d
+
 ## 2026-12-01 (CounterLatch Wave 4)
 - Invented CounterLatch: counter_latch seals id + window + style → FNV counter_hash
 - Append-only wins_at/scorecard axis agent_counter_latch; tip beats_all kept
