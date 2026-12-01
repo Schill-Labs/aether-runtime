@@ -1451,6 +1451,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'emote_latch': {
+        // EmoteLatch — NOT UE Emote / Unity AnimEvent panels.
+        const id = String(args.id ?? '').trim()
+        const clip = String(args.clip ?? '').trim()
+        const looping = Boolean(args.looping ?? false)
+        if (!id || !clip) throw new Error('id and clip required')
+        const payload = `emote|${id}|${clip}|${looping ? '1' : '0'}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const emote_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _emoteHash?: string })._emoteHash = emote_hash
+        return {
+          ok: true,
+          emote_hash,
+          id,
+          clip,
+          looping,
+          technique: 'emote_latch',
+          not: 'ue_emote_unity_anim_event_panels',
+          one_shot: true,
+        }
+      }
       case 'dialog_latch': {
         // DialogLatch — NOT UE Dialogue / Unity Dialogue System panels.
         const id = String(args.id ?? '').trim()

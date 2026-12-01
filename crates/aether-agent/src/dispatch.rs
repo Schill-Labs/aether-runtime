@@ -113,6 +113,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::emote_latch::EmoteLatch;
 use crate::perk_latch::PerkLatch;
 use crate::trade_latch::TradeLatch;
 use crate::cut_latch::CutLatch;
@@ -239,6 +240,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    emote_latch: EmoteLatch,
     perk_latch: PerkLatch,
     trade_latch: TradeLatch,
     cut_latch: CutLatch,
@@ -377,6 +379,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            emote_latch: EmoteLatch::default(),
             perk_latch: PerkLatch::default(),
             trade_latch: TradeLatch::default(),
             cut_latch: CutLatch::default(),
@@ -825,6 +828,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.emote_latch.clear();
                     self.perk_latch.clear();
                     self.trade_latch.clear();
                     self.cut_latch.clear();
@@ -1109,6 +1113,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.emote_latch.clear();
                 self.perk_latch.clear();
                 self.trade_latch.clear();
                 self.cut_latch.clear();
@@ -2417,6 +2422,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "emote_latch" => self.emote_latch_call(args),
             "build_latch" => self.build_latch_call(args),
             "dialog_latch" => self.dialog_latch_call(args),
             "crowd_latch" => self.crowd_latch(args),
@@ -5224,6 +5230,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// EmoteLatch — agent gesture/emote seal. Not Emote / AnimEvent panels.
+    fn emote_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let clip = args
+            .get("clip")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "clip required".to_string())?;
+        let looping = args
+            .get("looping")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        self.emote_latch.seal(id, clip, looping)
     }
 
     /// BuildLatch — agent modular construction seal. Not Building/ProBuilder panels.
