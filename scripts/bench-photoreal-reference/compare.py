@@ -1,4 +1,4 @@
-"""Compare two opaque 8-bit sRGB PNGs produced with the same camera and display transform."""
+"""Compare matched sRGB PNGs or scene-linear Rec.709 EXR / RGBA16F captures."""
 
 import argparse
 import hashlib
@@ -36,6 +36,51 @@ def read_png(path):
         return np.asarray(rgb, dtype=np.float32) / 255.0
 
 
+def read_hdr(path, extent):
+    if path.suffix.lower() == ".rgba16f":
+        if extent is None or min(extent) <= 0:
+            raise ValueError("Tightly packed RGBA16F captures require --hdr-extent WIDTH HEIGHT")
+        w, h = extent
+        if path.stat().st_size != w * h * 8:
+            raise ValueError(f"Unexpected byte count for {path}")
+        rgb = np.fromfile(path, dtype="<f2").reshape(h, w, 4)[:, :, :3]
+    elif path.suffix.lower() == ".exr":
+        import OpenEXR
+        with OpenEXR.File(str(path), separate_channels=True) as image:
+            if len(image.parts) != 1:
+                raise ValueError("Select one RGB layer before comparing a multipart EXR")
+            header = image.header()
+            if not np.array_equal(header["dataWindow"], header["displayWindow"]):
+                raise ValueError("EXR data and display windows must cover the same region")
+            chroma = header.get("chromaticities")
+            if chroma is not None and not np.allclose(chroma, (0.64, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.329), atol=0.001):
+                raise ValueError("Convert the EXR primaries to linear Rec.709 before comparison")
+            rgb = np.stack([image.channels()[c].pixels for c in "RGB"], axis=-1)
+        if extent and tuple(extent) != (rgb.shape[1], rgb.shape[0]):
+            raise ValueError("EXR dimensions differ from --hdr-extent")
+    else:
+        raise ValueError("Scene-linear inputs must be EXR or tightly packed RGBA16F")
+    if rgb.ndim != 3 or rgb.shape[-1] != 3 or not np.isfinite(rgb).all():
+        raise ValueError(f"{path} contains invalid scene-linear RGB samples")
+    return np.asarray(rgb, dtype=np.float32)
+
+
+def score_hdr(reference, candidate):
+    difference = reference.astype(np.float64) - candidate
+    weights = np.array([0.2126, 0.7152, 0.0722])
+    def log_luminance(rgb):
+        return np.log2(1.0 + np.maximum(rgb @ weights, 0.0))
+    return {
+        "linear_scene_rgb_rmse": float(np.sqrt(np.mean(difference ** 2))),
+        "linear_scene_rgb_mae": float(np.mean(np.abs(difference))),
+        "linear_scene_rgb_p99_absolute_error": float(np.quantile(np.abs(difference), 0.99)),
+        "log2_one_plus_luminance_mae": float(np.mean(np.abs(log_luminance(reference) - log_luminance(candidate)))),
+        "reference_pixels_above_one": int(np.count_nonzero(reference.max(axis=2) > 1.0)),
+        "candidate_pixels_above_one": int(np.count_nonzero(candidate.max(axis=2) > 1.0)),
+        "identical_pixels": bool(np.array_equal(reference, candidate)),
+    }
+
+
 def linear_light(rgb):
     return np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
 
@@ -65,16 +110,26 @@ def main():
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--crop", nargs=4, type=int, metavar=("X", "Y", "WIDTH", "HEIGHT"))
+    parser.add_argument("--linear-rec709", action="store_true",
+                        help="Score scene-linear Rec.709 RGB before display transforms, using the same exposure and top-down row order")
+    parser.add_argument("--hdr-extent", nargs=2, type=int, metavar=("WIDTH", "HEIGHT"))
     args = parser.parse_args()
-    reference, candidate = map(read_png, (args.reference, args.candidate))
+    if args.hdr_extent and not args.linear_rec709:
+        parser.error("--hdr-extent requires --linear-rec709")
+    paths = (args.reference, args.candidate)
+    if args.linear_rec709:
+        reference, candidate = (read_hdr(p, args.hdr_extent) for p in paths)
+    else:
+        reference, candidate = map(read_png, paths)
     if reference.shape != candidate.shape:
         parser.error("Capture dimensions differ")
     h, w = reference.shape[:2]
     x, y, width, height = args.crop or (0, 0, w, h)
-    if min(x, y) < 0 or min(width, height) < 11 or x + width > w or y + height > h:
-        parser.error("The crop must fit both captures and the 11-pixel SSIM window")
+    if min(x, y) < 0 or min(width, height) < (1 if args.linear_rec709 else 11) or x + width > w or y + height > h:
+        parser.error("The crop must fit both captures and the selected metric window")
     region = np.s_[y:y + height, x:x + width]
-    result = score(reference[region], candidate[region])
+    metric = score_hdr if args.linear_rec709 else score
+    result = metric(reference[region], candidate[region])
     result.update(dimensions=[w, h], crop_xywh=[x, y, width, height])
     for key in ("reference", "candidate"):
         path = getattr(args, key)
