@@ -113,8 +113,22 @@ assert.match(scorecardSrc, /agentGameBuild:\s*AGENT_GAME_BUILD_MEASURED/)
 assert.match(scorecardSrc, /schema_tokens/)
 assert.equal(results.some((r) => r.id === 'aaa-slice-ship'), true)
 
+const aaaPath = join(root, 'evals/recordings/aaa-slice-ship.json')
+const aaa = existsSync(aaaPath) ? readJson(aaaPath) : null
+const aaaOk =
+  !!aaa &&
+  aaa.won === true &&
+  aaa.outer_steps === 1 &&
+  aaa.schema_margin_x >= 2 &&
+  aaa.steps_margin_x >= 2 &&
+  aaa.scorecard_steps_beats_all === true &&
+  aaa.scorecard_schema_beats_all === true &&
+  Array.isArray(aaa.phases) &&
+  ['boot', 'scene', 'play', 'publish'].every((p) => aaa.phases.includes(p))
+assert.equal(aaaOk, true, 'aaa-slice recording must show measured 2× margins')
+
 const measuredWin =
-  rustPass && hardRecordingOk && enrichRecordingOk && results.every((r) => r.tools_present)
+  rustPass && hardRecordingOk && enrichRecordingOk && aaaOk && results.every((r) => r.tools_present)
 
 const report = {
   eval: 'agent-game-build',
@@ -125,6 +139,13 @@ const report = {
   rust_eval_pass: rustPass,
   recording_pass: hardRecordingOk,
   enrichment_recording_pass: enrichRecordingOk,
+  aaa_slice_recording_pass: aaaOk,
+  aaa_slice: aaa && {
+    outer_steps: aaa.outer_steps,
+    schema_tokens: aaa.schema_tokens,
+    schema_margin_x: aaa.schema_margin_x,
+    steps_margin_x: aaa.steps_margin_x,
+  },
   schema_tool_count: schemaTools.size,
   invented: ['check_goal', 'tag_driven_pawn_on_sim_step', 'command_log_recording', 'agent_first_game_build_rubric', 'ship_playable'],
   enrichment: ['pathfind', 'path_follow', 'enable_physics', 'impulse', 'world_hash', 'inject_key'],

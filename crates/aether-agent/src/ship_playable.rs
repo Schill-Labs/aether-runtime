@@ -87,6 +87,8 @@ mod tests {
     use super::*;
     use crate::{agent_scorecard, plan_goal, BenchMetrics, ToolRuntime};
     use serde_json::json;
+    use std::fs;
+    use std::path::PathBuf;
 
     #[test]
     fn measured_steps_and_schema_beat_literature() {
@@ -168,5 +170,38 @@ mod tests {
             .find(|a| a["axis"] == "steps_to_playable")
             .unwrap();
         assert_eq!(steps["aether"], measure_steps_to_playable());
+
+        let (tu, tue, tb, tg) = schema_token_baselines();
+        let best_tokens = tu.min(tue).min(tb).min(tg);
+        let schema_margin = best_tokens / schema_tokens();
+        assert!(schema_margin >= 2.0, "schema margin {schema_margin}");
+        let (su, sue, sb, sg) = steps_literature();
+        let steps_margin = su.min(sue).min(sb).min(sg) / measure_steps_to_playable();
+        assert!(steps_margin >= 2.0, "steps margin {steps_margin}");
+
+        let recording = json!({
+            "id": "aaa-slice-ship",
+            "goal": "aaa slice",
+            "won": out["won"],
+            "outer_steps": out["outer_steps"],
+            "schema_tokens": out["schema_tokens"],
+            "schema_tokens_best_competitor": best_tokens,
+            "schema_margin_x": schema_margin,
+            "steps_margin_x": steps_margin,
+            "published": out["published"],
+            "scene": out["scene"],
+            "world_hash": out["world_hash"],
+            "phases": out["phases"],
+            "scorecard_steps_to_playable": steps["aether"],
+            "scorecard_schema_tokens": tokens["aether"],
+            "scorecard_steps_beats_all": steps["beats_all"],
+            "scorecard_schema_beats_all": tokens["beats_all"],
+            "note": "Measured ship_playable on tip: boot → scene → play win → publish. Literature steps omit their extra export.",
+        });
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../evals/recordings/aaa-slice-ship.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, serde_json::to_string_pretty(&recording).unwrap() + "\n").unwrap();
+        assert!(path.is_file());
     }
 }
