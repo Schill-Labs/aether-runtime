@@ -4252,6 +4252,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'TableLatch: 1x1 top at y=0.75, measured schema tokens — NOT a table prefab + legs + snap',
     ),
+    axis(
+      'agent_chair_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'ChairLatch: seat at xz and a back half a unit behind, measured schema tokens — NOT a chair prefab + back + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

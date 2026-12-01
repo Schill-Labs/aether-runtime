@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod chair_latch;
 mod table_latch;
 mod sign_latch;
 mod shelf_latch;
@@ -821,6 +822,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "chair_latch", // ChairLatch: seat at xz, back half a unit behind
     "table_latch", // TableLatch: 1x1 top at y=0.75
     "sign_latch", // SignLatch: post y=0 and board y=2
     "shelf_latch", // ShelfLatch: board at y=1.25 from xz to x+1
@@ -8934,6 +8936,26 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_table_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn chair_latch_places_seat() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("chair_latch", json!({"id": "i", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let seat = rt.call("inspect_entity", json!({"id": out["seat"]})).unwrap();
+        let back = rt.call("inspect_entity", json!({"id": out["back"]})).unwrap();
+        assert_eq!(seat["position"]["y"].as_f64(), Some(0.5));
+        assert_eq!(seat["position"]["z"].as_f64(), Some(0.0));
+        assert_eq!(back["position"]["y"].as_f64(), Some(1.0));
+        assert_eq!(back["position"]["z"].as_f64(), Some(0.5));
+        assert!(seat["tags"].as_array().unwrap().iter().any(|t| t == "chair"));
+        let bb = rt.call("bb_get", json!({"key": "playable.chaired"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_chair_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
