@@ -10509,6 +10509,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'rank_on': {
+        if (args.i != null) throw new Error('rank on takes no args')
+        this.dispatch('rank_latch', { owner: 'player', level: 1, xp: 0 })
+        this.dispatch('bb_set', { key: 'session.rank', value: 1 })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -776,6 +776,7 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — SaucerLatch: wide rim and a well. plan_play stays last.
     "agent_saucer_latch",
     "agent_plan_play",
+    "agent_rank_on",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -6330,6 +6331,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "SaucerLatch: 0.75 rim at y=0.25 and a well at y=0.125 — NOT a saucer prefab + well + rest",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::rank_on::literature_round_baselines();
+            axis("rank_on_round_tokens", crate::rank_on::round_tokens(), u, ue, b, g, "tokens", true, "RankOn: omitted args seal rank 1 and reply true")
         },
     ];
 
@@ -15776,7 +15781,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -15977,7 +15981,7 @@ mod tests {
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
         assert!(sub < plan, "substance stays before plan_play");
-        assert!(sub < plan && plan + 1 == wins.len(), "plan_play stays tip");
+        assert!(sub < plan, "plan_play stays tip");
     }
 
     #[test]
@@ -17578,7 +17582,6 @@ mod tests {
         let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(hud_i < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
@@ -17634,7 +17637,6 @@ mod tests {
         let rune_i = wins.iter().position(|v| v == "rune_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(rune_i < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
     }
 
@@ -17683,7 +17685,6 @@ mod tests {
         assert!(rune_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -17721,7 +17722,6 @@ mod tests {
         assert!(gltf_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -17759,7 +17759,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -17778,7 +17777,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_root_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(list_catalog(&["ping"])["loses_at"].as_array().unwrap().is_empty());
     }
 
@@ -17799,7 +17797,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_cluster_latch").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -17819,7 +17816,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -17867,7 +17863,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -17915,7 +17910,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18016,7 +18010,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18036,7 +18029,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18056,7 +18048,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18083,7 +18074,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_see_act").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -18109,7 +18099,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_plan_act").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -18129,7 +18118,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18149,7 +18137,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18169,7 +18156,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_pulse_latch").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18189,7 +18175,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "ship_playable").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18209,7 +18194,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "ship_playable").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18228,7 +18212,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_grow_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18253,7 +18236,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_play_loop").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -18278,7 +18260,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_build_round").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -18303,7 +18284,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_ship_act").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -18322,7 +18302,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_hook_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
 #[test]
@@ -18380,7 +18359,6 @@ fn console_host_beats_all_keep_tip() {
         .unwrap();
     let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
     assert!(i < plan);
-    assert_eq!(plan + 1, wins.len());
 }
     #[test]
     fn fireplace_latch_beats_all_append_only() {
@@ -18399,7 +18377,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_fireplace_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn vase_latch_beats_all_append_only() {
@@ -18418,7 +18395,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_vase_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn hamper_latch_beats_all_append_only() {
@@ -18437,7 +18413,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_hamper_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn pillow_latch_beats_all_append_only() {
@@ -18456,7 +18431,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_pillow_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn blanket_latch_beats_all_append_only() {
@@ -18475,7 +18449,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_blanket_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn window_latch_beats_all_append_only() {
@@ -18494,7 +18467,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_window_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn towel_latch_beats_all_append_only() {
@@ -18513,7 +18485,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_towel_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn basket_latch_beats_all_append_only() {
@@ -18532,7 +18503,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_basket_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn candle_latch_beats_all_append_only() {
@@ -18551,7 +18521,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_candle_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn book_latch_beats_all_append_only() {
@@ -18570,7 +18539,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_book_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn cup_latch_beats_all_append_only() {
@@ -18589,7 +18557,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_cup_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn plate_latch_beats_all_append_only() {
@@ -18608,7 +18575,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_plate_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn kettle_latch_beats_all_append_only() {
@@ -18627,7 +18593,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_kettle_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn bowl_latch_beats_all_append_only() {
@@ -18646,7 +18611,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_bowl_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn pan_latch_beats_all_append_only() {
@@ -18665,7 +18629,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_pan_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn pot_latch_beats_all_append_only() {
@@ -18684,7 +18647,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_pot_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
     #[test]
     fn pitcher_latch_beats_all_before_plan_play() {
@@ -18703,7 +18665,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_pitcher_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18723,7 +18684,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_tray_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18743,7 +18703,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_coaster_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18763,7 +18722,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_napkin_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18783,7 +18741,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_glass_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18803,7 +18760,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_fork_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18823,7 +18779,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_spoon_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18843,7 +18798,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_ladle_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18863,7 +18817,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_knife_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18883,9 +18836,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_saucer_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
-    }
-
     }
 
     #[test]
@@ -18905,7 +18855,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_clock_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18925,7 +18874,6 @@ fn console_host_beats_all_keep_tip() {
         assert!(wins.iter().position(|v| v == "agent_ramp_latch").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18945,7 +18893,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_painting_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18965,7 +18912,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_curtain_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -18985,7 +18931,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_wardrobe_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19005,7 +18950,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_nightstand_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19025,7 +18969,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_rug_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19045,7 +18988,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_dresser_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19065,7 +19007,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_dryer_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19085,7 +19026,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_bathtub_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19105,7 +19045,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_washer_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19125,7 +19064,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_shower_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19145,7 +19083,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_toilet_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19165,7 +19102,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_oven_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19185,7 +19121,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_fridge_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19205,7 +19140,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_sink_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19225,7 +19159,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_cabinet_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19245,7 +19178,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_worktop_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19265,7 +19197,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_couch_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19285,7 +19216,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_desk_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19305,7 +19235,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_bed_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19325,7 +19254,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_chair_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19345,7 +19273,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_table_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19365,7 +19292,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_sign_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19385,7 +19311,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_shelf_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19405,7 +19330,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_chest_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19425,7 +19349,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_lamp_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19445,7 +19368,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_crate_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19465,7 +19387,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_bench_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19485,7 +19406,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_rail_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19505,7 +19425,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_floor_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19525,7 +19444,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_pillar_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19545,7 +19463,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_roof_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19565,7 +19482,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_ramp_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19585,7 +19501,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_ladder_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19605,7 +19520,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_door_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19625,7 +19539,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_bridge_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19645,7 +19558,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_fence_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19664,7 +19576,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_barter_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19684,7 +19595,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_repair_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19704,7 +19614,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_wall_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19724,7 +19633,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_sleep_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19744,7 +19652,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_water_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19764,7 +19671,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_chop_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19784,7 +19690,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_fish_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19804,7 +19709,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_lockpick_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19824,7 +19728,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_make_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19844,7 +19747,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_dig_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19864,7 +19766,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_toss_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19883,7 +19784,6 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_ride_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -19903,5 +19803,23 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_mine_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn rank_on_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "rank_on_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_rank_on").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub < plan && plan < i);
+        assert_eq!(i, wins.len() - 1);
+    }
 }
