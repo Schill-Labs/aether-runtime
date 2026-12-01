@@ -5962,6 +5962,12 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'cam_free': {
+        if (args.i != null) throw new Error('cam free takes no args')
+        this.dispatch('bb_set', { key: 'session.cam', value: 'free' })
+        this.dispatch('set_control_mode', { mode: 'fly' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

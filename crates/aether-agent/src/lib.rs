@@ -215,6 +215,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod cam_free;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -818,6 +819,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "cam_free", // CamFree: omitted args free the camera
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -935,6 +937,27 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn cam_free_unlocks_and_flies() {
+        let mut rt = ToolRuntime::new();
+        rt.call("set_control_mode", json!({ "mode": "character" })).unwrap();
+        rt.call("set_camera", json!({ "yaw": 0.5 })).unwrap();
+        rt.call("bb_set", json!({ "key": "session.cam", "value": "locked" })).unwrap();
+        let held = rt.call("set_camera", json!({ "yaw": 1.0 })).unwrap();
+        assert_eq!(held["yaw"], 0.5);
+        assert_eq!(rt.call("cam_free", serde_json::Value::Null).unwrap(), true);
+        let moved = rt.call("set_camera", json!({ "yaw": 1.0 })).unwrap();
+        assert_eq!(moved["yaw"], 1.0);
+        let step = rt.call("sim_step", json!({ "seconds": 0.0 })).unwrap();
+        assert_eq!(step["mode"], "fly");
+        assert!(rt.call("cam_free", json!({ "i": 1 })).is_err());
+        let flag = rt.call("bb_get", json!({ "key": "session.cam" })).unwrap();
+        assert_eq!(flag["value"], "free");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cam_free"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

@@ -460,6 +460,7 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    "agent_cam_free",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3825,6 +3826,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::cam_free::literature_round_baselines();
+            axis("cam_free_round_tokens", crate::cam_free::round_tokens(), u, ue, b, g, "tokens", true, "CamFree: omitted args free the camera and reply true")
         },
     ];
 
@@ -13232,6 +13237,21 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
+    }
+
+    #[test]
+    fn cam_free_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "cam_free_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_cam_free").unwrap();
+        assert!(wins.iter().position(|v| v == "agent_plan_play").unwrap() < i);
         assert_eq!(i, wins.len() - 1);
     }
 }
