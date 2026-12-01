@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'crouch_latch',
+      description:
+        'CrouchLatch: crouch/prone seal (id+stance+hold → crouch_hash). NOT UE Crouch / Unity stance panels.',
+      x_aether_tip:
+        'One-shot crouch_hash seal — beats UE Crouch / Unity stance panels (agent_crouch_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'stance', 'hold'],
+        properties: {
+          id: { type: 'string', description: 'Stance action id' },
+          stance: {
+            type: 'string',
+            enum: ['stand', 'crouch', 'prone'],
+            description: 'Stance stand|crouch|prone',
+          },
+          hold: {
+            type: 'string',
+            enum: ['tap', 'hold', 'toggle'],
+            description: 'Input mode tap|hold|toggle',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'interact_latch',
       description:
         'InteractLatch: use/interact recipe → interact_hash. NOT UE Interact / Unity Use panels — id+target_key+verb seal.',

@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'crouch_latch': {
+        // CrouchLatch — NOT UE Crouch / Unity stance panels.
+        const id = String(args.id ?? '').trim()
+        const stance = String(args.stance ?? '')
+          .trim()
+          .toLowerCase()
+        const hold = String(args.hold ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['stand', 'crouch', 'prone'].includes(stance)) {
+          throw new Error('stance must be stand|crouch|prone')
+        }
+        if (!['tap', 'hold', 'toggle'].includes(hold)) {
+          throw new Error('hold must be tap|hold|toggle')
+        }
+        const payload = `crouch|${id}|${stance}|${hold}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const crouch_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _crouchHash?: string })._crouchHash = crouch_hash
+        return {
+          ok: true,
+          crouch_hash,
+          id,
+          stance,
+          hold,
+          technique: 'crouch_latch',
+          not: 'ue_crouch_unity_stance_panels',
+          one_shot: true,
+        }
+      }
       case 'interact_latch': {
         // InteractLatch — NOT UE Interact / Unity Use panels.
         const id = String(args.id ?? '').trim()

@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod crouch_latch;
 mod grapple_latch;
 mod interact_latch;
 mod throw_latch;
@@ -188,6 +189,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use crouch_latch::CrouchLatch;
 pub use grapple_latch::GrappleLatch;
 pub use interact_latch::InteractLatch;
 pub use throw_latch::ThrowLatch;
@@ -492,6 +494,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "crouch_latch", // CrouchLatch crouch/prone seal — not stance panels
     "grapple_latch", // GrappleLatch: grapple/hook seal (not grapple/hook panels)
     "interact_latch", // InteractLatch: use/interact seal (not use panels)
     "throw_latch", // ThrowLatch: throw/lob seal (not projectile panels)
@@ -2923,6 +2926,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn crouch_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "crouch_latch",
+                json!({ "id": "yard_duck", "stance": "crouch", "hold": "toggle" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_crouch_unity_stance_panels");
+        assert_eq!(out["technique"], "crouch_latch");
+        assert!(out["crouch_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_crouch_latch"));
     }
 
     #[test]

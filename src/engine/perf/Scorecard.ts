@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — CrouchLatch. Not crouch/stance panels.
+    axis(
+      'agent_crouch_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'CrouchLatch: id+stance+hold → crouch_hash — NOT UE Crouch / Unity stance panels',
+    ),
     // Append-only — GrappleLatch. Not grapple/hook panels. closes-parity + beats_all.
     axis(
       'agent_grapple_latch',

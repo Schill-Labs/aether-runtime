@@ -79,6 +79,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::crouch_latch::CrouchLatch;
 use crate::throw_latch::ThrowLatch;
 use crate::vault_latch::VaultLatch;
 use crate::sprint_latch::SprintLatch;
@@ -303,6 +304,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    crouch_latch: CrouchLatch,
     grapple_latch: GrappleLatch,
     interact_latch: InteractLatch,
     throw_latch: ThrowLatch,
@@ -486,6 +488,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            crouch_latch: CrouchLatch::default(),
             grapple_latch: GrappleLatch::default(),
             interact_latch: InteractLatch::default(),
             throw_latch: ThrowLatch::default(),
@@ -979,6 +982,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.crouch_latch.clear();
                     self.grapple_latch.clear();
                     self.interact_latch.clear();
                     self.throw_latch.clear();
@@ -1309,6 +1313,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.crouch_latch.clear();
                 self.grapple_latch.clear();
                 self.interact_latch.clear();
                 self.throw_latch.clear();
@@ -2642,6 +2647,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "crouch_latch" => self.crouch_latch_call(args),
             "grapple_latch" => self.grapple_latch_call(args),
             "interact_latch" => self.interact_latch_call(args),
             "throw_latch" => self.throw_latch_call(args),
@@ -5494,6 +5500,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CrouchLatch — agent crouch/prone seal. Not stance panels.
+    fn crouch_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let stance = args
+            .get("stance")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "stance required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        self.crouch_latch.seal(id, stance, hold)
     }
 
     fn grapple_latch_call(&mut self, args: Value) -> Result<Value, String> {
