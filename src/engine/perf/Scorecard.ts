@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — CounterLatch. Not combat panels.
+    axis(
+      'agent_counter_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'CounterLatch: counter/riposte seal→counter_hash — NOT UE Counter / Unity combat panels (agent window+style seal)',
+    ),
     // Append-only Wave 4 — ScopeLatch. Not optic panels.
     axis(
       'agent_scope_latch',

@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'counter_latch': {
+        // CounterLatch — NOT UE Counter / Unity combat panels.
+        const id = String(args.id ?? '').trim()
+        const window = String(args.window ?? '')
+          .trim()
+          .toLowerCase()
+        const style = String(args.style ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['tight', 'normal', 'wide'].includes(window)) {
+          throw new Error('window must be tight|normal|wide')
+        }
+        if (!['riposte', 'deflect', 'throw'].includes(style)) {
+          throw new Error('style must be riposte|deflect|throw')
+        }
+        const payload = `counter|${id}|${window}|${style}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const counter_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _counterHash?: string })._counterHash = counter_hash
+        return {
+          ok: true,
+          counter_hash,
+          id,
+          window,
+          style,
+          technique: 'counter_latch',
+          not: 'ue_counter_unity_combat_panels',
+          one_shot: true,
+        }
+      }
       case 'scope_latch': {
         // ScopeLatch — NOT UE Scope / Unity optic panels.
         const id = String(args.id ?? '').trim()
