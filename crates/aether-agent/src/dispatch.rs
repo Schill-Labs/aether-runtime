@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::save_latch::SaveLatch;
 use crate::slice_gate::SliceGate;
 use crate::music_latch::MusicLatch;
 use crate::bus_latch::BusLatch;
@@ -234,6 +235,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    save_latch: SaveLatch,
     quest: QuestLatch,
     ecs_pack: EcsPack,
     mat_latch: MatLatch,
@@ -354,6 +356,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            save_latch: SaveLatch::default(),
             quest: QuestLatch::default(),
             ecs_pack: EcsPack::default(),
             mat_latch: MatLatch::default(),
@@ -784,6 +787,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.save_latch.clear();
                     self.quest.clear();
                     self.ecs_pack.clear();
                     self.mat_latch.clear();
@@ -1051,6 +1055,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.save_latch.clear();
                 self.quest.clear();
                 self.ecs_pack.clear();
                 self.mat_latch.clear();
@@ -2325,6 +2330,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "save_latch" => self.save_latch_call(args),
             "quest_latch" => self.quest_latch(args),
             "market_latch" => self.market_latch(args),
             "ecs_pack" => self.ecs_pack_call(args),
@@ -5114,6 +5120,43 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SaveLatch — agent save/load slot seal. Not UE SaveGame / PlayerPrefs panels.
+    fn save_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal");
+        match op {
+            "seal" => {
+                let slot = args
+                    .get("slot")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "slot required".to_string())?;
+                let world_digest = args
+                    .get("world_digest")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "world_digest required".to_string())?;
+                let version = args
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "version required".to_string())?;
+                self.save_latch.seal(slot, world_digest, version)
+            }
+            "load" => {
+                let slot = args
+                    .get("slot")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "slot required".to_string())?;
+                let save_hash = args
+                    .get("save_hash")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "save_hash required".to_string())?;
+                self.save_latch.load(slot, save_hash)
+            }
+            other => Err(format!("unknown save_latch op: {other} (want seal|load)")),
+        }
     }
 
     /// QuestLatch — agent objective seal. Not UE/Unity quest panels.
