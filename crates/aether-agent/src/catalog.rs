@@ -701,6 +701,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_shower_latch",
     // Append-only — WasherLatch: body and porthole
     "agent_washer_latch",
+    // Append-only — hop_win: sim-step count. plan_play stays the tip.
+    "agent_hop_win",
     "agent_plan_play",
 ];
 
@@ -5699,6 +5701,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::hop_win::hop_literature();
+            axis(
+                "hop_win_tokens",
+                crate::hop_win::hop_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "hop_win schema {g:win} plus {h,w} receipt vs Godot/Unity/Unreal/Bevy hop lists (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

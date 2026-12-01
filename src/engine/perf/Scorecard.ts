@@ -4384,6 +4384,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin',
     ),
+    axis(
+      'hop_win_tokens',
+      7,
+      35,
+      41,
+      28,
+      35,
+      'tokens',
+      true,
+      'hop_win schema {g:win} plus {h,w} receipt vs hop lists. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

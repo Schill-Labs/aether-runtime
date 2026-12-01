@@ -117,6 +117,7 @@ mod hold_latch;
 mod switch_latch;
 mod key_latch;
 mod reach_latch;
+mod hop_win;
 mod play_loop;
 mod build_round;
 mod ship_act;
@@ -1224,6 +1225,7 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "hop_win", // sim-step count + win; the hop list stays inside
 ];
 
 #[cfg(test)]

@@ -70,6 +70,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("hop win") {
+        return json!({
+            "goal": goal,
+            "rationale": ["hop_win — play to a win. Receipt is {h,w}."],
+            "steps": [{ "tool": "hop_win", "args": { "g": "win" } }],
+            "efficiency_notes": ["hop_win_tokens is schema plus receipt. The hop list stays inside."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 
