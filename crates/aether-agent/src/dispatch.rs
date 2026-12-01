@@ -68,6 +68,7 @@ use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::ability_seal::AbilitySeal;
+use crate::schema_latch::SchemaLatch;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -196,6 +197,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    schema_latch: SchemaLatch,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -284,6 +286,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            schema_latch: SchemaLatch::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -682,6 +685,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.schema_latch.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -916,6 +920,7 @@ self.wire_latch.clear();
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.schema_latch.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2182,6 +2187,7 @@ self.wire_latch.clear();
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "schema_latch" => self.schema_latch_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -5013,6 +5019,13 @@ self.wire_latch.clear();
         }
         Ok(out)
     }
+
+
+    fn schema_latch_tool(&mut self, args: Value) -> Result<Value, String> {
+        let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("observe");
+        self.schema_latch.latch(name)
+    }
+
 }
 
 struct FoundPath {

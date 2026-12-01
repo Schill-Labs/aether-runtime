@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod schema_latch;
 mod assets;
 mod bounce_field;
 mod catalog;
@@ -89,6 +90,7 @@ pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use ability_seal::AbilitySeal;
+pub use schema_latch::SchemaLatch;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -324,6 +326,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "clip_recipe",
     "pose_seal",
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "schema_latch", // SchemaLatch: one ident → few-token card (not editor schema dumps)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -1393,6 +1396,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn schema_latch_observe_card() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("schema_latch", json!({ "name": "observe" })).unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "schema_latch");
+        assert!(out["schema_tokens"].as_u64().unwrap() <= 16);
+        assert!(out["schema_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]

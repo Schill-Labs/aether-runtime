@@ -1044,6 +1044,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only — SchemaLatch. schema_tokens lower-is-better vs editor schema dumps.
+    axis(
+      'schema_tokens',
+      5,
+      480,
+      420,
+      260,
+      310,
+      'tokens',
+      true,
+      'SchemaLatch: one ident → few-token card — beats Unity MCP / UE tool-search / Bevy reflect / Godot class-doc schema dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
