@@ -21,6 +21,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod token_spend;
 mod patrol;
 mod plan;
 mod play;

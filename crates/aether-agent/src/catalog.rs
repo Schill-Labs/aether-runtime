@@ -80,6 +80,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: RuneLatch hot scripts (AE-71) — land later in invent stack
     "agent_scripting",
     "rune_latch",
+    // Append-only: schema-economy — one playable call vs literature multi-step loops
+    "agent_token_spend",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1054,6 +1056,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "RuneLatch: in-process JSON op scripts + world_hash verify — not a GDScript/C#/Bevy VM",
             )
         },
+        // Append-only: schema_tokens. Aether measured; competitor loops literature/est.
+        {
+            let (u, ue, b, g) = crate::token_spend::literature_token_baselines();
+            let aether = crate::token_spend::schema_tokens();
+            axis(
+                "schema_tokens",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "boot_playable one-shot JSON chars/4 vs Unity/UE/Bevy/Godot multi-step loops (literature/est, same estimator)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1934,5 +1952,52 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn token_spend_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "schema_tokens")
+            .expect("missing axis schema_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::token_spend::schema_tokens());
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "token margin {best}/{aether}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "schema_tokens"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_token_spend").unwrap();
+        let rune_i = wins.iter().position(|v| v == "rune_latch").unwrap();
+        assert!(rune_i < i);
+        assert_eq!(i, wins.len() - 1);
+        assert!(wins.iter().any(|v| v == "agent_ease"));
     }
 }
