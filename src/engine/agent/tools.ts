@@ -37,6 +37,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dash_latch',
+      description:
+        'DashLatch: dash/dodge recipe → dash_hash. NOT UE Dash / Unity dodge panels — id+direction+i_frames_ms seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'direction', 'i_frames_ms'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Dash context id',
+          },
+          direction: {
+            type: 'string',
+            enum: ['forward', 'back', 'left', 'right', 'up'],
+            description: 'Dash direction',
+          },
+          i_frames_ms: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 1000,
+            description: 'Invulnerability frames in ms (0..=1000)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'trophy_latch',
       description:
         'TrophyLatch: achievement/trophy seal → trophy_hash. NOT UE Achievements / Unity trophy panels — agent id+trophy_key+rarity seal.',

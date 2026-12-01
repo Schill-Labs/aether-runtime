@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — DashLatch. Not dash/dodge panels.
+    axis(
+      'agent_dash_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'DashLatch: dash recipe→dash_hash — NOT UE Dash / Unity dodge panels',
+    ),
     // Append-only — GlideLatch. Not glide/flight panels. closes-parity + beats_all.
     axis(
       'agent_glide_latch',

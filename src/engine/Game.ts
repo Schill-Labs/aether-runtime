@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_dash_latch', // DashLatch — not dash/dodge panels
         'agent_glide_latch', // GlideLatch — not glide/flight panels
         'agent_trophy_latch', // TrophyLatch — not achievement/trophy panels
         'agent_spectate_latch', // SpectateLatch — not spectator panels
