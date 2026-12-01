@@ -4688,6 +4688,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'tick_seal',
+      description:
+        'TickSeal: no args object. Advances one 1/60 s sim step and replies true. Not halt_seal, go_seal, win_seal, nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch.',
+      x_aether_tip: 'Omit args. Success is true and sim time moved by one step.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

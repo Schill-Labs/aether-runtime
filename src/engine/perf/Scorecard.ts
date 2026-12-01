@@ -2075,6 +2075,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    // Append-only: TickSeal. 1 = omitted args + true. One sim step.
+    axis(
+      'tick_round_tokens',
+      1,
+      77,
+      85,
+      69,
+      61,
+      'tokens',
+      true,
+      'TickSeal: omitted args advance one sim step and reply true — not halt_seal, go_seal, win_seal, nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

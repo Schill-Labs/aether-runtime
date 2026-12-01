@@ -131,6 +131,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod tick_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -564,6 +565,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "tick_seal", // TickSeal: omitted args advance one sim step; reply is true
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -679,6 +681,26 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn tick_seal_omitted_args_advances_one_step() {
+        let mut rt = ToolRuntime::new();
+        let t0 = rt.elapsed;
+        let out = rt.call("tick_seal", serde_json::Value::Null).unwrap();
+        assert_eq!(out, true);
+        assert!((rt.elapsed - t0 - crate::tick_seal::STEP_SECONDS).abs() < 1e-4);
+        let t1 = rt.elapsed;
+        assert_eq!(rt.call("tick_seal", json!({})).unwrap(), true);
+        assert!((rt.elapsed - t1 - crate::tick_seal::STEP_SECONDS).abs() < 1e-4);
+        assert!(rt.call("tick_seal", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_tick_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
