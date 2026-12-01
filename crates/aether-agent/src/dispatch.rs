@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::inv_latch::InvLatch;
 use crate::save_latch::SaveLatch;
 use crate::slice_gate::SliceGate;
 use crate::music_latch::MusicLatch;
@@ -237,6 +238,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    inv_latch: InvLatch,
     cam_latch: CamLatch,
     input_latch: InputLatch,
     save_latch: SaveLatch,
@@ -360,6 +362,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            inv_latch: InvLatch::default(),
             cam_latch: CamLatch::default(),
             input_latch: InputLatch::default(),
             save_latch: SaveLatch::default(),
@@ -793,6 +796,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.inv_latch.clear();
                     self.cam_latch.clear();
                     self.input_latch.clear();
                     self.save_latch.clear();
@@ -1063,6 +1067,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.inv_latch.clear();
                 self.cam_latch.clear();
                 self.input_latch.clear();
                 self.save_latch.clear();
@@ -2340,6 +2345,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "inv_latch" => self.inv_latch_call(args),
             "cam_latch" => self.cam_latch_call(args),
             "input_latch" => self.input_latch_call(args),
             "save_latch" => self.save_latch_call(args),
@@ -5132,6 +5138,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// InvLatch — agent inventory/loadout seal. Not UE/Unity inventory panels.
+    fn inv_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let owner = args
+            .get("owner")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "owner required".to_string())?;
+        let items = args
+            .get("items")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "items required".to_string())?;
+        let capacity = args
+            .get("capacity")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "capacity required".to_string())? as u32;
+        self.inv_latch.seal(owner, items, capacity)
     }
 
     /// CamLatch — agent cinematic camera seal. Not Sequencer / Cinemachine panels.

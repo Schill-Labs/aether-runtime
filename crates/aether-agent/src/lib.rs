@@ -32,6 +32,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod inv_latch;
 mod cam_latch;
 mod input_latch;
 mod save_latch;
@@ -115,6 +116,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use inv_latch::InvLatch;
 pub use cam_latch::CamLatch;
 pub use input_latch::InputLatch;
 pub use save_latch::SaveLatch;
@@ -371,6 +373,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "inv_latch",  // InvLatch: inventory/loadout seal (not UE/Unity inventory panels)
     "cam_latch",  // CamLatch: cinematic camera seal (not Sequencer/Cinemachine)
     "input_latch", // InputLatch: action map bind→hash (not Unity Input System / UE Enhanced Input)
     "save_latch", // SaveLatch: save/load slot seal (not UE SaveGame / PlayerPrefs)
@@ -983,6 +986,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn inv_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "inv_latch",
+                json!({
+                    "owner": "player",
+                    "items": "orb,key,medkit",
+                    "capacity": 24,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "inv_latch");
+        assert_eq!(out["not"], "ue_unity_inventory_panels");
+        assert_eq!(out["capacity"], 24);
+        assert!(out["inv_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_inv_latch"));
+    }
     #[test]
     fn input_latch_action_map() {
         let mut rt = ToolRuntime::new();
