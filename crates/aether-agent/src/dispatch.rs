@@ -80,6 +80,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::scan_latch::ScanLatch;
 use crate::crouch_latch::CrouchLatch;
 use crate::throw_latch::ThrowLatch;
 use crate::vault_latch::VaultLatch;
@@ -305,6 +306,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    scan_latch: ScanLatch,
     pierce_latch: PierceLatch,
     crouch_latch: CrouchLatch,
     grapple_latch: GrappleLatch,
@@ -490,6 +492,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            scan_latch: ScanLatch::default(),
             pierce_latch: PierceLatch::default(),
             crouch_latch: CrouchLatch::default(),
             grapple_latch: GrappleLatch::default(),
@@ -985,6 +988,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.scan_latch.clear();
                     self.pierce_latch.clear();
                     self.crouch_latch.clear();
                     self.grapple_latch.clear();
@@ -1317,6 +1321,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.scan_latch.clear();
                 self.pierce_latch.clear();
                 self.crouch_latch.clear();
                 self.grapple_latch.clear();
@@ -2652,6 +2657,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "scan_latch" => self.scan_latch_call(args),
             "pierce_latch" => self.pierce_latch_call(args),
             "crouch_latch" => self.crouch_latch_call(args),
             "grapple_latch" => self.grapple_latch_call(args),
@@ -5506,6 +5512,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ScanLatch — agent scan/reveal seal. Not UE Scan / Unity reveal panels.
+    fn scan_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let radius_key = args
+            .get("radius_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "radius_key required".to_string())?;
+        let filter = args
+            .get("filter")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "filter required".to_string())?;
+        self.scan_latch.seal(id, radius_key, filter)
     }
 
     /// PierceLatch — agent pierce/penetration seal. Not pierce/penetration panels.

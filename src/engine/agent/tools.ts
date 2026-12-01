@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'scan_latch',
+      description:
+        'ScanLatch: scan/reveal seal → scan_hash. NOT UE Scan / Unity reveal panels — agent id+radius_key+filter seal.',
+      x_aether_tip:
+        'One-shot scan — id + radius_key + filter; verify scan_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'radius_key', 'filter'],
+        properties: {
+          id: { type: 'string', description: 'Scan id (e.g. yard_pulse)' },
+          radius_key: {
+            type: 'string',
+            description: 'Radius key (e.g. rad.near)',
+          },
+          filter: {
+            type: 'string',
+            enum: ['all', 'enemy', 'loot', 'quest'],
+            description: 'Scan filter',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'pierce_latch',
       description:
         'PierceLatch: pierce ammo recipe → pierce_hash. NOT UE Pierce / Unity penetration panels — id+ammo_key+grade seal.',

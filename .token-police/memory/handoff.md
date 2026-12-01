@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (ScanLatch Wave 4)
+- Invented ScanLatch: scan_latch seals id + radius_key + filter → FNV scan_hash
+- Append-only wins_at/scorecard axis agent_scan_latch; tip beats_all kept
+- Not UE Scan / Unity reveal panels; left Throw #176 alone
+- Branch cursor/scan-latch-938d
+
 ## 2026-12-01 (ThrowLatch Wave 4)
 - Invented ThrowLatch: throw_latch seals id + item_key + arc → FNV throw_hash
 - Append-only wins_at/scorecard axis agent_throw_latch; tip beats_all kept

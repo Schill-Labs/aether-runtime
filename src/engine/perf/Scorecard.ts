@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — ScanLatch. Not scan/reveal panels.
+    axis(
+      'agent_scan_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'ScanLatch: scan/reveal seal→scan_hash — NOT UE Scan / Unity reveal panels (agent radius+filter seal)',
+    ),
     // Append-only Wave 4 — PierceLatch. Not pierce/penetration panels.
     axis(
       'agent_pierce_latch',
