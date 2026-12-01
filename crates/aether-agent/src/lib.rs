@@ -175,10 +175,10 @@ pub const NATIVE_DONE: &[&str] = &[
     "list_scenes",
     "load_scene",
     "scorecard",
-    "benchmark", // helper for scorecard metrics; fill = entity registry
+    "benchmark", // helper for scorecard metrics; fill = InstanceSoa
     "plan",      // offline regex compile (TS planGoal)
     "compose",   // offline intent parser
-    "burst_spawn", // CPU transform fill; no GPU InstancedField
+    "burst_spawn", // lean InstanceSoa fill; no GPU InstancedField
     "set_mood",
     "set_camera",
     "set_quality",
@@ -426,6 +426,7 @@ mod tests {
             .unwrap();
         assert_eq!(burst["count"], 500);
         assert_eq!(burst["drawCalls"], 0);
+        assert_eq!(burst["backend"], "instance_soa");
         assert_eq!(rt.world.instances, 500);
 
         rt.call("set_quality", json!({ "tier": "fast" })).unwrap();

@@ -30,7 +30,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | benchmark | done | observe/ping call latency; fill = entity registry (no GPU field) |
 | plan | done | Offline regex compile (`planGoal` port); not an LLM |
 | compose | done | Offline intent parser; deterministic RNG; no Three mesh |
-| burst_spawn | done | CPU transform fill + `instances` counter; drawCalls=0 |
+| burst_spawn | done | Lean `InstanceSoa` fill (bases+matrices+colors) + `instances` counter; drawCalls=0 |
 | set_mood | done | dusk/neon/storm/ember/crystal |
 | set_camera | done | fly camera state on World |
 | set_quality | done | ultra/high/balanced/fast/auto |
@@ -79,7 +79,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 
 **Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `budget_observe` / `query` / `inspect_entity` / `world_hash` / `probe` / `seal` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` / control / scripts still fail at execute until those land.
+**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` / control / scripts still fail at execute until those land.
 
 ## Full agent game-build (hard done-gate + enrichment)
 

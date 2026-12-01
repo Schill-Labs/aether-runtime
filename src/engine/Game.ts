@@ -371,18 +371,15 @@ export class Game {
   }
 
   burstSpawn(count: number, radius: number): { count: number; drawCalls: number; ms: number } {
-    const t0 = performance.now()
     if (count <= 0) {
       this.field.clear()
       return { count: 0, drawCalls: this.renderer.drawCalls, ms: 0 }
     }
+    const t0 = performance.now()
     const n = this.field.fill(count, radius, this.accent)
+    const ms = Math.round((performance.now() - t0) * 1000) / 1000
     this.audio.play('blip')
-    return {
-      count: n,
-      drawCalls: this.renderer.drawCalls,
-      ms: Math.round((performance.now() - t0) * 1000) / 1000,
-    }
+    return { count: n, drawCalls: this.renderer.drawCalls, ms }
   }
 
   setQuality(tier: string): unknown {
@@ -620,6 +617,9 @@ export class Game {
         'navmesh_portal_funnel',
         'lockstep_checksums',
         'closed_loop_verify',
+        'token_budget_observe',
+        'speculative_intent_probe',
+        'instanced_fill_5k',
       ],
       loses_at: [
         'photoreal',

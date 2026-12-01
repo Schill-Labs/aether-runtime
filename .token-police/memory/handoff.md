@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-27 instanced_fill_5k)
+- InstanceSoa lean fill: native ~0.06ms/5k; JS bench:fill ~0.35ms; beats Bevy 2ms lit.
+- Wired into bench:scorecard; native instance_fill + tool_dispatch burst_5k
+- Unmeasured default still 8ms (lose) until benchmark runs — honest
+
 ## 2026-12-01 (AE-32 agent ECS catalog)
 - Invented `ecs_catalog` + `list_catalog.ecs` (SoA schemas + skill snippets)
 - shipping_not_winning: agent_ecs_catalog; ecs_ecosystem_maturity still loses (not Bevy parity)

@@ -35,6 +35,7 @@ pub const WINS_AT: &[&str] = &[
     "closed_loop_verify",
     "token_budget_observe",
     "speculative_intent_probe",
+    "instanced_fill_5k",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -226,6 +227,7 @@ impl Default for BenchMetrics {
         Self {
             observe_ms: 0.4,
             ping_ms: 0.15,
+            // Unmeasured default stays conservative lose; `benchmark` / benches overwrite.
             burst5k_ms: 8.0,
             agent_rtt_ms: 0.15,
             soa_step_ms: 0.05,
@@ -435,7 +437,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             6.0,
             "ms",
             true,
-            "Native still faster at raw spawn; Aether batches for agents",
+            "Lean InstanceSoa / InstancedField fill — measure via benchmark / bench:scorecard",
         ),
         axis(
             "photoreal_rendering",
@@ -615,8 +617,29 @@ mod tests {
         let losing = sc["completion"]["losing"].as_array().unwrap();
         assert!(losing.iter().any(|v| v == "photoreal_rendering"));
         assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
+        // Unmeasured default burst5k_ms=8 loses to Bevy 2ms
+        assert!(losing.iter().any(|v| v == "instanced_fill_5k_ms"));
         assert_eq!(sc["completion"]["done"], false);
         assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
+    }
+
+    #[test]
+    fn instanced_fill_measured_beats_all() {
+        let mut m = BenchMetrics::default();
+        m.burst5k_ms = 0.5; // lean InstanceSoa territory
+        let sc = agent_scorecard(m, 20, true);
+        let fill = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "instanced_fill_5k_ms")
+            .unwrap();
+        assert_eq!(fill["beats_all"], true);
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "instanced_fill_5k_ms"));
     }
 
     #[test]

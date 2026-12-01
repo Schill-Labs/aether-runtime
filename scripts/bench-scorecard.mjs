@@ -50,6 +50,7 @@ const soaNative = runNativeSoa()
 const verify = run('bench-verify.mjs')
 const cold = run('bench-cold.mjs')
 const density = run('bench-density.mjs')
+const fill = run('bench-fill.mjs')
 
 const soa =
   soaNative && typeof soaNative.soa_step_ms === 'number'
@@ -76,6 +77,7 @@ const baselines = {
   observe_tokens: { unity: 4000, unreal: 8000, bevy: 2500, godot: 3500 },
   verify_loop_ms: { unity: 120, unreal: 150, bevy: 200, godot: 100 },
   density_fps_5k: { unity: 90, unreal: 120, bevy: 100, godot: 60 },
+  instanced_fill_5k_ms: { unity: 4, unreal: 5, bevy: 2, godot: 6 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -87,6 +89,7 @@ const aether = {
   verify_loop_ms: verify.verify_loop_ms ?? 0.5,
   density_fps_5k: density.density_fps_5k_for_scorecard ?? 45,
   soa_path: soa.path,
+  instanced_fill_5k_ms: fill.ms_per_fill,
 }
 
 function win(axis, lower) {
@@ -120,6 +123,13 @@ const axes = [
     note: 'headless_cpu_proxy_not_gpu',
     force_lose: !density.gpu_measured,
   },
+  {
+    axis: 'instanced_fill_5k_ms',
+    aether: aether.instanced_fill_5k_ms,
+    ...baselines.instanced_fill_5k_ms,
+    lower: true,
+    note: 'lean_instance_soa',
+  },
 ].map((row) => ({
   ...row,
   beats_all: row.force_lose ? false : win(row.axis, row.lower),
@@ -141,12 +151,20 @@ const result = {
     verify: verify.pass,
     cold: cold.pass,
     density: density.pass,
+    fill: fill.pass,
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers cargo bench -p aether-core --bench soa_step when available. No Lumen claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
-if (!agent.pass || !(soa.pass || soaJs.pass) || !verify.pass || !cold.pass || !density.pass) {
+if (
+  !agent.pass ||
+  !(soa.pass || soaJs.pass) ||
+  !verify.pass ||
+  !cold.pass ||
+  !density.pass ||
+  !fill.pass
+) {
   process.exit(1)
 }

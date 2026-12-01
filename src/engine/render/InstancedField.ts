@@ -1,13 +1,13 @@
 import * as THREE from 'three'
 
-const _obj = new THREE.Object3D()
 const _color = new THREE.Color()
 const _m = new THREE.Matrix4()
 const _p = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const _s = new THREE.Vector3()
+const _up = new THREE.Vector3(0, 1, 0)
 
-/** Single-draw-call crowd — Bevy-style batching for agent burst spawns. */
+/** Single-draw-call crowd — lean SoA fill for agent burst spawns. */
 export class InstancedField {
   readonly mesh: THREE.InstancedMesh
   readonly capacity: number
@@ -38,6 +38,8 @@ export class InstancedField {
     this.mesh.count = 0
     this.mesh.frustumCulled = true
     this.mesh.name = 'instanced-field'
+    // Pre-alloc instance colors so fill never allocates.
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
     this.phases = new Float32Array(capacity)
     this.speeds = new Float32Array(capacity)
     this.baseY = new Float32Array(capacity)
@@ -52,36 +54,65 @@ export class InstancedField {
     mat.emissive.set(color)
   }
 
-  /** Pack N instances in a ring. Returns how many were written. */
+  /**
+   * Pack N instances in a ring. Writes matrices + colors directly into typed arrays
+   * (no Object3D / setMatrixAt per instance).
+   */
   fill(n: number, radius = 16, accent?: THREE.ColorRepresentation): number {
     const count = Math.min(n, this.capacity)
     this.count = count
     this.mesh.count = count
     if (accent) this.setAccent(accent)
+    if (count === 0) return 0
+
+    const mats = this.mesh.instanceMatrix.array as Float32Array
+    const cols = this.mesh.instanceColor!.array as Float32Array
+    const twoPi = Math.PI * 2
+    const inv = 1 / count
+
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2
-      const r = radius * (0.35 + ((i * 417) % 100) / 100)
+      const a = i * inv * twoPi
+      const r = radius * (0.35 + ((i * 417) % 100) * 0.01)
       const x = Math.cos(a) * r
       const z = Math.sin(a) * r
-      const y = 0.6 + ((i * 91) % 40) / 20
-      const s = 0.55 + ((i * 53) % 50) / 80
-      this.phases[i] = ((i * 19) % 100) / 16
-      this.speeds[i] = 0.6 + ((i * 7) % 40) / 40
+      const y = 0.6 + ((i * 91) % 40) * 0.05
+      const s = 0.55 + ((i * 53) % 50) * 0.0125
+      this.phases[i] = ((i * 19) % 100) * 0.0625
+      this.speeds[i] = 0.6 + ((i * 7) % 40) * 0.025
       this.baseY[i] = y
       this.baseX[i] = x
       this.baseZ[i] = z
       this.baseS[i] = s
       this.baseYaw[i] = a
-      _obj.position.set(x, y, z)
-      _obj.scale.setScalar(s)
-      _obj.rotation.set(0, a, 0)
-      _obj.updateMatrix()
-      this.mesh.setMatrixAt(i, _obj.matrix)
-      _color.setHSL((i / count) * 0.08 + 0.08, 0.7, 0.55)
-      this.mesh.setColorAt(i, _color)
+
+      const cy = Math.cos(a)
+      const sy = Math.sin(a)
+      const o = i << 4
+      mats[o] = s * cy
+      mats[o + 1] = 0
+      mats[o + 2] = -s * sy
+      mats[o + 3] = 0
+      mats[o + 4] = 0
+      mats[o + 5] = s
+      mats[o + 6] = 0
+      mats[o + 7] = 0
+      mats[o + 8] = s * sy
+      mats[o + 9] = 0
+      mats[o + 10] = s * cy
+      mats[o + 11] = 0
+      mats[o + 12] = x
+      mats[o + 13] = y
+      mats[o + 14] = z
+      mats[o + 15] = 1
+
+      _color.setHSL(i * inv * 0.08 + 0.08, 0.7, 0.55)
+      const c = i * 3
+      cols[c] = _color.r
+      cols[c + 1] = _color.g
+      cols[c + 2] = _color.b
     }
     this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+    this.mesh.instanceColor!.needsUpdate = true
     return count
   }
 
@@ -109,6 +140,7 @@ export class InstancedField {
     if (this.frame % stride !== 0) return
 
     const n = this.count
+    const mats = this.mesh.instanceMatrix.array as Float32Array
     for (let i = 0; i < n; i++) {
       const yaw = this.baseYaw[i]! + t * 0.35 * this.speeds[i]!
       _p.set(
@@ -119,10 +151,8 @@ export class InstancedField {
       _q.setFromAxisAngle(_up, yaw)
       _s.setScalar(this.baseS[i]!)
       _m.compose(_p, _q, _s)
-      this.mesh.setMatrixAt(i, _m)
+      mats.set(_m.elements, i << 4)
     }
     this.mesh.instanceMatrix.needsUpdate = true
   }
 }
-
-const _up = new THREE.Vector3(0, 1, 0)
