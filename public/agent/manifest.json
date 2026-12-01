@@ -424,7 +424,8 @@
     "console_host",
     "clock_latch",
     "fireplace_latch",
-    "vase_latch"
+    "vase_latch",
+    "hamper_latch"
   ],
-  "tool_count": 411
+  "tool_count": 412
 }

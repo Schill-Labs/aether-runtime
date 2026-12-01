@@ -4516,6 +4516,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'VaseLatch: base at y=0.125 and a lip at y=0.75 — NOT a vase prefab + lip + stem',
     ),
+    axis(
+      'agent_hamper_latch',
+      6,
+      63,
+      66,
+      43,
+      40,
+      'tokens',
+      true,
+      'HamperLatch: rim at y=0.5 spanning 0.5 and a floor at y=0.125 — NOT a hamper prefab + rim + load',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

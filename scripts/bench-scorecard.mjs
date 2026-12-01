@@ -430,6 +430,7 @@ const result = {
     agent_collect_latch: 'wins_at',
     agent_jetway_latch: 'wins_at',
     agent_token_spend: 'wins_at',
+    agent_hamper_latch: 'wins_at',
     agent_vase_latch: 'wins_at',
     agent_fireplace_latch: 'wins_at',
     agent_clock_latch: 'wins_at',
