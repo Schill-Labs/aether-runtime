@@ -1,12 +1,14 @@
 # Matched browser PBR benchmark
 
-This workload compares Aether's WebGL 2 renderer and glTF loader with PlayCanvas Engine 2.24.3 on the same browser and adapter. It measures direct-light rendering in isolation. Full game loops, asset loading, startup time, post-processing, shadows, and platform export have separate workloads. [PlayCanvas release](https://github.com/playcanvas/engine/releases/tag/v2.24.3) · [Rendering benchmark plan](rendering-benchmarks.md)
+This workload compares Aether's WebGL 2 renderer and glTF loader with PlayCanvas Engine 2.24.3 on the same browser and adapter. The controlled lane measures direct diffuse lighting. Full game loops, asset loading, startup, post-processing, shadows, and platform export have separate workloads. [PlayCanvas release](https://github.com/playcanvas/engine/releases/tag/v2.24.3) · [Rendering benchmark plan](rendering-benchmarks.md)
 
-## Fixture and controls
+## Fixture and calibration
 
-The harness generates one redistributable glTF fixture containing 100 procedurally placed boxes and spheres, a floor, four metal/roughness swatches, and one white directional light. Both engines import the same bytes. The PlayCanvas adapter enables the imported light component, which its glTF importer creates disabled. Both use the same camera orbit, clipping planes, vertical field of view, 1280×720 buffer, and device scale factor of one. The output uses sRGB and linear tone mapping with a black background, with antialiasing, IBL, shadows, and post-processing disabled.
+The generated glTF contains 100 procedurally placed boxes and spheres, a floor, four dielectric color swatches, and one white directional light. Both engines import the same bytes with metalness and `KHR_materials_specular` weight set to zero. The camera orbit, clipping planes, vertical field of view, 1280×720 buffer, and device scale factor of one match. The output uses sRGB and linear tone mapping with a black background. Antialiasing, IBL, shadows, and post-processing are disabled.
 
-The runner accepts results only when the engines use the same hardware adapter and WebGL context attributes. Three fixed camera captures per run must contain lit pixels and match in draw and triangle counts. Color and lighting differences are rendered output and remain visible in the PNGs.
+PlayCanvas enables the imported light component and receives an intensity conversion in the benchmark adapter. Three's Lambert diffuse multiplies by `1/π`, and PlayCanvas accumulates direct diffuse without that factor. The adapter converts the common glTF intensity of `1.7` to `1.7/π` in PlayCanvas's linear-light convention. Its public intensity parameter applies a power of `2.2` to settings below one, so the adapter supplies the inverse encoding. Both engines retain their built-in draw and material paths. [Three r187 Lambert shader](https://github.com/mrdoob/three.js/blob/r187/src/renderers/shaders/ShaderChunk/common.glsl.js) · [PlayCanvas direct lighting shader](https://github.com/playcanvas/engine/blob/v2.24.3/src/scene/shader-lib/glsl/chunks/lit/frag/lighting/lightFunctionLight.js) · [PlayCanvas light implementation](https://github.com/playcanvas/engine/blob/v2.24.3/src/scene/light.js)
+
+Before timing, three fixed camera captures must match in hardware adapter, WebGL context options, draw count, and triangle count. Image gates use the union of pixels above level 1 in any RGB channel. The lit union must cover at least 10% of the frame, and the fractional mask disagreement is limited to 0.002. The foreground mean absolute RGB error must be at most 2 of 255 levels, with p95 channel error at most 4. The report also records the full-frame error and the foreground crop. Every timed repeat must reproduce the qualified PNGs byte-for-byte.
 
 ## Run
 
@@ -15,16 +17,17 @@ From the repo root, install the locked dependencies and the pinned comparison en
 ```sh
 npm ci
 npm install --no-save --package-lock=false --ignore-scripts playcanvas@2.24.3
+node --test scripts/bench-matched-browser/quality.test.mjs
 node scripts/bench-matched-browser/run.mjs ./bench-output/matched-browser --headed
 ```
 
-Use `--build-only` to build the benchmark and generate the fixture without opening Chrome. Use an empty output directory for each hardware run. Close competing GPU workloads and record display, power, and other relevant run conditions in `AETHER_BENCH_RUN_NOTE`.
+Use `--build-only` to generate the fixture without opening Chrome, or `--quality-only` to run and archive capture checks. Use an empty output directory for each run. Close competing GPU workloads and record display and power conditions in `AETHER_BENCH_RUN_NOTE`.
 
-Each engine runs 30 warmup frames and 180 sampled frames in three fresh browser contexts. The paired order alternates. The report separates requestAnimationFrame cadence, CPU time submitting render work, and elapsed GPU queries. It preserves individual samples and summarizes the pooled p50, p95 and p99. GPU summary metrics require complete, non-disjoint timer samples for all repetitions. Captures and their pixel checks run outside the timed samples.
+Each engine runs 60 warmup frames and 240 sampled frames in six fresh browser contexts. The pair order alternates evenly. Raw requestAnimationFrame intervals, CPU render submission, and GPU query times are separate. GPU summaries require complete, non-disjoint samples for all repetitions. Inspect pooled percentiles alongside the per-run GPU percentiles. Captures and pixel checks run outside the timed samples.
 
-The output contains `report.json`, the generated glTF, the exact production bundles, and 18 lossless PNG captures. The report records the revision, fixture and bundle hashes, adapter and driver, browser, render options, raw timings, and capture hashes. Interpret these as fixture-specific observations. A renderer ranking needs broader scenes and equivalent quality targets.
+The output contains `report.json`, the glTF, the hashed production bundles, six quality-preflight PNGs, and 36 timed-repeat PNGs. These measurements support a comparison for this diffuse fixture. Reflective materials, post-processing, and more complex visibility workloads need their own gates and hardware repeats.
 
-## December 1, 2026 hardware run
+## Earlier reflective run
 
 The run used headed Chrome 158.0.8127.37 on Windows build 26200, a Ryzen 7 9800X3D, and a Radeon RX 7900 XTX with AMD driver 32.0.32029.2010. Both engines used WebGL 2 through ANGLE Direct3D 11. Windows used the High performance plan. Aether used Three r187 and the peer used PlayCanvas 2.24.3.
 

@@ -50,7 +50,9 @@ async function playcanvas() {
   const root = asset.resource.instantiateRenderEntity()
   const lights = root.findComponents('light')
   if (lights.length !== 1) throw new Error('Expected one imported directional light')
-  lights[0].intensity *= playcanvasLightScale
+  const linearIntensity = lights[0].intensity * playcanvasLightScale
+  // PlayCanvas raises intensity below 1 to 2.2 before passing it to the shader.
+  lights[0].intensity = linearIntensity < 1 ? linearIntensity ** (1 / 2.2) : linearIntensity
   lights[0].enabled = true
   app.root.addChild(root)
   const device = app.graphicsDevice
@@ -58,6 +60,7 @@ async function playcanvas() {
   return {
     gl: device.gl,
     version: pc.version,
+    lighting: { linear_intensity: linearIntensity, intensity_parameter: lights[0].intensity },
     position(eye) {
       view.setPosition(...eye)
       view.lookAt(...camera.target)
@@ -86,13 +89,14 @@ const engines = { aether, playcanvas }
 const nextFrame = () => new Promise(requestAnimationFrame)
 
 window.createMatchedRenderer = async (name) => {
-  const { gl, version, position, render, draws, triangles } = await engines[name]()
+  const { gl, version, lighting, position, render, draws, triangles } = await engines[name]()
   const adapter = gl.getExtension('WEBGL_debug_renderer_info')
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
   const width = gl.drawingBufferWidth
   const height = gl.drawingBufferHeight
   const metadata = {
     version,
+    lighting,
     width, height,
     renderer: adapter ? gl.getParameter(adapter.UNMASKED_RENDERER_WEBGL) : null,
     vendor: adapter ? gl.getParameter(adapter.UNMASKED_VENDOR_WEBGL) : null,
