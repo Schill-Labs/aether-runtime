@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         amd_fsr::{AmdFsr, UpscaleFrame},
         Camera,
     };
-    use std::{path::PathBuf, sync::mpsc, time::Duration};
+    use std::path::PathBuf;
     use wgpu::*;
 
     let loader = PathBuf::from(
@@ -106,46 +106,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })?;
         }
     }
-    let readback = device.create_buffer(&BufferDescriptor {
-        label: Some("FSR output probe pixel"),
-        size: 8,
-        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        TexelCopyTextureInfo {
-            texture: fsr.output(),
-            mip_level: 0,
-            aspect: TextureAspect::All,
-            origin: Origin3d {
-                x: output[0] / 2,
-                y: output[1] / 2,
-                z: 0,
-            },
-        },
-        TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: TexelCopyBufferLayout::default(),
-        },
-        Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-    );
-    let submission = queue.submit([encoder.finish()]);
-    let (send, receive) = mpsc::channel();
-    readback.slice(..).map_async(MapMode::Read, move |result| {
-        let _ = send.send(result);
-    });
-    device.poll(PollType::Wait {
-        submission_index: Some(submission),
-        timeout: Some(Duration::from_secs(10)),
-    })?;
-    receive.recv_timeout(Duration::from_secs(1))??;
-    let data = readback.slice(..).get_mapped_range()?;
-    let pixel: Vec<u16> = data
+    let data = fsr.capture_rgba16()?;
+    let center = ((output[1] / 2 * output[0] + output[0] / 2) * 8) as usize;
+    let pixel: Vec<u16> = data[center..center + 8]
         .chunks_exact(2)
         .map(|p| u16::from_le_bytes([p[0], p[1]]))
         .collect();
@@ -157,7 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{}",
         serde_json::json!({ "provider": fsr.provider(), "device": info.name,
-        "backend": format!("{:?}", info.backend), "driver": info.driver_info,
+            "backend": format!("{:?}", info.backend), "driver": info.driver,
         "render_size": input, "output_size": output, "frames": 5, "center_rgba16_words": pixel })
     );
     Ok(())

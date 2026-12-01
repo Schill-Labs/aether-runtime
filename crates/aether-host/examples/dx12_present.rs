@@ -6,6 +6,10 @@
 #[path = "dx12_present/temporal_smoke.rs"]
 mod temporal_smoke;
 
+#[cfg(all(windows, feature = "amd-fsr"))]
+#[path = "dx12_present/fsr.rs"]
+mod fsr;
+
 #[cfg(not(windows))]
 fn main() {
     eprintln!("DX12 presentation requires Windows.");
@@ -23,6 +27,7 @@ mod win {
     use serde_json::json;
     use std::error::Error;
     use std::num::NonZeroIsize;
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
     use wgpu::rwh::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
     use windows::core::w;
@@ -36,16 +41,49 @@ mod win {
     };
 
     pub fn run() -> Result<(), Box<dyn Error>> {
-        let args: Vec<_> = std::env::args().skip(1).collect();
-        let temporal_smoke = args == ["--temporal-smoke"];
-        let frames = match args.as_slice() {
-            [] => None,
-            [_] if temporal_smoke => None,
-            [flag, count] if flag == "--frames" => Some(count.parse::<u32>()?),
-            _ => return Err("usage: dx12_present [--frames COUNT | --temporal-smoke]".into()),
-        };
+        let mut frames = None;
+        let mut fsr_loader = None;
+        let mut capture = None;
+        let mut temporal_smoke = false;
+        let mut args = std::env::args_os().skip(1);
+        while let Some(flag) = args.next() {
+            match flag.to_str() {
+                Some("--frames") if frames.is_none() => {
+                    frames = Some(
+                        args.next()
+                            .and_then(|val| val.into_string().ok())
+                            .ok_or("--frames requires a count")?
+                            .parse::<u32>()?,
+                    );
+                }
+                Some("--fsr") if fsr_loader.is_none() => {
+                    fsr_loader = Some(PathBuf::from(
+                        args.next()
+                            .ok_or("--fsr requires the AMD loader DLL path")?,
+                    ));
+                }
+                Some("--temporal-smoke") if !temporal_smoke => temporal_smoke = true,
+                Some("--capture-fsr") if capture.is_none() => {
+                    capture = Some(PathBuf::from(args.next().ok_or("--capture-fsr requires an output path")?));
+                }
+                _ => {
+                    return Err(
+                        "usage: dx12_present [--frames COUNT] [--fsr AMD_LOADER_DLL [--capture-fsr PATH]] | --temporal-smoke".into(),
+                    )
+                }
+            }
+        }
         if frames == Some(0) {
             return Err("--frames must be positive".into());
+        }
+        if fsr_loader.is_some() && !cfg!(feature = "amd-fsr") {
+            return Err("rebuild aether-host with --features amd-fsr to use the AMD SDK".into());
+        }
+        if capture.is_some() && fsr_loader.is_none() {
+            return Err("--capture-fsr requires --fsr".into());
+        }
+        if temporal_smoke && (frames.is_some() || fsr_loader.is_some()) {
+            return Err("--temporal-smoke runs on its own".into());
         }
 
         let window = Window::open()?;
@@ -54,27 +92,26 @@ mod win {
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
         let surface = window.surface(&instance)?;
-        if temporal_smoke {
-            let renderer = pollster::block_on(SurfaceRenderer::open_temporal(
+        let use_upscaler = fsr_loader.is_some();
+        let mut renderer = if temporal_smoke || use_upscaler {
+            pollster::block_on(SurfaceRenderer::open_temporal(
                 &instance,
                 surface,
                 width,
                 height,
-                [320, 180],
-            ))?;
-            require_dx12(&renderer)?;
+                [width / 2, height / 2],
+            ))?
+        } else {
+            pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?
+        };
+        require_dx12(&renderer)?;
+        if temporal_smoke {
             unsafe {
                 let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
             }
-            return Ok(super::temporal_smoke::run(
-                renderer,
-                [width, height],
-                quit_requested,
-            )?);
+            super::temporal_smoke::run(renderer, [width, height], quit_requested)?;
+            return Ok(());
         }
-        let mut renderer =
-            pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?;
-        require_dx12(&renderer)?;
         let adapter = renderer.adapter_info();
         let receipt = json!({
             "backend": format!("{:?}", adapter.backend),
@@ -85,14 +122,36 @@ mod win {
             "present_mode": "Fifo",
             "scene": "reflection_scene",
         });
-        renderer.set_scene(
-            Camera {
-                eye: [7.5, 4.2, 8.5],
-                target: [0.0, 0.4, 0.0],
-                ..Camera::default()
-            },
-            &reflection_scene(),
-        );
+        let camera = Camera {
+            eye: [7.5, 4.2, 8.5],
+            target: [0.0, 0.4, 0.0],
+            ..Camera::default()
+        };
+        let meshes = reflection_scene();
+        #[cfg(feature = "amd-fsr")]
+        let mut upscaler = if let Some(loader) = fsr_loader {
+            Some(super::fsr::Preview::open(
+                &renderer,
+                &loader,
+                [width, height],
+                camera,
+                &meshes,
+            )?)
+        } else {
+            None
+        };
+        #[cfg(feature = "amd-fsr")]
+        let receipt = if let Some(session) = &upscaler {
+            let mut receipt = receipt;
+            receipt["upscaler"] = json!({"name": "AMD FSR", "provider": session.provider(),
+                "render_size": [width / 2, height / 2], "output_size": [width, height]});
+            receipt
+        } else {
+            receipt
+        };
+        if !use_upscaler {
+            renderer.set_scene(camera, &meshes);
+        }
         unsafe {
             let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
         }
@@ -103,7 +162,14 @@ mod win {
             if frames.is_some() && started.elapsed() > Duration::from_secs(10) {
                 return Err(format!("timed out after {presented} present calls").into());
             }
-            if renderer.present()? {
+            #[cfg(feature = "amd-fsr")]
+            let drew = match &mut upscaler {
+                Some(upscaler) => upscaler.present(&mut renderer, presented as u32)?,
+                None => renderer.present()?,
+            };
+            #[cfg(not(feature = "amd-fsr"))]
+            let drew = renderer.present()?;
+            if drew {
                 presented += 1;
             } else {
                 std::thread::sleep(Duration::from_millis(16));
@@ -113,12 +179,20 @@ mod win {
         if frames.is_some_and(|n| presented != u64::from(n)) {
             return Err(format!("window closed after {presented} present calls").into());
         }
+        let elapsed_wall_ms = started.elapsed().as_secs_f64() * 1000.0;
+        #[cfg(feature = "amd-fsr")]
+        if let (Some(session), Some(path)) = (&upscaler, capture) {
+            if presented == 0 {
+                return Err("no FSR frame was presented".into());
+            }
+            session.capture(&path)?;
+        }
         println!(
             "{}",
             json!({
                 "surface": receipt,
                 "presented_frames": presented,
-                "elapsed_wall_ms": started.elapsed().as_secs_f64() * 1000.0,
+                "elapsed_wall_ms": elapsed_wall_ms,
             })
         );
         Ok(())

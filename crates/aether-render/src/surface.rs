@@ -158,7 +158,7 @@ impl<'window> SurfaceRenderer<'window> {
 
     /// Returns true after a successful acquire, draw submission and present call.
     pub fn present(&mut self) -> Result<bool, RenderError> {
-        self.present_after(|_, _| Ok(()))
+        self.present_after(true, |_, _| Ok(()))
     }
 
     /// Give the consumer access to the submitted temporal inputs and the acquired output view.
@@ -167,10 +167,26 @@ impl<'window> SurfaceRenderer<'window> {
         &mut self,
         after_draw: impl FnOnce(TemporalFrame<'_>, &wgpu::TextureView) -> Result<(), RenderError>,
     ) -> Result<bool, RenderError> {
+        self.present_temporal(true, after_draw)
+    }
+
+    /// The callback writes the final surface image instead of the built-in post pass.
+    pub fn present_composited(
+        &mut self,
+        compose: impl FnOnce(TemporalFrame<'_>, &wgpu::TextureView) -> Result<(), RenderError>,
+    ) -> Result<bool, RenderError> {
+        self.present_temporal(false, compose)
+    }
+
+    fn present_temporal(
+        &mut self,
+        draw_post: bool,
+        after_draw: impl FnOnce(TemporalFrame<'_>, &wgpu::TextureView) -> Result<(), RenderError>,
+    ) -> Result<bool, RenderError> {
         if self.renderer.gpu.as_ref().unwrap().temporal.is_none() {
             return Err(temporal_disabled());
         }
-        self.present_after(|renderer, output_view| {
+        self.present_after(draw_post, |renderer, output_view| {
             let gpu = renderer.gpu.as_ref().unwrap();
             let temporal = gpu.temporal.as_ref().unwrap();
             after_draw(
@@ -193,6 +209,7 @@ impl<'window> SurfaceRenderer<'window> {
 
     fn present_after(
         &mut self,
+        draw_post: bool,
         after_draw: impl FnOnce(&Renderer, &wgpu::TextureView) -> Result<(), RenderError>,
     ) -> Result<bool, RenderError> {
         use wgpu::CurrentSurfaceTexture as Acquire;
@@ -211,7 +228,7 @@ impl<'window> SurfaceRenderer<'window> {
             }
         };
         let view = frame.texture.create_view(&Default::default());
-        self.renderer.upload_and_draw(Some(&view));
+        self.renderer.upload_and_draw(Some(&view), draw_post);
         if let Err(error) = after_draw(&self.renderer, &view) {
             self.reset_temporal_history();
             return Err(error);

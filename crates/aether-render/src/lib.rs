@@ -754,7 +754,7 @@ impl Renderer {
                 }
             }
             RenderBackend::Wgpu => {
-                self.upload_and_draw(None);
+                self.upload_and_draw(None, true);
                 FrameStats {
                     backend: RenderBackend::Wgpu,
                     width: self.width,
@@ -770,7 +770,7 @@ impl Renderer {
         }
     }
 
-    fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>) {
+    fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>, draw_post: bool) {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (unjittered, eye) = self.camera.view_proj(aspect);
         let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
@@ -936,8 +936,8 @@ impl Renderer {
             }
         }
 
-        // Pass 2: MirrorDepth SSR + BounceField → final
-        {
+        // Provider composition owns the final image when requested by the surface.
+        if draw_post {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-post-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

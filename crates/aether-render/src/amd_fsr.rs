@@ -158,6 +158,57 @@ impl AmdFsr {
         &self.output
     }
 
+    /// Read the actual SDK output as tightly packed, top-to-bottom RGBA16F.
+    pub fn capture_rgba16(&self) -> Result<Vec<u8>, Box<dyn Error>> {
+        use std::{sync::mpsc, time::Duration};
+        let extent = self.output.size();
+        let row = extent.width * 8;
+        let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = row.div_ceil(alignment) * alignment;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("FSR HDR capture"),
+            size: u64::from(padded_row) * u64::from(extent.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.output,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row),
+                    rows_per_image: None,
+                },
+            },
+            extent,
+        );
+        let submission = self.queue.submit([encoder.finish()]);
+        let (send, receive) = mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = send.send(result);
+            });
+        self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(Duration::from_secs(10)),
+        })?;
+        receive.recv_timeout(Duration::from_secs(1))??;
+        let data = buffer.slice(..).get_mapped_range()?;
+        Ok(data
+            .chunks_exact(padded_row as usize)
+            .flat_map(|slice| &slice[..row as usize])
+            .copied()
+            .collect())
+    }
+
     pub fn jitter(&mut self, frame: u32) -> Result<[f32; 2], Box<dyn Error>> {
         let mut offset = [0.0; 2];
         check("query jitter", unsafe {

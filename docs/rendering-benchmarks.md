@@ -1,6 +1,7 @@
 # Rendering and AI benchmarks
 
 [Engine competitor releases and capabilities](engine-competitors.md) tracks shipping features, prereleases, and announced work as of December 1, 2026.
+[Matched browser fixture](matched-browser-benchmark.md) reports the first paired Aether and PlayCanvas runs with common geometry, lighting, and camera paths.
 
 ## Run Aether
 
@@ -53,3 +54,19 @@ Native provider work starts with motion vectors for both the camera and moving o
 - Use identical redistributable assets, lighting, material parameters, camera paths, scene events, render and output resolution, hardware, driver, and power mode. Record shader/pipeline compilation, asset load, time to first playable draw, steady frame timings, resident memory, and package size separately.
 - Cover interiors with indirect light, reflective materials, high geometry and light counts, fine animated detail, foliage, particles, transparent objects and rapid disocclusion. Render aligned converged reference frames and compare still and motion sequences. Review ghosting, shimmer, detail loss, and material/color changes in addition to reference-based metrics.
 - For AI authoring, use the same model and budget for the same import, scene build, play, bug repair, and export tasks. Record success, attended time, tool calls, tokens, cost, and restoration after failure. Measure local model inference and gameplay AI separately using fixed model inputs or fixed simulation traces. Keep these runs distinct from the in-process tool latency samples.
+
+## AMD FSR on the Windows native preview
+
+Use the official [AMD FSR SDK 2.4.0 package](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0) and the Windows MSVC C++ toolchain. Set `AETHER_AMD_FSR_SDK` to the SDK's `Kits/FidelityFX` directory. Keep the AMD-signed loader and upscaler DLLs together. The default Rust workspace build can run without the AMD SDK. The Windows `amd-fsr` feature builds the SDK bridge, and `--fsr` targets an explicitly supplied loader.
+
+```powershell
+$env:AETHER_AMD_FSR_SDK = 'D:/sdk/FidelityFX-SDK-2.4.0/Kits/FidelityFX'
+$fsrLoader = Join-Path $env:AETHER_AMD_FSR_SDK 'signedbin/amd_fidelityfx_loader_dx12.dll'
+cargo run --locked --release -p aether-render --features amd-fsr --example fsr_probe -- $fsrLoader
+cargo run --locked --release -p aether-host --example dx12_present -- --temporal-smoke
+cargo run --locked --release -p aether-host --features amd-fsr --example dx12_present -- --frames 120 --fsr $fsrLoader --capture-fsr reflection.rgba16f
+```
+
+The probe verifies that the selected provider writes nonzero correctly ordered color channels into GPU memory. The temporal smoke verifies registered HDR, depth, previous-minus-current pixel motion, jitter, object identity and history resets. The preview uses the same DX12 queue for renderer submissions, FSR dispatch, SDR conversion and presentation. `--capture-fsr` saves the last upscaled HDR frame as tightly packed little-endian RGBA16F, top to bottom, after timing the preview loop.
+
+On MikePC, AMD driver 32.0.32029.2010 selected provider 4.1.2. The preview presented 120 frames of Aether's PBR reflection scene at 640×360 from 320×180 inputs and read the HDR output back. The preview uses its own tone mapping on the SDK output and bypasses the built-in SSR and bounce pass. This establishes that the provider runs on real Aether geometry. Quality-matched performance, display latency, frame generation, and gameplay integration still need their own runs.
