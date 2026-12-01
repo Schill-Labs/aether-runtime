@@ -99,6 +99,8 @@ These runs use the same RTX 5060 Ti, studio asset, authored camera, HDR source, 
 
 Aether's measured GPU median was 20%, 27% and 62% lower at the respective sizes. The 720p and 1080p tails were effectively tied. The 4K GPU result measures this workload and lighting configuration. Epic's recommended 4K configuration uses temporal upsampling with a lower internal resolution. [Epic Lumen Performance Guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine)
 
+A supplemental 4K output run used Unreal's High scalability, TSR, 50% primary render scale (1920 × 1080 configured internal rendering) and 100% secondary scale. Runtime settings and trace scopes confirmed hardware Lumen and TSR. It measured 5.095 ms p50 and 5.441 ms p95 over 2,677 GPU frames. The Aether native 4K render query measured 3.577 ms p50 and 4.616 ms p95. Aether's GPU median was about 30% lower in these measured scopes. The supplemental receipt is in `evidence/unreal-photoreal-high-tsr-4k/Logs/realtime-benchmark.json`.
+
 MikeTest receipts are in `evidence/photoreal-studio/studio-local-lighting-release/frame-timings/browser-benchmark.json` and `evidence/unreal-photoreal-three-resolution/Logs/realtime-benchmark.json`.
 
 ### Original HDR-only baseline against Unreal 5.8.4
