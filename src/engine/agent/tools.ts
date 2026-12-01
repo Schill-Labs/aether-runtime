@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'whistle_latch',
+      description:
+        'WhistleLatch: whistle/call seal (id+call+range → whistle_hash). NOT UE Whistle / Unity callout panels.',
+      x_aether_tip:
+        'One-shot whistle_hash seal — beats UE Whistle / Unity callout panels (agent_whistle_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'call', 'range'],
+        properties: {
+          id: { type: 'string', description: 'Whistle action id' },
+          call: {
+            type: 'string',
+            enum: ['short', 'long', 'pattern'],
+            description: 'Call short|long|pattern',
+          },
+          range: {
+            type: 'string',
+            enum: ['near', 'mid', 'far'],
+            description: 'Range near|mid|far',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'counter_latch',
       description:
         'CounterLatch: counter/riposte seal → counter_hash. NOT UE Counter / Unity combat panels — agent id+window+style seal.',

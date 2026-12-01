@@ -47,6 +47,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod whistle_latch;
 mod counter_latch;
 mod scope_latch;
 mod kick_latch;
@@ -210,6 +211,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use whistle_latch::WhistleLatch;
 pub use counter_latch::CounterLatch;
 pub use scope_latch::ScopeLatch;
 pub use kick_latch::KickLatch;
@@ -530,6 +532,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "whistle_latch", // WhistleLatch whistle/call seal — not callout panels
     "counter_latch", // CounterLatch: counter/riposte seal (not combat panels)
     "scope_latch", // ScopeLatch: optic/scope seal (not optic panels)
     "kick_latch", // KickLatch: kick seal (not melee panels)
@@ -3256,6 +3259,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn whistle_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "whistle_latch",
+                json!({ "id": "yard_call", "call": "short", "range": "mid" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_whistle_unity_callout_panels");
+        assert_eq!(out["technique"], "whistle_latch");
+        assert!(out["whistle_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_whistle_latch"));
     }
 
     #[test]

@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'whistle_latch': {
+        // WhistleLatch — NOT UE Whistle / Unity callout panels.
+        const id = String(args.id ?? '').trim()
+        const call = String(args.call ?? '')
+          .trim()
+          .toLowerCase()
+        const range = String(args.range ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['short', 'long', 'pattern'].includes(call)) {
+          throw new Error('call must be short|long|pattern')
+        }
+        if (!['near', 'mid', 'far'].includes(range)) {
+          throw new Error('range must be near|mid|far')
+        }
+        const payload = `whistle|${id}|${call}|${range}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const whistle_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _whistleHash?: string })._whistleHash = whistle_hash
+        return {
+          ok: true,
+          whistle_hash,
+          id,
+          call,
+          range,
+          technique: 'whistle_latch',
+          not: 'ue_whistle_unity_callout_panels',
+          one_shot: true,
+        }
+      }
       case 'counter_latch': {
         // CounterLatch — NOT UE Counter / Unity combat panels.
         const id = String(args.id ?? '').trim()
