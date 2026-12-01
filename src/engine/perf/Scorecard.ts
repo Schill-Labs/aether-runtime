@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — JobLatch. Not Unity Job System / UE TaskGraph.
+    axis(
+      'agent_job_latch',
+      1.05,
+      0.42,
+      0.48,
+      0.20,
+      0.22,
+      'index',
+      false,
+      'JobLatch: deferred job/schedule seal → job_hash — NOT Unity Job System / UE TaskGraph panels',
+    ),
     // Append-only Wave 4 — XrLatch. Not OpenXR/XR Toolkit panels.
     axis(
       'agent_xr_latch',

@@ -1450,6 +1450,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'job_latch': {
+        // JobLatch — NOT Unity Job System / UE TaskGraph.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const raw = Array.isArray(args.deps) ? args.deps : []
+        if (raw.length > 64) throw new Error('deps must be ≤64')
+        const priority = Math.floor(Number(args.priority ?? 0))
+        if (!(priority >= 0 && priority <= 15)) throw new Error('priority must be 0..15')
+        const deps = raw
+          .map((d) => String(d ?? '').trim())
+          .filter((d) => d.length > 0)
+          .sort()
+        const payload = `job|${id}|${deps.join(',')}|${priority}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const job_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _jobHash?: string })._jobHash = job_hash
+        return {
+          ok: true,
+          job_hash,
+          id,
+          dep_count: deps.length,
+          priority,
+          technique: 'job_latch',
+          not: 'unity_job_ue_taskgraph',
+          one_shot: true,
+        }
+      }
       case 'xr_latch': {
         // XrLatch — NOT OpenXR/XR Toolkit panels (agent XR session/bind seal).
         const form_factor = String(args.form_factor ?? 'headset').trim().toLowerCase()
