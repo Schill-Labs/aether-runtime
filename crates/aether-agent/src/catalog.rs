@@ -459,6 +459,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pulse_latch",
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
+    // Append-only: AoSeal half-res 4-tap screen-space AO (not GTAO).
+    "agent_ao_seal",
     "agent_plan_play",
 ];
 
@@ -3826,6 +3828,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_ao_frame_ms",
+            crate::ao_seal::RECORDED_MS,
+            crate::ao_seal::BUDGET_MS,
+            crate::ao_seal::BUDGET_MS,
+            crate::ao_seal::BUDGET_MS,
+            crate::ao_seal::BUDGET_MS,
+            "ms",
+            true,
+            "AoSeal: 4-tap screen-space AO at half res, depth at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.22ms over measured worst 0.1793. Baselines are 16ms frame budgets, not competitor GPU benches. Not GTAO.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
