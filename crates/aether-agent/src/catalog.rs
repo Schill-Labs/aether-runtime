@@ -479,6 +479,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_breachseal_latch",
     // Append-only Wave 4 — CoverfireLatch (not UE/Unity cover-fire panels)
     "agent_coverfire_latch",
+    // Append-only: TaaSeal full-res 3x3 history clamp (not a TAA panel). Measure pending.
+    "agent_taa_seal",
     "agent_plan_play",
 ];
 
@@ -3881,6 +3883,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "CoverfireLatch: covering-fire seal→coverfire_hash — NOT UE/Unity cover-fire panels (agent pattern+intensity seal)",
+        ),
+        axis(
+            "agent_taa_frame_ms",
+            crate::taa_seal::RECORDED_MS,
+            crate::taa_seal::BUDGET_MS,
+            crate::taa_seal::BUDGET_MS,
+            crate::taa_seal::BUDGET_MS,
+            crate::taa_seal::BUDGET_MS,
+            "ms",
+            true,
+            "TaaSeal: 3x3 neighborhood clamp of one history sample into 1280x720 color, blend 0.1. Ceiling 1.50ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a TAA panel.",
         ),
     ];
 
@@ -13328,6 +13341,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let taa = wins.iter().position(|v| v == "agent_taa_seal").unwrap();
+        assert!(taa + 1 == i);
+    }
+
+    #[test]
+    fn taa_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_taa_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 1.50);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]

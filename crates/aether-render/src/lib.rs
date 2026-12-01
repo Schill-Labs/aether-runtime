@@ -5,6 +5,7 @@
 //! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
 mod density;
+mod taa_frame;
 mod pbr;
 mod post;
 mod quality;
@@ -12,6 +13,7 @@ mod rt;
 mod rt_engine;
 mod weave;
 
+pub use taa_frame::TaaFrame;
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
