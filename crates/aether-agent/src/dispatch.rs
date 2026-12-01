@@ -1789,6 +1789,24 @@ impl ToolRuntime {
             }
             "list_imported" => Ok(self.pack_latch.list()),
             
+            
+            "spark_path" => {
+                let prompt = args
+                    .get("prompt")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("neon yard");
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("spark_scene");
+                Ok(crate::spark_path::spark_path(
+                    &self.world,
+                    &self.assets.materials,
+                    prompt,
+                    name,
+                ))
+            }
+
             "verse_latch" => {
                 let intents = args
                     .get("intents")
