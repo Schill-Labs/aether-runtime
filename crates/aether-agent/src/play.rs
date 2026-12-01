@@ -12,9 +12,10 @@ pub fn drive_pawn(
     yaw: f32,
     dt: f32,
     possess_id: Option<i32>,
+    speed_scale: f32,
 ) -> Option<Value> {
     let id = possess_id.or_else(|| world.tagged("player").next().map(|e| e.id))?;
-    let speed = 8.0_f32;
+    let speed = 8.0 * speed_scale.clamp(1.0, 4.0);
     let sprint = if keys.contains("ShiftLeft") || keys.contains("ShiftRight") {
         1.8
     } else {

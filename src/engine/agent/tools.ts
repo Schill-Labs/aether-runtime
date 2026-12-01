@@ -1829,6 +1829,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'boost_latch',
+      description:
+        'BoostLatch: one-shot 2× move for N seconds. Character sim_step uses the scale until it expires. NOT a powerup prefab + timer script.',
+      x_aether_tip: 'One call: id + secs (1..30). Needs character mode and a player.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'secs'],
+        properties: {
+          id: { type: 'string' },
+          secs: { type: 'integer', minimum: 1, maximum: 30 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

@@ -1061,8 +1061,35 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const boost = (this as unknown as { _boost?: { left: number } })._boost
+        if (boost && boost.left > 0) {
+          boost.left -= Math.max(0, seconds)
+          if (boost.left < 0) boost.left = 0
+        }
+        return step
+      }
+      case 'boost_latch': {
+        const id = String(args.id ?? '').trim()
+        const secs = num(args.secs)
+        if (!id) throw new Error('id required')
+        if (secs == null || secs < 1 || secs > 30) throw new Error('secs must be 1..=30')
+        const n = Math.floor(secs)
+        ;(this as unknown as { _boost?: { left: number } })._boost = { left: n }
+        return {
+          ok: true,
+          id,
+          secs: n,
+          scale: 2,
+          technique: 'boost_latch',
+          not: 'powerup_timer_script',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, secs: n }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

@@ -49,6 +49,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod boost_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -125,6 +126,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use boost_latch::BoostLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use ship_artifact::{ship_artifact_index, ShipArtifact};
@@ -380,6 +382,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "boost_latch", // BoostLatch: 2× move for N seconds (not powerup+timer scripts)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -488,6 +491,29 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn boost_latch_doubles_step() {
+        let mut plain = ToolRuntime::new();
+        plain.call("spawn", json!({"kind": "monolith", "tag": "player"})).unwrap();
+        plain.call("set_control_mode", json!({"mode": "character"})).unwrap();
+        plain.call("inject_key", json!({"code": "KeyW", "down": true})).unwrap();
+        let slow = plain.call("sim_step", json!({"seconds": 0.1})).unwrap();
+        let slow_z = slow["driven"]["z"].as_f64().unwrap().abs();
+        let mut fast = ToolRuntime::new();
+        fast.call("spawn", json!({"kind": "monolith", "tag": "player"})).unwrap();
+        fast.call("set_control_mode", json!({"mode": "character"})).unwrap();
+        fast.call("inject_key", json!({"code": "KeyW", "down": true})).unwrap();
+        let out = fast.call("boost_latch", json!({"id": "b1", "secs": 3})).unwrap();
+        assert_eq!(out["schema_tokens"], 5);
+        assert_eq!(out["scale"], 2);
+        let quick = fast.call("sim_step", json!({"seconds": 0.1})).unwrap();
+        let fast_z = quick["driven"]["z"].as_f64().unwrap().abs();
+        assert!(fast_z > slow_z * 1.8, "boost {fast_z} vs {slow_z}");
+        let cat = fast.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_boost_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
