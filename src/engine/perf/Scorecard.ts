@@ -4571,6 +4571,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'TowelLatch: rod at y=1.5 spanning 0.5 and a hem at y=0.75 — NOT a towel prefab + hem + dry',
     ),
+    axis(
+      'agent_basket_latch',
+      6,
+      64,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'BasketLatch: rim at y=0.375 spanning 0.75 and a floor at y=0.125 — NOT a basket prefab + weave + fill',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

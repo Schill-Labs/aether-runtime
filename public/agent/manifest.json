@@ -429,7 +429,8 @@
     "pillow_latch",
     "blanket_latch",
     "window_latch",
-    "towel_latch"
+    "towel_latch",
+    "basket_latch"
   ],
-  "tool_count": 416
+  "tool_count": 417
 }
