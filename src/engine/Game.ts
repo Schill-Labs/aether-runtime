@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_hint_latch', // HintLatch — not tutorial/onboarding panels
         'agent_photo_latch', // PhotoLatch — not Photo Mode/screenshot panels
         'agent_ping_latch', // PingLatch — not UE/Unity ping widgets
         'agent_party_latch', // PartyLatch — not Party / Lobby panels

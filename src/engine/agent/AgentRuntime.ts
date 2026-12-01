@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'hint_latch': {
+        // HintLatch — NOT UE Tutorial / Unity Onboarding panels.
+        const id = String(args.id ?? '').trim()
+        const text_key = String(args.text_key ?? '').trim()
+        const trigger = String(args.trigger ?? 'manual').trim().toLowerCase()
+        if (!id || !text_key) throw new Error('id and text_key required')
+        if (!['enter', 'pickup', 'fail', 'idle', 'manual'].includes(trigger)) {
+          throw new Error('trigger must be enter|pickup|fail|idle|manual')
+        }
+        const payload = `hint|${id}|${text_key}|${trigger}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const hint_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _hintHash?: string })._hintHash = hint_hash
+        return {
+          ok: true,
+          hint_hash,
+          id,
+          text_key,
+          trigger,
+          technique: 'hint_latch',
+          not: 'ue_tutorial_unity_onboarding_panels',
+          one_shot: true,
+        }
+      }
       case 'ping_latch': {
         // PingLatch — NOT UE Ping / Unity ping widgets.
         const kind = String(args.kind ?? '').trim().toLowerCase()

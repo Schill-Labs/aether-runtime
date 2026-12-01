@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'hint_latch',
+      description:
+        'HintLatch: tutorial/hint seal → hint_hash. NOT UE Tutorial / Unity Onboarding panels — agent hints without tutorial UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'text_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Hint id (e.g. move_hint)',
+          },
+          text_key: {
+            type: 'string',
+            description: 'Localization / copy key (e.g. ui.move)',
+          },
+          trigger: {
+            type: 'string',
+            enum: ['enter', 'pickup', 'fail', 'idle', 'manual'],
+            default: 'manual',
+            description: 'When the hint fires',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ping_latch',
       description:
         'PingLatch: world ping/marker seal → ping_hash. NOT UE Ping / Unity ping widgets — agent kind+target+from seal.',

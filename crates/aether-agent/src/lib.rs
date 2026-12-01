@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod hint_latch;
 mod map_latch;
 mod crowd_latch;
 mod weather_latch;
@@ -125,6 +126,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use hint_latch::HintLatch;
 pub use map_latch::MapLatch;
 pub use crowd_latch::CrowdLatch;
 pub use weather_latch::WeatherLatch;
@@ -412,6 +414,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "hint_latch",  // HintLatch: tutorial/hint seal (not onboarding panels)
     "photo_latch", // PhotoLatch: photo-mode seal (not Photo Mode/screenshot panels)
     "ping_latch", // PingLatch: world ping seal (not UE/Unity ping widgets)
     "party_latch", // PartyLatch: squad seal (not Party / Lobby panels)
@@ -2086,6 +2089,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_map_latch"));
+    }
+
+    #[test]
+    fn hint_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "hint_latch",
+                json!({ "id": "move_hint", "text_key": "ui.move", "trigger": "enter" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "hint_latch");
+        assert_eq!(out["not"], "ue_tutorial_unity_onboarding_panels");
+        assert!(out["hint_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hint_latch"));
     }
 
     #[test]
