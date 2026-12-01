@@ -103,6 +103,7 @@ mod win {
         temporal_smoke: bool,
         headless: bool,
         orb_rush: bool,
+        ray_shadows: bool,
     }
 
     impl Options {
@@ -134,12 +135,23 @@ mod win {
                     }
                     Some("--temporal-smoke") if !options.temporal_smoke => options.temporal_smoke = true,
                     Some("--headless") if !options.headless => options.headless = true,
+                    Some("--ray-shadows") if !options.ray_shadows => options.ray_shadows = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
                         options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
                     }
-                    _ => return Err("usage: dx12_present [--orb-rush] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
+                    _ => return Err("usage: dx12_present [--orb-rush] [--ray-shadows] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
                 }
+            }
+            if options.ray_shadows {
+                if options.provider.is_some()
+                    || options.framegen.is_some()
+                    || options.temporal_smoke
+                    || options.headless
+                {
+                    return Err("--ray-shadows selects the windowed Vulkan game. The vendor temporal providers require DX12.".into());
+                }
+                options.orb_rush = true;
             }
             if options.frames == Some(0) {
                 return Err("--frames must be positive".into());
@@ -190,7 +202,11 @@ mod win {
     pub fn run() -> Result<(), Box<dyn Error>> {
         let options = Options::parse()?;
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = wgpu::Backends::DX12;
+        desc.backends = if options.ray_shadows {
+            wgpu::Backends::VULKAN
+        } else {
+            wgpu::Backends::DX12
+        };
         let instance = wgpu::Instance::new(desc);
         #[cfg(feature = "amd-fsr-framegen")]
         if let Some(loader) = &options.framegen {
@@ -242,14 +258,27 @@ mod win {
             (renderer, Some(upscaler))
         } else {
             (
-                pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?,
+                pollster::block_on(SurfaceRenderer::open_pbr(
+                    &instance,
+                    surface,
+                    width,
+                    height,
+                    options.ray_shadows,
+                ))?,
                 None,
             )
         };
         #[cfg(not(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")))]
-        let mut renderer =
-            pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?;
-        require_dx12(&renderer)?;
+        let mut renderer = pollster::block_on(SurfaceRenderer::open_pbr(
+            &instance,
+            surface,
+            width,
+            height,
+            options.ray_shadows,
+        ))?;
+        if !options.ray_shadows {
+            require_dx12(&renderer)?;
+        }
         let mut scene = Scene::load(options.orb_rush)?;
         if let Some(geometry) = scene.geometry() {
             renderer.set_indexed_meshes(&geometry.meshes)?;
@@ -259,6 +288,7 @@ mod win {
         let adapter = renderer.adapter_info();
         let mut receipt = json!({
             "backend": format!("{:?}", adapter.backend),
+            "hardware_ray_traced_sun": options.ray_shadows,
             "adapter": adapter.name,
             "driver": adapter.driver,
             "format": format!("{:?}", renderer.format()),
@@ -441,7 +471,7 @@ mod win {
         Ok(())
     }
 
-    pub(super) struct Window(HWND);
+    pub(super) struct Window(HWND, HINSTANCE);
 
     impl Window {
         fn open([width, height]: [u32; 2], orb_rush: bool) -> windows::core::Result<Self> {
@@ -484,7 +514,7 @@ mod win {
                     Some(instance),
                     None,
                 )
-                .map(Self)
+                .map(|hwnd| Self(hwnd, instance))
             }
         }
 
@@ -503,7 +533,8 @@ mod win {
             &self,
             instance: &wgpu::Instance,
         ) -> Result<wgpu::Surface<'_>, wgpu::CreateSurfaceError> {
-            let handle = Win32WindowHandle::new(NonZeroIsize::new(self.0 .0 as isize).unwrap());
+            let mut handle = Win32WindowHandle::new(NonZeroIsize::new(self.0 .0 as isize).unwrap());
+            handle.hinstance = NonZeroIsize::new(self.1 .0 as isize);
             // The borrowed HWND is destroyed only after the surface goes out of scope.
             unsafe {
                 instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {

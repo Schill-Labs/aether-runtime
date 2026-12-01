@@ -19,6 +19,7 @@ mod density;
     )
 ))]
 mod dx12_upscale;
+mod gpu_timing;
 #[cfg(all(windows, feature = "intel-xess"))]
 pub mod intel_xess;
 mod knee_frame;
@@ -38,6 +39,7 @@ pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
 };
+pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
 
 pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, Vertex, MAX_INSTANCES};
@@ -118,6 +120,7 @@ pub enum RenderError {
     SurfaceConfiguration(String),
     Temporal(String),
     Geometry(&'static str),
+    Timing(&'static str),
 }
 
 impl std::fmt::Display for RenderError {
@@ -130,6 +133,7 @@ impl std::fmt::Display for RenderError {
             Self::SurfaceConfiguration(e) => write!(f, "configure surface: {e}"),
             Self::Temporal(e) => write!(f, "temporal: {e}"),
             Self::Geometry(e) => write!(f, "geometry: {e}"),
+            Self::Timing(e) => write!(f, "GPU timing: {e}"),
         }
     }
 }
@@ -283,7 +287,7 @@ impl Renderer {
         output_format: wgpu::TextureFormat,
         temporal: bool,
     ) -> Result<Self, RenderError> {
-        let (device, queue) = Self::request_device(adapter, false).await?;
+        let (device, queue) = Self::request_device(adapter, false, false).await?;
         Self::on_device(width, height, device, queue, output_format, temporal)
     }
 
@@ -294,7 +298,7 @@ impl Renderer {
         adapter: &wgpu::Adapter,
         ray_traced_shadows: bool,
     ) -> Result<Self, RenderError> {
-        let (device, queue) = Self::request_device(adapter, ray_traced_shadows).await?;
+        let (device, queue) = Self::request_device(adapter, ray_traced_shadows, true).await?;
         Self::on_device(
             width,
             height,
@@ -308,6 +312,7 @@ impl Renderer {
     async fn request_device(
         adapter: &wgpu::Adapter,
         ray_traced_shadows: bool,
+        allow_profiling: bool,
     ) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
         let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
         let (features, limits, experimental_features) = if ray_traced_shadows {
@@ -331,10 +336,15 @@ impl Renderer {
                 wgpu::ExperimentalFeatures::default(),
             )
         };
+        let timestamps = if allow_profiling && adapter.features().contains(gpu_timing::FEATURES) {
+            gpu_timing::FEATURES
+        } else {
+            wgpu::Features::empty()
+        };
         adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("aether-render"),
-                required_features: features,
+                required_features: features | timestamps,
                 required_limits: limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
@@ -768,7 +778,7 @@ impl Renderer {
         adapter: &wgpu::Adapter,
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
-        let (device, queue) = Self::request_device(adapter, false).await?;
+        let (device, queue) = Self::request_device(adapter, false, false).await?;
         let (extent, consumer) = setup(&device, &queue)?;
         if extent.contains(&0) {
             return Err(RenderError::Temporal(
@@ -1079,6 +1089,15 @@ impl Renderer {
     }
 
     fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>, draw_post: bool) {
+        self.draw_timed(output_view, draw_post, None);
+    }
+
+    fn draw_timed(
+        &mut self,
+        output_view: Option<&wgpu::TextureView>,
+        draw_post: bool,
+        queries: Option<gpu_timing::FrameQueries<'_>>,
+    ) {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (unjittered, eye) = self.camera.view_proj(aspect);
         let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
@@ -1174,6 +1193,9 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("aether-frame"),
             });
+        if let Some(q) = queries {
+            encoder.write_timestamp(q.set, q.base);
+        }
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
             shadows.prepare(&mut encoder, &self.instances);
         }
@@ -1229,7 +1251,7 @@ impl Renderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: queries.map(|q| q.pass(1)),
                 occlusion_query_set: None,
                 ..Default::default()
             });
@@ -1288,7 +1310,7 @@ impl Renderer {
                     depth_slice: None,
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: queries.map(|q| q.pass(3)),
                 occlusion_query_set: None,
                 ..Default::default()
             });
@@ -1297,6 +1319,9 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
 
+        if let Some(q) = queries {
+            encoder.write_timestamp(q.set, q.base + 5);
+        }
         gpu.queue.submit(Some(encoder.finish()));
     }
 

@@ -15,10 +15,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             .ok_or("usage: vulkan_ray_shadows OUTPUT_DIR")?,
     );
     fs::create_dir_all(&output)?;
-    pollster::block_on(run(output))
+    let timing = std::env::args_os().skip(2).collect::<Vec<_>>();
+    if !timing.is_empty() && timing != ["--gpu-timing"] {
+        return Err("expected optional --gpu-timing".into());
+    }
+    pollster::block_on(run(output, !timing.is_empty()))
 }
 
-async fn run(output: PathBuf) -> Result<(), Box<dyn Error>> {
+async fn run(output: PathBuf, timing: bool) -> Result<(), Box<dyn Error>> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(desc);
@@ -104,6 +108,52 @@ async fn run(output: PathBuf) -> Result<(), Box<dyn Error>> {
         evidence.push(json!({"view": name, "shadow_pixels": shadow_pixels, "changed_shadow_pixels": moved_shadow_pixels}));
     }
     assert_eq!(scene.goal().unwrap()["won"], true);
+    if timing {
+        let mut measurements = Vec::new();
+        for repeat in 0..4 {
+            let order = if repeat % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            };
+            for ray_shadows in order {
+                let renderer = if ray_shadows {
+                    &mut traced
+                } else {
+                    &mut raster
+                };
+                let mut replay = Scene::load(true)?;
+                for _ in 0..30 {
+                    renderer.frame();
+                }
+                let samples = renderer.profile_gpu_frames(180, |frame, camera, instances| {
+                    replay
+                        .update(frame, false, 1, 1.0 / 60.0)
+                        .map_err(aether_render::RenderError::Temporal)?;
+                    *camera = replay.camera();
+                    for (dst, src) in instances.iter_mut().zip(replay.instances()) {
+                        *dst = src.mesh;
+                    }
+                    Ok(())
+                })?;
+                assert_eq!(replay.goal().unwrap()["won"], true);
+                let rows: Vec<_> = samples
+                    .iter()
+                    .map(|s| [s.total_ms, s.pbr_ms, s.post_ms])
+                    .collect();
+                measurements.push(
+                    json!({"repeat": repeat, "ray_shadows": ray_shadows, "samples_ms": rows}),
+                );
+            }
+        }
+        fs::write(
+            output.join("gpu-timings.json"),
+            serde_json::to_vec(&json!({
+                "adapter": adapter.get_info().name, "extent": [width,height],
+                "columns": ["gpu_total_ms","pbr_ms","post_ms"], "warmup": 30, "runs": measurements
+            }))?,
+        )?;
+    }
     let caster = verify_moving_caster(&scene, &mut traced).await?;
     let info = adapter.get_info();
     println!(

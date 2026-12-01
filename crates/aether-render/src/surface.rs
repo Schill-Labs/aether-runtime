@@ -100,7 +100,7 @@ impl<'window> SurfaceRenderer<'window> {
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or(RenderError::Surface("no sRGB surface format"))?;
         config.present_mode = wgpu::PresentMode::Fifo;
-        let (device, queue) = Renderer::request_device(&adapter, ray_traced_shadows).await?;
+        let (device, queue) = Renderer::request_device(&adapter, ray_traced_shadows, false).await?;
         let (extent, consumer) = setup(&device, &queue, [width, height])?;
         if extent.contains(&0) {
             return Err(RenderError::Temporal(
