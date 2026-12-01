@@ -4472,6 +4472,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang',
     ),
+    axis('skyr_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'SkyrCard: skyr|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
