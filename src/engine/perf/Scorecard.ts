@@ -2562,6 +2562,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'ping_tokens',
+      2,
+      54,
+      48,
+      30,
+      36,
+      'tokens',
+      true,
+      'PingCard: x|z — beats Unity minimap inspector / UE ping widget / Bevy marker query / Godot map dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

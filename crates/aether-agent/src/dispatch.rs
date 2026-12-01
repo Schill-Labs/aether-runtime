@@ -184,6 +184,7 @@ use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
+use crate::ping_card::PingCard;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -450,6 +451,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    ping_card: PingCard,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -664,6 +666,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            ping_card: PingCard::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -1188,6 +1191,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.ping_card.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -1549,6 +1553,7 @@ impl ToolRuntime {
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.ping_card.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2977,6 +2982,7 @@ impl ToolRuntime {
             "listener_latch" => self.listener_latch_tool(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "ping_card" => self.ping_card_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -8249,6 +8255,14 @@ impl ToolRuntime {
             );
         }
     }
+
+
+    fn ping_card_tool(&mut self, args: Value) -> Result<Value, String> {
+        let x = args.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        let z = args.get("z").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        self.ping_card.card(x, z)
+    }
+
 }
 
 struct FoundPath {
