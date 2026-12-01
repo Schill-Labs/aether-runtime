@@ -37,6 +37,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'hud_bind',
+      description:
+        'HudBind: widget→path HUD data-bind digest → hud_bind_hash. NOT UMG ViewModels / UI Toolkit binding panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'bindings'],
+        properties: {
+          id: { type: 'string', description: 'HUD bind set id' },
+          bindings: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 64,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['widget', 'path'],
+              properties: {
+                widget: { type: 'string' },
+                path: { type: 'string', description: 'Data source path' },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'mat_latch',
       description:
         'MatLatch: PBR material recipe → mat_hash. NOT Shader Graph / Material Editor — agent id+base_color+roughness+metallic seal.',
