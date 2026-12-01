@@ -605,6 +605,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_play_loop",
     // Append-only — KeyLatch: one call opens a tagged gate
     "agent_key_latch",
+    // plan_act request schema. Tip stays agent_plan_play.
+    "agent_plan_act_schema",
     "agent_plan_play",
 ];
 
@@ -4883,6 +4885,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "KeyLatch: one-shot open a tagged gate, measured schema tokens — NOT lock prefab/key item/door script",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::plan_act::dump_literature();
+            axis(
+                "plan_act_schema_tokens",
+                crate::plan_act::schema_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "plan_act request {g:neon yard} vs the same multi-tool result rows. The tip stays plan_act_tip_tokens.",
             )
         },
     ];
@@ -14331,6 +14347,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_plan_act_schema");
+        let req = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "plan_act_schema_tokens").unwrap();
+        assert_eq!(req["beats_all"], true);
+        assert_eq!(req["aether"], 5.0);
+        let best = [req["unity"].as_f64().unwrap(), req["unreal"].as_f64().unwrap(), req["bevy"].as_f64().unwrap(), req["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 5.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
