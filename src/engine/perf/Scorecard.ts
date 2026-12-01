@@ -4219,6 +4219,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ChestLatch: storage chest, base y=0.25 and lid y=0.5 — NOT a chest prefab + lid + store script',
     ),
+    axis('anvil_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'AnvilCard: anvil|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
