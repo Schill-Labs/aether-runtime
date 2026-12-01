@@ -1451,6 +1451,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'throw_latch': {
+        // ThrowLatch — NOT UE Throw / Unity projectile panels.
+        const id = String(args.id ?? '').trim()
+        const item_key = String(args.item_key ?? '').trim()
+        const arc = String(args.arc ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !item_key) {
+          throw new Error('id and item_key required')
+        }
+        if (!['lob', 'flat', 'bounce', 'cook'].includes(arc)) {
+          throw new Error('arc must be lob|flat|bounce|cook')
+        }
+        const payload = `throw|${id}|${item_key}|${arc}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const throw_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _throwHash?: string })._throwHash = throw_hash
+        return {
+          ok: true,
+          throw_hash,
+          id,
+          item_key,
+          arc,
+          technique: 'throw_latch',
+          not: 'ue_throw_unity_projectile_panels',
+          one_shot: true,
+        }
+      }
       case 'vault_latch': {
         // VaultLatch — NOT UE Vault / Unity obstacle panels.
         const id = String(args.id ?? '').trim()
