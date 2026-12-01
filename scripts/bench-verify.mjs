@@ -33,26 +33,72 @@ function fnv(parts) {
   return h.toString(16).padStart(8, '0')
 }
 
+/** Name-sorted layout hash — mirrors WorldHash (ids may change after undo recreate). */
+function layoutHash(ents, extras) {
+  const sorted = [...ents].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+  const parts = [extras.scene, extras.mood, String(extras.instances), String(sorted.length)]
+  for (const e of sorted) {
+    parts.push(
+      e.name,
+      e.tags,
+      e.x.toFixed(2),
+      e.y.toFixed(2),
+      e.z.toFixed(2),
+      e.yaw.toFixed(2),
+      e.scale.toFixed(2),
+    )
+  }
+  return fnv(parts)
+}
+
 const undo = new UndoStack(4)
-undo.push('a', { n: 1 })
-undo.push('b', { n: 2 })
-assert.equal(undo.snapshot().depth, 2)
-assert.equal(undo.pop()?.label, 'b')
-assert.equal(undo.pop()?.snap.n, 1)
+const worldA = [
+  { id: 1, name: 'orb', tags: 'prop', x: 0, y: 1, z: 0, yaw: 0, scale: 1 },
+  { id: 2, name: 'monolith', tags: 'prop', x: 2, y: 0, z: -1, yaw: 0.1, scale: 1 },
+]
+undo.push('a', { ents: structuredClone(worldA) })
+const hBefore = layoutHash(worldA, { scene: 'atrium', mood: 'dusk', instances: 10 })
+
+worldA[0].x = 1
+const hMoved = layoutHash(worldA, { scene: 'atrium', mood: 'dusk', instances: 10 })
+assert.notEqual(hBefore, hMoved)
+
+const snap = undo.pop()
+assert.equal(snap?.label, 'a')
+const restored = snap.snap.ents
+// Recreate with new ids — hash must still match pre-move layout.
+restored[0].id = 99
+restored[1].id = 100
+const hRestored = layoutHash(restored, { scene: 'atrium', mood: 'dusk', instances: 10 })
+assert.equal(hBefore, hRestored)
 assert.equal(undo.pop(), null)
 
-const h1 = fnv(['atrium', 'dusk', '10', '0.00', '2', '1', 'orb', '0.00', '1.00', '0.00', '0.00'])
-const h2 = fnv(['atrium', 'dusk', '10', '0.00', '2', '1', 'orb', '1.00', '1.00', '0.00', '0.00'])
-assert.notEqual(h1, h2)
+const hStable = layoutHash(
+  [
+    { id: 7, name: 'a', tags: '', x: 0, y: 0, z: 0, yaw: 0, scale: 1 },
+    { id: 3, name: 'b', tags: '', x: 1, y: 0, z: 0, yaw: 0, scale: 1 },
+  ],
+  { scene: 's', mood: 'm', instances: 0 },
+)
+const hStable2 = layoutHash(
+  [
+    { id: 1, name: 'b', tags: '', x: 1, y: 0, z: 0, yaw: 0, scale: 1 },
+    { id: 2, name: 'a', tags: '', x: 0, y: 0, z: 0, yaw: 0, scale: 1 },
+  ],
+  { scene: 's', mood: 'm', instances: 0 },
+)
+assert.equal(hStable, hStable2)
 
 console.log(
   JSON.stringify(
     {
       undo_depth_max: 4,
-      hash_sample: h1,
+      hash_sample: hBefore,
       hash_moves_on_pos: true,
+      hash_stable_across_id_remap: true,
+      hash_name_sorted: true,
       pass: true,
-      note: 'Closed-loop verify primitives (undo + world_hash) — ship with agent tools',
+      note: 'Closed-loop verify: undo + name-sorted world_hash — ship with agent tools',
     },
     null,
     2,

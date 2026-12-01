@@ -21,13 +21,13 @@ export function planGoal(goal: string): Plan {
     return {
       goal,
       rationale: ['Empty goal — observe only.'],
-      steps: [{ tool: 'observe', args: { limit: 16 } }],
-      efficiency_notes: ['Always observe before mutating.'],
+      steps: [{ tool: 'observe', args: { limit: 16, compact: true } }],
+      efficiency_notes: ['Always observe before mutating.', 'compact observe for token-light loops.'],
     }
   }
 
-  steps.push({ tool: 'observe', args: { limit: 16 } })
-  rationale.push('Sense world before acting.')
+  steps.push({ tool: 'observe', args: { limit: 16, compact: true } })
+  rationale.push('Sense world before acting (compact).')
 
   const builtinHit = Object.keys(DEMO_SCENES).find(
     (s) => g.includes(s.replace('_', ' ')) || g.includes(s),
@@ -113,6 +113,12 @@ export function planGoal(goal: string): Plan {
     steps.push({ tool: 'scorecard', args: {} })
     steps.push({ tool: 'list_catalog', args: {} })
     rationale.push('Evidence path: measure then scorecard + catalog honesty.')
+  } else if (/verify|checkpoint|world.?hash|closed.?loop|undo\b/.test(g)) {
+    steps.push({ tool: 'undo_checkpoint', args: { label: 'agent_verify' } })
+    steps.push({ tool: 'world_hash', args: {} })
+    steps.push({ tool: 'undo_status', args: {} })
+    rationale.push('Closed-loop verify: checkpoint + world_hash (prefer over capture_frame).')
+    efficiency_notes.push('undo_checkpoint/world_hash beat screenshot loops for agent self-check.')
   } else {
     if (/neon|storm|ember|crystal|dusk/.test(g)) {
       const mood = /neon/.test(g)
@@ -137,9 +143,12 @@ export function planGoal(goal: string): Plan {
     rationale.push('Camera framing pass.')
   }
 
-  steps.push({ tool: 'observe', args: { limit: 16 } })
-  rationale.push('Re-observe to verify.')
-  efficiency_notes.push('Unreal/Bevy win native sim; Aether wins agent tool-loop latency + zero-install.')
+  steps.push({ tool: 'observe', args: { limit: 16, compact: true } })
+  rationale.push('Re-observe compact to verify.')
+  efficiency_notes.push(
+    'compact observe for tool-loop tokens.',
+    'Unreal/Bevy win native sim; Aether wins agent tool-loop latency + zero-install.',
+  )
 
   return { goal, rationale, steps, efficiency_notes }
 }

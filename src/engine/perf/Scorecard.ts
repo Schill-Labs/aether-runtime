@@ -77,19 +77,19 @@ export function agentScorecard(metrics: {
     },
     {
       axis: 'photoreal_rendering',
-      aether: 0.48,
+      aether: 0.42,
       unreal: 1,
       bevy: 0.55,
       unit: 'index',
-      note: 'Physical mats + SSR + VSM + GTAO/bloom; still no Nanite/Lumen',
+      note: 'Physical mats + SSR + VSM + GTAO/bloom; no Nanite/Lumen — honest lose',
     },
     {
       axis: 'ecs_ecosystem_maturity',
-      aether: 0.28,
+      aether: 0.25,
       unreal: 0.85,
       bevy: 1,
       unit: 'index',
-      note: 'Bevy wins ECS culture; Aether gaining spatial hash + SoA',
+      note: 'Bevy wins ECS culture; TS SoA/spatial hash only — Rust ECS track separate',
     },
     {
       axis: 'agent_command_replay',
@@ -159,6 +159,6 @@ export function agentScorecard(metrics: {
 
   return {
     axes,
-    verdict: `Agent-native wins ${wins}/${agentAxes.length} primary axes. Photoreal/ECS maturity: Unreal/Bevy ahead. Path: dominate tool-loop, then close sim/render gaps with WASM + assets.`,
+    verdict: `Agent-native wins ${wins}/${agentAxes.length} primary axes. Photoreal/ECS/DCC: Unreal/Bevy ahead — do not claim otherwise. Path: dominate tool-loop + verify; Rust core closes sim/render.`,
   }
 }
