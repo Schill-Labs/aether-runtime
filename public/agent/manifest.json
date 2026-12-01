@@ -418,7 +418,8 @@
     "rug_latch",
     "nightstand_latch",
     "wardrobe_latch",
-    "curtain_latch"
+    "curtain_latch",
+    "mark_win"
   ],
-  "tool_count": 405
+  "tool_count": 406
 }

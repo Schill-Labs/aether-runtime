@@ -715,6 +715,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wardrobe_latch",
     // Append-only — CurtainLatch: rod and hem
     "agent_curtain_latch",
+    // Append-only — mark_win: which goal was reached. plan_play stays the tip.
+    "agent_mark_win",
     "agent_plan_play",
 ];
 
@@ -5818,6 +5820,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "CurtainLatch: rod at y=2.25 spanning 1.5 and a hem at y=0.25 — NOT a curtain prefab + drape + hem",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::mark_win::mark_literature();
+            axis(
+                "mark_win_tokens",
+                crate::mark_win::mark_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "mark_win schema {g:win} plus {m,w} receipt vs Godot/Unity/Unreal/Bevy goal-marker rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

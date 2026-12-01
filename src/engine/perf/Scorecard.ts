@@ -4461,6 +4461,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CurtainLatch: rod at y=2.25 spanning 1.5 and a hem at y=0.25 — NOT a curtain prefab + drape + hem',
     ),
+    axis(
+      'mark_win_tokens',
+      7,
+      23,
+      27,
+      20,
+      23,
+      'tokens',
+      true,
+      'mark_win schema {g:win} plus {m,w} receipt vs goal-marker rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
