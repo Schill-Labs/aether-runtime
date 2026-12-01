@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_blind_latch', // BlindLatch — not hipfire panels
         'agent_finisher_latch', // FinisherLatch — not execute panels
         'agent_charge_latch', // ChargeLatch — not rush panels
         'agent_pin_latch', // PinLatch — not grapple panels
