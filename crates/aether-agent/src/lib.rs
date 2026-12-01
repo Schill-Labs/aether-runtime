@@ -47,6 +47,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod kick_latch;
 mod mantle_latch;
 mod dual_latch;
 mod push_latch;
@@ -207,6 +208,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use kick_latch::KickLatch;
 pub use mantle_latch::MantleLatch;
 pub use dual_latch::DualLatch;
 pub use push_latch::PushLatch;
@@ -524,6 +526,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "kick_latch", // KickLatch: kick seal (not melee panels)
     "breath_latch", // BreathLatch: breath-hold seal (not stamina panels)
     "mantle_latch", // MantleLatch mantle/ledge seal — not vault/mantle panels
     "dual_latch", // DualLatch: dual-wield seal (not dual panels)
@@ -1214,6 +1217,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn kick_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "kick_latch",
+                json!({
+                    "id": "yard_kick",
+                    "style": "front",
+                    "power": "normal",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "kick_latch");
+        assert_eq!(out["not"], "ue_kick_unity_melee_panels");
+        assert_eq!(out["style"], "front");
+        assert!(out["kick_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_kick_latch"));
+    }
     #[test]
     fn breath_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
