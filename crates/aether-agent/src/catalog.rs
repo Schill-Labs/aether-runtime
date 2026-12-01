@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — GenrePack AAA genre recipe kits (not Hub templates)
+    "agent_genre_pack",
     // Append-only AE-109 — AssistLatch AAA vertical-slice one-shot (not Hub/wizard)
     "agent_assist_latch",
     // Append-only Wave 3 — FractureLatch fracture/destruct seal (not Chaos Destruction)
@@ -1018,6 +1020,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — GenrePack (Hub / project wizard literature/est).
+        axis(
+            "agent_genre_pack",
+            1.08,
+            0.34,
+            0.38,
+            0.18,
+            0.24,
+            "index",
+            false,
+            "GenrePack: AAA genre recipe kits→genre_hash — NOT Hub project templates (agent kit+hash; AAA must be easy)",
+        ),
         // Append-only AE-109 — AssistLatch AAA vertical-slice. Not Hub/wizard checklists.
         {
             let (u, ue, b, g) = crate::assist_latch::literature_baselines();
@@ -2562,6 +2576,49 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn genre_pack_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_genre_pack")
+            .expect("missing axis agent_genre_pack");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("hub"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_genre_pack"));
+        let gen = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_gen_ops")
+            .expect("gen_ops axis");
+        assert_eq!(gen["beats_all"], true, "agent_gen_ops held");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_genre_pack"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

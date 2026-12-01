@@ -1450,6 +1450,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'genre_pack': {
+        // GenrePack — NOT Hub project templates (AAA genre recipe kit + hash).
+        const genre = String(args.genre ?? '')
+          .trim()
+          .toLowerCase()
+        const kit_version = String(args.kit_version ?? '1').trim()
+        if (!genre || !kit_version) throw new Error('genre and kit_version required')
+        const allowed = new Set(['action', 'fps', 'platformer', 'puzzle', 'racing', 'rpg'])
+        if (!allowed.has(genre)) {
+          throw new Error('unknown genre (action|fps|platformer|puzzle|racing|rpg)')
+        }
+        const pillars = ['levels', 'combat_or_core', 'art', 'audio', 'ui', 'vfx']
+        const payload = `genre|${genre}|${kit_version}|${pillars.join(',')}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const genre_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _genreHash?: string })._genreHash = genre_hash
+        return {
+          ok: true,
+          genre_hash,
+          genre,
+          kit_version,
+          pillars,
+          technique: 'genre_pack',
+          not: 'hub_project_template',
+          one_shot: true,
+          aaa_easy: true,
+        }
+      }
       case 'assist_latch': {
         // AssistLatch — NOT Hub/wizard checklists (AAA vertical-slice one-shot).
         const genre = String(args.genre ?? '')

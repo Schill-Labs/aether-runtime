@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_genre_pack', // GenrePack — not Hub templates; AAA must be easy
         'agent_assist_latch', // AssistLatch — not Hub/wizard checklists
         'agent_fracture_latch', // FractureLatch — not Chaos Destruction
         'agent_host_pack', // HostPack — not UE packaged / Unity Hub; keeps cold_start

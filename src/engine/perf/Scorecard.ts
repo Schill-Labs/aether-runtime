@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — GenrePack. Not Hub project templates. AAA must be easy.
+    axis(
+      'agent_genre_pack',
+      1.08,
+      0.34,
+      0.38,
+      0.18,
+      0.24,
+      'index',
+      false,
+      'GenrePack: AAA genre recipe kits→genre_hash — NOT Hub project templates (agent kit+hash; AAA must be easy)',
+    ),
     // Append-only AE-109 — AssistLatch. Not Hub/wizard checklists.
     axis(
       'agent_assist_latch',

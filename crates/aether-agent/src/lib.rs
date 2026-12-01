@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod genre_pack;
 mod query_latch;
 mod foliage_latch;
 mod drive_latch;
@@ -84,6 +85,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use genre_pack::GenrePack;
 pub use query_latch::QueryLatch;
 pub use foliage_latch::FoliageLatch;
 pub use drive_latch::DriveLatch;
@@ -332,6 +334,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "genre_pack",  // GenrePack: AAA genre recipe kits (not Hub templates)
     "assist_latch", // AssistLatch AAA vertical-slice one-shot — not Hub/wizard checklists
     "fracture_latch", // FractureLatch: fracture/destruct seal (not Chaos Destruction)
     "host_pack",  // HostPack desktop host package seal — not UE packaged / Unity Hub
@@ -1275,6 +1278,28 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_fracture_latch"));
+    }
+
+    #[test]
+    fn genre_pack_bind_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "genre_pack",
+                json!({ "genre": "action", "kit_version": "1" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "genre_pack");
+        assert_eq!(out["not"], "hub_project_template");
+        assert_eq!(out["aaa_easy"], true);
+        assert!(out["genre_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_genre_pack"));
     }
 
     #[test]

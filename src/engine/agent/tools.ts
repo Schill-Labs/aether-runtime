@@ -37,6 +37,31 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'genre_pack',
+      description:
+        'GenrePack: AAA genre recipe kit → genre_hash. NOT Hub project templates — agent kit+hash so AAA slices are easy.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['genre'],
+        properties: {
+          genre: {
+            type: 'string',
+            enum: ['action', 'fps', 'platformer', 'puzzle', 'racing', 'rpg'],
+            description: 'Genre kit id',
+          },
+          kit_version: {
+            type: 'string',
+            default: '1',
+            description: 'Kit version string',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'assist_latch',
       description:
         'AssistLatch: one-shot AAA vertical-slice assist → assist_hash (plan→gen_ops→prefab→cook→playtest→ship). NOT Hub/wizard checklists — agent chain digest, not DCC chrome.',
