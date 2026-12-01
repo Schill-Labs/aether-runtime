@@ -68,7 +68,7 @@ pub fn plan_goal(goal: &str) -> Value {
         return json!({ "goal": goal, "rationale": rationale, "steps": steps, "efficiency_notes": efficiency_notes });
     }
 
-    // Aether-native playable loop (not an editor workflow): scene → possess → drive → check_goal.
+    // One outer call: scene → possess → drive → win. Inner tools stay off the transcript.
     if regex_any(
         &g,
         &[
@@ -78,32 +78,19 @@ pub fn plan_goal(goal: &str) -> Value {
             "win the game",
             "full game",
             "agent demo play",
+            "plan play",
+            "possess win",
         ],
     ) {
-        steps.push(json!({ "tool": "list_scenes", "args": {} }));
-        steps.push(json!({ "tool": "load_scene", "args": { "name": "agent_demo" } }));
-        steps.push(json!({ "tool": "set_control_mode", "args": { "mode": "character" } }));
-        steps.push(json!({ "tool": "query", "args": { "tag": "player", "limit": 4 } }));
-        steps.push(json!({ "tool": "query", "args": { "tag": "goal", "limit": 4 } }));
-        steps.push(json!({ "tool": "set_camera", "args": { "yaw": 0.0, "pitch": -0.2 } }));
-        steps.push(json!({ "tool": "inject_key", "args": { "code": "KeyW", "down": true } }));
-        // ~18m to goal @ 8u/s → 2.25s; keep short so check_goal can win without overshoot.
-        steps.push(json!({ "tool": "sim_step", "args": { "seconds": 2.0 } }));
-        steps.push(json!({ "tool": "sim_step", "args": { "seconds": 0.35 } }));
-        steps.push(json!({
-            "tool": "check_goal",
-            "args": { "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }
-        }));
-        steps.push(json!({ "tool": "command_log", "args": { "limit": 32 } }));
+        let scene = crate::plan_play::scene_token(&g);
+        steps.clear();
+        steps.push(json!({ "tool": "plan_play", "args": { "s": scene } }));
         rationale.push(
-            "Playable orb-rush: load agent_demo, character mode, drive KeyW, check_goal win."
-                .into(),
+            "plan_play one-shot — scene, possess, drive, win. Outer calls = 1.".into(),
         );
         efficiency_notes.push(
-            "Aether-native: tags + inject_key + sim_step + check_goal — no editor babysitting."
-                .into(),
+            "Schema is {s}. Load, possess, sim, and check_goal stay inside the call.".into(),
         );
-        steps.push(json!({ "tool": "observe", "args": { "limit": 16 } }));
         return json!({ "goal": goal, "rationale": rationale, "steps": steps, "efficiency_notes": efficiency_notes });
     }
 

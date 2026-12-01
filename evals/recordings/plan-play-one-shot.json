@@ -1,0 +1,46 @@
+{
+  "axes": {
+    "goal_to_win_calls": {
+      "aether": 1.0,
+      "axis": "goal_to_win_calls",
+      "beats_all": true,
+      "bevy": 16.0,
+      "godot": 14.0,
+      "lower_is_better": true,
+      "note": "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+      "unit": "calls",
+      "unity": 18.0,
+      "unreal": 20.0
+    },
+    "plan_play_schema_tokens": {
+      "aether": 3.0,
+      "axis": "plan_play_schema_tokens",
+      "beats_all": true,
+      "bevy": 72.0,
+      "godot": 60.0,
+      "lower_is_better": true,
+      "note": "plan_play schema {s} vs literature_agent_workflow_v1 outer calls × {name:agent_demo} — floor, possess+win schemas not included",
+      "unit": "tokens",
+      "unity": 84.0,
+      "unreal": 96.0
+    }
+  },
+  "completion_done": true,
+  "dist": 2.2360000610351562,
+  "goal": "orb rush playable full game",
+  "held_on_tip": {
+    "agent_pulse_latch": true,
+    "instanced_fill_5k_ms_beats_all": true
+  },
+  "id": "plan-play-one-shot",
+  "loses_at": [],
+  "note": "Recorded on the main tip that includes PulseLatch (#354) and instanced_fill_5k_ms (#352). plan_play axes beat all four engines. LOSES_AT is empty. Later invent commits were not merged.",
+  "outer_calls": 1,
+  "scene": "agent_demo",
+  "schema_args": {
+    "s": "demo"
+  },
+  "schema_tokens": 3.0,
+  "won": true,
+  "world_hash": "0b946169"
+}
