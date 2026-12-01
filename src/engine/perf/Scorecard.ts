@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — AbilitySeal (not GameplayAbilities panels).
+    axis(
+      'agent_ability_seal',
+      1.05,
+      0.28,
+      0.42,
+      0.30,
+      0.18,
+      'index',
+      false,
+      'AbilitySeal: actor ability grant+hash — not GameplayAbilities panels',
+    ),
     // Append-only Wave 3 — BeatTrack (not Timeline/Sequencer panels).
     axis(
       'agent_beat_track',

@@ -63,6 +63,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -186,6 +187,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    ability_seal: AbilitySeal,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -269,6 +271,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            ability_seal: AbilitySeal::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -662,6 +665,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.ability_seal.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -891,6 +895,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.ability_seal.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2146,6 +2151,7 @@ self.wire_latch.clear();
             "skeleton_bind" => self.skeleton_bind(args),
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
+            "ability_seal" => self.ability_seal_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -3416,6 +3422,21 @@ self.wire_latch.clear();
         }))
     }
 
+    fn ability_seal_tool(&mut self, args: Value) -> Result<Value, String> {
+        let actor_id = args
+            .get("actor_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let ability_id = args
+            .get("ability_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let cooldown_ms = args
+            .get("cooldown_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32;
+        self.ability_seal.grant(actor_id, ability_id, cooldown_ms)
+    }
     fn beat_track_tool(&mut self, args: Value) -> Result<Value, String> {
         let track_id = args
             .get("track_id")

@@ -1,5 +1,6 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
+mod ability_seal;
 mod assets;
 mod bounce_field;
 mod catalog;
@@ -79,6 +80,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use ability_seal::AbilitySeal;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -309,6 +311,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "skeleton_bind",
     "clip_recipe",
     "pose_seal",
+    "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -1094,6 +1097,33 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn ability_seal_grant_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "ability_seal",
+                json!({ "actor_id": "hero", "ability_id": "dash", "cooldown_ms": 800 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "ability_seal");
+        assert_eq!(out["not"], "gameplay_abilities");
+        assert_eq!(out["one_shot"], true);
+        assert!(out["ability_hash"].as_str().unwrap().len() >= 8);
+        let bad = rt.call(
+            "ability_seal",
+            json!({ "actor_id": "", "ability_id": "dash" }),
+        );
+        assert!(bad.is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ability_seal"));
     }
 
     #[test]
