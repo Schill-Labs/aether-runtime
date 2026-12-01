@@ -9923,6 +9923,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'glass_latch',
+      description:
+        'GlassLatch: place a foot at y=0.125, a stem at y=0.5, and a rim at y=1, and set playable.clinked. NOT a glass prefab + stem + rim.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

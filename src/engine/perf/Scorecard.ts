@@ -4714,6 +4714,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'NapkinLatch: folded 0.5×0.5 cloth at y=0.5 — NOT a napkin prefab + fold + lay',
     ),
+    axis(
+      'agent_glass_latch',
+      6,
+      62,
+      66,
+      43,
+      39,
+      'tokens',
+      true,
+      'GlassLatch: foot at y=0.125, stem at y=0.5, rim at y=1 — NOT a glass prefab + stem + rim',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

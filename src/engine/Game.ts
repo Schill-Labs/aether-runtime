@@ -1103,6 +1103,7 @@ export class Game {
         'agent_tray_latch',
         'agent_coaster_latch',
         'agent_napkin_latch',
+        'agent_glass_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
