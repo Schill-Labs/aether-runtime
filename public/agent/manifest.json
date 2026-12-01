@@ -400,7 +400,8 @@
     "table_latch",
     "chair_latch",
     "bed_latch",
-    "desk_latch"
+    "desk_latch",
+    "couch_latch"
   ],
-  "tool_count": 387
+  "tool_count": 388
 }
