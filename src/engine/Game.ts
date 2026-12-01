@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_suppress_latch', // SuppressLatch — not suppress panels
         'agent_decoy_latch', // DecoyLatch — not decoy panels
         'agent_breachcharge_latch', // BreachchargeLatch — not demo panels
         'agent_intercept_latch', // InterceptLatch — not intercept panels

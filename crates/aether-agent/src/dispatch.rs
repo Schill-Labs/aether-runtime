@@ -62,6 +62,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::suppress_latch::SuppressLatch;
 use crate::intercept_latch::InterceptLatch;
 use crate::blender_connect::{BlenderConnect, OPS as BLENDER_OPS};
 use crate::evac_latch::EvacLatch;
@@ -393,6 +394,7 @@ pub struct ToolRuntime {
     gltf_latch: GltfLatch,
     blender_connect: BlenderConnect,
     gens: GenStore,
+    suppress_latch: SuppressLatch,
     decoy_latch: DecoyLatch,
     breachcharge_latch: BreachchargeLatch,
     hackdoor_latch: HackdoorLatch,
@@ -649,6 +651,7 @@ impl ToolRuntime {
             gltf_latch: GltfLatch::default(),
             blender_connect: BlenderConnect::default(),
             gens: GenStore::default(),
+            suppress_latch: SuppressLatch::default(),
             decoy_latch: DecoyLatch::default(),
             breachcharge_latch: BreachchargeLatch::default(),
             hackdoor_latch: HackdoorLatch::default(),
@@ -1202,6 +1205,7 @@ impl ToolRuntime {
                     self.gltf_latch.clear();
                     self.blender_connect.clear();
                     self.gens.clear();
+                    self.suppress_latch.clear();
                     self.decoy_latch.clear();
                     self.breachcharge_latch.clear();
                     self.intercept.clear();
@@ -1605,6 +1609,7 @@ impl ToolRuntime {
                 self.gltf_latch.clear();
                 self.blender_connect.clear();
                 self.gens.clear();
+                self.suppress_latch.clear();
                 self.decoy_latch.clear();
                 self.breachcharge_latch.clear();
                 self.intercept.clear();
@@ -3009,6 +3014,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "suppress_latch" => self.suppress_latch_call(args),
             "decoy_latch" => self.decoy_latch_call(args),
             "breachcharge_latch" => self.breachcharge_latch_call(args),
             "intercept_latch" => self.intercept_latch(args),
@@ -5935,6 +5941,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SuppressLatch — agent area-suppress seal. Not suppress panels.
+    fn suppress_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let volume = args
+            .get("volume")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "volume required".to_string())?;
+        let duration = args
+            .get("duration")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "duration required".to_string())?;
+        self.suppress_latch.seal(id, volume, duration)
     }
 
     /// DecoyLatch — agent decoy/dummy seal. Not UE/Unity decoy panels.

@@ -59,6 +59,7 @@ mod spark_path;
 mod gltf_latch;
 mod blender_connect;
 mod gen_ops;
+mod suppress_latch;
 mod decoy_latch;
 mod breachcharge_latch;
 mod hackdoor_latch;
@@ -276,6 +277,7 @@ pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use blender_connect::{BlenderConnect, FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use suppress_latch::SuppressLatch;
 pub use decoy_latch::DecoyLatch;
 pub use breachcharge_latch::BreachchargeLatch;
 pub use hackdoor_latch::HackdoorLatch;
@@ -642,6 +644,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "suppress_latch", // SuppressLatch: area-suppress seal (not suppress panels)
     "decoy_latch", // DecoyLatch: decoy/dummy seal (not decoy panels)
     "breachcharge_latch", // BreachchargeLatch: breaching charge seal (not demo panels)
     "intercept_latch", // InterceptLatch: intercept/cut-off seal (not intercept panels)
@@ -4247,6 +4250,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn suppress_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "suppress_latch",
+                json!({ "id": "alley", "volume": "lane", "duration": "sustained" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "suppress_latch");
+        assert_eq!(out["not"], "ue_unity_suppress_panels");
+        assert_eq!(out["volume"], "lane");
+        assert!(out["suppress_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_suppress_latch"));
     }
 
     #[test]

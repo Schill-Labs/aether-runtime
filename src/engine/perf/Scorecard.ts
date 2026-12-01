@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — SuppressLatch. Not suppress panels.
+    axis(
+      'agent_suppress_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'SuppressLatch: area-suppress recipe→suppress_hash — NOT UE/Unity suppress panels',
+    ),
     // Append-only Wave 4 — DecoyLatch. Not decoy panels.
     axis(
       'agent_decoy_latch',

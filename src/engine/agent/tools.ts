@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'suppress_latch',
+      description:
+        'SuppressLatch: area-suppress recipe → suppress_hash. NOT UE/Unity suppress panels — id+volume+duration seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'volume', 'duration'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Suppress context id',
+          },
+          volume: {
+            type: 'string',
+            enum: ['lane', 'zone', 'point'],
+            description: 'Suppress volume',
+          },
+          duration: {
+            type: 'string',
+            enum: ['burst', 'sustained', 'long'],
+            description: 'Suppress duration',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'decoy_latch',
       description:
         'DecoyLatch: decoy/dummy seal → decoy_hash. NOT UE/Unity decoy panels — agent id+kind+lifespan seal.',
