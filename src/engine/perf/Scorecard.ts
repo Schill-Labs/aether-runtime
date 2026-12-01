@@ -3128,6 +3128,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RappelLatch: rappel seal→rappel_hash — NOT rappel panels (closes-parity + beats_all)',
     ),
+    axis(
+      'agent_toilet_latch',
+      6,
+      64,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'ToiletLatch: seat at xz and a tank half a unit behind — NOT a toilet prefab + tank + flush',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
