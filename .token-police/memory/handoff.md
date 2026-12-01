@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (CounterLatch Wave 4)
+- Invented CounterLatch: counter_latch seals id + window + style → FNV counter_hash
+- Append-only wins_at/scorecard axis agent_counter_latch; tip beats_all kept
+- Not UE Counter / Unity combat panels; left Dual #192 alone
+- Branch cursor/counter-latch-938d
+
 ## 2026-12-01 (DualLatch Wave 4)
 - Invented DualLatch: dual_latch seals id + primary + secondary → FNV dual_hash
 - Append-only wins_at/scorecard axis agent_dual_latch; tip beats_all kept

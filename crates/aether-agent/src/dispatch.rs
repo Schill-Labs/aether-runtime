@@ -90,6 +90,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::counter_latch::CounterLatch;
 use crate::mantle_latch::MantleLatch;
 use crate::dual_latch::DualLatch;
 use crate::wallrun_latch::WallrunLatch;
@@ -324,6 +325,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    counter_latch: CounterLatch,
     scope_latch: ScopeLatch,
     kick_latch: KickLatch,
     mantle_latch: MantleLatch,
@@ -525,6 +527,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            counter_latch: CounterLatch::default(),
             scope_latch: ScopeLatch::default(),
             kick_latch: KickLatch::default(),
             mantle_latch: MantleLatch::default(),
@@ -1033,6 +1036,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.counter_latch.clear();
                     self.scope_latch.clear();
                     self.kick_latch.clear();
                     self.breath.clear();
@@ -1381,6 +1385,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.counter_latch.clear();
                 self.scope_latch.clear();
                 self.kick_latch.clear();
                 self.breath.clear();
@@ -2732,6 +2737,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "counter_latch" => self.counter_latch_call(args),
             "scope_latch" => self.scope_latch_call(args),
             "kick_latch" => self.kick_latch_call(args),
             "breath_latch" => self.breath_latch(args),
@@ -5602,6 +5608,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CounterLatch — agent counter/riposte seal. Not UE Counter / Unity combat panels.
+    fn counter_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let window = args
+            .get("window")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "window required".to_string())?;
+        let style = args
+            .get("style")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "style required".to_string())?;
+        self.counter_latch.seal(id, window, style)
     }
 
     /// ScopeLatch — agent optic/scope seal. Not optic panels.

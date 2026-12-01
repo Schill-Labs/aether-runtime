@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'counter_latch',
+      description:
+        'CounterLatch: counter/riposte seal → counter_hash. NOT UE Counter / Unity combat panels — agent id+window+style seal.',
+      x_aether_tip:
+        'One-shot counter — id + window + style; verify counter_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'window', 'style'],
+        properties: {
+          id: { type: 'string', description: 'Counter id (e.g. yard_ctr)' },
+          window: {
+            type: 'string',
+            enum: ['tight', 'normal', 'wide'],
+            description: 'Timing window',
+          },
+          style: {
+            type: 'string',
+            enum: ['riposte', 'deflect', 'throw'],
+            description: 'Counter style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'scope_latch',
       description:
         'ScopeLatch: optic/scope recipe → scope_hash. NOT UE Scope / Unity optic panels — id+zoom+reticle seal.',
