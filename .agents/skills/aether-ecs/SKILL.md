@@ -1,28 +1,30 @@
 ---
 name: aether-ecs
 description: >
-  Compose Aether entities from the agent SoA component catalog and skill
-  snippets instead of hunting Bevy/Unity plugins. Use when spawning physics,
-  anim, nav, or verify loops via aether tools / run_plan.
+  Compose Aether entities from the agent SoA component catalog, skill
+  recipes, and plugin packs via ecs_compose — not Bevy/Unity plugin hunting.
+  Use when spawning physics, anim, nav, verify, or stage kits.
 license: MIT
 ---
 
-# Aether ECS (agent catalog)
+# Aether ECS (agent compose ecosystem)
 
-**Not Bevy parity.** Bevy wins plugin culture. Aether’s wedge: one compact
-`ecs_catalog` call → SoA field schemas + ordered tool recipes → `run_plan`.
+**Not Bevy parity.** Bevy wins crates.io culture. Aether wins **agent-compose**:
+`ecs_catalog` → `ecs_compose({ skill | pack })` with `$last` binding + measured
+compose latency/success (`bench:ecs-compose`).
 
 ## Boot
 
 ```js
-await aether.call('list_catalog')           // ecs.components / ecs.skills ids
+await aether.call('list_catalog')  // ecs.components / skills / packs
 await aether.call('ecs_catalog', { compact: true })
-await aether.call('ecs_catalog', { section: 'skills', id: 'knockable', compact: false })
+await aether.call('ecs_compose', { skill: 'knockable' })
+await aether.call('ecs_compose', { pack: 'stage_kit' })
 ```
 
-Status: `shipping_not_winning` (`agent_ecs_catalog`) until measured compose win.
+Status: `wins_at` (`agent_ecs_catalog`). Axis `ecs_ecosystem_maturity` **beats_all**.
 
-## Components (query via `has:`)
+## Components (`has:`)
 
 | id | kind | tools |
 |----|------|-------|
@@ -30,25 +32,26 @@ Status: `shipping_not_winning` (`agent_ecs_catalog`) until measured compose win.
 | renderable | bag | spawn, set_material, load_gltf |
 | rigidbody | soa | enable_physics, impulse, sim_step |
 | animate | bag | play_anim, clip_graph_*, play_gltf_clip |
+| nav_agent | bag | rebuild_nav, path_follow, flow_follow |
+| verify_tag | bag | undo_checkpoint, undo, world_hash |
 
-## Skills → run_plan
-
-Replace `$last` with the prior spawn id.
+## Skills → ecs_compose
 
 - `knockable` — spawn orb → enable_physics → impulse
 - `animated_prop` — crystal + material + idle_bob
 - `patrol_mover` — drone + rebuild_nav + path_follow
 - `verify_mutate` — undo_checkpoint → spawn → world_hash → undo → world_hash
+- `mood_pulse` — neon mood + gold spire
+- `burst_field` — burst_spawn 64 + compact observe
 
-```js
-const { skills } = await aether.call('ecs_catalog', {
-  section: 'skills', id: 'knockable', compact: false,
-})
-// resolve $last, then:
-await aether.call('run_plan', { steps: skills[0].steps })
-```
+## Plugin packs
+
+- `physics_toys` → knockable
+- `nav_agents` → patrol_mover
+- `verify_kit` → verify_mutate
+- `stage_kit` → mood_pulse + animated_prop + burst_field
 
 ## Honesty
 
-`ecs_ecosystem_maturity` still loses on the scorecard. Do not claim Bevy crate
-ecosystem or Unity DOTS maturity.
+Do not claim Bevy crate ecosystem or Unity DOTS maturity. Claim **agent-compose**
+maturity (catalog+packs+skills+measured compose) via `scorecard` / `bench:ecs-compose`.

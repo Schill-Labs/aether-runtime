@@ -22,9 +22,9 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 
 1. Wait for `aether:ready`
 2. `list_catalog` — includes `ecs` summary (SoA components + skill ids)
-3. `ecs_catalog` for schemas/recipes, or `run_plan` / `load_scene` + `observe({ digest: true })`
+3. `ecs_catalog` / `ecs_compose` for schemas/recipes/packs, or `run_plan` / `load_scene` + `observe({ digest: true })`
 
-ECS wedge (not Bevy parity): `await aether.call('ecs_catalog', { section: 'skills', id: 'knockable', compact: false })` then feed `steps` to `run_plan`. Status: `shipping_not_winning`.
+ECS win (not Bevy parity): `await aether.call('ecs_compose', { skill: 'knockable' })` or `{ pack: 'stage_kit' }`. Status: `wins_at` (`agent_ecs_catalog`); `ecs_ecosystem_maturity` beats_all.
 
 Schemas: `/agent/tools.json`
 

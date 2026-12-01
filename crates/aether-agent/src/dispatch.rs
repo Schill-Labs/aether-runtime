@@ -9,7 +9,9 @@ use crate::catalog::{
     BenchMetrics, MOODS,
 };
 use crate::compose::compose;
-use crate::ecs_catalog::ecs_catalog;
+use crate::ecs_catalog::{
+    bind_last, ecs_catalog, resolve_compose_target, skill_steps,
+};
 use crate::hash::{world_hash, world_hash_into, world_hash_into_motion, HashScratch};
 use crate::jobs::JobQueue;
 use crate::net::{filter_interest, EntityPose, NetState};
@@ -707,6 +709,46 @@ impl ToolRuntime {
                     .unwrap_or(true);
                 Ok(ecs_catalog(section, id, compact))
             }
+            "ecs_compose" => {
+                let skill = args.get("skill").and_then(|v| v.as_str());
+                let pack = args.get("pack").and_then(|v| v.as_str());
+                let skill_ids = resolve_compose_target(skill, pack)?;
+                let mut results = Vec::new();
+                let mut last_id: Option<u64> = None;
+                let mut steps_run = 0usize;
+                for sid in &skill_ids {
+                    let steps = skill_steps(sid)?;
+                    for step in steps {
+                        let tool = step
+                            .get("tool")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| format!("skill {sid}: missing tool"))?;
+                        let raw_args = step.get("args").cloned().unwrap_or_else(|| json!({}));
+                        let bound = bind_last(&raw_args, last_id);
+                        let r = self.call(tool, bound)?;
+                        if let Some(id) = r.get("id").and_then(|v| v.as_u64()) {
+                            last_id = Some(id);
+                        }
+                        steps_run += 1;
+                        results.push(json!({
+                            "skill": sid,
+                            "tool": tool,
+                            "ok": true,
+                            "result": r,
+                        }));
+                    }
+                }
+                Ok(json!({
+                    "ok": true,
+                    "wedge": "agent_compose_ecosystem",
+                    "skill": skill,
+                    "pack": pack,
+                    "skills": skill_ids,
+                    "executed": steps_run,
+                    "last_id": last_id,
+                    "results": results,
+                }))
+            }
             "list_scenes" => Ok(json!({ "scenes": list_scene_names() })),
             "load_scene" => {
                 let name = args
@@ -847,6 +889,7 @@ impl ToolRuntime {
                     intent_weave_add_latency_ms: self.last_bench.intent_weave_add_latency_ms,
                     intent_weave_present_fps: self.last_bench.intent_weave_present_fps,
                     dcc_author_rtt_ms,
+                    ecs_maturity: self.last_bench.ecs_maturity,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.

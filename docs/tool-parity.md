@@ -23,7 +23,8 @@ Status legend: **done** = native handler Â· **stub** = accepted but incomplete Â
 | sim_step | done | clock + SoA physics + path/flow tick |
 | bb_set / bb_get / bb_list | done | in-process map |
 | list_catalog | done | wins_at/loses_at + scenes/prefabs/materials/clips/moods/tools + `ecs` summary |
-| ecs_catalog | done | SoA component schemas + skill snippets; shipping_not_winning (not Bevy parity) |
+| ecs_catalog | done | SoA schemas + skills + packs; wins_at (not Bevy parity) |
+| ecs_compose | done | Apply skill/pack with `$last` bind; measured via bench:ecs-compose |
 | list_scenes | done | embedded demos + arena/vault |
 | load_scene | done | SceneDoc apply + camera; no mesh/auto-nav yet |
 | scorecard | done | Scorecard.ts axes; browser_zero_install=false on native |

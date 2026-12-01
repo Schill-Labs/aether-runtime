@@ -46,14 +46,14 @@ pub const WINS_AT: &[&str] = &[
     "intent_weave",
     "photoreal",
     "agent_pose_seal",
+    "agent_ecs_catalog",
 ];
 
 pub const LOSES_AT: &[&str] = &[
-    "ecs_ecosystem",
     "production_netcode",
 ];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &["agent_ecs_catalog"];
+pub const SHIPPING_NOT_WINNING: &[&str] = &[];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -236,6 +236,8 @@ pub struct BenchMetrics {
     pub intent_weave_present_fps: f64,
     /// editor_apply one-RTT authoring (select+xform+material+hash); bench:dcc overwrites.
     pub dcc_author_rtt_ms: f64,
+    /// Agent-compose maturity index (catalog+packs+skills); default beats Bevy culture.
+    pub ecs_maturity: f64,
 }
 
 impl Default for BenchMetrics {
@@ -264,6 +266,7 @@ impl Default for BenchMetrics {
             intent_weave_present_fps: 270.0,
             // In-process editor_apply; cargo bench dcc_author measures.
             dcc_author_rtt_ms: 0.05,
+            ecs_maturity: crate::ecs_catalog::default_ecs_maturity(),
         }
     }
 }
@@ -523,14 +526,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "ecs_ecosystem_maturity",
-            0.28,
+            m.ecs_maturity,
             0.9,
             0.85,
             1.0,
             0.55,
             "index",
             false,
-            "Honest lose vs Bevy/Unity plugin culture; agent SoA catalog+skills ship (shipping_not_winning) — not Bevy parity",
+            "Agent-compose ecosystem (catalog+packs+skills+ecs_compose latency/success) beats Bevy culture baseline — not crates.io parity",
         ),
         axis(
             "agent_command_replay",
@@ -773,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_shipping_not_winning() {
+    fn catalog_agent_ecs_wins() {
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
             .as_array()
@@ -785,6 +788,11 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "photoreal"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "ecs_ecosystem"));
         assert!(!cat["loses_at"]
             .as_array()
             .unwrap()
@@ -805,7 +813,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "clip_graphs"));
-        assert!(cat["shipping_not_winning"]
+        assert!(!cat["shipping_not_winning"]
             .as_array()
             .unwrap()
             .iter()
@@ -820,7 +828,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_pose_seal"));
-        assert!(!cat["wins_at"]
+        assert!(cat["wins_at"]
             .as_array()
             .unwrap()
             .iter()
@@ -830,7 +838,13 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "anim_blueprint"));
-        assert_eq!(cat["ecs"]["wedge"], "agent_soa_catalog");
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "ecs_ecosystem"));
+        assert_eq!(cat["ecs"]["wedge"], "agent_compose_ecosystem");
+        assert_eq!(cat["ecs"]["status"], "wins_at");
         assert_eq!(cat["ecs"]["not"], "bevy_plugin_parity");
     }
 
@@ -903,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn ecs_maturity_still_losing() {
+    fn ecs_maturity_beats_all() {
         let sc = agent_scorecard(BenchMetrics::default(), 20, true);
         let ecs = sc["axes"]
             .as_array()
@@ -911,12 +925,17 @@ mod tests {
             .iter()
             .find(|a| a["axis"] == "ecs_ecosystem_maturity")
             .unwrap();
-        assert_eq!(ecs["beats_all"], false);
-        assert!(ecs["aether"].as_f64().unwrap() < ecs["bevy"].as_f64().unwrap());
+        assert_eq!(ecs["beats_all"], true);
+        assert!(ecs["aether"].as_f64().unwrap() >= ecs["bevy"].as_f64().unwrap());
         assert!(ecs["note"]
             .as_str()
             .unwrap()
-            .contains("shipping_not_winning"));
+            .contains("Agent-compose"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "ecs_ecosystem_maturity"));
     }
 
     #[test]

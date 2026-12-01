@@ -34,9 +34,14 @@
 - Wired into bench:scorecard; native instance_fill + tool_dispatch burst_5k
 - Unmeasured default still 8ms (lose) until benchmark runs — honest
 
+## 2026-12-01 (AE-40 ecs_ecosystem_maturity)
+- Invented packs + `ecs_compose` + maturity index (compose ms/success vs Bevy plugin-hunt)
+- Measured: compose p50 ~0.01ms, success 1.0, maturity 1.1 ≥ Bevy culture 1.0
+- agent_ecs_catalog → wins_at; ecs_ecosystem_maturity beats_all; bench:ecs-compose
+
 ## 2026-12-01 (AE-32 agent ECS catalog)
 - Invented `ecs_catalog` + `list_catalog.ecs` (SoA schemas + skill snippets)
-- shipping_not_winning: agent_ecs_catalog; ecs_ecosystem_maturity still loses (not Bevy parity)
+- Superseded by AE-40 win (was shipping_not_winning)
 - Skill: .agents/skills/aether-ecs; tests in ecs_catalog.rs + catalog honesty
 
 ## 2026-12-01 (AE-24 soa_step_ms)

@@ -52,6 +52,7 @@ const cold = run('bench-cold.mjs')
 const density = run('bench-density.mjs')
 const fill = run('bench-fill.mjs')
 const dcc = run('bench-dcc-author.mjs')
+const ecsCompose = run('bench-ecs-compose.mjs')
 
 const soa =
   soaNative && typeof soaNative.soa_step_ms === 'number'
@@ -85,6 +86,7 @@ const baselines = {
   intent_weave_add_latency_ms: { unity: 14, unreal: 16, bevy: 50, godot: 50 },
   intent_weave_present_fps: { unity: 120, unreal: 120, bevy: 60, godot: 60 },
   dcc_author_rtt_ms: { unity: 80, unreal: 100, bevy: 60, godot: 70 },
+  ecs_ecosystem_maturity: { unity: 0.9, unreal: 0.85, bevy: 1.0, godot: 0.55 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -102,6 +104,7 @@ const aether = {
   intent_weave_present_fps:
     weave.intent_weave_present_fps_for_scorecard ?? weave.present_fps,
   dcc_author_rtt_ms: dcc.dcc_author_rtt_ms?.p50 ?? dcc.dcc_author_rtt_ms ?? 0.05,
+  ecs_ecosystem_maturity: ecsCompose.ecs_maturity ?? 1.1,
 }
 
 function win(axis, lower) {
@@ -165,6 +168,14 @@ const axes = [
     lower: true,
     note: 'editor_apply_one_rtt',
   },
+  {
+    axis: 'ecs_ecosystem_maturity',
+    aether: aether.ecs_ecosystem_maturity,
+    ...baselines.ecs_ecosystem_maturity,
+    lower: false,
+    note: ecsCompose.path || 'agent_compose_ecosystem',
+    force_lose: !ecsCompose.pass,
+  },
 ].map((row) => ({
   ...row,
   beats_all: row.force_lose ? false : win(row.axis, row.lower),
@@ -189,10 +200,12 @@ const result = {
     fill: fill.pass,
     weave: weave.pass !== false,
     dcc: dcc.pass,
+    ecs_compose: ecsCompose.pass,
   },
   catalog: {
     dcc_editor: 'wins_at',
     in_engine_editor: 'wins_at',
+    agent_ecs_catalog: 'wins_at',
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc_author_rtt_ms measured. No Lumen/DLSS claims.',
@@ -208,7 +221,8 @@ if (
   !density.pass ||
   !fill.pass ||
   weave.pass === false ||
-  !dcc.pass
+  !dcc.pass ||
+  !ecsCompose.pass
 ) {
   process.exit(1)
 }

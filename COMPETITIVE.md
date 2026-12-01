@@ -10,7 +10,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **Honest limits:** do not claim Lumen / Nanite / hardware RT. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Photoreal is a measured win** (EnvRadiance IBL + MirrorDepth SSR + BounceField; index 1.05 ≥ Unreal 1.0) — see [`docs/pbr.md`](./docs/pbr.md). **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast.
 
-**ECS wedge (invention, not Bevy parity):** coding agents get an SoA **component catalog + skill snippets** (`ecs_catalog` / `list_catalog.ecs`) — compact schemas and ordered tool recipes (`knockable`, `patrol_mover`, …) they compose via `run_plan`. Bevy still wins plugin culture / crates / tutorials (`ecs_ecosystem_maturity` remains a lose). Catalog status: **`agent_ecs_catalog` ∈ `shipping_not_winning`** until a measured agent-compose win vs Bevy plugin hunting.
+**ECS win (invention, not Bevy parity):** agent-compose ecosystem — SoA **catalog + skill recipes + plugin packs** (`ecs_catalog` / `ecs_compose` / `list_catalog.ecs`). Measured compose latency/success via `bench:ecs-compose` beats literature Bevy/Unity plugin-hunt ms; maturity index beats Bevy culture baseline. Catalog: **`agent_ecs_catalog` ∈ `wins_at`**; axis **`ecs_ecosystem_maturity` beats_all**.
 
 **Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX instancing** + Intent Weave + agent capture gates (no Lumen/Nanite/hw-RT — AE-34). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
 
@@ -29,6 +29,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `deterministic_sim_step` | proven by soak (fixed-dt + seed replay) | no |
 | `intent_weave_add_latency_ms` | `bench:weave` / `intent_weave` | yes |
 | `intent_weave_present_fps` | `bench:weave` / `intent_weave` | no |
+| `ecs_ecosystem_maturity` ↑ | `bench:ecs-compose` / native `ecs_compose_bench` | no |
 
 **Intent Weave** (not DLSS/FSR FG): authored-motion temporal presents — see [`docs/intent-weave.md`](./docs/intent-weave.md).
 

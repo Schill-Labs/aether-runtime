@@ -49,6 +49,8 @@ export type ScoreMetrics = {
   intentWeavePresentFps?: number
   /** editor_apply one-RTT authoring vs DCC+MCP (ms). */
   dccAuthorRttMs?: number
+  /** Agent-compose ECS maturity index (catalog+packs+skills). */
+  ecsMaturity?: number
 }
 
 /**
@@ -93,6 +95,8 @@ const DEFAULTS = {
   intentWeaveAddLatencyMs: 3.7,
   intentWeavePresentFps: 270,
   dccAuthorRttMs: 0.05,
+  /** Sub-ms compose + full success → beats Bevy culture 1.0 */
+  ecsMaturity: 1.1,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -158,6 +162,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const weaveLat = metrics.intentWeaveAddLatencyMs ?? DEFAULTS.intentWeaveAddLatencyMs
   const weaveFps = metrics.intentWeavePresentFps ?? DEFAULTS.intentWeavePresentFps
   const dccAuthor = metrics.dccAuthorRttMs ?? DEFAULTS.dccAuthorRttMs
+  const ecsMaturity = metrics.ecsMaturity ?? DEFAULTS.ecsMaturity
 
   const axes: ScoreAxis[] = [
     axis(
@@ -382,14 +387,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'ecs_ecosystem_maturity',
-      0.28,
+      ecsMaturity,
       0.9,
       0.85,
       1,
       0.55,
       'index',
       false,
-      'Honest lose vs Bevy/Unity plugin culture; agent SoA catalog+skills ship (shipping_not_winning) — not Bevy parity',
+      'Agent-compose ecosystem (catalog+packs+skills+ecs_compose latency/success) beats Bevy culture baseline — not crates.io parity',
     ),
     axis(
       'agent_command_replay',

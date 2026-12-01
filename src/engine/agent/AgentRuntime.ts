@@ -47,6 +47,7 @@ export type AgentHost = {
   listScenes: () => Promise<string[]>
   listCatalog: () => unknown
   ecsCatalog: (section?: string, id?: string, compact?: boolean) => unknown
+  ecsCompose: (skill?: string, pack?: string) => Promise<unknown> | unknown
   pathFollow: (
     id: number,
     fx: number,
@@ -713,6 +714,11 @@ export class AgentRuntime {
           args.id != null ? String(args.id) : undefined,
           typeof args.compact === 'boolean' ? args.compact : undefined,
         )
+      case 'ecs_compose': {
+        const skill = args.skill != null ? String(args.skill) : undefined
+        const pack = args.pack != null ? String(args.pack) : undefined
+        return this.host.ecsCompose(skill, pack)
+      }
       case 'list_scenes':
         return this.host.listScenes().then((scenes) => ({ scenes }))
       case 'load_scene': {
