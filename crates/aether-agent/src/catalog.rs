@@ -431,6 +431,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pulse_latch",
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
+    // Append-only: WaterSeal 2-tap normal water plane (not a water panel).
+    "agent_water_seal",
     "agent_plan_play",
 ];
 
@@ -3622,6 +3624,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_water_frame_ms",
+            crate::water_seal::RECORDED_MS,
+            crate::water_seal::BUDGET_MS,
+            crate::water_seal::BUDGET_MS,
+            crate::water_seal::BUDGET_MS,
+            crate::water_seal::BUDGET_MS,
+            "ms",
+            true,
+            "WaterSeal: water plane, 2 normal-map taps, at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.25ms over measured worst 0.2269. Baselines are 16ms frame budgets, not competitor GPU benches. Not a water panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes

@@ -40,3 +40,7 @@ harness = false
 [[bench]]
 name = "trace_seal"
 harness = false
+
+[[bench]]
+name = "water_frame"
+harness = false
