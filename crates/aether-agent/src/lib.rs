@@ -41,6 +41,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod codex_latch;
 mod bounty_latch;
 mod stealth_latch;
 mod travel_latch;
@@ -166,6 +167,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use codex_latch::CodexLatch;
 pub use bounty_latch::BountyLatch;
 pub use stealth_latch::StealthLatch;
 pub use travel_latch::TravelLatch;
@@ -454,6 +456,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "codex_latch", // CodexLatch lore/codex seal — not encyclopedia panels
     "pet_latch",   // PetLatch: companion seal (not pet/companion panels)
     "bounty_latch", // BountyLatch: bounty/contract seal (not bounty panels)
     "stealth_latch", // StealthLatch: stealth seal (not stealth/detection panels)
@@ -2591,6 +2594,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn codex_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "codex_latch",
+                json!({ "id": "orb_myth", "entry_key": "lore.orb", "category": "lore" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_codex_unity_encyclopedia_panels");
+        assert_eq!(out["technique"], "codex_latch");
+        assert!(out["codex_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_codex_latch"));
     }
 
     #[test]

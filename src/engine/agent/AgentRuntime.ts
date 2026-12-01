@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'codex_latch': {
+        // CodexLatch — NOT UE Codex / Unity encyclopedia panels.
+        const id = String(args.id ?? '').trim()
+        const entry_key = String(args.entry_key ?? '').trim()
+        const category = String(args.category ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !entry_key) throw new Error('id and entry_key required')
+        if (!['lore', 'bestiary', 'item', 'character', 'place'].includes(category)) {
+          throw new Error('category must be lore|bestiary|item|character|place')
+        }
+        const payload = `codex|${id}|${entry_key}|${category}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const codex_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _codexHash?: string })._codexHash = codex_hash
+        return {
+          ok: true,
+          codex_hash,
+          id,
+          entry_key,
+          category,
+          technique: 'codex_latch',
+          not: 'ue_codex_unity_encyclopedia_panels',
+          one_shot: true,
+        }
+      }
       case 'pet_latch': {
         // PetLatch — NOT UE Pet / Unity companion panels.
         const id = String(args.id ?? '').trim()
