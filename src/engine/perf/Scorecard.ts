@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — CookLatch. Not grenade panels. closes-parity + beats_all.
+    axis(
+      'agent_cook_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'CookLatch: grenade cook seal→cook_hash — NOT grenade panels (closes-parity + beats_all)',
+    ),
     axis(
       'agent_breach_latch',
       1.06,

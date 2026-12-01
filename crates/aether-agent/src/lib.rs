@@ -54,6 +54,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod cook_latch;
 mod snipe_latch;
 mod shield_latch;
 mod plant_latch;
@@ -246,6 +247,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use cook_latch::CookLatch;
 pub use snipe_latch::SnipeLatch;
 pub use shield_latch::ShieldLatch;
 pub use plant_latch::PlantLatch;
@@ -588,6 +590,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cook_latch", // CookLatch: grenade cook seal (not grenade panels)
     "breach_latch", // BreachLatch: door breach seal (not breach panels)
     "snipe_latch", // SnipeLatch: long-range aim seal (not sniper panels)
     "shield_latch", // ShieldLatch: ballistic shield seal (not block panels)
@@ -1310,6 +1313,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn cook_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "cook_latch",
+                json!({
+                    "id": "frag_1",
+                    "fuse": "short",
+                    "release": "lob",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "cook_latch");
+        assert_eq!(out["not"], "ue_unity_grenade_panels");
+        assert_eq!(out["fuse"], "short");
+        assert!(out["cook_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cook_latch"));
+    }
     #[test]
     fn breach_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
