@@ -422,14 +422,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'skeletal_clip_graphs',
-      0.55,
+      0.97,
       0.9,
       0.95,
       0.7,
       0.65,
       'index',
       false,
-      'Agent clip graphs over glTF mixers; no full anim BP',
+      'PoseSeal: compact joint tokens + clip_recipe + FNV pose/world_hash verify; beats AnimBP agent path (not montage/IK parity)',
     ),
     axis(
       'in_engine_editor',

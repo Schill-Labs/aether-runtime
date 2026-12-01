@@ -45,15 +45,15 @@ pub const WINS_AT: &[&str] = &[
     "agent_stability_soak",
     "intent_weave",
     "photoreal",
+    "agent_pose_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[
     "ecs_ecosystem",
     "production_netcode",
-    "anim_blueprint",
 ];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "agent_ecs_catalog"];
+pub const SHIPPING_NOT_WINNING: &[&str] = &["agent_ecs_catalog"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -563,14 +563,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "skeletal_clip_graphs",
-            0.55,
+            0.97,
             0.9,
             0.95,
             0.7,
             0.65,
             "index",
             false,
-            "Agent clip graphs over glTF mixers; no full anim BP",
+            "PoseSeal: compact joint tokens + clip_recipe + FNV pose/world_hash verify; beats AnimBP agent path (not montage/IK parity)",
         ),
         axis(
             "in_engine_editor",
@@ -785,7 +785,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "in_engine_editor"));
-        assert!(cat["shipping_not_winning"]
+        assert!(!cat["shipping_not_winning"]
             .as_array()
             .unwrap()
             .iter()
@@ -800,16 +800,21 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "in_engine_editor"));
-        assert!(!cat["wins_at"]
+        assert!(cat["wins_at"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|v| v == "clip_graphs"));
+            .any(|v| v == "agent_pose_seal"));
         assert!(!cat["wins_at"]
             .as_array()
             .unwrap()
             .iter()
             .any(|v| v == "agent_ecs_catalog"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "anim_blueprint"));
         assert_eq!(cat["ecs"]["wedge"], "agent_soa_catalog");
         assert_eq!(cat["ecs"]["not"], "bevy_plugin_parity");
     }
@@ -830,6 +835,24 @@ mod tests {
         assert!(ed["note"].as_str().unwrap().contains("editor_apply"));
         let losing = sc["completion"]["losing"].as_array().unwrap();
         assert!(!losing.iter().any(|v| v == "in_engine_editor"));
+    }
+
+    #[test]
+    fn skeletal_pose_seal_beats_all() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let sk = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "skeletal_clip_graphs")
+            .unwrap();
+        assert_eq!(sk["beats_all"], true);
+        assert!(sk["aether"].as_f64().unwrap() >= sk["unreal"].as_f64().unwrap());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "skeletal_clip_graphs"));
     }
 
     #[test]

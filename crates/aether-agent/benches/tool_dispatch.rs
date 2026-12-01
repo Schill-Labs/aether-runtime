@@ -170,6 +170,7 @@ fn main() -> ExitCode {
         "observe_tokens": { "unity": 4000, "unreal": 8000, "bevy": 2500, "godot": 3500 },
         "verify_loop_ms": { "unity": 120.0, "unreal": 150.0, "bevy": 200.0, "godot": 100.0 },
         "instanced_fill_5k_ms": { "unity": 4.0, "unreal": 5.0, "bevy": 2.0, "godot": 6.0 },
+        "motion_author_tokens": { "unity": 4000, "unreal": 8000, "bevy": 2500, "godot": 3500 },
     });
 
     let beats_all_verify = verify_p50 <= 120.0
@@ -202,6 +203,39 @@ fn main() -> ExitCode {
         && compact_bytes < full_bytes
         && plan_has_verify
         && plan_uses_digest;
+
+    // Agent motion recipe + PoseSeal: define → blend → play → pose_seal → hash.
+    rt.call("clear", json!({ "all": true })).ok();
+    let stub = rt
+        .call("load_gltf", json!({ "url": "stub://idle,walk,run" }))
+        .unwrap();
+    let sid = stub["id"].as_i64().unwrap();
+    let t_motion = Instant::now();
+    let motion_iters = 2_000usize;
+    for _ in 0..motion_iters {
+        let _ = rt.call(
+            "clip_recipe",
+            json!({
+                "id": sid,
+                "recipe": "loco",
+                "idle": "idle",
+                "walk": "walk",
+                "run": "run",
+                "param": "speed"
+            }),
+        );
+        let _ = rt.call(
+            "clip_blend",
+            json!({ "id": sid, "param": "speed", "value": 0.7 }),
+        );
+        let _ = rt.call(
+            "clip_play",
+            json!({ "id": sid, "node": "Locomotion", "force": true }),
+        );
+        let _ = rt.call("pose_seal", json!({ "id": sid, "t": 0.25 }));
+        let _ = rt.call("world_hash", json!({}));
+    }
+    let motion_recipe_us = t_motion.elapsed().as_secs_f64() * 1_000_000.0 / motion_iters as f64;
 
     let result = json!({
         "bench": "aether-agent/tool_dispatch",
@@ -241,6 +275,7 @@ fn main() -> ExitCode {
         "plan_tools": steps.iter().map(|s| s.tool.clone()).collect::<Vec<_>>(),
         "plan_has_verify": plan_has_verify,
         "plan_observe_digest": plan_uses_digest,
+        "motion_recipe_us": round6(motion_recipe_us),
         "baselines": baselines,
         "gates": gates,
         "pass": pass,

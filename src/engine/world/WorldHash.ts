@@ -76,6 +76,8 @@ export function hashWorld(
     instances: number
     /** Optional material fingerprint (editor closed-loop). */
     materialOf?: (id: number) => string | undefined
+    /** Optional PoseSeal / clip-graph motion digest. */
+    motion?: string
   },
   scratch?: HashScratch,
 ): { hash: string; entity_count: number } {
@@ -113,5 +115,13 @@ export function hashWorld(
     h = feedI32(h, quantCenti(buf.scale[i]!))
     h = feedStr(h, extras.materialOf?.(e.id) ?? '-')
   }
+  if (extras.motion) h = feedStr(h, extras.motion)
   return { hash: h.toString(16).padStart(8, '0'), entity_count: n }
+}
+
+/** FNV digest of a PoseSeal joint token string. */
+export function fnvDigest(s: string): string {
+  let h = 2166136261 >>> 0
+  h = feedStr(h, s)
+  return h.toString(16).padStart(8, '0')
 }
