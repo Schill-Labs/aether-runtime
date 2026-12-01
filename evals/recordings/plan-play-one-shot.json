@@ -34,7 +34,7 @@
   },
   "id": "plan-play-one-shot",
   "loses_at": [],
-  "note": "Recorded after rebasing onto main, which includes PulseLatch (#354). instanced_fill_5k_ms beats_all and LOSES_AT is empty on that tip. #352 was not merged into this branch.",
+  "note": "Recorded on the main tip that includes PulseLatch (#354) and instanced_fill_5k_ms (#352). plan_play axes beat all four engines. LOSES_AT is empty. Later invent commits were not merged.",
   "outer_calls": 1,
   "scene": "agent_demo",
   "schema_args": {

@@ -296,7 +296,7 @@ fn orb_rush_full_game_hard_gate() {
             "agent_pulse_latch": cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_pulse_latch"),
             "instanced_fill_5k_ms_beats_all": fill["beats_all"],
         },
-        "note": "Recorded after rebasing onto main, which includes PulseLatch (#354). instanced_fill_5k_ms beats_all and LOSES_AT is empty on that tip. #352 was not merged into this branch.",
+        "note": "Recorded on the main tip that includes PulseLatch (#354) and instanced_fill_5k_ms (#352). plan_play axes beat all four engines. LOSES_AT is empty. Later invent commits were not merged.",
     });
     let evidence_path = dir.join("plan-play-one-shot.json");
     fs::write(
