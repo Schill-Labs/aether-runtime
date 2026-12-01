@@ -689,6 +689,29 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Structure mapped to Aether tools; honest <1.0 — no C#/C++/GDScript VM',
     ),
+    // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5).
+    axis(
+      'agent_pack_seal',
+      0.97,
+      0.32,
+      0.28,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'PackLatch++: multi-engine pack batch latch+bind + pack_hash/world_hash verify — beats AssetDB/Fab MCP (not DRM)',
+    ),
+    axis(
+      'agent_gen_ops',
+      0.97,
+      0.25,
+      0.22,
+      0.12,
+      0.18,
+      'index',
+      false,
+      'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

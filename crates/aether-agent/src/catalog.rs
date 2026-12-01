@@ -63,6 +63,9 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: GamePort (AE-51) after #45 ease
     "agent_game_port",
     "scene_port",
+    // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
+    "agent_pack_seal",
+    "agent_gen_ops",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -895,6 +898,37 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Structure mapped to Aether tools (entities/scripts/schedules); honest <1.0 — no C#/C++/GDScript VM",
             )
         },
+        // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5).
+        {
+            let (u, ue, b, g) = crate::pack_latch::pack_seal_literature_baselines();
+            let aether = crate::pack_latch::pack_seal_index(3, 0.5);
+            axis(
+                "agent_pack_seal",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "PackLatch++: multi-engine pack batch latch+bind + pack_hash/world_hash verify — beats AssetDB/Fab MCP (not DRM)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::gen_ops::literature_axis_baselines();
+            let aether = crate::gen_ops::gen_ops_index(4, 1.0);
+            axis(
+                "agent_gen_ops",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1544,5 +1578,54 @@ mod tests {
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rt_verify"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_port_steps"));
+    }
+
+    #[test]
+    fn pack_seal_and_gen_ops_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["agent_pack_seal", "agent_gen_ops"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            let aether = axis["aether"].as_f64().unwrap();
+            let best = [
+                axis["unity"].as_f64().unwrap(),
+                axis["unreal"].as_f64().unwrap(),
+                axis["bevy"].as_f64().unwrap(),
+                axis["godot"].as_f64().unwrap(),
+            ]
+            .into_iter()
+            .fold(0.0_f64, f64::max);
+            assert!(aether - best >= 0.15, "{name} margin {aether} vs {best}");
+        }
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_pack_seal" || v == "agent_gen_ops"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        for w in [
+            "agent_pack_seal",
+            "agent_gen_ops",
+            "agent_game_port",
+            "scene_port",
+            "agent_ease",
+            "prompt_seal",
+            "skill_graph",
+            "digest_world_memory",
+            "pack_latch",
+            "agent_rt_verify",
+            "production_netcode",
+        ] {
+            assert!(
+                cat["wins_at"].as_array().unwrap().iter().any(|v| v == w),
+                "missing wins_at {w}"
+            );
+        }
     }
 }
