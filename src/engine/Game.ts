@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_map_latch', // MapLatch — not minimap widgets
         'agent_emote_latch', // EmoteLatch — not Emote/AnimEvent panels
         'agent_build_latch', // BuildLatch — not Building/ProBuilder panels
         'agent_dialog_latch', // DialogLatch — not Dialogue System panels

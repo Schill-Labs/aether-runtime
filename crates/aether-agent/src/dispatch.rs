@@ -60,6 +60,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::map_latch::MapLatch;
 use crate::dialog_latch::DialogLatch;
 use crate::crowd_latch::CrowdLatch;
 use crate::cover_latch::CoverLatch;
@@ -258,6 +259,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    map: MapLatch,
     build_latch: BuildLatch,
     dialog_latch: DialogLatch,
     crowd: CrowdLatch,
@@ -397,6 +399,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            map: MapLatch::default(),
             build_latch: BuildLatch::default(),
             dialog_latch: DialogLatch::default(),
             crowd: CrowdLatch::default(),
@@ -846,6 +849,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.map.clear();
                     self.build_latch.clear();
                     self.dialog_latch.clear();
                     self.crowd.clear();
@@ -1132,6 +1136,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.map.clear();
                 self.build_latch.clear();
                 self.dialog_latch.clear();
                 self.crowd.clear();
@@ -2422,6 +2427,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "map_latch" => self.map_latch(args),
             "emote_latch" => self.emote_latch_call(args),
             "build_latch" => self.build_latch_call(args),
             "dialog_latch" => self.dialog_latch_call(args),
@@ -5230,6 +5236,20 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MapLatch — minimap/marker seal. Not UE/Unity minimap widgets.
+    fn map_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let markers = args
+            .get("markers")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let zoom = args.get("zoom").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+        self.map.seal(id, markers, zoom)
     }
 
     /// EmoteLatch — agent gesture/emote seal. Not Emote / AnimEvent panels.

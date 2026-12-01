@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — MapLatch. Not minimap widgets (dual-tag).
+    axis(
+      'agent_map_latch',
+      1.06,
+      0.32,
+      0.36,
+      0.16,
+      0.22,
+      'index',
+      false,
+      'MapLatch: minimap/marker seal→map_hash — NOT UE MiniMap / Unity minimap widgets (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — EmoteLatch. Not Emote / AnimEvent panels.
     axis(
       'agent_emote_latch',
