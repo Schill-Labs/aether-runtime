@@ -8,7 +8,8 @@ param(
     [string]$Node = 'node',
     [string]$ThreeRoot,
     [string]$AetherLinear,
-    [ValidateRange(10,120)][int]$ViewportSeconds = 14
+    [ValidateRange(10,120)][int]$ViewportSeconds = 14,
+    [switch]$ViewportOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,7 @@ $repo = Split-Path (Split-Path $source -Parent) -Parent
 $out = [IO.Path]::GetFullPath($OutputDirectory).Replace('\','/')
 $ref = "$out/reference"
 $live = "$out/realtime"
+$viewportReceipt = "$live/Logs/viewport-profiles.json"
 $editor = Join-Path $UERoot 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
 $insights = Join-Path $UERoot 'Engine/Binaries/Win64/UnrealInsights.exe'
 
@@ -85,28 +87,36 @@ if ($Phase -eq 'Prepare') {
 }
 
 if ($Phase -eq 'Render') {
-    if (!(Test-Path -LiteralPath "$ref/Logs/hdri-direction-probe.json") -or
-        !(Test-Path -LiteralPath "$live/Logs/viewport-scene.json")) { throw 'Run Prepare first.' }
-    if (Get-ChildItem -LiteralPath "$ref/Images","$live/Images" -File -Recurse) {
+    if (!(Test-Path -LiteralPath "$live/Logs/viewport-scene.json") -or
+        (!$ViewportOnly -and !(Test-Path -LiteralPath "$ref/Logs/hdri-direction-probe.json"))) {
+        throw 'Run Prepare first.'
+    }
+    $imageRoots = @("$live/Images")
+    if (!$ViewportOnly) { $imageRoots += "$ref/Images" }
+    if (Get-ChildItem -LiteralPath $imageRoots -File -Recurse) {
         throw 'Output already contains captures. Prepare another output directory.'
     }
-    foreach ($preset in @('Lumen','PathReference','PathConverged')) {
-        $launchArgs = @("$ref/AetherStudio.uproject","-LevelSequence=/Game/Studio/LanternShot.LanternShot",
-            "-MoviePipelineConfig=/Game/Studio/$preset.$preset",'-ResX=1280','-ResY=720',
-            "-tracefile=$ref/Logs/$preset-gpu.utrace","-abslog=$ref/Logs/$preset-gpu.log") + $gpuFlags
-        Write-Output "Rendering $preset"
-        $elapsed = Measure-Command { Invoke-Tool $editor $launchArgs }
-        @{preset=$preset; wallSeconds=$elapsed.TotalSeconds; exitCode=0; arguments=$launchArgs} |
-            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$ref/Logs/$preset-receipt.json" -Encoding UTF8
+    if (!$ViewportOnly) {
+        foreach ($preset in @('Lumen','PathReference','PathConverged')) {
+            $launchArgs = @("$ref/AetherStudio.uproject","-LevelSequence=/Game/Studio/LanternShot.LanternShot",
+                "-MoviePipelineConfig=/Game/Studio/$preset.$preset",'-ResX=1280','-ResY=720',
+                "-tracefile=$ref/Logs/$preset-gpu.utrace","-abslog=$ref/Logs/$preset-gpu.log") + $gpuFlags
+            Write-Output "Rendering $preset"
+            $elapsed = Measure-Command { Invoke-Tool $editor $launchArgs }
+            @{preset=$preset; wallSeconds=$elapsed.TotalSeconds; exitCode=0; arguments=$launchArgs} |
+                ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$ref/Logs/$preset-receipt.json" -Encoding UTF8
+        }
     }
-    $viewports = @(@{Name='720p'; Width=1280; Height=720},@{Name='4k'; Width=3840; Height=2160})
-    foreach ($view in $viewports) {
+    Copy-Item -LiteralPath "$source/viewport-profiles.json" -Destination $viewportReceipt
+    $viewports = Get-Content -LiteralPath $viewportReceipt -Raw | ConvertFrom-Json
+    foreach ($view in $viewports.PSObject.Properties) {
         $tag = $view.Name
+        $width, $height = $view.Value
         $screenshotRoot = "$live/Saved/Screenshots"
         $before = @(Get-ChildItem -LiteralPath $screenshotRoot -Filter '*.png' -File -Recurse -ErrorAction SilentlyContinue |
             Select-Object -ExpandProperty FullName)
         $commands = 'r.ScreenPercentage 100,r.SecondaryScreenPercentage.GameViewport 100,r.DynamicRes.OperationMode 0,r.TemporalAA.Upsampling 0,r.AntiAliasingMethod 2,r.VSync 0,t.MaxFPS 0,Shot'
-        $launchArgs = @("$live/AetherStudio.uproject","-ResX=$($view.Width)","-ResY=$($view.Height)",
+        $launchArgs = @("$live/AetherStudio.uproject","-ResX=$width","-ResY=$height",
             "-seconds=$ViewportSeconds","-tracefile=$live/Logs/$tag-game.utrace",
             "-abslog=$live/Logs/$tag-game.log","-ExecCmds=$commands") + $gpuFlags
         Invoke-Tool $editor $launchArgs
@@ -119,7 +129,10 @@ if ($Phase -eq 'Render') {
 }
 
 New-Item -ItemType Directory -Force -Path "$live/Logs/insights" | Out-Null
-foreach ($tag in @('720p','4k')) {
+$tags = if (Test-Path -LiteralPath $viewportReceipt) {
+    (Get-Content -LiteralPath $viewportReceipt -Raw | ConvertFrom-Json).PSObject.Properties.Name
+} else { @('720p','4k') }
+foreach ($tag in $tags) {
     $csv = "$live/Logs/insights/$tag-graphics.csv"
     $response = "$live/Logs/insights/$tag-export.rsp"
     "TimingInsights.ExportTimingEvents ""$csv"" -columns=ThreadId,TimerId,TimerName,StartTime,EndTime,Duration,Depth -threads=GPU0-Graphics0 -timers=*" |
@@ -129,9 +142,10 @@ foreach ($tag in @('720p','4k')) {
     Invoke-Tool $insights @("-OpenTraceFile=""$trace""","-ExecOnAnalysisCompleteCmd=""@=$response""",
         "-ABSLOG=""$log""",'-AutoQuit','-NoUI','-Unattended') 60 -PreQuoted
 }
+Invoke-Python 'inspect_viewport' @($live)
+if ($ViewportOnly) { return }
 Invoke-Python 'inspect_render' @($ref)
 Invoke-Python 'measure_convergence' @($ref)
-Invoke-Python 'inspect_viewport' @($live)
 if ($AetherLinear) {
     Invoke-Python 'render_common_display' @($ref, $AetherLinear)
     Invoke-Python 'score_studio' @($ref, $AetherLinear)

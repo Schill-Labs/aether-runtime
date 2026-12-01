@@ -89,6 +89,10 @@ def viewport(tag, width, height):
         **frame_intervals(tag),
     }
 
-result = {tag: viewport(tag,*size) for tag,size in {"720p":(1280,720),"4k":(3840,2160)}.items()}
+receipt = base / "Logs" / "viewport-profiles.json"
+profiles = json.loads(receipt.read_text("utf-8-sig")) if receipt.exists() else {
+    "720p": (1280, 720), "4k": (3840, 2160),
+}
+result = {tag: viewport(tag, *size) for tag, size in profiles.items()}
 (base / "Logs" / "realtime-benchmark.json").write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
 print(json.dumps(result))
