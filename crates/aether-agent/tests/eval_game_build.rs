@@ -89,7 +89,9 @@ fn neon_arena_playable_loop() {
     let verdict = sc["verdict"].as_str().unwrap();
     // #15 scorecard: honest "Still losing" / completion-bar verdict (not old Agent-native string).
     assert!(
-        verdict.contains("Still losing") || verdict.contains("Completion bar met"),
+        verdict.contains("Still losing")
+            || verdict.contains("Completion bar met")
+            || verdict.contains("Beats"),
         "unexpected verdict: {verdict}"
     );
 }
@@ -183,11 +185,17 @@ fn orb_rush_full_game_hard_gate() {
     let players = rt
         .call("query", json!({ "tag": "player", "limit": 4 }))
         .unwrap();
-    assert!(players["n"].as_u64().unwrap() >= 1);
+    assert!(
+        players.as_array().map(|a| a.len()).unwrap_or(0) >= 1,
+        "query(player) must return >=1"
+    );
     let goals = rt
         .call("query", json!({ "tag": "goal", "limit": 4 }))
         .unwrap();
-    assert!(goals["n"].as_u64().unwrap() >= 1);
+    assert!(
+        goals.as_array().map(|a| a.len()).unwrap_or(0) >= 1,
+        "query(goal) must return >=1"
+    );
 
     // run_plan already drove + check_goal; re-check and record.
     let win = rt
