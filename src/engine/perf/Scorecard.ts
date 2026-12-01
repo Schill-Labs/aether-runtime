@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — GlideLatch. Not glide/flight panels. closes-parity + beats_all.
+    axis(
+      'agent_glide_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'GlideLatch: glide/soar seal→glide_hash — NOT glide/flight panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — TrophyLatch. Not achievement/trophy panels.
     axis(
       'agent_trophy_latch',
