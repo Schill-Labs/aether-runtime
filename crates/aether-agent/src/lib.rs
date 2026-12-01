@@ -33,6 +33,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod craft_latch;
 mod ai_latch;
 mod loot_latch;
 mod inv_latch;
@@ -122,6 +123,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use craft_latch::CraftLatch;
 pub use ai_latch::AiLatch;
 pub use loot_latch::LootLatch;
 pub use inv_latch::InvLatch;
@@ -382,6 +384,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "craft_latch", // CraftLatch: crafting recipe seal (not UE/Unity crafting panels)
     "ai_latch",   // AiLatch: NPC habit seal (not BT / NavMeshAgent panels)
     "loot_latch", // LootLatch: drop table seal (not UE/Unity loot panels)
     "zone_latch",  // ZoneLatch: streaming zone seal (not World Partition/Addressables)
@@ -1001,6 +1004,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn craft_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "craft_latch",
+                json!({
+                    "id": "medkit",
+                    "inputs": "cloth,herb",
+                    "output": "medkit_item",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "craft_latch");
+        assert_eq!(out["not"], "ue_unity_crafting_panels");
+        assert_eq!(out["output"], "medkit_item");
+        assert!(out["craft_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_craft_latch"));
+    }
     #[test]
     fn loot_latch_table_seal() {
         let mut rt = ToolRuntime::new();
