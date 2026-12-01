@@ -11424,9 +11424,6 @@ impl ToolRuntime {
         self.narrowhall.seal(id, width, pace)
     }
 
-}
-
-
     /// StairwellLatch — stairwell seal. Not UE/Unity CQB panels.
     fn stairwell_latch(&mut self, args: Value) -> Result<Value, String> {
         let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
@@ -11482,6 +11479,8 @@ impl ToolRuntime {
         let cover = args.get("cover").and_then(|v| v.as_str()).unwrap_or("dumpster");
         self.alley_latch.seal(id, length, cover)
     }
+}
+
 struct FoundPath {
     path: Option<Vec<NavPoint>>,
     via: &'static str,

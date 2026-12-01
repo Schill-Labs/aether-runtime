@@ -14,20 +14,20 @@ const r = spawnSync(
   { encoding: 'utf8', cwd: root },
 )
 
-const out = `${r.stdout || ''}${r.stderr || ''}`
-const start = out.indexOf('{')
-const end = out.lastIndexOf('}')
-if (start < 0 || end < start) {
-  console.error(out || 'no JSON from pack_latch bench')
-  process.exit(1)
+function sliceJson(text) {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end < start) return null
+  try {
+    return JSON.parse(text.slice(start, end + 1))
+  } catch {
+    return null
+  }
 }
-
-let parsed
-try {
-  parsed = JSON.parse(out.slice(start, end + 1))
-} catch (e) {
-  console.error('failed to parse pack_latch JSON', e)
-  console.error(out)
+// Prefer stdout. Cargo warnings on stderr contain `{` and poison a combined slice.
+const parsed = sliceJson(r.stdout || '') ?? sliceJson(`${r.stdout || ''}\n${r.stderr || ''}`)
+if (!parsed) {
+  console.error(`${r.stdout || ''}${r.stderr || ''}` || 'no JSON from pack_latch bench')
   process.exit(1)
 }
 
