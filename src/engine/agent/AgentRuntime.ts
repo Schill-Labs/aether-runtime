@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'ping_latch': {
+        // PingLatch — NOT UE Ping / Unity ping widgets.
+        const kind = String(args.kind ?? '').trim().toLowerCase()
+        const target = String(args.target ?? '').trim()
+        const from = String(args.from ?? '').trim()
+        if (!['danger', 'loot', 'go', 'look', 'help', 'enemy'].includes(kind)) {
+          throw new Error('kind must be danger|loot|go|look|help|enemy')
+        }
+        if (!target || !from) throw new Error('target and from required')
+        const payload = `ping|${kind}|${target}|${from}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const ping_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _pingHash?: string })._pingHash = ping_hash
+        return {
+          ok: true,
+          ping_hash,
+          kind,
+          target,
+          from,
+          technique: 'ping_latch',
+          not: 'ue_unity_ping_widgets',
+          one_shot: true,
+        }
+      }
       case 'party_latch': {
         // PartyLatch — NOT UE Party / Unity Multiplayer Lobby party panels.
         const id = String(args.id ?? '').trim()

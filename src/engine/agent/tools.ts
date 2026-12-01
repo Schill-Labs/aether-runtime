@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ping_latch',
+      description:
+        'PingLatch: world ping/marker seal → ping_hash. NOT UE Ping / Unity ping widgets — agent kind+target+from seal.',
+      x_aether_tip:
+        'One-shot ping — kind danger|loot|go|look|help|enemy + target + from; verify ping_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'target', 'from'],
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['danger', 'loot', 'go', 'look', 'help', 'enemy'],
+            description: 'Ping kind',
+          },
+          target: { type: 'string', description: 'Ping target id / place' },
+          from: { type: 'string', description: 'Sender id (e.g. player)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'party_latch',
       description:
         'PartyLatch: squad recipe → party_hash. NOT UE Party / Unity Lobby party — id+members+leader seal.',

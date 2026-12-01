@@ -99,6 +99,11 @@
 - Append-only wins_at/scorecard agent_dialog_latch; tip beats_all; left Cover #127 / Loot #122 / Input #117 alone
 - Branch cursor/dialog-latch-938d; store docs/dialog-latch.md
 
+## 2026-12-01 (PingLatch)
+- Invented PingLatch: ping_latch kind+target+from → ping_hash (NOT UE/Unity ping widgets)
+- Append-only wins_at/scorecard agent_ping_latch; tip beats_all; left Dialog #132 / Cover #127 / Loot #122 alone
+- Branch cursor/ping-latch-938d; store docs/ping-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
