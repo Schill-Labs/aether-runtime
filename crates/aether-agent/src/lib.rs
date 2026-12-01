@@ -291,6 +291,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod refine_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -579,6 +580,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use refine_seal::RefineSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -792,6 +794,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
     "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
+    "refine_seal", // RefineSeal: half-res 4-step binary reflection refine (not the SSR march)
     "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
     "reach_latch", // ReachLatch: reach-point win (not goal prefab + trigger + HUD)
     "play_loop", // evidence loop inside; receipt is {w}

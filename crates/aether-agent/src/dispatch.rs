@@ -661,6 +661,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    refine_seal: crate::refine_seal::RefineSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -985,6 +986,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            refine_seal: crate::refine_seal::RefineSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1619,6 +1621,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.refine_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -2108,6 +2111,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.refine_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3389,6 +3393,10 @@ impl ToolRuntime {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
                 self.switch.flip(&mut self.world, id, tag)
+            }
+            "refine_seal" => {
+                let steps = args.get("steps").and_then(|v| v.as_u64()).unwrap_or(4) as u32;
+                self.refine_seal.seal(steps)
             }
             "key_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
