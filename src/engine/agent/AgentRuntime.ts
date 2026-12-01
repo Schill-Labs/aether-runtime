@@ -9969,6 +9969,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, clip, ms, visemes }).length / 4),
         }
       }
+      case 'melee_on': {
+        if (args.i != null) throw new Error('melee on takes no args')
+        this.dispatch('melee_latch', { id: 'player', weapon_key: 'weapon.fist', strike: 'light' })
+        this.dispatch('bb_set', { key: 'session.melee', value: 'light' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

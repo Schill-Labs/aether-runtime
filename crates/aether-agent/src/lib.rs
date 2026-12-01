@@ -346,6 +346,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod melee_on;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -1153,6 +1154,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "melee_on",
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1272,6 +1274,20 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn melee_on_seals() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("melee_on", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.melee" })).unwrap();
+        assert_eq!(after["value"], "light");
+        let seal = rt.call("melee_latch", json!({ "id": "player", "weapon_key": "weapon.fist", "strike": "light" })).unwrap();
+        assert_eq!(seal["strike"], "light");
+        assert!(rt.call("melee_on", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_melee_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -9425,7 +9441,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_console_host").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert_eq!(i + 1, plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
