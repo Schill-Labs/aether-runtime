@@ -464,6 +464,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — tip_card: win bit only (hash stays in the runtime)
+    "agent_tip_card",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3840,6 +3842,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        // Append-only — tip card. Editor Output+Inspector literature, same chars/4 estimator.
+        {
+            let (u, ue, b, g) = crate::tip_card::panel_literature();
+            axis(
+                "tip_card_tokens",
+                crate::tip_card::tip_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "tip_card reply {w} vs one editor Output + Inspector dump (literature_agent_workflow_v1). plan_play still returns the hash.",
             )
         },
     ];
@@ -13287,6 +13304,13 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
+        assert!(i + 1 < wins.len());
+        assert_eq!(wins[i + 1], "agent_tip_card");
+        assert_eq!(wins.len() - 1, i + 1);
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "tip_card_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        assert_eq!(tip["aether"], 2.0);
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / 2.0 >= 2.0, "{godot}");
     }
 }

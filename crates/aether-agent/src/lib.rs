@@ -192,6 +192,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod tip_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -914,6 +915,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    // tip_card — win bit only; hash stays in the runtime
+    "tip_card",
 ];
 
 #[cfg(test)]
@@ -6576,6 +6579,19 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn tip_card_returns_win_bit_only() {
+        use crate::probe::estimate_tokens;
+        let tip = ToolRuntime::new()
+            .call("tip_card", json!({ "s": "demo" }))
+            .unwrap();
+        assert_eq!(tip, json!({ "w": 1 }));
+        assert_eq!(estimate_tokens(&tip), 2);
+        let cat = ToolRuntime::new().call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_tip_card"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

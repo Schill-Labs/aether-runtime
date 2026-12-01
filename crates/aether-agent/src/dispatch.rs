@@ -227,6 +227,7 @@ use crate::ship_playable::{measure_steps_to_playable, phases as ship_phases, sch
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::plan_play::{aim_yaw, plan_play_reply, scene_name};
+use crate::tip_card::tip;
 use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
@@ -2579,6 +2580,7 @@ impl ToolRuntime {
                 Ok(plan_goal(&goal))
             }
             "plan_play" => self.plan_play_call(args),
+            "tip_card" => self.tip_card_call(args),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -9438,6 +9440,13 @@ impl ToolRuntime {
         let won = win["won"].as_bool().unwrap_or(false);
         let (hash, n) = world_hash(&self.world, &self.assets.materials);
         Ok(plan_play_reply(won, &hash, n))
+    }
+
+    /// Same play as plan_play. Reply is the win bit. Hash stays inside.
+    fn tip_card_call(&mut self, args: Value) -> Result<Value, String> {
+        let full = self.plan_play_call(args)?;
+        let won = full["w"].as_i64() == Some(1);
+        Ok(tip(won))
     }
 
     fn ensure_play_pair(&mut self) {
