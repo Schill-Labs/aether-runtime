@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::doorwedge_latch::DoorwedgeLatch;
 use crate::slice_latch::SliceLatch;
 use crate::stackup_latch::StackupLatch;
 use crate::flare_latch::FlareLatch;
@@ -379,6 +380,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    doorwedge_latch: DoorwedgeLatch,
     slice_latch: SliceLatch,
     stackup_latch: StackupLatch,
     flare_latch: FlareLatch,
@@ -654,6 +656,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            doorwedge_latch: DoorwedgeLatch::default(),
             slice_latch: SliceLatch::default(),
             stackup_latch: StackupLatch::default(),
             flare_latch: FlareLatch::default(),
@@ -1261,6 +1264,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.doorwedge_latch.clear();
                     self.slice_latch.clear();
                     self.stackup_latch.clear();
                     self.flare_latch.clear();
@@ -1685,6 +1689,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.doorwedge_latch.clear();
                     self.slice_latch.clear();
                     self.stackup_latch.clear();
                     self.flare_latch.clear();
@@ -3107,6 +3112,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "doorwedge_latch" => self.doorwedge_latch_call(args),
             "slice_latch" => self.slice_latch_call(args),
             "stackup_latch" => self.stackup_latch_call(args),
             "flare_latch" => self.flare_latch_call(args),
@@ -10229,6 +10235,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "pace required".to_string())?;
         self.slice_latch.seal(id, angle, pace)
+    }
+
+    /// DoorwedgeLatch — agent door-wedge seal. Not door panels.
+    fn doorwedge_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "side required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        self.doorwedge_latch.seal(id, side, hold)
     }
 
 }

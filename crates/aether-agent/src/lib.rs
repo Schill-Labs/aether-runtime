@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod doorwedge_latch;
 mod slice_latch;
 mod stackup_latch;
 mod flare_latch;
@@ -258,6 +259,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use doorwedge_latch::DoorwedgeLatch;
 pub use slice_latch::SliceLatch;
 pub use stackup_latch::StackupLatch;
 pub use flare_latch::FlareLatch;
@@ -682,6 +684,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "doorwedge_latch",  // DoorwedgeLatch door-wedge seal — not door panels
     "slice_latch", // SliceLatch: pie-slice peek seal (not slice panels)
     "stackup_latch", // StackupLatch: door-stack seal (not stack panels)
     "flare_latch", // FlareLatch: illumination flare seal (not flare panels)
@@ -6843,6 +6846,24 @@ mod tests {
             .iter()
             .any(|v| v == "agent_ease"));
     }
+    #[test]
+    fn doorwedge_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "doorwedge_latch",
+                json!({ "id": "d1", "side": "hinge", "hold": "hard" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_door_panels");
+        assert_eq!(out["technique"], "doorwedge_latch");
+        assert!(out["doorwedge_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_doorwedge_latch"));
+    }
+
 }
 
 #[cfg(test)]
