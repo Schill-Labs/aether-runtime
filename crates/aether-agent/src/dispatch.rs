@@ -43,6 +43,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::climb_latch::ClimbLatch;
 use crate::stealth_latch::StealthLatch;
 use crate::toast_latch::ToastLatch;
 use crate::gate_latch::GateLatch;
@@ -286,6 +287,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    climb_latch: ClimbLatch,
     swim_latch: SwimLatch,
     codex_latch: CodexLatch,
     pet: PetLatch,
@@ -452,6 +454,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            climb_latch: ClimbLatch::default(),
             swim_latch: SwimLatch::default(),
             codex_latch: CodexLatch::default(),
             pet: PetLatch::default(),
@@ -928,6 +931,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.climb_latch.clear();
                     self.swim_latch.clear();
                     self.codex_latch.clear();
                     self.pet.clear();
@@ -1241,6 +1245,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.climb_latch.clear();
                 self.swim_latch.clear();
                 self.codex_latch.clear();
                 self.pet.clear();
@@ -2557,6 +2562,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "climb_latch" => self.climb_latch_call(args),
             "swim_latch" => self.swim_latch_call(args),
             "codex_latch" => self.codex_latch_call(args),
             "pet_latch" => self.pet_latch(args),
@@ -5392,6 +5398,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ClimbLatch — agent climb/mantle seal. Not climb/mantle panels.
+    fn climb_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let surface_key = args
+            .get("surface_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "surface_key required".to_string())?;
+        let style = args
+            .get("style")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "style required".to_string())?;
+        self.climb_latch.seal(id, surface_key, style)
     }
 
     /// SwimLatch — agent swim/dive seal. Not swim/water panels.

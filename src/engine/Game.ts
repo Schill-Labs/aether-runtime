@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_climb_latch', // ClimbLatch — not climb/mantle panels
         'agent_swim_latch', // SwimLatch — not swim/water panels
         'agent_codex_latch', // CodexLatch — not encyclopedia panels
         'agent_pet_latch', // PetLatch — not pet/companion panels

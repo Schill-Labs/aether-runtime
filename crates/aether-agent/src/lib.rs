@@ -41,6 +41,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod climb_latch;
 mod swim_latch;
 mod codex_latch;
 mod bounty_latch;
@@ -168,6 +169,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use climb_latch::ClimbLatch;
 pub use swim_latch::SwimLatch;
 pub use codex_latch::CodexLatch;
 pub use bounty_latch::BountyLatch;
@@ -458,6 +460,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "climb_latch", // ClimbLatch: climb/mantle seal (not climb panels)
     "swim_latch", // SwimLatch: swim/dive seal (not swim/water panels)
     "codex_latch", // CodexLatch lore/codex seal — not encyclopedia panels
     "pet_latch",   // PetLatch: companion seal (not pet/companion panels)
@@ -2622,6 +2625,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn climb_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "climb_latch",
+                json!({ "id": "yard_wall", "surface_key": "surf.brick", "style": "mantle" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "climb_latch");
+        assert_eq!(out["not"], "ue_climb_unity_mantle_panels");
+        assert_eq!(out["style"], "mantle");
+        assert!(out["climb_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_climb_latch"));
     }
 
     #[test]
