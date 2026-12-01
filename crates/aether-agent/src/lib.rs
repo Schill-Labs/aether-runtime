@@ -45,6 +45,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod brace_latch;
 mod lean_latch;
 mod slide_latch;
 mod scan_latch;
@@ -195,6 +196,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use brace_latch::BraceLatch;
 pub use lean_latch::LeanLatch;
 pub use slide_latch::SlideLatch;
 pub use scan_latch::ScanLatch;
@@ -504,6 +506,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "brace_latch", // BraceLatch: weapon brace seal (not stability panels)
     "hack_latch", // HackLatch: hack/breach seal (not minigame panels)
     "lean_latch", // LeanLatch cover lean seal — not lean/peek panels
     "slide_latch", // SlideLatch: combat slide seal (not slide panels)
@@ -3015,6 +3018,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn brace_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "brace_latch",
+                json!({ "id": "yard_rest", "support": "wall", "stability": "steady" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "brace_latch");
+        assert_eq!(out["not"], "ue_brace_unity_stability_panels");
+        assert_eq!(out["support"], "wall");
+        assert!(out["brace_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_brace_latch"));
     }
 
     #[test]

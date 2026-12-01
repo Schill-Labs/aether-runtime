@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'brace_latch',
+      description:
+        'BraceLatch: weapon brace recipe → brace_hash. NOT UE Brace / Unity stability panels — id+support+stability seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'support', 'stability'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Brace context id',
+          },
+          support: {
+            type: 'string',
+            enum: ['hip', 'shoulder', 'bipod', 'wall'],
+            description: 'Brace support',
+          },
+          stability: {
+            type: 'string',
+            enum: ['loose', 'steady', 'locked'],
+            description: 'Stability level',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'hack_latch',
       description:
         'HackLatch: hack/breach seal → hack_hash. NOT UE Hack / Unity minigame panels — agent breach without minigame UI.',
