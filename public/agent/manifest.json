@@ -99,6 +99,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "wardrobe_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -340,6 +341,6 @@
     "attic_latch",
     "courtyard_latch",
     "alley_latch"
-],
+  ],
   "tool_count": 326
 }

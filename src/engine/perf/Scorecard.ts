@@ -3649,6 +3649,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'AlleyLatch: alley seal→alley_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_wardrobe_latch',
+      6,
+      63,
+      65,
+      43,
+      41,
+      'tokens',
+      true,
+      'WardrobeLatch: two doors at y=1 spanning 0.75 and a rail at y=1.75 — NOT a wardrobe prefab + door + rail',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
