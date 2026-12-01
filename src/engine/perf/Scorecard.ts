@@ -3045,6 +3045,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_chest_latch',
+      6,
+      62,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'ChestLatch: storage chest, base y=0.25 and lid y=0.5 — NOT a chest prefab + lid + store script',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
