@@ -3248,6 +3248,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'FlareLatch: illumination flare seal→flare_hash — NOT flare panels (closes-parity + beats_all)',
     ),
+    // Append-only Wave 4 — StackupLatch. Not stack panels.
+    axis(
+      'agent_stackup_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'StackupLatch: door-stack recipe→stackup_hash — NOT UE/Unity stack panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

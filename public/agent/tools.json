@@ -10260,5 +10260,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "stackup_latch",
+      "description": "StackupLatch: door-stack recipe \u2192 stackup_hash. NOT UE/Unity stack panels \u2014 id+side+order seal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "side",
+          "order"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stackup context id"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "both"
+            ],
+            "description": "Stack side"
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "tight",
+              "loose",
+              "stagger"
+            ],
+            "description": "Stack order density"
+          }
+        }
+      }
+    }
   }
 ]

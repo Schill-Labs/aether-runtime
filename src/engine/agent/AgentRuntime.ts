@@ -6571,6 +6571,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'stackup_latch': {
+        // StackupLatch — NOT UE/Unity stack panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? '').trim().toLowerCase()
+        const order = String(args.order ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'both'].includes(side)) {
+          throw new Error('side must be left|right|both')
+        }
+        if (!['tight', 'loose', 'stagger'].includes(order)) {
+          throw new Error('order must be tight|loose|stagger')
+        }
+        const payload = `stackup|${id}|${side}|${order}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const stackup_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _stackupHash?: string })._stackupHash = stackup_hash
+        return {
+          ok: true,
+          stackup_hash,
+          id,
+          side,
+          order,
+          technique: 'stackup_latch',
+          not: 'ue_unity_stack_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
