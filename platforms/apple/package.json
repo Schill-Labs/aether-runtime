@@ -1,0 +1,21 @@
+{
+  "name": "aether-apple-export",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.3",
+    "@capacitor/ios": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  },
+  "scripts": {
+    "stage": "npm --prefix ../.. run build -- --outDir platforms/apple/www && node stage.mjs",
+    "copy:ios": "npm run stage && cap copy ios",
+    "sync:ios": "npm run stage && cap sync ios",
+    "open:ios": "cap open ios"
+  }
+}
