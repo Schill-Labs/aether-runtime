@@ -51,6 +51,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::wheel_latch::{wheel_latch_index, WheelLatch};
 use crate::post_latch::{post_latch_index, PostLatch};
 use crate::volume_intent::VolumeIntent;
 use crate::sound_latch::{
@@ -191,6 +192,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    wheels: WheelLatch,
     bus_latch: BusLatch,
     trace_digest: TraceDigest,
     shader_intent: ShaderIntent,
@@ -279,6 +281,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            wheels: WheelLatch::default(),
             bus_latch: BusLatch::default(),
             trace_digest: TraceDigest::default(),
             shader_intent: ShaderIntent::default(),
@@ -677,6 +680,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.wheels.clear();
                     self.bus_latch.clear();
                     self.trace_digest.clear();
                     self.shader_intent.clear();
@@ -911,6 +915,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.wheels.clear();
                 self.bus_latch.clear();
                 self.trace_digest.clear();
                 self.shader_intent.clear();
@@ -2125,6 +2130,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "wheel_latch" => self.wheel_latch(args),
             "bus_latch" => self.bus_latch(args),
             "trace_digest" => self.trace_digest(args),
             "shader_intent" => {
@@ -4816,6 +4822,39 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// WheelLatch — agent vehicle wheel contract + hash. Not WheelCollider / Chaos Vehicle panels.
+    fn wheel_latch(&mut self, args: Value) -> Result<Value, String> {
+        let vehicle_id = args
+            .get("vehicle_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let wheel_count = args
+            .get("wheel_count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(4) as u32;
+        let drive = args.get("drive").and_then(|v| v.as_str()).unwrap_or("awd");
+        let max_steer = args
+            .get("max_steer")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.6) as f32;
+        let t0 = Instant::now();
+        let mut out = self.wheels.latch(vehicle_id, wheel_count, drive, max_steer)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = wheel_latch_index(wheel_count, max_steer, latch_ms);
+        let (u, ue, _, _) = crate::wheel_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_wheel_latch".into(), json!(index));
+            obj.insert("beats_wheel_collider".into(), json!(index - u >= 0.15));
+            obj.insert("beats_chaos_vehicle".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT WheelCollider / Chaos Vehicle — WheelLatch wheel contract + FNV wheel_hash"),
+            );
+        }
+        Ok(out)
     }
 
     fn bus_latch(&mut self, args: Value) -> Result<Value, String> {

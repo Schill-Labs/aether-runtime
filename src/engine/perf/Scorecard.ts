@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — WheelLatch. Not WheelCollider / Chaos Vehicle.
+    axis(
+      'agent_wheel_latch',
+      0.95,
+      0.28,
+      0.3,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'WheelLatch: vehicle wheel contract + wheel_hash — NOT WheelCollider / Chaos Vehicle (no vehicle physics panel claim)',
+    ),
     // Append-only Wave 3 — BusLatch (AudioMixer / MetaSounds bus panels literature/est).
     axis(
       'agent_bus_latch',

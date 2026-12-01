@@ -37,6 +37,45 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'wheel_latch',
+      description:
+        'WheelLatch: bind vehicle wheel contract (count/drive/steer) → wheel_hash. NOT WheelCollider / Chaos Vehicle — agent wheel seal, not vehicle physics panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['vehicle_id'],
+        properties: {
+          vehicle_id: {
+            type: 'string',
+            description: 'Vehicle id for the wheel contract',
+          },
+          wheel_count: {
+            type: 'integer',
+            minimum: 2,
+            maximum: 8,
+            default: 4,
+            description: 'Wheel count 2..8',
+          },
+          drive: {
+            type: 'string',
+            enum: ['fwd', 'rwd', 'awd'],
+            default: 'awd',
+            description: 'Drive layout fwd|rwd|awd',
+          },
+          max_steer: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1.5,
+            default: 0.6,
+            description: 'Max steer radians-ish 0..1.5',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'shader_intent',
       description:
         'ShaderIntent: text→validated sandboxed WGSL + hash. Refuses unsafe/unbounded loops. Not Shader Graph / Material Editor.',
