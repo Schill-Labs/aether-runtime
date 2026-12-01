@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'hackdoor_latch',
+      description:
+        'HackdoorLatch: door-hack seal → hackdoor_hash. NOT UE/Unity hack panels — agent id+method+noise seal.',
+      x_aether_tip:
+        'One-shot door hack — id + method + noise; verify hackdoor_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'method', 'noise'],
+        properties: {
+          id: { type: 'string', description: 'Door id (e.g. door_x)' },
+          method: {
+            type: 'string',
+            enum: ['spike', 'spoof', 'brute'],
+            description: 'Hack method',
+          },
+          noise: {
+            type: 'string',
+            enum: ['silent', 'low', 'loud'],
+            description: 'Noise level',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'evac_latch',
       description:
         'EvacLatch: civilian-evac seal → evac_hash. NOT UE/Unity evac panels — agent evac without evac UI.',

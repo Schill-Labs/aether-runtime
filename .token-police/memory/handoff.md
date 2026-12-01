@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (HackdoorLatch Wave 4)
+- Invented HackdoorLatch: hackdoor_latch seals id + method + noise → FNV hackdoor_hash
+- Append-only wins_at/scorecard axis agent_hackdoor_latch; tip beats_all kept
+- Not UE/Unity hack panels; left Interrogate #240 alone
+- Branch cursor/hackdoor-latch-938d
+
 ## 2026-12-01 (InterrogateLatch Wave 4)
 - Invented InterrogateLatch: interrogate_latch seals id + tone + leverage → FNV interrogate_hash
 - Append-only wins_at/scorecard axis agent_interrogate_latch; tip beats_all kept

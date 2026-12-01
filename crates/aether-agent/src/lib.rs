@@ -57,6 +57,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod hackdoor_latch;
 mod drone_latch;
 mod host_connect;
 mod signal_latch;
@@ -269,6 +270,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use hackdoor_latch::HackdoorLatch;
 pub use drone_latch::DroneLatch;
 pub use host_connect::{
     adapters_catalog, export_schemas, format_host_result, parse_host_call, HostConnect, HostKind,
@@ -630,6 +632,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "hackdoor_latch", // HackdoorLatch: door-hack seal (not hack panels)
     "evac_latch", // EvacLatch: civilian-evac seal (not evac panels)
     "drone_latch",  // DroneLatch recon-drone seal — not drone panels
     "signal_latch", // SignalLatch: flare/signal seal (not signal panels)
@@ -1373,6 +1376,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn hackdoor_latch_hackdoor_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "hackdoor_latch",
+                json!({
+                    "id": "door_x",
+                    "method": "spike",
+                    "noise": "silent"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "hackdoor_latch");
+        assert_eq!(out["not"], "ue_unity_hack_panels");
+        assert!(out["hackdoor_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hackdoor_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn evac_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

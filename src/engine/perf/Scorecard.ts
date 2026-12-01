@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — HackdoorLatch. Not hack panels.
+    axis(
+      'agent_hackdoor_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'HackdoorLatch: door-hack seal→hackdoor_hash — NOT UE/Unity hack panels (agent method+noise seal)',
+    ),
     axis(
       'agent_evac_latch',
       1.06,
