@@ -346,6 +346,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod lut_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -635,6 +636,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use lut_seal::LutSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -863,6 +865,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "fridge_latch", // FridgeLatch: y=0, freezer split y=1.25, top y=1.75
     "sink_latch", // SinkLatch: rim y=1 and bowl y=0.75
     "cabinet_latch", // CabinetLatch: shelves at y=0, y=1, y=2
+    "lut_seal", // LutSeal: full-res 16-stop 1D lookup (not the filmic curve)
     "worktop_latch", // WorktopLatch: L counter at y=1 (counter_latch is the riposte seal)
     "couch_latch", // CouchLatch: two seats and a back behind the middle
     "desk_latch", // DeskLatch: 2-unit surface at y=0.75
