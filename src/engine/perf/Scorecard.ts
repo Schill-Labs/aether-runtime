@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — BeatTrack (not Timeline/Sequencer panels).
+    axis(
+      'agent_beat_track',
+      1.05,
+      0.4,
+      0.45,
+      0.25,
+      0.3,
+      'index',
+      false,
+      'BeatTrack: agent bpm+beats seal → beat_hash — not Unity Timeline / Unreal Sequencer panels',
+    ),
     // Append-only Wave 3 — PostLatch. Not URP/UE PP volumes.
     axis(
       'agent_post_latch',

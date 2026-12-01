@@ -37,6 +37,26 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'beat_track',
+      description:
+        'BeatTrack: seal an agent beat track (track_id + bpm + beats) → beat_hash. Not Timeline/Sequencer panels.',
+      x_aether_tip:
+        'One-shot bpm+beats seal for closed-loop verify — not Unity Timeline / Unreal Sequencer UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['track_id'],
+        properties: {
+          track_id: { type: 'string', minLength: 1 },
+          bpm: { type: 'number', minimum: 30, maximum: 300, default: 120 },
+          beats: { type: 'integer', minimum: 1, maximum: 10000, default: 16 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'post_latch',
       description:
         'PostLatch: compose bloom+vignette+exposure recipe → post_hash. NOT URP/UE PP volumes — agent post seal, not post-process volume panels.',

@@ -63,6 +63,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::prefab_seal::PrefabSeal;
@@ -185,6 +186,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
     cue_seal: CueSeal,
@@ -267,6 +269,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
             cue_seal: CueSeal::default(),
@@ -659,6 +662,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
                     self.cue_seal.clear();
@@ -887,6 +891,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
                 self.cue_seal.clear();
@@ -2095,6 +2100,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "beat_track" => self.beat_track_tool(args),
             "post_latch" => self.post_latch(args),
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
@@ -3410,6 +3416,21 @@ self.wire_latch.clear();
         }))
     }
 
+    fn beat_track_tool(&mut self, args: Value) -> Result<Value, String> {
+        let track_id = args
+            .get("track_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let bpm = args
+            .get("bpm")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(120.0) as f32;
+        let beats = args
+            .get("beats")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(16) as u32;
+        self.beat_track.seal(track_id, bpm, beats)
+    }
     fn host_seal_tool(&mut self, args: Value) -> Result<Value, String> {
         let tick_hz = args
             .get("tick_hz")
