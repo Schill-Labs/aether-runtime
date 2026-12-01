@@ -13112,5 +13112,23 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "id_win",
+      "description": "Play to a win and return {i,w} only. i is the pawn.",
+      "x_aether_tip": "g is win.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
+
 ]

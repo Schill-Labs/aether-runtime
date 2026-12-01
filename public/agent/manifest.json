@@ -394,7 +394,8 @@
     "bench_latch",
     "crate_latch",
     "lamp_latch",
-    "chest_latch"
+    "chest_latch",
+    "id_win"
   ],
-  "tool_count": 381
+  "tool_count": 382
 }

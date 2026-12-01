@@ -4219,6 +4219,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ChestLatch: storage chest, base y=0.25 and lid y=0.5 — NOT a chest prefab + lid + store script',
     ),
+    axis(
+      'id_win_tokens',
+      7,
+      36,
+      37,
+      32,
+      35,
+      'tokens',
+      true,
+      'id_win schema {g:win} plus {i,w} receipt vs inspector identity rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

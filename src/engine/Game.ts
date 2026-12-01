@@ -1058,6 +1058,7 @@ export class Game {
         'agent_crate_latch',
         'agent_lamp_latch',
         'agent_chest_latch',
+        'agent_id_win',
       ],
       loses_at: [],
       shipping_not_winning: [],

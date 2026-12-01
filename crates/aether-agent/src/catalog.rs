@@ -671,6 +671,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_lamp_latch",
     // Append-only — ChestLatch: storage chest at xz
     "agent_chest_latch",
+    // Append-only — id_win: which pawn won. plan_play stays the tip.
+    "agent_id_win",
     "agent_plan_play",
 ];
 
@@ -5444,6 +5446,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ChestLatch: storage chest, base y=0.25 and lid y=0.5 — NOT a chest prefab + lid + store script",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::id_win::ident_literature();
+            axis(
+                "id_win_tokens",
+                crate::id_win::id_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "id_win schema {g:win} plus {i,w} receipt vs Godot/Unity/Unreal/Bevy inspector identity rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];
