@@ -7146,6 +7146,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'limitedpen_latch',
+      description:
+        'LimitedpenLatch: limited-penetration seal → limitedpen_hash. NOT UE/Unity CQB panels — agent id+depth+cover seal.',
+      x_aether_tip:
+        'One-shot limited pen — id + depth + cover; verify limitedpen_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'depth', 'cover'],
+        properties: {
+          id: { type: 'string', description: 'Limitedpen id (e.g. l1)' },
+          depth: {
+            type: 'string',
+            enum: ['one', 'two', 'three'],
+            description: 'Penetration depth',
+          },
+          cover: {
+            type: 'string',
+            enum: ['none', 'hard', 'soft'],
+            description: 'Cover type',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

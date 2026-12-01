@@ -412,3 +412,10 @@
 - Append-only wins_at/scorecard axis agent_slice_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity slice panels; left Overwatchfire #272 alone
 - Branch cursor/slice-latch-938d
+
+
+## 2026-12-01 (LimitedpenLatch Wave 4)
+- Invented LimitedpenLatch: limitedpen_latch seals id + depth + cover → FNV limitedpen_hash
+- Append-only wins_at/scorecard axis agent_limitedpen_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity CQB panels; left Slice #278 alone
+- Branch cursor/limitedpen-latch-938d

@@ -314,7 +314,8 @@
     "doorwedge_latch",
     "hallclear_latch",
     "crisscross_latch",
-    "buttonhook_latch"
+    "buttonhook_latch",
+    "limitedpen_latch"
   ],
-  "tool_count": 301
+  "tool_count": 302
 }
