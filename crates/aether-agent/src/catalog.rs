@@ -737,6 +737,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_window_latch",
     // Append-only — TowelLatch: rod and hem
     "agent_towel_latch",
+    // Recorded inject key. Tip stays agent_plan_play.
+    "agent_inject_key",
     "agent_plan_play",
 ];
 
@@ -6006,6 +6008,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "TowelLatch: rod at y=1.5 spanning 0.5 and a hem at y=0.75 — NOT a towel prefab + hem + dry",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::inject_key::literature();
+            axis(
+                "inject_key_tokens",
+                crate::inject_key::inject_key_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "nav inject_key KeyW as {k} vs steps_literature × one editor_play payload. Not the 45 FPS density stub. command_log.seq duplicates size.",
             )
         },
     ];
@@ -15454,6 +15470,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_inject_key");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "inject_key_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
