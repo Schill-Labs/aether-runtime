@@ -1,6 +1,6 @@
 //! Content catalog + competitive scorecard (TS SceneDoc / Scorecard parity).
 
-use crate::world::World;
+use crate::world::{Camera, World};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -95,12 +95,21 @@ pub fn get_scene(name: &str) -> Option<&'static SceneDoc> {
     scenes_map().get(name)
 }
 
-/// Apply a scene doc: wipe props, spawn entities, set mood/scene/instances.
+/// Apply a scene doc: wipe props, spawn entities, set mood/scene/instances/camera.
 pub fn apply_scene(world: &mut World, doc: &SceneDoc) -> usize {
     world.clear_all();
     world.mood = doc.mood.clone();
     world.scene = doc.name.clone();
     world.instances = doc.instances.as_ref().map(|i| i.count).unwrap_or(0);
+    if let Some(cam) = &doc.camera {
+        world.camera = Camera {
+            x: cam.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+            y: cam.get("y").and_then(|v| v.as_f64()).unwrap_or(4.5) as f32,
+            z: cam.get("z").and_then(|v| v.as_f64()).unwrap_or(14.0) as f32,
+            yaw: cam.get("yaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+            pitch: cam.get("pitch").and_then(|v| v.as_f64()).unwrap_or(-0.2) as f32,
+        };
+    }
 
     for ent in &doc.entities {
         let [x, y, z] = ent.position.unwrap_or([0.0, 0.0, 0.0]);

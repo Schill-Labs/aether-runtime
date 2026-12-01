@@ -1,0 +1,269 @@
+//! Offline planner — TS `planGoal` parity (regex intent → ordered tool steps).
+
+use crate::catalog::list_scene_names;
+use serde_json::{json, Value};
+
+const HOT_SCENES: &[&str] = &["arena", "vault"];
+
+/// Compile a natural-language goal into ordered tool envelopes (no LLM).
+pub fn plan_goal(goal: &str) -> Value {
+    let g_raw = goal.trim();
+    let g = g_raw.to_lowercase();
+    let mut rationale: Vec<String> = Vec::new();
+    let mut steps: Vec<Value> = Vec::new();
+    let mut efficiency_notes: Vec<String> = Vec::new();
+
+    if g.is_empty() {
+        return json!({
+            "goal": goal,
+            "rationale": ["Empty goal — observe only."],
+            "steps": [{ "tool": "observe", "args": { "limit": 16 } }],
+            "efficiency_notes": ["Always observe before mutating."],
+        });
+    }
+
+    steps.push(json!({ "tool": "observe", "args": { "limit": 16 } }));
+    rationale.push("Sense world before acting.".into());
+
+    let scenes = list_scene_names();
+    let builtin_hit = scenes.iter().find(|s| {
+        let spaced = s.replace('_', " ");
+        g.contains(&spaced) || g.contains(*s)
+    });
+    let hot_hit = HOT_SCENES.iter().find(|s| g.contains(*s)).copied();
+
+    if builtin_hit.is_some()
+        || hot_hit.is_some()
+        || regex_any(
+            &g,
+            &[
+                "atrium",
+                "neon yard",
+                "ember field",
+                "showcase",
+                "demo scene",
+                "arena",
+                "vault",
+            ],
+        )
+    {
+        let name = hot_hit
+            .or_else(|| builtin_hit.copied())
+            .unwrap_or_else(|| {
+                if g.contains("neon") {
+                    "neon_yard"
+                } else if g.contains("ember") {
+                    "ember_field"
+                } else if g.contains("vault") {
+                    "vault"
+                } else if g.contains("arena") {
+                    "arena"
+                } else {
+                    "atrium"
+                }
+            });
+        if hot_hit.is_some() || name == "arena" || name == "vault" {
+            steps.push(json!({ "tool": "list_scenes", "args": {} }));
+        }
+        steps.push(json!({ "tool": "load_scene", "args": { "name": name } }));
+        rationale.push(format!(
+            "Packaged scene \"{name}\" is cheaper than compose-from-scratch."
+        ));
+        efficiency_notes.push("Prefer load_scene /scenes JSON over N× spawn.".into());
+    } else if regex_any(&g, &["clear", "reset", "empty", "wipe"]) {
+        // Native: skip save_world (not yet implemented); clear is enough.
+        steps.push(json!({ "tool": "clear", "args": { "all": true } }));
+        rationale.push("Destructive clear (native skips save_world until persistence lands).".into());
+    } else if regex_any(
+        &g,
+        &[
+            "crowd",
+            "army",
+            "swarm",
+            "thousand",
+            "field of",
+            "many units",
+        ],
+    ) || count_3_to_5(&g).is_some()
+    {
+        let count = count_3_to_5(&g)
+            .unwrap_or(2000)
+            .clamp(200, 20_000);
+        if regex_any(&g, &["neon", "cyber"]) {
+            steps.push(json!({ "tool": "set_mood", "args": { "mood": "neon" } }));
+        } else if regex_any(&g, &["ember", "fire", "lava"]) {
+            steps.push(json!({ "tool": "set_mood", "args": { "mood": "ember" } }));
+        } else if regex_any(&g, &["storm", "rain"]) {
+            steps.push(json!({ "tool": "set_mood", "args": { "mood": "storm" } }));
+        }
+        steps.push(json!({ "tool": "burst_spawn", "args": { "count": count, "radius": 22 } }));
+        rationale.push(format!("Crowd scale → burst_spawn({count}) single draw call."));
+        efficiency_notes.push("Never spawn() in a loop for crowds.".into());
+    } else if regex_any(&g, &["benchmark", "perf", "profile", "speed test"]) {
+        steps.push(json!({ "tool": "set_quality", "args": { "tier": "fast" } }));
+        steps.push(json!({ "tool": "benchmark", "args": { "instances": 5000 } }));
+        steps.push(json!({ "tool": "optimize", "args": {} }));
+        steps.push(json!({ "tool": "scorecard", "args": {} }));
+        rationale.push("Perf path: drop quality, microbench, optimize, scorecard.".into());
+    } else if regex_any(&g, &["flow field", "flow_build", "herd", "swarm to", "rally"]) {
+        steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
+        steps.push(json!({ "tool": "flow_build", "args": { "x": 0, "z": -8 } }));
+        steps.push(json!({ "tool": "query", "args": { "tag": "drone", "limit": 16 } }));
+        rationale.push("Bake flow toward a rally point; bind flow_follow ids from query.".into());
+        efficiency_notes.push("Flow fields beat N× pathfind for crowds.".into());
+    } else if regex_any(&g, &["patrol", "guard route", "walk between"]) {
+        steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
+        steps.push(json!({ "tool": "query", "args": { "tag": "drone", "limit": 4 } }));
+        rationale.push("Query mobiles then attach_patrol with two waypoints (agent fills id).".into());
+        efficiency_notes.push("BT patrol + path_follow > per-frame pathfind spam.".into());
+    } else if regex_any(&g, &["navmesh", "bake nav", "rebuild nav"]) {
+        steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
+        steps.push(json!({
+            "tool": "navmesh_path",
+            "args": { "fx": -10, "fz": -10, "tx": 10, "tz": 10 }
+        }));
+        rationale.push("Heightfield bake then verify portal path corner-to-corner.".into());
+    } else if regex_any(&g, &["path", "navigate", "walk to", "route"]) {
+        steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
+        steps.push(json!({
+            "tool": "pathfind",
+            "args": { "fx": 0, "fz": 10, "tx": 0, "tz": -8 }
+        }));
+        rationale.push("Rebuild nav then pathfind; prefers navmesh when available.".into());
+    } else if regex_any(&g, &["editor", "select", "export scene", "gizmo"]) {
+        steps.push(json!({ "tool": "editor_enable", "args": { "enabled": true } }));
+        steps.push(json!({ "tool": "query", "args": { "tag": "prop", "limit": 8 } }));
+        steps.push(json!({ "tool": "editor_export", "args": { "name": "agent_export" } }));
+        rationale.push("Enable editor, list props, export SceneDoc for hot reload.".into());
+    } else if regex_any(&g, &["replica", "multiplayer", "network", "delta"]) {
+        steps.push(json!({ "tool": "publish_replica", "args": { "radius": 40 } }));
+        steps.push(json!({
+            "tool": "lockstep_tick",
+            "args": { "actions": { "kind": "heartbeat" } }
+        }));
+        rationale.push("Interest-filtered delta + lockstep checksum tick.".into());
+    } else if regex_any(&g, &["physics", "knock", "kick", "impulse", "fall"]) {
+        steps.push(json!({ "tool": "query", "args": { "tag": "prop", "limit": 5 } }));
+        rationale.push("Query targets, then enable_physics + impulse on chosen ids.".into());
+        efficiency_notes
+            .push("Plan returns query first — bind impulse ids from query results.".into());
+    } else if regex_any(&g, &["scorecard", "compare", "vs unreal", "vs bevy"]) {
+        steps.push(json!({ "tool": "benchmark", "args": { "instances": 2000 } }));
+        steps.push(json!({ "tool": "scorecard", "args": {} }));
+        steps.push(json!({ "tool": "list_catalog", "args": {} }));
+        rationale.push("Evidence path: measure then scorecard + catalog honesty.".into());
+    } else {
+        if regex_any(&g, &["neon", "storm", "ember", "crystal", "dusk"]) {
+            let mood = if g.contains("neon") {
+                "neon"
+            } else if g.contains("storm") {
+                "storm"
+            } else if g.contains("ember") || g.contains("fire") {
+                "ember"
+            } else if g.contains("crystal") || g.contains("ice") {
+                "crystal"
+            } else {
+                "dusk"
+            };
+            steps.push(json!({ "tool": "set_mood", "args": { "mood": mood } }));
+            rationale.push(format!("Mood cue → set_mood({mood})."));
+        }
+        let prompt: String = goal.chars().take(240).collect();
+        steps.push(json!({ "tool": "compose", "args": { "prompt": prompt } }));
+        rationale.push("Fuzzy authoring → single compose call.".into());
+        efficiency_notes
+            .push("One compose per intent; refine with set_transform/set_material.".into());
+    }
+
+    if regex_any(&g, &["cinematic", "look", "camera", "view"]) {
+        steps.push(json!({
+            "tool": "set_camera",
+            "args": { "x": 0, "y": 7, "z": 16, "yaw": 0.1, "pitch": -0.28 }
+        }));
+        rationale.push("Camera framing pass.".into());
+    }
+
+    steps.push(json!({ "tool": "observe", "args": { "limit": 16 } }));
+    rationale.push("Re-observe to verify.".into());
+    efficiency_notes.push(
+        "Unreal/Bevy win native sim; Aether wins agent tool-loop latency + zero-install.".into(),
+    );
+
+    json!({
+        "goal": goal,
+        "rationale": rationale,
+        "steps": steps,
+        "efficiency_notes": efficiency_notes,
+    })
+}
+
+fn regex_any(hay: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|n| hay.contains(n))
+}
+
+/// Match `\b(\d{3,5})\b` — crowd counts.
+fn count_3_to_5(g: &str) -> Option<u32> {
+    let bytes = g.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let len = i - start;
+            if (3..=5).contains(&len) {
+                let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+                let after_ok = i == bytes.len() || !bytes[i].is_ascii_alphanumeric();
+                if before_ok && after_ok {
+                    if let Some(n) = std::str::from_utf8(&bytes[start..i])
+                        .ok()
+                        .and_then(|s| s.parse::<u32>().ok())
+                    {
+                        return Some(n);
+                    }
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_goal_observes() {
+        let p = plan_goal("");
+        assert_eq!(p["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(p["steps"][0]["tool"], "observe");
+    }
+
+    #[test]
+    fn neon_yard_loads_scene() {
+        let p = plan_goal("neon yard with cinematic camera");
+        let tools: Vec<&str> = p["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["tool"].as_str().unwrap())
+            .collect();
+        assert!(tools.contains(&"load_scene"));
+        assert!(tools.contains(&"set_camera"));
+    }
+
+    #[test]
+    fn crowd_burst() {
+        let p = plan_goal("swarm of 4000 neon units");
+        let burst = p["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["tool"] == "burst_spawn")
+            .unwrap();
+        assert_eq!(burst["args"]["count"], 4000);
+    }
+}

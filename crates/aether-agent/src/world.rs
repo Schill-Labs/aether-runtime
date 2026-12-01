@@ -15,6 +15,28 @@ pub struct Entity {
     pub scale: f32,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Camera {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        // Match TS FlyCamera defaults.
+        Self {
+            x: 0.0,
+            y: 4.5,
+            z: 14.0,
+            yaw: 0.15,
+            pitch: -0.18,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorldSnap {
     pub entities: BTreeMap<i32, Entity>,
@@ -23,6 +45,9 @@ pub struct WorldSnap {
     pub mood: String,
     pub instances: u32,
     pub elapsed: f32,
+    pub camera: Camera,
+    pub quality: String,
+    pub accent: String,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +57,9 @@ pub struct World {
     pub scene: String,
     pub mood: String,
     pub instances: u32,
+    pub camera: Camera,
+    pub quality: String,
+    pub accent: String,
 }
 
 impl Default for World {
@@ -48,6 +76,9 @@ impl World {
             scene: "empty".into(),
             mood: "dusk".into(),
             instances: 0,
+            camera: Camera::default(),
+            quality: "balanced".into(),
+            accent: "#3de0c5".into(),
         }
     }
 
@@ -154,6 +185,9 @@ impl World {
             mood: self.mood.clone(),
             instances: self.instances,
             elapsed,
+            camera: self.camera,
+            quality: self.quality.clone(),
+            accent: self.accent.clone(),
         }
     }
 
@@ -163,6 +197,9 @@ impl World {
         self.scene = snap.scene;
         self.mood = snap.mood;
         self.instances = snap.instances;
+        self.camera = snap.camera;
+        self.quality = snap.quality;
+        self.accent = snap.accent;
         snap.elapsed
     }
 }
