@@ -291,6 +291,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod kiln_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -1184,12 +1185,29 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "kiln_card", // KilnCard: kiln|n
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+
+    #[test]
+    fn kiln_card_seals_kiln() {
+        let mut rt = ToolRuntime::new();
+        assert!(rt.call("bb_get", json!({ "key": "session.kiln" })).unwrap()["value"].is_null());
+        assert_eq!(rt.call("kiln_card", serde_json::Value::Null).unwrap(), json!({ "kiln": 1 }));
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.kiln" })).unwrap()["value"], 1);
+        assert_eq!(rt.call("kiln_card", json!({ "n": 4 })).unwrap(), json!({ "kiln": 4 }));
+        assert!(rt.call("kiln_card", json!({ "i": 1 })).is_err());
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.kiln" })).unwrap()["value"], 4);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_kiln_card"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(crate::kiln_card::round_tokens() <= 5.0);
+    }
 
     #[test]
     fn observe_roundtrip() {
