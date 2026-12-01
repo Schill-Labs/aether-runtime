@@ -6,12 +6,14 @@
 
 mod density;
 mod pbr;
+mod rim_frame;
 mod post;
 mod quality;
 mod rt;
 mod rt_engine;
 mod weave;
 
+pub use rim_frame::RimFrame;
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,

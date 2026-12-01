@@ -362,6 +362,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod rim_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -651,6 +652,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use rim_seal::RimSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -870,6 +872,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "book_latch", // BookLatch: closed book y=1 span 0.25
     "candle_latch", // CandleLatch: stick y=0, flame y=0.375
     "basket_latch", // BasketLatch: rim y=0.375 span 0.75, floor y=0.125
+    "rim_seal", // RimSeal: full-res 4-tap depth rim (not the luma edge blend)
     "towel_latch", // TowelLatch: rod y=1.5 span 0.5, hem y=0.75
     "window_latch", // WindowLatch: 1x1 pane, sill y=1
     "blanket_latch", // BlanketLatch: 1x1 cloth at y=0.25
