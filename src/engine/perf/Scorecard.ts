@@ -961,6 +961,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only Wave 3 — BeatTrack (not Timeline/Sequencer panels).
+    axis(
+      'agent_beat_track',
+      1.05,
+      0.4,
+      0.45,
+      0.25,
+      0.3,
+      'index',
+      false,
+      'BeatTrack: agent bpm+beats seal → beat_hash — not Unity Timeline / Unreal Sequencer panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

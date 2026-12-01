@@ -8,6 +8,7 @@ mod dispatch;
 mod ease;
 mod game_port;
 mod ecs_catalog;
+mod beat_track;
 mod hash;
 mod host_seal;
 mod height_intent;
@@ -78,6 +79,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
@@ -286,6 +288,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "beat_track", // BeatTrack: agent timeline/sequencer seal (not Timeline/Sequencer panels)
     "post_latch", // PostLatch post recipe+hash — not URP/UE PP volumes
     "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
     "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
@@ -1258,6 +1261,29 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn beat_track_sequencer_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "beat_track",
+                json!({ "track_id": "intro", "bpm": 120.0, "beats": 16 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "beat_track");
+        assert_eq!(out["not"], "sequencer");
+        assert!(out["beat_hash"].as_str().unwrap().len() >= 8);
+        let bad = rt.call("beat_track", json!({ "track_id": "", "bpm": 120.0, "beats": 16 }));
+        assert!(bad.is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_beat_track"));
     }
 
     #[test]

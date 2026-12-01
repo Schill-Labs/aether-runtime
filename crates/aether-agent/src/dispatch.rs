@@ -63,6 +63,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::prefab_seal::PrefabSeal;
@@ -190,6 +191,7 @@ pub struct ToolRuntime {
     cue_seal: CueSeal,
     volume: VolumeIntent,
     host_seal: HostSeal,
+    beat_track: BeatTrack,
     height: HeightIntent,
     root_seal: RootSeal,
     bounce: BounceField,
@@ -272,6 +274,7 @@ impl ToolRuntime {
             cue_seal: CueSeal::default(),
             volume: VolumeIntent::default(),
             host_seal: HostSeal::default(),
+            beat_track: BeatTrack::default(),
             height: HeightIntent::default(),
             root_seal: RootSeal::default(),
             bounce: BounceField::default(),
@@ -664,6 +667,7 @@ impl ToolRuntime {
                     self.cue_seal.clear();
                     self.volume.clear();
                     self.host_seal.clear();
+                    self.beat_track.clear();
                     self.shade.clear();
                     self.height.clear();
                     self.root_seal.clear();
@@ -892,6 +896,7 @@ self.wire_latch.clear();
                 self.cue_seal.clear();
                 self.volume.clear();
                 self.host_seal.clear();
+                self.beat_track.clear();
                 self.shade.clear();
                 self.height.clear();
                 self.root_seal.clear();
@@ -2096,6 +2101,7 @@ self.wire_latch.clear();
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "post_latch" => self.post_latch(args),
+            "beat_track" => self.beat_track_tool(args),
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
@@ -3431,6 +3437,22 @@ self.wire_latch.clear();
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn beat_track_tool(&mut self, args: Value) -> Result<Value, String> {
+        let track_id = args
+            .get("track_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let bpm = args
+            .get("bpm")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(120.0) as f32;
+        let beats = args
+            .get("beats")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(16) as u32;
+        self.beat_track.seal(track_id, bpm, beats)
     }
 
     fn detach_entity(&mut self, id: i32) {

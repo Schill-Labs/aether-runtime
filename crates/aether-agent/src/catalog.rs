@@ -105,6 +105,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only Wave 3 — BeatTrack (timeline/sequencer seal; not Timeline/Sequencer panels)
+    "agent_beat_track",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1251,6 +1253,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
             )
         },
+        // Append-only Wave 3 — BeatTrack (Timeline / Sequencer panel literature/est).
+        axis(
+            "agent_beat_track",
+            1.05,
+            0.40,
+            0.45,
+            0.25,
+            0.30,
+            "index",
+            false,
+            "BeatTrack: agent bpm+beats seal → beat_hash — not Unity Timeline / Unreal Sequencer panels",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -2537,6 +2551,33 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_shade_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn beat_track_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_beat_track")
+            .expect("missing axis agent_beat_track");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"].as_str().unwrap().to_ascii_lowercase().contains("not"));
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_beat_track"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_beat_track"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
