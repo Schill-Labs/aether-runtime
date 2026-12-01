@@ -215,6 +215,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod cam_lock;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -818,6 +819,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "cam_lock", // CamLock: omitted args lock the camera
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -935,6 +937,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn cam_lock_holds_yaw() {
+        let mut rt = ToolRuntime::new();
+        rt.call("set_camera", json!({ "yaw": 0.5 })).unwrap();
+        assert_eq!(rt.call("cam_lock", serde_json::Value::Null).unwrap(), true);
+        let held = rt.call("set_camera", json!({ "yaw": 1.0 })).unwrap();
+        assert_eq!(held["yaw"], 0.5);
+        let look = rt.call("inject_look", json!({ "dx": 40.0 })).unwrap();
+        assert_eq!(look["yaw"], 0.5);
+        assert!(rt.call("cam_lock", json!({ "i": 1 })).is_err());
+        let flag = rt.call("bb_get", json!({ "key": "session.cam" })).unwrap();
+        assert_eq!(flag["value"], "locked");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cam_lock"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
