@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::bait_latch::BaitLatch;
 use crate::rope_latch::RopeLatch;
 use crate::distract_latch::DistractLatch;
 use crate::kick_latch::KickLatch;
@@ -338,6 +339,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    bait_latch: BaitLatch,
     prone_latch: ProneLatch,
     holster_latch: HolsterLatch,
     ragdoll_latch: RagdollLatch,
@@ -551,6 +553,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            bait_latch: BaitLatch::default(),
             prone_latch: ProneLatch::default(),
             holster_latch: HolsterLatch::default(),
             ragdoll_latch: RagdollLatch::default(),
@@ -1069,6 +1072,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.bait_latch.clear();
                     self.prone_latch.clear();
                     self.holster_latch.clear();
                     self.ragdoll_latch.clear();
@@ -1429,6 +1433,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.bait_latch.clear();
                 self.prone_latch.clear();
                 self.holster_latch.clear();
                 self.ragdoll_latch.clear();
@@ -2792,6 +2797,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "bait_latch" => self.bait_latch_call(args),
             "prone_latch" => self.prone_latch_call(args),
             "holster_latch" => self.holster_latch_call(args),
             "ragdoll_latch" => self.ragdoll_latch_call(args),
@@ -5674,6 +5680,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn bait_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let lure = args
+            .get("lure")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "lure required".to_string())?;
+        let linger = args
+            .get("linger")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "linger required".to_string())?;
+        self.bait_latch.seal(id, lure, linger)
     }
 
     /// ProneLatch — agent prone/crawl seal. Not stance panels.

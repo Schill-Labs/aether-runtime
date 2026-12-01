@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — BaitLatch. Not AI lure panels. closes-parity + beats_all.
+    axis(
+      'agent_bait_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'BaitLatch: lure seal→bait_hash — NOT AI lure panels (closes-parity + beats_all)',
+    ),
     // Append-only AAA easy — ProneLatch. Not stance panels.
     axis(
       'agent_prone_latch',
