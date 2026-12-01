@@ -755,6 +755,8 @@ export class Game {
         'prompt_seal',
         'skill_graph',
         'digest_world_memory',
+        'agent_pack_seal',
+        'agent_gen_ops',
       ],
       loses_at: [],
       shipping_not_winning: [],

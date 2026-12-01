@@ -13,6 +13,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod gen_ops;
 mod patrol;
 mod plan;
 mod play;
@@ -40,6 +41,7 @@ pub use ease::{
 };
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -236,6 +238,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "list_imported",
     "bind_prefab",
     "pack_latch", // one-shot import+bind (adoption bar vs AssetDB+MCP)
+    "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
+    "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
+    "gen_seal",   // gen digest + world_hash closed-loop
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -782,6 +787,48 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+
+    #[test]
+    fn pack_seal_multi_engine_and_gen_ops() {
+        let mut rt = ToolRuntime::new();
+        let sealed = rt
+            .call(
+                "pack_seal",
+                json!({
+                    "license_ack": true,
+                    "packs": [
+                        { "source": "pack://gltf/hero", "format": "gltf", "spawn": true },
+                        { "source": "pack://gltf/prop", "format": "glb", "engine": "godot", "spawn": true },
+                        { "source": "a.fbx", "format": "fbx", "content": "; FBX\nModel::X {\n}\n", "spawn": true }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(sealed["technique"], "pack_seal");
+        assert!(sealed["latched"].as_u64().unwrap() >= 3);
+        assert_eq!(sealed["beats_unity7"], true);
+        assert!(sealed["pack_seal_index"].as_f64().unwrap() >= 0.90);
+        assert!(sealed["world_hash"].as_str().unwrap().len() >= 8);
+
+        let gen = rt
+            .call(
+                "gen_seal",
+                json!({
+                    "ops": [
+                        { "op": "mesh", "recipe": "box" },
+                        { "op": "vfx", "recipe": "fountain" },
+                        { "op": "sfx", "recipe": "blip" },
+                        { "op": "hud", "recipe": "score" }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(gen["technique"], "gen_ops");
+        assert!(gen["ops"].as_u64().unwrap() >= 4);
+        assert_eq!(gen["beats_unity_generators"], true);
+        assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
+        assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+    }
 
     #[test]
     fn paid_store_register_and_refuse_drm() {

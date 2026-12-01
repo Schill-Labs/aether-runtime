@@ -40,3 +40,11 @@ harness = false
 [[bench]]
 name = "game_port"
 harness = false
+
+[[bench]]
+name = "pack_seal"
+harness = false
+
+[[bench]]
+name = "gen_ops"
+harness = false

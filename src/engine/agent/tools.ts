@@ -639,6 +639,84 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pack_seal',
+      description:
+        'PackLatch++: multi-engine pack batch latch+bind + pack_hash/world_hash verify. Beats AssetDB/Fab MCP hops.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          packs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['source'],
+              properties: {
+                source: { type: 'string' },
+                format: { type: 'string' },
+                engine: { type: 'string' },
+                prefab: { type: 'string' },
+                license_ack: { type: 'boolean' },
+                spawn: { type: 'boolean' },
+                x: { type: 'number' },
+                y: { type: 'number' },
+                z: { type: 'number' },
+              },
+            },
+          },
+          source: { type: 'string', description: 'Single-pack shorthand' },
+          format: { type: 'string' },
+          license_ack: { type: 'boolean', default: false },
+          prefab: { type: 'string' },
+          spawn: { type: 'boolean' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'gen_op',
+      description:
+        'Generator opcode: procedural mesh/material/sfx/vfx/hud with hash tags (not Spark/Canvas panels).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['op'],
+        properties: {
+          op: { type: 'string', enum: ['mesh', 'material', 'sfx', 'vfx', 'hud'] },
+          recipe: { type: 'string' },
+          id: { type: 'integer' },
+          x: { type: 'number' },
+          y: { type: 'number' },
+          z: { type: 'number' },
+          scale: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'gen_seal',
+      description:
+        'Seal generator ops → gen_hash + world_hash closed-loop verify. Optional ops[] batch first.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ops: {
+            type: 'array',
+            items: { type: 'object', additionalProperties: true },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

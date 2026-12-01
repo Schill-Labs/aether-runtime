@@ -51,6 +51,8 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_apply | done | **invention** — one-shot select/xform/material + `world_hash` (+ optional export) |
 | editor_export | done | SceneDoc JSON with materials; animate still Track A only |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
+| pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
+| gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
 | sound / play_at | done | cue accepted; `audible:false` (no DAC) |
 | set_bus_gain | done | in-process gain snapshot |
 | set_material / play_anim | done | component maps; no GPU/mesh |
