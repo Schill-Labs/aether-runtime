@@ -29,6 +29,15 @@ export function planGoal(goal: string): Plan {
     }
   }
 
+  if (g.startsWith('lane win')) {
+    return {
+      goal,
+      rationale: ['Play to the goal and report where the player stopped.'],
+      steps: [{ tool: 'lane_win', args: { g: 'win' } }],
+      efficiency_notes: ['The {w,x} receipt contains the win bit and stopped x in tenths.'],
+    }
+  }
+
   if (g.startsWith('build win')) {
     return {
       goal,

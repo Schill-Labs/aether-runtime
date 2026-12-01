@@ -14780,5 +14780,22 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "lane_win",
+      "description": "Play to the goal and return {w,x}, the numeric win bit and the stopped x coordinate in tenths.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string",
+            "description": "Goal, default win"
+          }
+        }
+      }
+    }
   }
 ]

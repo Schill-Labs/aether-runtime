@@ -569,6 +569,11 @@ export class AgentRuntime {
           mood: this.host.moodName(),
           quality: this.host.quality(),
         }
+      case 'lane_win': {
+        const { w } = this.dispatch('build_win', args) as { w: number }
+        const x = (this.host.world.tagged('player')[0]?.object.position.x ?? 0) * 10
+        return { w, x: Math.sign(x) * Math.round(Math.abs(x)) }
+      }
       case 'build_win': {
         const requested = args.g ?? args.goal
         const goal = typeof requested === 'string' ? requested.toLowerCase() : 'yard'

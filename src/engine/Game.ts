@@ -1119,6 +1119,7 @@ export class Game {
         'agent_pitcher_latch',
         'agent_tray_latch',
         'agent_coaster_latch',
+        'agent_lane_win',
         'agent_napkin_latch',
         'agent_glass_latch',
         'agent_fork_latch',

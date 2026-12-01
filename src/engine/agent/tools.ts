@@ -51,6 +51,18 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'lane_win',
+      description: 'Play to the goal and return {w,x}, the numeric win bit and the stopped x coordinate in tenths.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default win' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'maya_connect',
       description:
         'MayaConnect: Maya→glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.',

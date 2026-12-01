@@ -4794,6 +4794,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'Estimated tokens for build_win {g:yard} plus {n,w} receipt vs build-then-assert panels. Loop ≤12',
     ),
+    axis(
+      'lane_win_tokens',
+      7,
+      17,
+      20,
+      14,
+      17,
+      'tokens',
+      true,
+      'Estimated JSON tokens for {g:win} plus a sample {w,x} receipt vs modeled lane rows.',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

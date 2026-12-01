@@ -350,6 +350,7 @@ mod ship_playable;
 mod rune_latch;
 mod patrol;
 mod build_win;
+mod lane_win;
 mod plan;
 mod plan_play;
 mod nav_goal;
@@ -1311,6 +1312,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "see_act",
     "plan_play",
     "build_win", // compose + win; receipt is {n,w}
+    "lane_win", // play + stop position; receipt is {w,x}
 ];
 
 #[cfg(test)]

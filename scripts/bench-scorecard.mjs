@@ -462,6 +462,7 @@ const result = {
     agent_rank_on: 'wins_at',
     agent_weather_on: 'wins_at',
     agent_build_win: 'wins_at',
+    agent_lane_win: 'wins_at',
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease + RuneLatch measured. No Lumen/DLSS claims.',

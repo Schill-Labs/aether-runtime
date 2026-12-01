@@ -452,7 +452,8 @@
     "cover_on",
     "rank_on",
     "weather_on",
-    "build_win"
+    "build_win",
+    "lane_win"
   ],
-  "tool_count": 439
+  "tool_count": 440
 }

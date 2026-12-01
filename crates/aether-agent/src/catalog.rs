@@ -760,6 +760,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_pitcher_latch",
     // Append-only — TrayLatch. plan_play stays last.
     "agent_tray_latch",
+    "agent_lane_win",
     // Append-only — CoasterLatch: 0.25 pad. plan_play stays last.
     "agent_coaster_latch",
     // Append-only — NapkinLatch: folded cloth. plan_play stays last.
@@ -6374,6 +6375,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "Estimated tokens for build_win {g:yard} plus {n,w} receipt vs Godot/Unity/Unreal/Bevy build-then-assert panels (same estimator). Loop ≤12",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::lane_win::modeled_lane_rows();
+            axis(
+                "lane_win_tokens",
+                crate::lane_win::lane_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "Estimated JSON tokens for {g:win} plus a sample {w,x} receipt vs modeled lane rows.",
             )
         },
     ];

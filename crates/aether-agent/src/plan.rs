@@ -70,6 +70,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("lane win") {
+        return json!({
+            "goal": goal,
+            "rationale": ["Play to the goal and report where the player stopped."],
+            "steps": [{ "tool": "lane_win", "args": { "g": "win" } }],
+            "efficiency_notes": ["The {w,x} receipt contains the win bit and stopped x in tenths."],
+        });
+    }
+
     if g.starts_with("build win") {
         return json!({
             "goal": goal,
