@@ -4120,6 +4120,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LadderLatch: climb from y=0 to y=3 at xz, measured schema tokens — NOT a ladder prefab + climb + snap',
     ),
+    axis('ember_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'EmberCard: ember|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
