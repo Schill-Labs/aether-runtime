@@ -77,6 +77,8 @@ try {
             ? await call('load_scene', { name: 'atrium' })
             : await call('boot_playable', { goal: 'orb rush' })
           const observed = await call('observe', {})
+          const expectedScene = scene === 'atrium' ? 'atrium' : 'agent_demo'
+          if (observed.data.scene !== expectedScene) throw new Error(`Expected scene ${expectedScene}`)
           await call('set_quality', { tier })
           const renderer = game.renderer
           const webgl = renderer.renderer.getContext()
@@ -111,15 +113,15 @@ try {
                 const start = performance.now()
                 try {
                   render.call(this, time)
+                  if (measuring) {
+                    frameMs.push(start - previous)
+                    renderCpuMs.push(performance.now() - start)
+                  }
                 } finally {
                   if (query) {
                     webgl.endQuery(timer.TIME_ELAPSED_EXT)
                     pending.push(query)
                   }
-                }
-                if (measuring) {
-                  frameMs.push(start - previous)
-                  renderCpuMs.push(performance.now() - start)
                 }
                 previous = start
                 if (frameMs.length === frames) {
@@ -153,7 +155,10 @@ try {
         assert.deepEqual(errors, [], `${scene}/${tier} had runtime errors`)
         assert(result.draw_calls > 0, `${scene}/${tier} produced no draw calls`)
         const capture = `${scene}-${tier}.png`
-        await page.locator('#viewport').screenshot({ path: resolve(output, capture) })
+        await page.locator('#viewport').screenshot({
+          path: resolve(output, capture),
+          style: '.overlay { visibility: hidden !important }',
+        })
         assert.deepEqual(errors, [], `${scene}/${tier} had capture errors`)
         const { frameMs, renderCpuMs, observeMs, gpuMs, ...metadata } = result
         report.scenarios.push({

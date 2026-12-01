@@ -52,6 +52,8 @@ Not AAAA. Not Lumen. Not GPL Recast (LaneBake is MIT Recast-class). Not console 
 
 ## Benches
 
+See [rendering benchmarks](docs/rendering-benchmarks.md) for real browser frame timings, GPU captures, and graphics SDK targets. See [engine competitors](docs/engine-competitors.md) for the dated release and feature comparison.
+
 ```bash
 npm run bench:scorecard   # RTT / soa / cold / tokens / verify / density
 npm run bench:soa

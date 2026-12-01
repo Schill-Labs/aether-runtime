@@ -1,0 +1,54 @@
+# Rendering and AI benchmarks
+
+[Engine competitor releases and capabilities](engine-competitors.md) tracks shipping features, prereleases, and announced work as of December 1, 2026.
+
+## Run Aether
+
+```sh
+npm ci
+npm run build
+npm run bench:browser -- ../aether-browser-results
+cargo bench --locked -p aether-render --bench pbr_instances -- --1080p --readback --json
+cargo bench --locked -p aether-render --bench trace_seal
+cargo bench --locked -p aether-render --bench photoreal_measure
+cargo bench --locked -p aether-render --bench photoreal_measure -- --capture ../aether-reference.pam
+```
+
+The browser harness uses installed Chrome, Vite's production preview server, and local assets. It runs Atrium and Orb Rush at Balanced and Ultra. Each result records 120 frames after a 30-frame warmup, p50/p95/p99 frame intervals, renderer CPU time, GPU time when the adapter exposes a valid timer, `observe` digest latency, and a lossless canvas screenshot. For a prebuilt bundle, pass its directory after the output directory. The harness reports the build index fingerprint and actual canvas and compositing sizes. Set `AETHER_BENCH_HEADED=1` to repeat in a visible browser session.
+
+First draw measures time since navigation to a completed renderer call issuing at least one draw. The default run uses fresh browser contexts within one Chrome process. Driver and process caches can persist across contexts. Frame intervals describe the browser's render callback cadence. Displayed frames and input-to-photon latency require a presentation trace or hardware measurement.
+
+## December 1 Windows baseline
+
+The RX 7900 XTX ran Chrome 158 on ANGLE/D3D11. The 1280×720 viewport used device pixel ratio 2. Balanced now processes 1600×900 in its post-processing buffers, consistent with its canvas. That reduces the area of each full-size buffer by 61%. Ultra stays at 2560×1440. A single sequential pair of runs measured the following GPU times in milliseconds.
+
+| Scene and tier | Before p50 / p95 | After p50 / p95 |
+| --- | ---: | ---: |
+| Atrium Balanced | 1.70 / 2.43 | 1.58 / 2.10 |
+| Orb Rush Balanced | 1.76 / 2.28 | 1.65 / 2.13 |
+| Atrium Ultra | 1.73 / 2.19 | 1.90 / 2.41 |
+| Orb Rush Ultra | 1.74 / 2.26 | 1.67 / 2.04 |
+
+The four after runs measured 179–875 ms from navigation to first browser draw, about 0.3–0.4 ms median renderer CPU time, and 0.1–0.2 ms p95 for the in-process agent `observe` call. End-to-end AI time includes model and orchestration time. Fresh-process and repeated trials are needed to quantify startup and Ultra variance.
+
+The optimized Rust PBR benchmark on the same Radeon via Vulkan measured 2.91/3.65 ms p50/p95 for one cube and 16.45/17.47 ms for 4,096 cubes at 1920×1080. Readback includes GPU completion and an 8,294,400-byte transfer to the CPU. At 4,096 cubes, CPU submit alone measured 0.22/0.39 ms. The separate TraceSeal shadow and bounce fixture recorded 0.167 and 0.192 ms median at 64×64 with 16 cubes. The standalone photoreal capture checks luma, edges, color bins, and highlights on a 256×256 fixture. Pass `--reference-rgba` with a top-to-bottom 256×256 raw RGBA8 reference to measure RGB PSNR. Perceptual quality and motion artifacts require separate measurements.
+
+## Native graphics targets
+
+The shipped browser and Apple wrapper use a WebGL 2 gameplay renderer. The Rust renderer runs offscreen GPU and readback workloads, including a hardware ray-query path in TraceSeal on compatible adapters. These paths have separate timings. Vendor SDKs need native command queues and resources, and frame generation needs a native presentation path. Aether's browser quality scaling and authored-motion Intent Weave have their own controls and measurements.
+
+| Target | Verified vendor capability and delivery status |
+| --- | --- |
+| NVIDIA DLSS | DLSS 4.5 has temporal super resolution, ray reconstruction and dynamic multi-frame generation through Streamline. NVIDIA also ships DLSS 5 neural lighting/material enhancement in selected RTX 50 titles, a separate one-rendered-frame-in, one-frame-out effect. RTX Kit includes ReSTIR lighting and a neural texture compression beta. [DLSS](https://developer.nvidia.com/rtx/dlss) · [Streamline releases](https://github.com/NVIDIA-RTX/Streamline/releases) · [DLSS 5 and RTX Kit](https://developer.nvidia.com/blog/whats-new-for-game-developers-dlss-5-with-3d-guided-neural-rendering-nvidia-ace-updates-and-new-rtx-kit-capabilities) · [Shipping example](https://www.nvidia.com/en-us/geforce/news/where-winds-meet-dlss-5-3d-guided-neural-rendering-out-now/) |
+| AMD FSR | FSR SDK 2.4 ships temporal ML upscaling 4.1.2 and frame generation on supported DirectX 12/Vulkan combinations. Ray Regeneration has a DirectX 12 path with RX 9000 requirements. Radiance Caching is a DirectX 12 technical preview. FSR 4.1.2 upscaling is available to approved Xbox Series X/S developers through the October 2026 GDK. It is also a candidate for the RX 7900 XTX, subject to the actual driver and OS checks on the benchmark machine. [FSR SDK](https://gpuopen.com/amd-fsr-sdk/) · [Xbox SDK](https://gpuopen.com/learn/amd-fsr-upscaling-412-xbox/) |
+| Intel XeSS | SDK 3.0.2 offers Super Resolution, Frame Generation, and Low Latency across supported API and hardware combinations. The Vulkan support table lists Super Resolution. DirectX 12 exposes the FG swapchain integration on supported hardware. [SDK releases](https://github.com/intel/xess/releases) · [Support table](https://www.intel.com/content/www/us/en/developer/topic-technology/gamedev/xess.html) · [Frame generation guide](https://www.intel.com/content/www/us/en/developer/articles/technical/xess-fg-developer-guide.html) |
+| Apple MetalFX | Spatial, temporal and denoised upscaling and frame interpolation have distinct device availability. Apple's published path uses native Metal textures and encoders. [MetalFX](https://developer.apple.com/documentation/metalfx) · [Hardware feature tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf) · [Metal 4 neural rendering](https://developer.apple.com/videos/play/wwdc2026/359/) |
+| PlayStation and Switch | Sony ships upgraded PSSR for supported PS5 Pro games. NVIDIA documents DLSS and dedicated ray-tracing hardware on Switch 2. Validation needs an approved SDK and each named device generation. [Sony PSSR](https://blog.playstation.com/2026/03/16/upgraded-pssr-rolling-out-to-silent-hill-f-monster-hunter-wilds-final-fantasy-vii-rebirth-crimson-desert-and-more/) · [Switch 2 graphics](https://blogs.nvidia.com/blog/nintendo-switch-2-leveled-up-with-nvidia-ai-powered-dlss-and-4k-gaming/) |
+
+Native provider work starts with motion vectors for both the camera and moving objects, jittered HDR scene color, depth, exposure, history resets, and documented render/output resolutions. Capture HUD-free frames and compose UI in the provider's required order. Add capability checks and measure GPU time for each pass, rendered and presented frame rates, input latency, history artifacts, and CPU/GPU memory. [Streamline resource and presentation checklist](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md) · [FSR SDK guide](https://gpuopen.com/manuals/fsr_sdk/getting-started/)
+
+## Comparison workloads
+
+- Use identical redistributable assets, lighting, material parameters, camera paths, scene events, render and output resolution, hardware, driver, and power mode. Record shader/pipeline compilation, asset load, time to first playable draw, steady frame timings, resident memory, and package size separately.
+- Cover interiors with indirect light, reflective materials, high geometry and light counts, fine animated detail, foliage, particles, transparent objects and rapid disocclusion. Render aligned converged reference frames and compare still and motion sequences. Review ghosting, shimmer, detail loss, and material/color changes in addition to reference-based metrics.
+- For AI authoring, use the same model and budget for the same import, scene build, play, bug repair, and export tasks. Record success, attended time, tool calls, tokens, cost, and restoration after failure. Measure local model inference and gameplay AI separately using fixed model inputs or fixed simulation traces. Keep these runs distinct from the in-process tool latency samples.
