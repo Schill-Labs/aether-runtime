@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod sign_latch;
 mod shelf_latch;
 mod chest_latch;
 mod lamp_latch;
@@ -819,6 +820,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "sign_latch", // SignLatch: post y=0 and board y=2
     "shelf_latch", // ShelfLatch: board at y=1.25 from xz to x+1
     "chest_latch", // ChestLatch: base y=0.25 and lid y=0.5
     "lamp_latch", // LampLatch: post at y=0, head at y=2.5
@@ -8889,6 +8891,25 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_shelf_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sign_latch_places_board() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("sign_latch", json!({"id": "n", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let post = rt.call("inspect_entity", json!({"id": out["post"]})).unwrap();
+        let board = rt.call("inspect_entity", json!({"id": out["board"]})).unwrap();
+        assert_eq!(post["position"]["y"].as_f64(), Some(0.0));
+        assert_eq!(board["position"]["y"].as_f64(), Some(2.0));
+        assert_eq!(post["position"]["x"].as_f64(), Some(2.0));
+        assert!(post["tags"].as_array().unwrap().iter().any(|t| t == "sign"));
+        let bb = rt.call("bb_get", json!({"key": "playable.signed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_sign_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

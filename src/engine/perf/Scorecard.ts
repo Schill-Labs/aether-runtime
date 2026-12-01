@@ -4230,6 +4230,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ShelfLatch: board at y=1.25 from xz to x+1, measured schema tokens — NOT a shelf prefab + snap + slot',
     ),
+    axis(
+      'agent_sign_latch',
+      6,
+      63,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'SignLatch: post at y=0 and board at y=2, measured schema tokens — NOT a sign prefab + text + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
