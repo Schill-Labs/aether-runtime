@@ -106,6 +106,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::snipe_latch::SnipeLatch;
 use crate::burst_latch::BurstLatch;
 use crate::dive_latch::DiveLatch;
 use crate::cover_fire_latch::CoverFireLatch;
@@ -358,6 +359,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    snipe_latch: SnipeLatch,
     shield_latch: ShieldLatch,
     plant_latch: PlantLatch,
     burst_latch: BurstLatch,
@@ -587,6 +589,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            snipe_latch: SnipeLatch::default(),
             shield_latch: ShieldLatch::default(),
             plant_latch: PlantLatch::default(),
             burst_latch: BurstLatch::default(),
@@ -1118,6 +1121,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.snipe_latch.clear();
                     self.shield_latch.clear();
                     self.plant_latch.clear();
                     self.spot.clear();
@@ -1494,6 +1498,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.snipe_latch.clear();
                 self.shield_latch.clear();
                 self.plant_latch.clear();
                 self.spot.clear();
@@ -2872,6 +2877,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "snipe_latch" => self.snipe_latch_call(args),
             "shield_latch" => self.shield_latch_call(args),
             "plant_latch" => self.plant_latch_call(args),
             "spot_latch" => self.spot_latch(args),
@@ -5770,6 +5776,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SnipeLatch — agent long-range aim seal. Not UE Sniper / Unity scope panels.
+    fn snipe_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let range = args
+            .get("range")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "range required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        self.snipe_latch.seal(id, range, hold)
     }
 
     /// ShieldLatch — agent ballistic shield seal. Not block panels.

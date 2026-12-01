@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'snipe_latch': {
+        // SnipeLatch — NOT UE Sniper / Unity scope panels.
+        const id = String(args.id ?? '').trim()
+        const range = String(args.range ?? '')
+          .trim()
+          .toLowerCase()
+        const hold = String(args.hold ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['mid', 'long', 'extreme'].includes(range)) {
+          throw new Error('range must be mid|long|extreme')
+        }
+        if (!['breath', 'brace', 'prone'].includes(hold)) {
+          throw new Error('hold must be breath|brace|prone')
+        }
+        const payload = `snipe|${id}|${range}|${hold}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const snipe_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _snipeHash?: string })._snipeHash = snipe_hash
+        return {
+          ok: true,
+          snipe_hash,
+          id,
+          range,
+          hold,
+          technique: 'snipe_latch',
+          not: 'ue_sniper_unity_scope_panels',
+          one_shot: true,
+        }
+      }
       case 'shield_latch': {
         // ShieldLatch — NOT UE Shield / Unity block panels.
         const id = String(args.id ?? '').trim()

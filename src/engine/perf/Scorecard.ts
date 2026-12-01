@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — SnipeLatch. Not sniper panels.
+    axis(
+      'agent_snipe_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'SnipeLatch: long-range aim seal→snipe_hash — NOT UE Sniper / Unity scope panels (agent range+hold seal)',
+    ),
     // Append-only Wave 4 — ShieldLatch. Not block panels.
     axis(
       'agent_shield_latch',

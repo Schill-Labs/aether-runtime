@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (SnipeLatch Wave 4)
+- Invented SnipeLatch: snipe_latch seals id + range + hold → FNV snipe_hash
+- Append-only wins_at/scorecard axis agent_snipe_latch; tip beats_all kept
+- Not UE Sniper / Unity scope panels; left Dive #220 alone
+- Branch cursor/snipe-latch-938d
+
 ## 2026-12-01 (DiveLatch Wave 4)
 - Invented DiveLatch: dive_latch seals id + direction + land → FNV dive_hash
 - Append-only wins_at/scorecard axis agent_dive_latch; tip beats_all kept

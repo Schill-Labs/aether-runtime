@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'snipe_latch',
+      description:
+        'SnipeLatch: long-range aim seal → snipe_hash. NOT UE Sniper / Unity scope panels — agent id+range+hold seal.',
+      x_aether_tip:
+        'One-shot snipe — id + range + hold; verify snipe_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'range', 'hold'],
+        properties: {
+          id: { type: 'string', description: 'Snipe id (e.g. yard_snipe)' },
+          range: {
+            type: 'string',
+            enum: ['mid', 'long', 'extreme'],
+            description: 'Engagement range',
+          },
+          hold: {
+            type: 'string',
+            enum: ['breath', 'brace', 'prone'],
+            description: 'Stability hold',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'shield_latch',
       description:
         'ShieldLatch: ballistic shield recipe → shield_hash. NOT UE Shield / Unity block panels — id+raise+angle seal.',
