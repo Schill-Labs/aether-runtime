@@ -4989,6 +4989,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "rennet_card" => {
+                let n = crate::rennet_card::level(&args)?;
+                self.blackboard.insert("session.rennet".into(), json!(n));
+                Ok(crate::rennet_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }

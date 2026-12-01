@@ -756,6 +756,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — PotLatch: base, rim, lug
     "agent_pot_latch",
     // Append-only — PitcherLatch: body, spout, and handle. plan_play stays last.
+    // Append-only — rennet card before pitcher so pitcher stays immediately before plan_play
+    "agent_rennet_card",
     "agent_pitcher_latch",
     "agent_plan_play",
 ];
@@ -6177,6 +6179,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::rennet_card::literature_round_baselines();
+            axis("rennet_card_round_tokens", crate::rennet_card::round_tokens(), u, ue, b, g, "tokens", true, "RennetCard: rennet|n tip, at most five tokens")
         },
     ];
 
@@ -19572,3 +19578,21 @@ fn console_host_beats_all_keep_tip() {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
 }
+
+    #[test]
+    fn rennet_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "rennet_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let pitcher = wins.iter().position(|v| v == "agent_pitcher_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_rennet_card").unwrap();
+        assert!(i < pitcher && pitcher + 1 == plan);
+        assert_eq!(plan + 1, wins.len());
+    }
