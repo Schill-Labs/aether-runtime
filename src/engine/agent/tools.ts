@@ -8107,6 +8107,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'alley_latch',
+      description:
+        'AlleyLatch: alley seal → alley_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'AlleyLatch id (e.g. a1)' },
+          length: {
+            type: 'string',
+            enum: ['short', 'mid', 'long'],
+            default: 'mid',
+            description: 'length',
+          },
+          cover: {
+            type: 'string',
+            enum: ['dumpster', 'door', 'open'],
+            default: 'dumpster',
+            description: 'cover',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

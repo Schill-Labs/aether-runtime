@@ -338,7 +338,8 @@
     "rooftop_latch",
     "basement_latch",
     "attic_latch",
-    "courtyard_latch"
+    "courtyard_latch",
+    "alley_latch"
 ],
-  "tool_count": 325
+  "tool_count": 326
 }

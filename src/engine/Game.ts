@@ -1006,6 +1006,7 @@ export class Game {
         'agent_basement_latch', // BasementLatch — not UE/Unity CQB panels
         'agent_attic_latch', // AtticLatch — not UE/Unity CQB panels
         'agent_courtyard_latch', // CourtyardLatch — not UE/Unity CQB panels
+        'agent_alley_latch', // AlleyLatch — not UE/Unity CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

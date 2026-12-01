@@ -68,6 +68,7 @@ use crate::rooftop_latch::RooftopLatch;
 use crate::basement_latch::BasementLatch;
 use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
+use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
 use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
@@ -416,6 +417,7 @@ pub struct ToolRuntime {
     basement_latch: BasementLatch,
     attic_latch: AtticLatch,
     courtyard_latch: CourtyardLatch,
+    alley_latch: AlleyLatch,
     exfil: ExfilLatch,
     narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
@@ -723,6 +725,7 @@ impl ToolRuntime {
             basement_latch: BasementLatch::default(),
             attic_latch: AtticLatch::default(),
             courtyard_latch: CourtyardLatch::default(),
+            alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
             narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
@@ -1357,6 +1360,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.alley_latch.clear();
                     self.courtyard_latch.clear();
                     self.attic_latch.clear();
                     self.basement_latch.clear();
@@ -1813,6 +1817,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                self.alley_latch.clear();
                 self.courtyard_latch.clear();
                 self.attic_latch.clear();
                 self.basement_latch.clear();
@@ -3272,6 +3277,7 @@ impl ToolRuntime {
             "basement_latch" => self.basement_latch(args),
             "attic_latch" => self.attic_latch(args),
             "courtyard_latch" => self.courtyard_latch(args),
+            "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
@@ -11467,6 +11473,14 @@ impl ToolRuntime {
         let shape = args.get("shape").and_then(|v| v.as_str()).unwrap_or("l");
         let overwatch = args.get("overwatch").and_then(|v| v.as_str()).unwrap_or("roof");
         self.courtyard_latch.seal(id, shape, overwatch)
+    }
+
+    /// AlleyLatch — alley seal. Not UE/Unity CQB panels.
+    fn alley_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
+        let length = args.get("length").and_then(|v| v.as_str()).unwrap_or("mid");
+        let cover = args.get("cover").and_then(|v| v.as_str()).unwrap_or("dumpster");
+        self.alley_latch.seal(id, length, cover)
     }
 struct FoundPath {
     path: Option<Vec<NavPoint>>,

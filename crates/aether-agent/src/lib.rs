@@ -66,6 +66,7 @@ mod rooftop_latch;
 mod basement_latch;
 mod attic_latch;
 mod courtyard_latch;
+mod alley_latch;
 mod gen_ops;
 mod narrowhall_latch;
 mod quickpeek_latch;
@@ -295,6 +296,7 @@ pub use rooftop_latch::RooftopLatch;
 pub use basement_latch::BasementLatch;
 pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
+pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
 pub use narrowhall_latch::NarrowhallLatch;
 pub use quickpeek_latch::QuickpeekLatch;
@@ -746,6 +748,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "alley_latch", // AlleyLatch: alley seal (not UE/Unity CQB panels)
     "courtyard_latch", // CourtyardLatch: courtyard seal (not UE/Unity CQB panels)
     "attic_latch", // AtticLatch: attic seal (not UE/Unity CQB panels)
     "basement_latch", // BasementLatch: basement seal (not UE/Unity CQB panels)
@@ -7093,6 +7096,18 @@ mod tests {
         assert!(out["courtyard_hash"].as_str().unwrap().len() >= 8);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_courtyard_latch"));
+    }
+
+    #[test]
+    fn alley_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("alley_latch", json!({ "id": "a1", "length": "mid", "cover": "dumpster" })).unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "alley_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["alley_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_alley_latch"));
     }
     fn crisscross_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
