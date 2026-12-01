@@ -1568,6 +1568,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'suppress_latch': {
+        // SuppressLatch — NOT UE/Unity suppress panels.
+        const id = String(args.id ?? '').trim()
+        const volume = String(args.volume ?? '').trim().toLowerCase()
+        const duration = String(args.duration ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['lane', 'zone', 'point'].includes(volume)) {
+          throw new Error('volume must be lane|zone|point')
+        }
+        if (!['burst', 'sustained', 'long'].includes(duration)) {
+          throw new Error('duration must be burst|sustained|long')
+        }
+        const payload = `suppress|${id}|${volume}|${duration}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const suppress_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _suppressHash?: string })._suppressHash = suppress_hash
+        return {
+          ok: true,
+          suppress_hash,
+          id,
+          volume,
+          duration,
+          technique: 'suppress_latch',
+          not: 'ue_unity_suppress_panels',
+          one_shot: true,
+        }
+      }
       case 'decoy_latch': {
         // DecoyLatch — NOT UE/Unity decoy panels.
         const id = String(args.id ?? '').trim()
