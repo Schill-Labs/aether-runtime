@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cam_latch',
+      description:
+        'CamLatch: cinematic camera recipe → cam_hash. NOT Sequencer / Cinemachine — agent id+mode+look_at seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'mode', 'look_at'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Camera shot id',
+          },
+          mode: {
+            type: 'string',
+            enum: ['orbit', 'follow', 'fixed', 'dolly', 'shake'],
+            description: 'Camera mode',
+          },
+          look_at: {
+            type: 'string',
+            description: 'Look-at target tag or id token',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'input_latch',
       description:
         'InputLatch: action map bind → input_hash. NOT Unity Input System / UE Enhanced Input panels — agent map_id+actions+device seal.',

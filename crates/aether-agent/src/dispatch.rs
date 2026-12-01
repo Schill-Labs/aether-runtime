@@ -55,6 +55,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::cam_latch::CamLatch;
 use crate::input_latch::InputLatch;
 use crate::quest_latch::QuestLatch;
 use crate::ecs_pack::EcsPack;
@@ -236,6 +237,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    cam_latch: CamLatch,
     input_latch: InputLatch,
     save_latch: SaveLatch,
     quest: QuestLatch,
@@ -358,6 +360,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            cam_latch: CamLatch::default(),
             input_latch: InputLatch::default(),
             save_latch: SaveLatch::default(),
             quest: QuestLatch::default(),
@@ -790,6 +793,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.cam_latch.clear();
                     self.input_latch.clear();
                     self.save_latch.clear();
                     self.quest.clear();
@@ -1059,6 +1063,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.cam_latch.clear();
                 self.input_latch.clear();
                 self.save_latch.clear();
                 self.quest.clear();
@@ -2335,6 +2340,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cam_latch" => self.cam_latch_call(args),
             "input_latch" => self.input_latch_call(args),
             "save_latch" => self.save_latch_call(args),
             "quest_latch" => self.quest_latch(args),
@@ -5126,6 +5132,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CamLatch — agent cinematic camera seal. Not Sequencer / Cinemachine panels.
+    fn cam_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        let look_at = args
+            .get("look_at")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "look_at required".to_string())?;
+        self.cam_latch.bind(id, mode, look_at)
     }
 
     /// InputLatch — agent action map bind+seal. Not Unity Input System / UE Enhanced Input panels.

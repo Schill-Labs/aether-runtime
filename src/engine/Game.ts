@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_cam_latch', // CamLatch — not Sequencer/Cinemachine
         'agent_input_latch', // InputLatch — not Unity Input System / UE Enhanced Input
         'agent_save_latch', // SaveLatch — not UE SaveGame / PlayerPrefs
         'agent_quest_latch', // QuestLatch — not UE/Unity quest panels

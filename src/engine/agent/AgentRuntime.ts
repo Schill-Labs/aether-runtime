@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'cam_latch': {
+        // CamLatch — NOT Sequencer / Cinemachine panels.
+        const id = String(args.id ?? '').trim()
+        const mode = String(args.mode ?? '').trim().toLowerCase()
+        const look_at = String(args.look_at ?? '').trim()
+        if (!id || !look_at) throw new Error('id and look_at required')
+        if (!['orbit', 'follow', 'fixed', 'dolly', 'shake'].includes(mode)) {
+          throw new Error('mode must be orbit|follow|fixed|dolly|shake')
+        }
+        const payload = `cam|${id}|${mode}|${look_at}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const cam_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _camHash?: string })._camHash = cam_hash
+        return {
+          ok: true,
+          cam_hash,
+          id,
+          mode,
+          look_at,
+          technique: 'cam_latch',
+          not: 'sequencer_cinemachine_panels',
+          one_shot: true,
+        }
+      }
       case 'input_latch': {
         // InputLatch — NOT Unity Input System / UE Enhanced Input panels.
         const map_id = String(args.map_id ?? '').trim()
