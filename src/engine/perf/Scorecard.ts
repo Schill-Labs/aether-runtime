@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — VfxLatch. Not Niagara / VFX Graph.
+    axis(
+      'agent_vfx_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'VfxLatch: particle/VFX recipe→vfx_hash — NOT Niagara / VFX Graph panels (agent recipe+hash)',
+    ),
     // Append-only Wave 3 — SoftIntent (soa_step_ms claims unchanged).
     axis(
       'agent_soft_intent',

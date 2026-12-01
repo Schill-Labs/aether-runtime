@@ -1417,6 +1417,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'vfx_latch': {
+        // VfxLatch — NOT Niagara / VFX Graph (agent VFX recipe + hash).
+        const cue = String(args.cue ?? '').trim()
+        if (!cue) throw new Error('cue required')
+        const count = Math.floor(Number(args.count ?? 128))
+        const lifetime_ms = Math.floor(Number(args.lifetime_ms ?? 900))
+        if (!(count >= 1 && count <= 50000)) throw new Error('count out of range')
+        if (!(lifetime_ms >= 1 && lifetime_ms <= 60000)) throw new Error('lifetime_ms out of range')
+        const payload = `vfx|${cue}|n=${count}|t=${lifetime_ms}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const vfx_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _vfxHash?: string })._vfxHash = vfx_hash
+        return {
+          ok: true,
+          vfx_hash,
+          cue,
+          count,
+          lifetime_ms,
+          technique: 'vfx_latch',
+          not: 'niagara',
+          one_shot: true,
+        }
+      }
       case 'wheel_latch': {
         // WheelLatch — NOT WheelCollider / Chaos Vehicle (agent wheel contract + hash).
         const vehicle_id = String(args.vehicle_id ?? '').trim()

@@ -51,6 +51,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::vfx_latch::VfxLatch;
 use crate::soft_intent::SoftIntent;
 use crate::drive_latch::DriveLatch;
 use crate::wheel_latch::{wheel_latch_index, WheelLatch};
@@ -195,6 +196,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    vfx: VfxLatch,
     soft: SoftIntent,
     wheels: WheelLatch,
     bus_latch: BusLatch,
@@ -286,6 +288,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            vfx: VfxLatch::default(),
             soft: SoftIntent::default(),
             wheels: WheelLatch::default(),
             bus_latch: BusLatch::default(),
@@ -687,6 +690,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.vfx.clear();
                     self.soft.clear();
                     self.wheels.clear();
                     self.bus_latch.clear();
@@ -924,6 +928,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.vfx.clear();
                 self.soft.clear();
                 self.wheels.clear();
                 self.bus_latch.clear();
@@ -2159,6 +2164,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "vfx_latch" => self.vfx_latch(args),
             "soft_intent" => self.soft_intent(args),
             "wheel_latch" => self.wheel_latch(args),
             "bus_latch" => self.bus_latch(args),
@@ -4852,6 +4858,23 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// VfxLatch — agent VFX recipe + hash. Not Niagara / VFX Graph panels.
+    fn vfx_latch(&mut self, args: Value) -> Result<Value, String> {
+        let cue = args
+            .get("cue")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cue required".to_string())?;
+        let count = args
+            .get("count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(128) as u32;
+        let lifetime_ms = args
+            .get("lifetime_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(900) as u32;
+        self.vfx.latch(cue, count, lifetime_ms)
     }
 
     fn soft_intent(&mut self, args: Value) -> Result<Value, String> {

@@ -24,6 +24,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod vfx_latch;
 mod bus_latch;
 mod trace_digest;
 mod shader_intent;
@@ -77,6 +78,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use vfx_latch::VfxLatch;
 pub use bus_latch::BusLatch;
 pub use trace_digest::TraceDigest;
 pub use shader_intent::ShaderIntent;
@@ -305,6 +307,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "vfx_latch",  // VfxLatch: particle/VFX recipe→hash (not Niagara / VFX Graph)
     "soft_intent", // SoftIntent: soft-body/cloth recipe+hash (not Chaos cloth)
     "wheel_latch", // WheelLatch vehicle wheel contract+hash — not WheelCollider/Chaos Vehicle
     "bus_latch",  // BusLatch: audio bus mix seal (not AudioMixer/MetaSounds panels)
@@ -1068,6 +1071,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_trace_digest"));
+    }
+
+    #[test]
+    fn vfx_latch_recipe_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "vfx_latch",
+                json!({ "cue": "spark_burst", "count": 128, "lifetime_ms": 900 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "vfx_latch");
+        assert_eq!(out["not"], "niagara");
+        assert!(out["vfx_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_vfx_latch"));
     }
 
     #[test]
