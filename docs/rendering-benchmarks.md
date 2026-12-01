@@ -87,7 +87,21 @@ The original camera includes 623,998 opaque pixels. The rotated camera includes 
 
 In Chrome with ANGLE D3D11, 120 native 4K frames after 30 warmup frames gave 3.577 ms p50 and 4.616 ms p95 on the GPU. Browser frame intervals were 9.6 ms p50 and 10.2 ms p95. At 720p the GPU used 2.722 ms p50 and 4.099 ms p95. The earlier interactive 4K run had median GPU time 3.587 ms. Across these runs the probe adds one-time scene load work and has no consistent measured steady-state GPU cost. Both the studio and the Atrium produced byte-identical screenshots before and after forced WebGL context restoration.
 
-### Studio comparison against Unreal 5.8.4
+### Native-resolution Studio timing on MikeTest
+
+These runs use the same RTX 5060 Ti, studio asset, authored camera, HDR source, and native output size. Aether measures the composed WebGL renderer with GPU timer queries across 120 samples per size. Unreal 5.8.4 measures the outer graphics-frame scope in its standalone offscreen DX12 game viewport, with hardware Lumen, native TAA and 100% internal scale. Aether uses SMAA and a static reflection probe. Aether's browser frame intervals measure callback cadence. The runs used separate processes and omit scanout.
+
+| Native resolution | Aether render GPU p50 / p95 (ms) | Unreal GPU frame p50 / p95 (ms) | Aether browser interval p50 / p95 (ms) | Unreal GPU frames |
+| --- | ---: | ---: | ---: | ---: |
+| 1280 × 720 | 2.722 / 4.099 | 3.405 / 4.088 | 9.8 / 16.7 | 3,974 |
+| 1920 × 1080 | 2.739 / 4.239 | 3.733 / 4.277 | 10.0 / 16.7 | 3,615 |
+| 3840 × 2160 | 3.577 / 4.616 | 9.398 / 9.746 | 9.6 / 10.2 | 1,453 |
+
+Aether's measured GPU median was 20%, 27% and 62% lower at the respective sizes. The 720p and 1080p tails were effectively tied. The 4K GPU result measures this workload and lighting configuration. Epic's recommended 4K configuration uses temporal upsampling with a lower internal resolution. [Epic Lumen Performance Guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine)
+
+MikeTest receipts are in `evidence/photoreal-studio/studio-local-lighting-release/frame-timings/browser-benchmark.json` and `evidence/unreal-photoreal-three-resolution/Logs/realtime-benchmark.json`.
+
+### Original HDR-only baseline against Unreal 5.8.4
 
 The MikeTest RTX 5060 Ti rendered the same Lantern mesh, authored maps, 2K studio HDR, ground material and fixed 1280 by 720 camera. Six direction probes checked the latitude, longitude and interpolation coordinates of the HDR after conversion from Three.js world axes to Unreal cubemap axes. The Unreal capture uses a 270-degree cubemap source angle and an authored scene yaw of zero. Unreal's path tracer used 1,024 samples per pixel, eight bounces and no denoiser. A separate 64-sample path trace measured reference convergence.
 
