@@ -1,3 +1,9 @@
+## 2026-12-01 (AE-22 PBR first pass)
+- aether-render: GGX MR PBR + GPU mesh instancing (unit cube); set_instances/camera/light
+- Benches: frame_smoke + pbr_instances (1/256/1k/4k); lavapipe ~6ms @4k 640×360
+- Scorecard photoreal 0.50 — still loses; no IBL/SSR/Lumen/Nanite; docs/pbr.md
+- Branch cursor/wgpu-pbr-instancing-5004
+
 ## 2026-12-01 (AE-17 inventions)
 - Novel opcodes: budget_observe / probe / seal (not Unreal/Unity/Bevy ports)
 - Bench probe_seal: budget digests ≪ full observe tokens; probe accounts rollback_us
@@ -7,7 +13,7 @@
 - MSRV 1.87 via rust-toolchain.toml; docs/msrv.md; pin ordered-float 5.1.0 (5.5 wants 1.90)
 - aether-render: real wgpu offscreen clear+RGBA readback; Stub fallback; MIT/Apache (wgpu+bytemuck+pollster)
 - Bench: cargo bench -p aether-render --bench frame_smoke (lavapipe OK with VK_ICD_FILENAMES)
-- Not PBR/Lumen/Nanite — clear path only
+- Superseded for fidelity by AE-22 PBR path (clear still used)
 
 ## 2026-12-01 (AE-15 hard done-gate)
 - Invented: check_goal + character→tagged player on sim_step + command_log recording

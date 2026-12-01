@@ -1,6 +1,6 @@
-//! Frame smoke — stub always; wgpu when an adapter is present (incl. lavapipe).
+//! Frame smoke — stub always; wgpu clear + PBR when an adapter is present (incl. lavapipe).
 
-use aether_render::{ClearColor, RenderBackend, Renderer};
+use aether_render::{neon_grid, ClearColor, RenderBackend, Renderer};
 use std::time::Instant;
 
 fn main() {
@@ -22,7 +22,7 @@ fn main() {
         stub_ms / frames as f64
     );
 
-    // --- wgpu (or honest stub fallback) ---
+    // --- wgpu clear (or honest stub fallback) ---
     let mut gpu = pollster::block_on(Renderer::open(256, 256, false));
     let backend = gpu.backend();
     for _ in 0..5 {
@@ -35,8 +35,28 @@ fn main() {
     }
     let gpu_ms = t1.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "aether-render frame_smoke: backend={backend:?} gpu={last_gpu} frames={frames} total_ms={gpu_ms:.3} per_frame_ms={:.4}",
+        "aether-render frame_smoke: backend={backend:?} mode=clear gpu={last_gpu} frames={frames} total_ms={gpu_ms:.3} per_frame_ms={:.4}",
         gpu_ms / frames as f64
+    );
+
+    // --- wgpu PBR instanced ---
+    gpu.set_instances(&neon_grid(256));
+    for _ in 0..5 {
+        let _ = gpu.frame_stats();
+    }
+    let t2 = Instant::now();
+    let mut last = gpu.frame_stats();
+    for _ in 1..frames {
+        last = gpu.frame_stats();
+    }
+    let pbr_ms = t2.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "aether-render frame_smoke: backend={:?} mode=pbr_instances={} tris={} gpu={} frames={frames} total_ms={pbr_ms:.3} per_frame_ms={:.4}",
+        last.backend,
+        last.instances,
+        last.triangles,
+        last.gpu,
+        pbr_ms / frames as f64
     );
 
     if backend == RenderBackend::Wgpu {

@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "wgpu offscreen clear/readback — PBR later; stub fallback if no adapter"
+description = "wgpu PBR mesh/instancing + offscreen readback; stub fallback if no adapter"
 
 [dependencies]
-bytemuck.workspace = true
+bytemuck = { workspace = true, features = ["derive"] }
+glam.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
@@ -15,4 +16,8 @@ pollster.workspace = true
 
 [[bench]]
 name = "frame_smoke"
+harness = false
+
+[[bench]]
+name = "pbr_instances"
 harness = false

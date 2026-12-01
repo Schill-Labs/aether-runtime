@@ -8,7 +8,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **Honest limits:** do not claim Lumen / Nanite / full Recast / photoreal parity. Prefer `loses_at` and `shipping_not_winning` over fake wins.
 
-**Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu offscreen clear/readback** (not PBR/Lumen/Nanite). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
+**Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu GGX MR PBR mesh/GPU instancing** + offscreen readback (no IBL/SSR/Lumen/Nanite). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
 
 ## Published measurable axes (subset)
 

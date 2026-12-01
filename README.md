@@ -63,9 +63,10 @@ npm run eval:game-build   # goal → run_plan → world_hash/undo → playable g
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
 cargo bench -p aether-agent --bench tool_dispatch # in-process tool RTT
-cargo bench -p aether-render --bench frame_smoke  # wgpu clear or stub fallback
+cargo bench -p aether-render --bench frame_smoke     # clear + PBR smoke
+cargo bench -p aether-render --bench pbr_instances   # 1/256/1k/4k GGX instances
 ```
 
 Completion: beat Unity/Unreal/Bevy/Godot on every published `scorecard` axis + unsupervised agent game build. No fake Lumen/Nanite.
 
-Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu offscreen clear/readback (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).
+Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu GGX MR PBR mesh/GPU instancing (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).
