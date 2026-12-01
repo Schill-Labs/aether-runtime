@@ -37,6 +37,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::party_latch::PartyLatch;
 use crate::match_latch::MatchLatch;
 use crate::assist_latch::{assist_latch_index, AssistLatch};
 use crate::ik_intent::IkIntent;
@@ -259,6 +260,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    party_latch: PartyLatch,
     map: MapLatch,
     build_latch: BuildLatch,
     dialog_latch: DialogLatch,
@@ -399,6 +401,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            party_latch: PartyLatch::default(),
             map: MapLatch::default(),
             build_latch: BuildLatch::default(),
             dialog_latch: DialogLatch::default(),
@@ -849,6 +852,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.party_latch.clear();
                     self.map.clear();
                     self.build_latch.clear();
                     self.dialog_latch.clear();
@@ -1136,6 +1140,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.party_latch.clear();
                 self.map.clear();
                 self.build_latch.clear();
                 self.dialog_latch.clear();
@@ -2427,6 +2432,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "party_latch" => self.party_latch_call(args),
             "map_latch" => self.map_latch(args),
             "emote_latch" => self.emote_latch_call(args),
             "build_latch" => self.build_latch_call(args),
@@ -5236,6 +5242,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PartyLatch — agent party/squad seal. Not Party / Lobby panels.
+    fn party_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let members = args
+            .get("members")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "members required".to_string())?;
+        let leader = args
+            .get("leader")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "leader required".to_string())?;
+        self.party_latch.seal(id, members, leader)
     }
 
     /// MapLatch — minimap/marker seal. Not UE/Unity minimap widgets.

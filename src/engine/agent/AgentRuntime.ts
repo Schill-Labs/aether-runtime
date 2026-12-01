@@ -1451,6 +1451,32 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'party_latch': {
+        // PartyLatch — NOT UE Party / Unity Multiplayer Lobby party panels.
+        const id = String(args.id ?? '').trim()
+        const members = String(args.members ?? '').trim()
+        const leader = String(args.leader ?? '').trim()
+        if (!id || !members || !leader) {
+          throw new Error('id, members, and leader required')
+        }
+        const payload = `party|${id}|${members}|${leader}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const party_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _partyHash?: string })._partyHash = party_hash
+        return {
+          ok: true,
+          party_hash,
+          id,
+          leader,
+          technique: 'party_latch',
+          not: 'ue_party_unity_lobby_party_panels',
+          one_shot: true,
+        }
+      }
       case 'map_latch': {
         // MapLatch — NOT UE MiniMap / Unity minimap widgets.
         const id = String(args.id ?? '').trim()

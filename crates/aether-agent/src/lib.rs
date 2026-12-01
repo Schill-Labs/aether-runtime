@@ -36,6 +36,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod party_latch;
 mod build_latch;
 mod dialog_latch;
 mod match_latch;
@@ -137,6 +138,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use party_latch::PartyLatch;
 pub use build_latch::BuildLatch;
 pub use dialog_latch::DialogLatch;
 pub use match_latch::MatchLatch;
@@ -406,6 +408,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "party_latch", // PartyLatch: squad seal (not Party / Lobby panels)
     "map_latch",   // MapLatch: minimap/marker seal (not minimap widgets)
     "emote_latch", // EmoteLatch gesture seal — not Emote/AnimEvent panels
     "build_latch", // BuildLatch: modular place seal (not Building/ProBuilder panels)
@@ -2160,6 +2163,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn party_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "party_latch",
+                json!({ "id": "squad_1", "members": "p1,p2,p3", "leader": "p1" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "party_latch");
+        assert_eq!(out["not"], "ue_party_unity_lobby_party_panels");
+        assert_eq!(out["leader"], "p1");
+        assert!(out["party_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_party_latch"));
     }
 
     #[test]
