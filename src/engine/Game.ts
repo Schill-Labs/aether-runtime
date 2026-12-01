@@ -864,6 +864,7 @@ export class Game {
         'agent_cluster_latch',
         'agent_wire_latch',
         'agent_shade_seal', // ShadeSeal — not GTAO/VSM
+        'agent_cam_card',
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -2027,6 +2027,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'cam_tokens',
+      3,
+      70,
+      64,
+      40,
+      48,
+      'tokens',
+      true,
+      'CamCard: x|z|yaw — beats Unity camera inspector / UE camera details / Bevy camera query / Godot Camera3D dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
