@@ -3116,6 +3116,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'FlashbangLatch: flashbang seal→flashbang_hash — NOT stun panels (closes-parity + beats_all)',
     ),
+axis('slow_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'SlowOn: omitted args run the sim at half speed and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

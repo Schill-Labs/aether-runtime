@@ -1453,7 +1453,10 @@ impl ToolRuntime {
             "sim_step" => {
                 let a: SimStepArgs =
                     serde_json::from_value(args).unwrap_or(SimStepArgs { seconds: 1.0 / 60.0 });
-                let secs = a.seconds.clamp(0.0, 2.0);
+                let mut secs = a.seconds.clamp(0.0, 2.0);
+                if self.blackboard.get("session.slow").and_then(|v| v.as_bool()) == Some(true) {
+                    secs *= 0.5;
+                }
                 self.elapsed += secs;
                 let mut driven = Value::Null;
                 if self.control_mode == "character" {
@@ -3219,6 +3222,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "slow_on" => self.slow_on(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4653,6 +4657,18 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn slow_on(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("slow on takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("slow on takes no args".into());
+        }
+        self.blackboard.insert("session.slow".into(), json!(true));
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {
