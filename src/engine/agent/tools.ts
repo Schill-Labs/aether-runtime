@@ -714,7 +714,38 @@ export const AGENT_TOOLS = [
       },
     },
   },
-  {
+    {
+    type: 'function' as const,
+    function: {
+      name: 'rooftop_latch',
+      description:
+        'RooftopLatch: rooftop seal → rooftop_hash. NOT UE/Unity CQB panels — agent rooftop without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Rooftop context id (e.g. r1)',
+          },
+          edge: {
+            type: 'string',
+            enum: ['parapet', 'open', 'skylight'],
+            default: 'parapet',
+            description: 'Roof edge type',
+          },
+          overwatch: {
+            type: 'string',
+            enum: ['hold', 'scan', 'bound'],
+            default: 'hold',
+            description: 'Overwatch mode',
+          },
+        },
+      },
+    },
+  },
+{
     type: 'function' as const,
     function: {
       name: 'bb_set',
