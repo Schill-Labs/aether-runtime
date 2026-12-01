@@ -663,6 +663,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_floor_latch",
     // Append-only — RailLatch: handrail at y=1.5
     "agent_rail_latch",
+    // Append-only — BenchLatch: seat at xz
+    "agent_bench_latch",
     "agent_plan_play",
 ];
 
@@ -5376,6 +5378,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "RailLatch: handrail at y=1.5 from xz to x+2, measured schema tokens — NOT a rail prefab + post + hand",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::bench_latch::literature_token_baselines();
+            let aether = crate::bench_latch::schema_tokens();
+            axis(
+                "agent_bench_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "BenchLatch: seat at y=0.5 and back at y=1, measured schema tokens — NOT a bench prefab + sit + snap",
             )
         },
     ];
@@ -17370,6 +17387,26 @@ mod tests {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
     }
+    }
+
+    #[test]
+    fn bench_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_bench_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 6.0);
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_bench_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_bench_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]

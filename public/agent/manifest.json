@@ -390,7 +390,8 @@
     "roof_latch",
     "pillar_latch",
     "floor_latch",
-    "rail_latch"
+    "rail_latch",
+    "bench_latch"
   ],
-  "tool_count": 377
+  "tool_count": 378
 }
