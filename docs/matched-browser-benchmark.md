@@ -1,0 +1,25 @@
+# Matched browser PBR benchmark
+
+This workload compares Aether's WebGL 2 renderer and glTF loader with PlayCanvas Engine 2.24.3 on the same browser and adapter. It measures direct-light rendering in isolation. Full game loops, asset loading, startup time, post-processing, shadows, and platform export have separate workloads. [PlayCanvas release](https://github.com/playcanvas/engine/releases/tag/v2.24.3) · [Rendering benchmark plan](rendering-benchmarks.md)
+
+## Fixture and controls
+
+The harness generates one redistributable glTF fixture containing 100 procedurally placed boxes and spheres, a floor, four metal/roughness swatches, and one white directional light. Both engines import the same bytes. The PlayCanvas adapter enables the imported light component, which its glTF importer creates disabled. Both use the same camera orbit, clipping planes, vertical field of view, 1280×720 buffer, and device scale factor of one. The output uses sRGB and linear tone mapping with a black background, with antialiasing, IBL, shadows, and post-processing disabled.
+
+The runner accepts results only when the engines use the same hardware adapter and WebGL context attributes. Three fixed camera captures per run must contain lit pixels and match in draw and triangle counts. Color and lighting differences are rendered output and remain visible in the PNGs.
+
+## Run
+
+From the repo root, install the locked dependencies and the pinned comparison engine.
+
+```sh
+npm ci
+npm install --no-save --package-lock=false --ignore-scripts playcanvas@2.24.3
+node scripts/bench-matched-browser/run.mjs ./bench-output/matched-browser --headed
+```
+
+Use `--build-only` to build the benchmark and generate the fixture without opening Chrome. Use an empty output directory for each hardware run. Close competing GPU workloads and record display, power, and other relevant run conditions in `AETHER_BENCH_RUN_NOTE`.
+
+Each engine runs 30 warmup frames and 180 sampled frames in three fresh browser contexts. The paired order alternates. The report separates requestAnimationFrame cadence, CPU time submitting render work, and elapsed GPU queries. It preserves individual samples and summarizes the pooled p50, p95 and p99. GPU summary metrics require complete, non-disjoint timer samples for all repetitions. Captures and their pixel checks run outside the timed samples.
+
+The output contains `report.json`, the generated glTF, the exact production bundles, and 18 lossless PNG captures. The report records the revision, fixture and bundle hashes, adapter and driver, browser, render options, raw timings, and capture hashes. Interpret these as fixture-specific observations. A renderer ranking needs broader scenes and equivalent quality targets.
