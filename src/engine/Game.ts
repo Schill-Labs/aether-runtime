@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_bus_latch',
         'agent_trace_digest',
         'agent_shader_intent',
         'agent_ik_intent',

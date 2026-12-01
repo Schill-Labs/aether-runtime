@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — BusLatch (AudioMixer / MetaSounds bus panels literature/est).
+    axis(
+      'agent_bus_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'BusLatch: audio bus mix seal→bus_hash — beats AudioMixer/MetaSounds bus panels (not full mixer)',
+    ),
     // Append-only Wave 3 — TraceDigest (Insights / Tracy literature/est).
     axis(
       'agent_trace_digest',

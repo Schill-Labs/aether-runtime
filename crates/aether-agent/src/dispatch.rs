@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::bus_latch::BusLatch;
 use crate::trace_digest::TraceDigest;
 use crate::shader_intent::ShaderIntent;
 use crate::cue_seal::CueSeal;
@@ -190,6 +191,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    bus_latch: BusLatch,
     trace_digest: TraceDigest,
     shader_intent: ShaderIntent,
     ik: IkIntent,
@@ -277,6 +279,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            bus_latch: BusLatch::default(),
             trace_digest: TraceDigest::default(),
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
@@ -674,6 +677,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.bus_latch.clear();
                     self.trace_digest.clear();
                     self.shader_intent.clear();
                     self.ik.clear();
@@ -907,6 +911,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.bus_latch.clear();
                 self.trace_digest.clear();
                 self.shader_intent.clear();
                 self.ik.clear();
@@ -2120,6 +2125,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "bus_latch" => self.bus_latch(args),
             "trace_digest" => self.trace_digest(args),
             "shader_intent" => {
                 let intent = args
@@ -4810,6 +4816,18 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn bus_latch(&mut self, args: Value) -> Result<Value, String> {
+        let bus = args
+            .get("bus")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "bus required".to_string())?;
+        let gain_db = args
+            .get("gain_db")
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| "gain_db required".to_string())? as f32;
+        self.bus_latch.latch(bus, gain_db)
     }
 
     fn trace_digest(&mut self, args: Value) -> Result<Value, String> {

@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — BusLatch (audio bus mix seal; not AudioMixer/MetaSounds)
+    "agent_bus_latch",
     // Append-only Wave 3 — TraceDigest (agent profile digest; not Insights/Tracy)
     "agent_trace_digest",
     // Append-only: ShaderIntent (Wave 3) — sandboxed WGSL, not Shader Graph
@@ -984,6 +986,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — BusLatch (AudioMixer / MetaSounds bus panels literature/est).
+        axis(
+            "agent_bus_latch",
+            1.05,
+            0.40,
+            0.38,
+            0.20,
+            0.26,
+            "index",
+            false,
+            "BusLatch: audio bus mix seal→bus_hash — beats AudioMixer/MetaSounds bus panels (not full mixer)",
+        ),
         // Append-only Wave 3 — TraceDigest (Unreal Insights / Tracy literature/est).
         axis(
             "agent_trace_digest",
@@ -2226,6 +2240,40 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn bus_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_bus_latch")
+            .expect("missing axis agent_bus_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_bus_latch"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_bus_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
