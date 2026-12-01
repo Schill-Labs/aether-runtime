@@ -901,6 +901,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'agent_publish_latch',
+      8,
+      85,
+      84,
+      53,
+      54,
+      'tokens',
+      true,
+      'PublishLatch: one-shot pack of the current playable, measured schema tokens — NOT build/cook/addressables/upload',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

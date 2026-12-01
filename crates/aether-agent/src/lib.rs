@@ -25,6 +25,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod publish_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -281,6 +282,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "publish_latch", // PublishLatch: pack the current playable (not build/cook/upload)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -384,6 +386,22 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn publish_latch_packs_world() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("publish_latch", json!({"id": "pub", "name": "orb_rush"}))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 8);
+        assert_eq!(out["package"]["publishable"], true);
+        assert_eq!(out["not"], "build_cook_addressables_upload");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_publish_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

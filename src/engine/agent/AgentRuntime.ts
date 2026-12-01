@@ -1061,6 +1061,32 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'publish_latch': {
+        const id = String(args.id ?? '').trim()
+        const name = String(args.name ?? '').trim()
+        if (!id) throw new Error('id required')
+        if (!name || name.length > 32 || name.includes(' ')) throw new Error('name required')
+        const { hash } = this.host.worldHash()
+        const payload = `publish|${id}|${name}|${hash}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          publish_hash: h.toString(16).padStart(8, '0'),
+          id,
+          name,
+          world_hash: hash,
+          package: { format: 'aether.playable.v1', name, world_hash: hash, publishable: true },
+          technique: 'publish_latch',
+          not: 'build_cook_addressables_upload',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, name }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
