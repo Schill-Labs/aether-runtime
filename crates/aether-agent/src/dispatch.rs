@@ -90,6 +90,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::whistle_latch::WhistleLatch;
 use crate::counter_latch::CounterLatch;
 use crate::mantle_latch::MantleLatch;
 use crate::dual_latch::DualLatch;
@@ -325,6 +326,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    whistle_latch: WhistleLatch,
     counter_latch: CounterLatch,
     scope_latch: ScopeLatch,
     kick_latch: KickLatch,
@@ -527,6 +529,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            whistle_latch: WhistleLatch::default(),
             counter_latch: CounterLatch::default(),
             scope_latch: ScopeLatch::default(),
             kick_latch: KickLatch::default(),
@@ -1036,6 +1039,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.whistle_latch.clear();
                     self.counter_latch.clear();
                     self.scope_latch.clear();
                     self.kick_latch.clear();
@@ -1385,6 +1389,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.whistle_latch.clear();
                 self.counter_latch.clear();
                 self.scope_latch.clear();
                 self.kick_latch.clear();
@@ -2737,6 +2742,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "whistle_latch" => self.whistle_latch_call(args),
             "counter_latch" => self.counter_latch_call(args),
             "scope_latch" => self.scope_latch_call(args),
             "kick_latch" => self.kick_latch_call(args),
@@ -5608,6 +5614,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// WhistleLatch — agent whistle/call seal. Not callout panels.
+    fn whistle_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let call = args
+            .get("call")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "call required".to_string())?;
+        let range = args
+            .get("range")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "range required".to_string())?;
+        self.whistle_latch.seal(id, call, range)
     }
 
     /// CounterLatch — agent counter/riposte seal. Not UE Counter / Unity combat panels.

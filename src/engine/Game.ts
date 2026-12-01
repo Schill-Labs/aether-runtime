@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_whistle_latch', // WhistleLatch — not callout panels
         'agent_counter_latch', // CounterLatch — not combat panels
         'agent_scope_latch', // ScopeLatch — not optic panels
         'agent_kick_latch', // KickLatch — not melee panels
