@@ -44,6 +44,7 @@ mod probe;
 mod root_seal;
 mod scripts;
 mod shade_seal;
+mod ship_latch;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -95,6 +96,7 @@ pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
+pub use ship_latch::ShipLatch;
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -309,6 +311,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "ship_playable", // ShipLatch: fold schema + loop seal in one call
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -419,6 +422,35 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn ship_playable_composes_fold_and_loop() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("ship_playable", json!({ "g": "neon" }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "ship_playable");
+        assert_eq!(out["not"], "fold_then_loop");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 3);
+        assert_eq!(out["playable"], true);
+        assert_eq!(out["won"], true);
+        assert_eq!(out["v"], "move");
+        assert_eq!(out["w"], "orb");
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["entity_count"].as_u64().unwrap() > 0);
+        let won = rt.call("check_goal", json!({ "radius": 2.5 })).unwrap();
+        assert_eq!(won["won"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ship_playable"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(rt.call("ship_playable", json!({ "g": "hangar" })).is_err());
     }
 
     #[test]

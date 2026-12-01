@@ -1618,6 +1618,77 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'ship_playable': {
+        const g = String(args.g ?? args.goal ?? 'neon')
+          .trim()
+          .toLowerCase()
+        const phrase =
+          g === 'neon'
+            ? 'neon yard'
+            : g === 'ember'
+              ? 'ember field'
+              : g === 'vault' || g === 'arena' || g === 'atrium'
+                ? g
+                : g === 'demo'
+                  ? 'agent demo'
+                  : ''
+        if (!phrase) throw new Error('g must be neon|ember|vault|arena|atrium|demo')
+        const v = String(args.v ?? 'move')
+          .trim()
+          .toLowerCase()
+        const w = String(args.w ?? 'orb')
+          .trim()
+          .toLowerCase()
+        const f = String(args.f ?? 'void')
+          .trim()
+          .toLowerCase()
+        if (!['move', 'jump', 'shoot'].includes(v)) throw new Error('v must be move|jump|shoot')
+        if (!['orb', 'goal', 'time'].includes(w)) throw new Error('w must be orb|goal|time')
+        if (!['void', 'hit', 'time'].includes(f)) throw new Error('f must be void|hit|time')
+        const schema_tokens = Math.ceil(JSON.stringify({ g: 'neon' }).length / 4)
+        const steps = bootPlayableSteps(phrase)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          () => {
+            const player = this.dispatch('spawn', {
+              kind: 'orb',
+              x: 0,
+              y: 0,
+              z: 0,
+              tag: 'player',
+              spin: false,
+            }) as { id: number }
+            const goal = this.dispatch('spawn', {
+              kind: 'crystal',
+              x: w === 'time' ? 40 : 1,
+              y: 0,
+              z: 0,
+              tag: 'goal',
+              spin: false,
+            }) as { id: number }
+            this.dispatch('set_control_mode', { mode: v === 'shoot' ? 'fly' : 'character' })
+            const check = this.dispatch('check_goal', { radius: 2.5 }) as { won?: boolean }
+            return {
+              ok: true,
+              g,
+              goal: phrase,
+              v,
+              w,
+              f,
+              schema_tokens,
+              steps: 1,
+              one_shot: true,
+              playable: true,
+              won: check.won === true,
+              player_id: player.id,
+              goal_id: goal.id,
+              world_hash: this.host.worldHash(),
+              technique: 'ship_playable',
+              not: 'fold_then_loop',
+              composes: ['fold_latch', 'loop_latch'],
+            }
+          },
+        )
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

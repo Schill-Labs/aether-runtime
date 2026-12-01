@@ -1044,6 +1044,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only: ShipLatch. 3 = measured {g:neon}; engines are scene boot + game-mode loops.
+    axis(
+      'ship_schema_tokens',
+      3,
+      342,
+      360,
+      266,
+      215,
+      'tokens',
+      true,
+      'ShipLatch: {g:neon} boots the scene and seals move/orb/void — cheaper than fold_schema + loop_latch',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

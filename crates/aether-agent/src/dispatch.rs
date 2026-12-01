@@ -73,6 +73,7 @@ use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::prefab_seal::PrefabSeal;
 use crate::root_seal::RootSeal;
+use crate::ship_latch::ShipLatch;
 use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
@@ -207,6 +208,7 @@ pub struct ToolRuntime {
     bounce: BounceField,
     wire_latch: WireLatch,
     shade: ShadeSeal,
+    ship: ShipLatch,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -295,6 +297,7 @@ impl ToolRuntime {
             bounce: BounceField::default(),
             wire_latch: WireLatch::default(),
             shade: ShadeSeal::default(),
+            ship: ShipLatch::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -689,6 +692,7 @@ impl ToolRuntime {
                     self.volume.clear();
                     self.host_seal.clear();
                     self.shade.clear();
+                    self.ship.clear();
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
@@ -923,6 +927,7 @@ self.wire_latch.clear();
                 self.volume.clear();
                 self.host_seal.clear();
                 self.shade.clear();
+                self.ship.clear();
                 self.height.clear();
                 self.root_seal.clear();
                 self.joints.clear();
@@ -2140,6 +2145,7 @@ self.wire_latch.clear();
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "ship_playable" => self.ship_playable(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4885,6 +4891,58 @@ self.wire_latch.clear();
                 "honesty".into(),
                 json!("NOT URP/UE PP volumes — PostLatch post recipe + FNV post_hash"),
             );
+        }
+        Ok(out)
+    }
+
+    /// ShipLatch — FoldLatch boot + LoopLatch seal in one agent call.
+    fn ship_playable(&mut self, args: Value) -> Result<Value, String> {
+        let g = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("neon");
+        let verb = args.get("v").and_then(|v| v.as_str());
+        let win = args.get("w").and_then(|v| v.as_str());
+        let fail = args.get("f").and_then(|v| v.as_str());
+        let mut out = self.ship.seal(g, verb, win, fail)?;
+        let phrase = out["goal"].as_str().unwrap_or("neon yard").to_string();
+        let verb = out["v"].as_str().unwrap_or("move").to_string();
+        let win = out["w"].as_str().unwrap_or("orb").to_string();
+        let steps = boot_playable_steps(&phrase);
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+        }
+        self.control_mode = if verb == "shoot" {
+            "fly".into()
+        } else {
+            "character".into()
+        };
+        let player = self.world.spawn(
+            "player",
+            ["player".into()],
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        );
+        let gx = if win == "time" { 40.0 } else { 1.0 };
+        let goal_id = self
+            .world
+            .spawn("goal", ["goal".into(), win], gx, 0.0, 0.0, 0.0, 1.0);
+        self.possess_id = Some(player);
+        let check = check_goal(&self.world, "player", "goal", 2.5)?;
+        let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("player_id".into(), json!(player));
+            obj.insert("goal_id".into(), json!(goal_id));
+            obj.insert("won".into(), check["won"].clone());
+            obj.insert("playable".into(), json!(true));
+            obj.insert("world_hash".into(), json!(hash));
+            obj.insert("entity_count".into(), json!(entity_count));
         }
         Ok(out)
     }

@@ -2663,6 +2663,29 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ship_playable',
+      description:
+        'ShipLatch: one call boots a playable scene and seals the game loop (FoldLatch + LoopLatch). Default verb/win/fail stay inside the runtime.',
+      x_aether_tip: 'One field: {g:"neon"}. Replaces fold_schema then loop_latch. Read schema_tokens (chars/4).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          g: {
+            type: 'string',
+            enum: ['neon', 'ember', 'vault', 'arena', 'atrium', 'demo'],
+            description: 'Short scene key',
+          },
+          v: { type: 'string', enum: ['move', 'jump', 'shoot'] },
+          w: { type: 'string', enum: ['orb', 'goal', 'time'] },
+          f: { type: 'string', enum: ['void', 'hit', 'time'] },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
