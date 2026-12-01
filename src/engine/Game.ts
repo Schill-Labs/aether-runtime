@@ -161,6 +161,7 @@ export class Game {
   private raf = 0
   private running = false
   private envMap?: THREE.Texture
+  private environmentMapColors?: string
   private lastSnapshot: WorldSnapshot | null = null
 
   private readonly fpsEl: HTMLElement | null
@@ -2060,8 +2061,13 @@ export class Game {
     this.particles.setColor(mood.accent)
     this.field.setAccent(mood.accent)
 
-    this.envMap?.dispose()
-    this.envMap = createEnvMap(this.renderer.renderer, mood)
+    const environmentColors = `${mood.hemiSky}|${mood.hemiGround}|${mood.sun}`
+    if (!this.envMap || this.environmentMapColors !== environmentColors) {
+      const environmentMap = createEnvMap(this.renderer.renderer, mood)
+      this.envMap?.dispose()
+      this.envMap = environmentMap
+      this.environmentMapColors = environmentColors
+    }
     this.scene.environment = this.envMap
     this.scene.background = new THREE.Color(mood.fog).lerp(new THREE.Color(mood.hemiSky), 0.25)
   }
