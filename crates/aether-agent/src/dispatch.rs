@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::console_host::ConsoleHost;
 use crate::sleep_latch::SleepLatch;
 use crate::fish_latch::FishLatch;
 use crate::lockpick_latch::LockpickLatch;
@@ -442,6 +443,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    console_host: ConsoleHost,
     sleep: SleepLatch,
     fish: FishLatch,
     lockpick: LockpickLatch,
@@ -774,6 +776,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            console_host: ConsoleHost::default(),
             sleep: SleepLatch::default(),
             fish: FishLatch::default(),
             lockpick: LockpickLatch::default(),
@@ -1431,6 +1434,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.console_host.clear();
                     self.sleep.clear();
                     self.fish.clear();
                     self.lockpick.clear();
@@ -1946,6 +1950,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.console_host.clear();
                     self.sleep.clear();
                     self.fish.clear();
                     self.lockpick.clear();
@@ -3430,6 +3435,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "console_host" => self.console_host_call(args),
             "vo_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let clip = args.get("clip").and_then(|v| v.as_str()).unwrap_or("");
@@ -12279,6 +12285,32 @@ impl ToolRuntime {
         let r = args.get("r").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
         self.reach.seal(&mut self.world, id, x, z, r)
     }
+    /// ConsoleHost — console-class runtime seal. Not a Unity/Unreal console SKU.
+    fn console_host_call(&mut self, args: Value) -> Result<Value, String> {
+        let platform = args
+            .get("platform")
+            .and_then(|v| v.as_str())
+            .unwrap_or("home");
+        let input_map = args
+            .get("input_map")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pad");
+        let safe_area = args
+            .get("safe_area")
+            .and_then(|v| v.as_str())
+            .unwrap_or("inset");
+        let storage = args
+            .get("storage")
+            .and_then(|v| v.as_str())
+            .unwrap_or("slot");
+        let cert = args
+            .get("cert")
+            .and_then(|v| v.as_str())
+            .unwrap_or("stub");
+        self.console_host
+            .seal(platform, input_map, safe_area, storage, cert)
+    }
+
 }
 
 struct FoundPath {

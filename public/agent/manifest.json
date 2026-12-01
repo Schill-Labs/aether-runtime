@@ -420,7 +420,8 @@
     "wardrobe_latch",
     "curtain_latch",
     "painting_latch",
-    "vo_latch"
+    "vo_latch",
+    "console_host"
   ],
-  "tool_count": 407
+  "tool_count": 408
 }

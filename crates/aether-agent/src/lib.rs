@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod console_host;
 mod vo_latch;
 mod painting_latch;
 mod curtain_latch;
@@ -377,6 +378,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use console_host::ConsoleHost;
 pub use hold_latch::HoldLatch;
 pub use switch_latch::SwitchLatch;
 pub use arena_latch::ArenaLatch;
@@ -842,6 +844,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "console_host", // ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
     "vo_latch", // VoLatch: recorded clip + timed visemes (not MetaHuman/Wave lip panels)
     "painting_latch", // PaintingLatch: 0.5 canvas, bottom edge y=1.5
     "curtain_latch", // CurtainLatch: rod y=2.25 span 1.5, hem y=0.25
@@ -9393,6 +9396,36 @@ mod tests {
             .is_err());
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_vo_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn console_host_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "console_host",
+                json!({
+                    "platform": "home",
+                    "input_map": "pad",
+                    "safe_area": "inset",
+                    "storage": "slot",
+                    "cert": "stub",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "console_host");
+        assert_eq!(out["not"], "unity_unreal_console_sku");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 22);
+        assert!(out["console_host_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_console_host").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
+        assert_eq!(plan + 1, wins.len());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
