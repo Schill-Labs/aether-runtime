@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'stealth_latch',
+      description:
+        'StealthLatch: stealth recipe → stealth_hash. NOT UE Stealth / Unity detection panels — id+posture+noise seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'posture', 'noise'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Stealth context id',
+          },
+          posture: {
+            type: 'string',
+            enum: ['stand', 'crouch', 'prone', 'hide'],
+            description: 'Stealth posture',
+          },
+          noise: {
+            type: 'string',
+            enum: ['silent', 'soft', 'loud'],
+            description: 'Noise profile',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'shop_latch',
       description:
         'ShopLatch: vendor/shop seal (id+stock_key+currency → shop_hash). NOT UE Shop / Unity IAP store panels.',

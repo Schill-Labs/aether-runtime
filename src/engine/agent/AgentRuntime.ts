@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'stealth_latch': {
+        // StealthLatch — NOT UE Stealth / Unity detection panels.
+        const id = String(args.id ?? '').trim()
+        const posture = String(args.posture ?? '').trim().toLowerCase()
+        const noise = String(args.noise ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['stand', 'crouch', 'prone', 'hide'].includes(posture)) {
+          throw new Error('posture must be stand|crouch|prone|hide')
+        }
+        if (!['silent', 'soft', 'loud'].includes(noise)) {
+          throw new Error('noise must be silent|soft|loud')
+        }
+        const payload = `stealth|${id}|${posture}|${noise}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const stealth_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _stealthHash?: string })._stealthHash = stealth_hash
+        return {
+          ok: true,
+          stealth_hash,
+          id,
+          posture,
+          noise,
+          technique: 'stealth_latch',
+          not: 'ue_stealth_unity_detection_panels',
+          one_shot: true,
+        }
+      }
       case 'shop_latch': {
         // ShopLatch — NOT UE Shop / Unity IAP store panels.
         const id = String(args.id ?? '').trim()

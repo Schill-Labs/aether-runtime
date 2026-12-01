@@ -42,6 +42,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::stealth_latch::StealthLatch;
 use crate::toast_latch::ToastLatch;
 use crate::gate_latch::GateLatch;
 use crate::radar_latch::RadarLatch;
@@ -281,6 +282,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    stealth_latch: StealthLatch,
     travel_latch: TravelLatch,
     shop_latch: ShopLatch,
     mount: MountLatch,
@@ -442,6 +444,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            stealth_latch: StealthLatch::default(),
             travel_latch: TravelLatch::default(),
             shop_latch: ShopLatch::default(),
             mount: MountLatch::default(),
@@ -913,6 +916,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.stealth_latch.clear();
                     self.travel_latch.clear();
                     self.shop_latch.clear();
                     self.mount.clear();
@@ -1221,6 +1225,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.stealth_latch.clear();
                 self.travel_latch.clear();
                 self.shop_latch.clear();
                 self.mount.clear();
@@ -2532,6 +2537,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "stealth_latch" => self.stealth_latch_call(args),
             "travel_latch" => self.travel_latch_call(args),
             "shop_latch" => self.shop_latch_call(args),
             "mount_latch" => self.mount_latch(args),
@@ -5362,6 +5368,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// StealthLatch — agent stealth seal. Not stealth/detection panels.
+    fn stealth_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let posture = args
+            .get("posture")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "posture required".to_string())?;
+        let noise = args
+            .get("noise")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "noise required".to_string())?;
+        self.stealth_latch.seal(id, posture, noise)
     }
 
     /// TravelLatch — agent fast-travel seal. Not fast-travel/warp panels.
