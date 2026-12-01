@@ -417,7 +417,8 @@
     "dresser_latch",
     "rug_latch",
     "nightstand_latch",
-    "wardrobe_latch"
+    "wardrobe_latch",
+    "curtain_latch"
   ],
-  "tool_count": 404
+  "tool_count": 405
 }

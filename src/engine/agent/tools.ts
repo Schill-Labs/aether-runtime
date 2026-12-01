@@ -9466,6 +9466,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'curtain_latch',
+      description:
+        'CurtainLatch: place a rod at y=2.25 spanning 1.5 and a hem at the midpoint y=0.25, and set playable.drawn. NOT a curtain prefab + drape + hem.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..62.5 so the far rod end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

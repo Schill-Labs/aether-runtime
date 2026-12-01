@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod curtain_latch;
 mod wardrobe_latch;
 mod nightstand_latch;
 mod rug_latch;
@@ -839,6 +840,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "curtain_latch", // CurtainLatch: rod y=2.25 span 1.5, hem y=0.25
     "wardrobe_latch", // WardrobeLatch: doors y=1 span 0.75, rail y=1.75
     "nightstand_latch", // NightstandLatch: top y=0.625, drawer y=0.375
     "rug_latch", // RugLatch: 1x1 pile at y=0.125
@@ -9328,6 +9330,23 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_wardrobe_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn curtain_latch_places_rod() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("curtain_latch", json!({"id": "c", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let hem = rt.call("inspect_entity", json!({"id": out["hem"]})).unwrap();
+        assert_eq!(hem["position"]["y"].as_f64(), Some(0.25));
+        assert_eq!(hem["position"]["x"].as_f64(), Some(2.75));
+        assert!(hem["tags"].as_array().unwrap().iter().any(|t| t == "curtain"));
+        let bb = rt.call("bb_get", json!({"key": "playable.drawn"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_curtain_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
