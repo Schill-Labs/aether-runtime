@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_line_latch', // LineLatch — not MetaHuman/Wave panels
         'agent_job_latch', // JobLatch — not Unity Job / UE TaskGraph
         'agent_xr_latch', // XrLatch — not OpenXR/XR Toolkit panels
         'agent_mobile_host', // MobileHost — not Unity/UE mobile packaging UI

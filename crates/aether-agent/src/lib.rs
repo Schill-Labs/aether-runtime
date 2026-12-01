@@ -63,6 +63,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod line_latch;
 mod xr_latch;
 mod ship_artifact;
 mod host_pack;
@@ -130,6 +131,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use line_latch::{line_latch_index, LineLatch};
 pub use xr_latch::{xr_latch_index, XrLatch};
 pub use ship_artifact::{ship_artifact_index, ShipArtifact};
 pub use host_pack::{host_pack_index, HostPack};
@@ -350,6 +352,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "line_latch", // LineLatch dialogue/VO bind+hash — not MetaHuman/Wave panels
     "job_latch",  // JobLatch: deferred job/schedule seal (not Unity Job / UE TaskGraph)
     "xr_latch",   // XrLatch XR session/bind seal — not OpenXR/XR Toolkit panels
     "mobile_host", // MobileHost: mobile package seal (not Unity/UE mobile packaging UI)
@@ -1614,6 +1617,37 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn line_latch_bind_not_metahuman_wave() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "line_latch",
+                json!({
+                    "id": "intro_1",
+                    "speaker": "hero",
+                    "text": "We start at dawn."
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "metahuman_wave_panels");
+        assert_eq!(out["technique"], "line_latch");
+        assert!(out["line_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_line_latch"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_metahuman_wave"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("metahuman"));
     }
 
     #[test]

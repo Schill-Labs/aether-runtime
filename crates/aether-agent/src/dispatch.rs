@@ -92,6 +92,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::line_latch::{line_latch_index, LineLatch};
 use crate::xr_latch::{xr_latch_index, XrLatch};
 use crate::ship_artifact::{ship_artifact_index, ShipArtifact};
 use crate::host_pack::{host_pack_index, HostPack};
@@ -212,6 +213,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    line: LineLatch,
     xr: XrLatch,
     artifact: ShipArtifact,
     assist: AssistLatch,
@@ -325,6 +327,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            line: LineLatch::default(),
             xr: XrLatch::default(),
             artifact: ShipArtifact::default(),
             assist: AssistLatch::default(),
@@ -748,6 +751,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.line.clear();
                     self.xr.clear();
                     self.artifact.clear();
                     self.assist.clear();
@@ -1007,6 +1011,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.line.clear();
                 self.xr.clear();
                 self.artifact.clear();
                 self.assist.clear();
@@ -2287,6 +2292,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "line_latch" => self.line_latch(args),
             "job_latch" => self.job_latch_call(args),
             "xr_latch" => self.xr_latch(args),
             "mobile_host" => self.mobile_host_call(args),
@@ -5023,6 +5029,38 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// LineLatch — agent dialogue/VO line bind+hash. Not MetaHuman/Wave panels.
+    fn line_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let speaker = args
+            .get("speaker")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "speaker required".to_string())?;
+        let text = args
+            .get("text")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "text required".to_string())?;
+        let t0 = Instant::now();
+        let mut out = self.line.bind(id, speaker, text)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = line_latch_index(text.trim().len(), latch_ms);
+        let (u, ue, _, _) = crate::line_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_line_latch".into(), json!(index));
+            obj.insert("beats_metahuman_wave".into(), json!(index - u >= 0.15));
+            obj.insert("beats_ue_dialogue".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT MetaHuman/Wave panels — LineLatch dialogue/VO bind + FNV line_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// JobLatch — agent deferred job/schedule seal. Not Unity Job / UE TaskGraph.
