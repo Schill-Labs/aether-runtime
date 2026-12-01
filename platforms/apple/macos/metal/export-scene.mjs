@@ -10,6 +10,7 @@ const source = readFileSync(new URL('../../../../public/scenes/agent_demo.json',
   .replace(/\r\n/g, '\n')
 const scene = JSON.parse(source)
 const mood = MOODS[scene.mood]
+const localTransforms = process.argv.includes('--local-transforms')
 assert.equal(scene.version, 1)
 assert.equal(scene.name, 'agent_demo')
 assert.ok(mood && scene.camera)
@@ -43,19 +44,20 @@ function exportObject(root, name, position, tags) {
 }
 
 const objects = scene.entities.map((entity) => {
-  const prefab = createPrefab(entity.prefab, mood.accent, entity.scale ?? 1)
-  prefab.rotation.y = entity.yaw ?? 0
+  const prefab = createPrefab(entity.prefab, mood.accent, localTransforms ? 1 : entity.scale ?? 1)
+  if (!localTransforms) prefab.rotation.y = entity.yaw ?? 0
   if (entity.material) applyNamedMaterial(prefab, entity.material)
   return exportObject(prefab, entity.name, entity.position, entity.tags ?? [])
 })
 objects.push(exportObject(createGround(mood.ground), 'ground', [0, 0, 0], []))
 
 const output = process.argv[2]
-assert.ok(output, 'Usage: node --experimental-strip-types export-scene.mjs <output.json>')
+assert.ok(output, 'Usage: node --experimental-strip-types export-scene.mjs <output.json> [--local-transforms]')
 const sha256 = createHash('sha256').update(source).digest('hex')
 writeFileSync(output, JSON.stringify({
   name: scene.name,
   sha256,
+  ...(localTransforms ? { localTransforms: true } : {}),
   camera: scene.camera,
   background: new Color(mood.fog).lerp(new Color(mood.hemiSky), 0.25).toArray(),
   sun: [...new Color(mood.sun).toArray(), mood.sunIntensity],

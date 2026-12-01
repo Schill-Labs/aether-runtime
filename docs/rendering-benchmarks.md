@@ -94,7 +94,7 @@ The probe ran direct NGX on MikeTest's RTX 5060 Ti, driver 596.49. Five headless
 
 ## Native Orb Rush with Windows upscalers
 
-The Windows preview reads the same Orb Rush scene and material palette as the browser. It follows the native `ToolRuntime` camera and reads six live entities with stable IDs. The renderer uses PBR cube proxies with authored transforms and colors. The browser build retains its original meshes and effects.
+The Windows preview draws the authored Orb Rush geometry, including the ground, as 12 indexed mesh parts totaling 6,060 triangles. It follows the native `ToolRuntime` camera and updates the pose of each part from its entity ID. The export carries base color, metalness, roughness and emissive color from the browser materials. The native preview uses Aether's opaque PBR path and its own lighting and post-processing.
 
 ```powershell
 $env:AETHER_AMD_FSR_SDK = 'D:/sdk/FidelityFX-SDK-2.4.0/Kits/FidelityFX'
@@ -106,10 +106,11 @@ $xess = Join-Path $env:AETHER_INTEL_XESS_SDK 'bin/libxess.dll'
 cargo run --locked --release -p aether-host --example dx12_present -- --orb-rush
 cargo run --locked --release -p aether-host --all-features --example dx12_present -- --orb-rush --xess $xess
 cargo run --locked --release -p aether-host --all-features --example dx12_present -- --headless --orb-rush --frames 240 --dlss $dlss --capture-upscaled orb-rush-dlss.rgba16f
+node --experimental-strip-types platforms/apple/macos/metal/export-scene.mjs crates/aether-host/examples/dx12_present/orb-rush-meshes.json --local-transforms
 ```
 
 Focus the window and use WASD in the interactive build. For a hardware smoke test, the headless variant holds forward input at 60 simulation steps per second, uses the same renderer, and records `goal.won`. Replace the vendor argument with `--fsr $fsr` or `--xess $xess` to test another provider. An individual SDK build can enable only `amd-fsr`, `nvidia-dlss`, or `intel-xess`. Each capture is tightly packed RGBA16F at 1280×720 and is written after frame-loop timing. NGX receives ordinary absolute Windows search paths for verified DLLs kept outside the executable folder. [NVIDIA integration guide](https://raw.githubusercontent.com/NVIDIA/DLSS/main/doc/DLSS_Programming_Guide_Release.pdf) · [Intel SDK 3.0.2](https://github.com/intel/xess/releases/tag/v3.0.2)
 
-The 240-frame replay reached the same goal in all four verified DX12 cases. FSR 4.1.2 and XeSS ran on MikePC's RX 7900 XTX, and DLSS and XeSS ran on MikeTest's RTX 5060 Ti. At 1280×720, FSR and DLSS used 640×360 inputs, and the Intel runtime selected 557×314. All captured HDR components were finite. MikePC also verified 60 XeSS window presents with the scene loaded. MikeTest's session was headless. Present intervals, perceptual quality, and faster-provider conclusions require controlled repeat runs and comparable input quality.
+The 240-frame replay rendered the authored meshes and reached the same goal in all four verified DX12 cases. FSR 4.1.2 and XeSS ran on MikePC's RX 7900 XTX, and DLSS and XeSS ran on MikeTest's RTX 5060 Ti. At 1280×720, FSR and DLSS used 640×360 inputs, and the Intel runtime selected 557×314. All captured HDR components were finite. MikePC also verified 60 window presents in each of the ordinary PBR and XeSS modes. MikeTest's session was headless. These runs measured successful rendering and gameplay for one scene.
 
-For the same XeSS input size, runtime, and replay on both GPUs, the final frames had a mean absolute scene-linear RGB difference of 0.0000270 and RMS difference of 0.000244. This measures cross-device image consistency for the fixture.
+For the same XeSS input size, runtime, and replay on both GPUs, the final frames had a mean absolute scene-linear RGB difference of 0.0000406 and RMS difference of 0.000928. Both contained 86,854 pixels with an HDR component above 1.0.

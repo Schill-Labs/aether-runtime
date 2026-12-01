@@ -222,12 +222,7 @@ pub fn unit_cube() -> Vec<Vertex> {
 pub fn ground_plane(half_extent: f32) -> Vec<Vertex> {
     let h = half_extent;
     let n = [0.0, 1.0, 0.0];
-    let q = [
-        [-h, 0.0, -h],
-        [h, 0.0, -h],
-        [h, 0.0, h],
-        [-h, 0.0, h],
-    ];
+    let q = [[-h, 0.0, -h], [h, 0.0, -h], [h, 0.0, h], [-h, 0.0, h]];
     let mut out = Vec::with_capacity(6);
     for t in [[0usize, 2, 1], [0, 3, 2]] {
         for &i in &t {
@@ -352,6 +347,7 @@ struct VsOut {
     @location(3) roughness: f32,
     @location(4) previous_clip: vec4<f32>,
     @location(5) @interpolate(flat) history_valid: f32,
+    @location(6) @interpolate(flat) emission: vec3<f32>,
 };
 
 struct PriorIn {
@@ -383,6 +379,7 @@ fn vertex(in: VsIn) -> VsOut {
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.albedo_metallic = in.albedo_metallic;
     out.roughness = max(in.roughness_pad.x, 0.04);
+    out.emission = in.roughness_pad.yzw;
     out.previous_clip = vec4<f32>(0.0);
     out.history_valid = 0.0;
     return out;
@@ -476,7 +473,7 @@ fn shade(in: VsOut) -> TemporalOut {
     let radiance = frame.light_color.xyz * frame.light_dir.w;
     let direct = (diffuse + spec) * radiance * NoL;
     let ibl = env_radiance(n, v, albedo, metallic, roughness);
-    let color = direct + ibl;
+    let color = direct + ibl + in.emission;
     let mapped = color / (color + vec3<f32>(1.0));
 
     var out: TemporalOut;

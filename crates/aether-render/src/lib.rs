@@ -32,7 +32,7 @@ pub use density::{
 };
 pub use knee_frame::KneeFrame;
 
-pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, MAX_INSTANCES};
+pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, Vertex, MAX_INSTANCES};
 pub use quality::{
     measure_capture_quality, photoreal_index, CaptureQuality, PhotorealFeatures,
     PHOTOREAL_INDEX_GGX_ONLY, PHOTOREAL_INDEX_MEASURED,
@@ -45,11 +45,11 @@ pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, Weave
 
 use bytemuck::{cast_slice, Pod};
 use pbr::{
-    ground_plane, instance_layout, unit_cube, vertex_layout, FrameUniforms, InstanceGpu, Vertex,
-    PBR_WGSL,
+    ground_plane, instance_layout, unit_cube, vertex_layout, FrameUniforms, InstanceGpu, PBR_WGSL,
 };
 use post::{PostUniformsV2, POST_WGSL_V2};
 use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
+use wgpu::util::DeviceExt;
 
 /// Which path produced the last frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +93,7 @@ pub struct FrameStats {
     pub gpu: bool,
     /// Instances drawn this frame (0 = clear-only).
     pub instances: u32,
-    /// Mesh triangles drawn (instances × cube tris + ground).
+    /// Mesh triangles drawn, including the ground.
     pub triangles: u32,
     pub ibl: bool,
     pub ssr: bool,
@@ -108,6 +108,7 @@ pub enum RenderError {
     Surface(&'static str),
     SurfaceConfiguration(String),
     Temporal(String),
+    Geometry(&'static str),
 }
 
 impl std::fmt::Display for RenderError {
@@ -119,11 +120,25 @@ impl std::fmt::Display for RenderError {
             Self::Surface(e) => write!(f, "surface: {e}"),
             Self::SurfaceConfiguration(e) => write!(f, "configure surface: {e}"),
             Self::Temporal(e) => write!(f, "temporal: {e}"),
+            Self::Geometry(e) => write!(f, "geometry: {e}"),
         }
     }
 }
 
 impl std::error::Error for RenderError {}
+
+/// One indexed draw and its scene-linear emissive color, in scene instance order.
+pub struct IndexedMesh {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    pub emission: [f32; 3],
+}
+
+struct IndexedGeometry {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    draws: Vec<(std::ops::Range<u32>, [f32; 3])>,
+}
 
 struct PbrGpu {
     pipeline: wgpu::RenderPipeline,
@@ -136,6 +151,7 @@ struct PbrGpu {
     ground_instance: wgpu::Buffer,
     instance_buf: wgpu::Buffer,
     instance_capacity: u32,
+    indexed: Option<IndexedGeometry>,
     depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
     _scene_color: wgpu::Texture,
@@ -657,6 +673,7 @@ impl Renderer {
                     ground_instance,
                     instance_buf,
                     instance_capacity,
+                    indexed: None,
                     depth_tex,
                     depth_view,
                     _scene_color: scene_color,
@@ -807,6 +824,69 @@ impl Renderer {
         self.light = light;
     }
 
+    /// Upload static geometry once. Subsequent scene updates supply one pose per mesh in this order.
+    /// An empty slice restores the built-in cube and ground geometry.
+    pub fn set_indexed_meshes(&mut self, meshes: &[IndexedMesh]) -> Result<(), RenderError> {
+        let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
+        if meshes.is_empty() {
+            gpu.pbr.indexed = None;
+            return Ok(());
+        }
+        if meshes.len() > MAX_INSTANCES as usize {
+            return Err(RenderError::Geometry("too many indexed meshes"));
+        }
+
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        let mut draws = Vec::with_capacity(meshes.len());
+        let limit = gpu.device.limits().max_buffer_size;
+        for mesh in meshes {
+            if mesh.indices.is_empty()
+                || mesh.indices.len() % 3 != 0
+                || mesh
+                    .indices
+                    .iter()
+                    .any(|&i| i as usize >= mesh.vertices.len())
+            {
+                return Err(RenderError::Geometry("invalid indexed triangle list"));
+            }
+            let vertices_end = vertices.len() as u64 + mesh.vertices.len() as u64;
+            let indices_end = indices.len() as u64 + mesh.indices.len() as u64;
+            if vertices_end * std::mem::size_of::<Vertex>() as u64 > limit
+                || indices_end * std::mem::size_of::<u32>() as u64 > limit
+                || vertices_end > u32::MAX as u64
+                || indices_end > u32::MAX as u64
+            {
+                return Err(RenderError::Geometry(
+                    "indexed geometry exceeds buffer limits",
+                ));
+            }
+            let offset = vertices.len() as u32;
+            let start = indices.len() as u32;
+            indices.extend(mesh.indices.iter().map(|i| offset + i));
+            vertices.extend_from_slice(&mesh.vertices);
+            draws.push((start..indices.len() as u32, mesh.emission));
+        }
+        gpu.pbr.indexed = Some(IndexedGeometry {
+            vertices: gpu
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("aether-scene-vertices"),
+                    contents: cast_slice(&vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+            indices: gpu
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("aether-scene-indices"),
+                    contents: cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+            draws,
+        });
+        Ok(())
+    }
+
     pub fn set_instances(&mut self, instances: &[MeshInstance]) {
         let n = instances.len().min(MAX_INSTANCES as usize);
         self.instances.clear();
@@ -861,8 +941,17 @@ impl Renderer {
     }
 
     pub fn frame_stats(&mut self) -> FrameStats {
-        let n = self.instances.len() as u32;
-        let tris = n * 12 + 2; // cubes + ground plane
+        let mut n = self.instances.len() as u32;
+        let tris = if let Some(meshes) = self.gpu.as_ref().and_then(|gpu| gpu.pbr.indexed.as_ref())
+        {
+            n = n.min(meshes.draws.len() as u32);
+            meshes.draws[..n as usize]
+                .iter()
+                .map(|(range, _)| (range.end - range.start) / 3)
+                .sum()
+        } else {
+            n * 12 + 2
+        };
         match self.backend {
             RenderBackend::Stub => {
                 if let Some(buf) = self.stub_rgba.as_mut() {
@@ -974,7 +1063,12 @@ impl Renderer {
             gpu.pbr.instance_capacity = cap;
         }
 
-        let gpu_inst: Vec<InstanceGpu> = self.instances.iter().map(InstanceGpu::from).collect();
+        let mut gpu_inst: Vec<InstanceGpu> = self.instances.iter().map(InstanceGpu::from).collect();
+        if let Some(indexed) = &gpu.pbr.indexed {
+            for (instance, (_, emission)) in gpu_inst.iter_mut().zip(&indexed.draws) {
+                instance.roughness_pad[1..].copy_from_slice(emission);
+            }
+        }
         if count > 0 {
             gpu.queue
                 .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst));
@@ -1046,20 +1140,30 @@ impl Renderer {
             });
             pass.set_pipeline(&gpu.pbr.pipeline);
             pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
-            // Ground plane first (MirrorDepth receiver)
-            pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
-            pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
-            if let Some(temporal) = &gpu.temporal {
-                pass.set_vertex_buffer(2, temporal.ground());
+            if gpu.pbr.indexed.is_none() {
+                // Ground plane first (MirrorDepth receiver)
+                pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
+                pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
+                if let Some(temporal) = &gpu.temporal {
+                    pass.set_vertex_buffer(2, temporal.ground());
+                }
+                pass.draw(0..gpu.pbr.ground_count, 0..1);
             }
-            pass.draw(0..gpu.pbr.ground_count, 0..1);
             if count > 0 {
-                pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));
                 pass.set_vertex_buffer(1, gpu.pbr.instance_buf.slice(..));
                 if let Some(temporal) = &gpu.temporal {
                     pass.set_vertex_buffer(2, temporal.prior_buffer.slice(..));
                 }
-                pass.draw(0..gpu.pbr.vertex_count, 0..count);
+                if let Some(indexed) = &gpu.pbr.indexed {
+                    pass.set_vertex_buffer(0, indexed.vertices.slice(..));
+                    pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    for (i, (range, _)) in (0..count).zip(&indexed.draws) {
+                        pass.draw_indexed(range.clone(), 0, i..i + 1);
+                    }
+                } else {
+                    pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));
+                    pass.draw(0..gpu.pbr.vertex_count, 0..count);
+                }
             }
         }
 

@@ -1,4 +1,7 @@
-use crate::{Camera, Light, MeshInstance, RenderError, Renderer, TemporalFrame, TemporalInstance};
+use crate::{
+    Camera, ClearColor, IndexedMesh, Light, MeshInstance, RenderError, Renderer, TemporalFrame,
+    TemporalInstance,
+};
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
 pub struct SurfaceRenderer<'window> {
@@ -117,6 +120,14 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn set_light(&mut self, light: Light) {
         self.renderer.set_light(light);
+    }
+
+    pub fn set_clear(&mut self, clear: ClearColor) {
+        self.renderer.set_clear(clear);
+    }
+
+    pub fn set_indexed_meshes(&mut self, meshes: &[IndexedMesh]) -> Result<(), RenderError> {
+        self.renderer.set_indexed_meshes(meshes)
     }
 
     /// Replace the scene while preserving prior transforms of objects with matching IDs.

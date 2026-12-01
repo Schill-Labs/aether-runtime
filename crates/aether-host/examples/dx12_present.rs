@@ -191,8 +191,13 @@ mod win {
         let mut renderer =
             pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?;
         require_dx12(&renderer)?;
-        let adapter = renderer.adapter_info();
         let mut scene = Scene::load(options.orb_rush)?;
+        if let Some(geometry) = scene.geometry() {
+            renderer.set_indexed_meshes(&geometry.meshes)?;
+            renderer.set_clear(geometry.clear);
+            renderer.set_light(geometry.light);
+        }
+        let adapter = renderer.adapter_info();
         let mut receipt = json!({
             "backend": format!("{:?}", adapter.backend),
             "adapter": adapter.name,
@@ -201,6 +206,7 @@ mod win {
             "width": width, "height": height,
             "present_mode": "Fifo",
             "scene": scene.name(),
+            "geometry": scene.geometry_receipt(),
         });
         #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
         let display = upscaler.as_ref().map(|session| {
@@ -245,7 +251,7 @@ mod win {
             }
             #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
             let drew = if let (Some(upscaler), Some(display)) = (&mut upscaler, &display) {
-                renderer.set_temporal_scene(scene.camera(), &scene.instances())?;
+                renderer.set_temporal_scene(scene.camera(), scene.instances())?;
                 renderer.set_temporal_jitter(upscaler.jitter(presented as u32)?)?;
                 renderer.present_composited(|frame, surface| {
                     let (device, queue) = (frame.device, frame.queue);
@@ -331,11 +337,16 @@ mod win {
                 open_upscaler(device, queue, kind, &loader, output)
             }))?;
         let mut scene = Scene::load(options.orb_rush)?;
+        if let Some(geometry) = scene.geometry() {
+            renderer.set_indexed_meshes(&geometry.meshes)?;
+            renderer.set_clear(geometry.clear);
+            renderer.set_light(geometry.light);
+        }
         let started = Instant::now();
         for index in 0..frames {
             // Headless gameplay replays forward input at a fixed simulation rate.
             scene.update(index, true, u8::from(options.orb_rush), 1.0 / 60.0)?;
-            renderer.set_temporal_scene(scene.camera(), &scene.instances())?;
+            renderer.set_temporal_scene(scene.camera(), scene.instances())?;
             renderer.set_temporal_jitter(upscaler.jitter(index)?)?;
             renderer.render_temporal(|frame| upscaler.dispatch(frame))?;
         }
@@ -352,7 +363,7 @@ mod win {
         println!(
             "{}",
             json!({ "headless": true, "rendered_frames": frames, "elapsed_wall_ms": elapsed_wall_ms,
-            "scene": scene.name(), "goal": scene.goal(), "adapter": info.name, "backend": format!("{:?}", info.backend),
+            "scene": scene.name(), "geometry": scene.geometry_receipt(), "goal": scene.goal(), "adapter": info.name, "backend": format!("{:?}", info.backend),
             "driver": info.driver, "upscaler": upscaler.info(upscaler.input(), output) })
         );
         Ok(())
