@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod barter_latch;
 mod repair_latch;
 mod wall_latch;
 mod sleep_latch;
@@ -804,6 +805,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "barter_latch", // BarterLatch: spend give, receive take (trade_latch stays the seal)
     "repair_latch", // RepairLatch: restore a tagged prop to full scale
     "wall_latch", // WallLatch: place a wall at xz (build_latch stays the place seal)
     "sleep_latch", // SleepLatch: rest n seconds, then playable.rested
@@ -8550,6 +8552,32 @@ mod tests {
         assert_eq!(bb["value"], "wall");
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_repair_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn barter_latch_swaps_items() {
+        let mut rt = ToolRuntime::new();
+        let item = rt
+            .call("spawn", json!({"kind": "orb", "tag": "a", "x": 3.0, "z": 2.0}))
+            .unwrap();
+        let out = rt
+            .call("barter_latch", json!({"id": "t", "give": "a", "take": "b"}))
+            .unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 8);
+        assert_eq!(out["spent"], item["id"]);
+        let gone = rt.call("inspect_entity", json!({"id": item["id"]})).unwrap();
+        assert_eq!(gone["ok"], false);
+        let got = rt.call("inspect_entity", json!({"id": out["got"]})).unwrap();
+        assert_eq!(got["position"]["x"].as_f64(), Some(3.0));
+        assert_eq!(got["position"]["z"].as_f64(), Some(2.0));
+        assert!(got["tags"].as_array().unwrap().iter().any(|t| t == "b"));
+        let bb = rt.call("bb_get", json!({"key": "playable.traded"})).unwrap();
+        assert_eq!(bb["value"]["give"], "a");
+        assert_eq!(bb["value"]["take"], "b");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_barter_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

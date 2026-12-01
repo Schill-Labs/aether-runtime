@@ -4065,6 +4065,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RepairLatch: restore a tagged prop to full scale, measured schema tokens — NOT a repair script + mesh + cost',
     ),
+    axis(
+      'agent_barter_latch',
+      8,
+      62,
+      67,
+      43,
+      41,
+      'tokens',
+      true,
+      'BarterLatch: spend give and receive take, measured schema tokens — NOT a give script + take script + trade UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

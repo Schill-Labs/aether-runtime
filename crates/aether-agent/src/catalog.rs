@@ -643,6 +643,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wall_latch",
     // Append-only — RepairLatch: restore a tagged prop
     "agent_repair_latch",
+    // Append-only — BarterLatch: spend give, receive take
+    "agent_barter_latch",
     "agent_plan_play",
 ];
 
@@ -5206,6 +5208,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "RepairLatch: restore a tagged prop to full scale, measured schema tokens — NOT a repair script + mesh + cost",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::barter_latch::literature_token_baselines();
+            let aether = crate::barter_latch::schema_tokens();
+            axis(
+                "agent_barter_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "BarterLatch: spend give and receive take, measured schema tokens — NOT a give script + take script + trade UI",
             )
         },
     ];
@@ -17200,6 +17217,25 @@ mod tests {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
     }
+    }
+
+    #[test]
+    fn barter_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_barter_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_barter_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_barter_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]

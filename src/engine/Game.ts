@@ -1044,6 +1044,7 @@ export class Game {
         'agent_sleep_latch',
         'agent_wall_latch',
         'agent_repair_latch',
+        'agent_barter_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

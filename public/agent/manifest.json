@@ -380,7 +380,8 @@
     "water_latch",
     "sleep_latch",
     "wall_latch",
-    "repair_latch"
+    "repair_latch",
+    "barter_latch"
   ],
-  "tool_count": 367
+  "tool_count": 368
 }
