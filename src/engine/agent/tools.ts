@@ -3671,6 +3671,21 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'sleep_latch',
+      description:
+        'SleepLatch: rest n seconds (1..9). sim_step counts it down, then sets playable.rested. NOT a bed + sleep script + fade.',
+      x_aether_tip: 'One call: n. Then sim_step until the rest ends.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['n'],
+        properties: { n: { type: 'integer', minimum: 1, maximum: 9 } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
