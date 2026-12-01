@@ -7,12 +7,13 @@ use crate::compose::compose;
 use crate::hash::world_hash;
 use crate::plan::plan_goal;
 use crate::undo::UndoStack;
-use crate::world::World;
+use crate::world::{World, WorldSnap};
 use crate::{
     ObserveArgs, PlanStep, PROTOCOL, SetTransformArgs, SimPauseArgs, SimStepArgs, SpawnArgs,
     SpawnKind, UndoCheckpointArgs, NATIVE_DONE,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 const QUALITY_TIERS: &[&str] = &["ultra", "high", "balanced", "fast", "auto"];
@@ -44,6 +45,10 @@ pub struct ToolRuntime {
     undo: UndoStack,
     blackboard: std::collections::BTreeMap<String, Value>,
     last_bench: BenchMetrics,
+    last_save: Option<WorldSnap>,
+    keys: BTreeSet<String>,
+    look_dx: f32,
+    look_dy: f32,
 }
 
 impl Default for ToolRuntime {
@@ -62,7 +67,16 @@ impl ToolRuntime {
             undo: UndoStack::default(),
             blackboard: std::collections::BTreeMap::new(),
             last_bench: BenchMetrics::default(),
+            last_save: None,
+            keys: BTreeSet::new(),
+            look_dx: 0.0,
+            look_dy: 0.0,
         }
+    }
+
+    /// Currently held injected key codes (playtest).
+    pub fn injected_keys(&self) -> &BTreeSet<String> {
+        &self.keys
     }
 
     pub fn protocol(&self) -> &'static str {
@@ -506,6 +520,113 @@ impl ToolRuntime {
                 self.blackboard
                     .insert("last_optimize".into(), report.clone());
                 Ok(report)
+            }
+            "save_world" => {
+                let snap = self.world.snapshot(self.elapsed);
+                self.last_save = Some(snap.clone());
+                Ok(json!({
+                    "version": 1,
+                    "mood": snap.mood,
+                    "scene": snap.scene,
+                    "elapsed": snap.elapsed,
+                    "instances": snap.instances,
+                    "next_id": snap.next_id,
+                    "quality": snap.quality,
+                    "accent": snap.accent,
+                    "camera": {
+                        "x": round3(snap.camera.x),
+                        "y": round3(snap.camera.y),
+                        "z": round3(snap.camera.z),
+                        "yaw": round3(snap.camera.yaw),
+                        "pitch": round3(snap.camera.pitch),
+                    },
+                    "entities": snap.entities.values().map(|e| json!({
+                        "id": e.id,
+                        "name": e.name,
+                        "tags": e.tags.iter().collect::<Vec<_>>(),
+                        "position": { "x": e.x, "y": e.y, "z": e.z },
+                        "yaw": e.yaw,
+                        "scale": e.scale,
+                    })).collect::<Vec<_>>(),
+                    "entity_count": snap.entities.len(),
+                }))
+            }
+            "load_world" => {
+                match self.last_save.clone() {
+                    Some(snap) => {
+                        self.elapsed = self.world.restore(snap);
+                        Ok(json!({
+                            "loaded": true,
+                            "entities": self.world.size(),
+                        }))
+                    }
+                    None => Ok(json!({ "loaded": false, "entities": 0 })),
+                }
+            }
+            "capture_frame" => {
+                // Stub: no GPU/canvas on native host — prefer observe/world_hash.
+                let max_width = args
+                    .get("max_width")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(640)
+                    .clamp(64, 1920);
+                let quality = args
+                    .get("quality")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.72)
+                    .clamp(0.1, 1.0);
+                Ok(json!({
+                    "ok": false,
+                    "mime": "image/jpeg",
+                    "width": 0,
+                    "height": 0,
+                    "max_width": max_width,
+                    "quality": quality,
+                    "note": "no GPU capture on native; prefer observe/world_hash",
+                }))
+            }
+            "inject_key" => {
+                let code = args
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "code required (KeyboardEvent.code)".to_string())?
+                    .to_string();
+                if code.is_empty() {
+                    return Err("code required (KeyboardEvent.code)".into());
+                }
+                let down = args
+                    .get("down")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                if down {
+                    self.keys.insert(code.clone());
+                } else {
+                    self.keys.remove(&code);
+                }
+                Ok(json!({ "code": code, "down": down }))
+            }
+            "inject_look" => {
+                let dx = args
+                    .get("dx")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32;
+                let dy = args
+                    .get("dy")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32;
+                // Match Track A FlyCamera sensitivity.
+                const LOOK_SENS: f32 = 0.0022;
+                self.look_dx += dx;
+                self.look_dy += dy;
+                let c = &mut self.world.camera;
+                c.yaw -= dx * LOOK_SENS;
+                c.pitch = (c.pitch - dy * LOOK_SENS).clamp(-1.5, 1.5);
+                Ok(json!({
+                    "dx": dx,
+                    "dy": dy,
+                    "yaw": round3(c.yaw),
+                    "pitch": round3(c.pitch),
+                }))
             }
             "plan" => {
                 let goal = args

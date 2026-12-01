@@ -171,6 +171,11 @@ pub const NATIVE_DONE: &[&str] = &[
     "set_camera",
     "set_quality",
     "optimize",
+    "save_world",
+    "load_world",
+    "capture_frame", // stub: no GPU; prefer observe/world_hash
+    "inject_key",
+    "inject_look",
     "run_plan", // explicit steps, or plan(goal) then execute
 ];
 
@@ -359,5 +364,55 @@ mod tests {
         let opt = rt.call("optimize", json!({})).unwrap();
         assert!(opt["tier"].is_string());
         assert_eq!(opt["culled_anims"], 0);
+    }
+
+    #[test]
+    fn save_load_and_playtest_inject() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(
+            rt.call("load_world", json!({})).unwrap()["loaded"],
+            false
+        );
+
+        rt.call(
+            "spawn",
+            json!({ "kind": "orb", "x": 3.0, "z": -1.0 }),
+        )
+        .unwrap();
+        let saved = rt.call("save_world", json!({})).unwrap();
+        assert_eq!(saved["version"], 1);
+        assert_eq!(saved["entity_count"], 1);
+
+        rt.call("clear", json!({ "all": true })).unwrap();
+        assert_eq!(rt.call("observe", json!({ "compact": true })).unwrap()["n"], 0);
+
+        let loaded = rt.call("load_world", json!({})).unwrap();
+        assert_eq!(loaded["loaded"], true);
+        assert_eq!(loaded["entities"], 1);
+        let obs = rt.call("observe", json!({ "compact": true })).unwrap();
+        assert_eq!(obs["n"], 1);
+        assert_eq!(obs["objects"][0]["name"], "orb");
+
+        let key = rt
+            .call("inject_key", json!({ "code": "KeyW", "down": true }))
+            .unwrap();
+        assert_eq!(key["code"], "KeyW");
+        assert_eq!(key["down"], true);
+        assert!(rt.injected_keys().contains("KeyW"));
+        rt.call("inject_key", json!({ "code": "KeyW", "down": false }))
+            .unwrap();
+        assert!(!rt.injected_keys().contains("KeyW"));
+
+        let look = rt
+            .call("inject_look", json!({ "dx": 100.0, "dy": -50.0 }))
+            .unwrap();
+        assert_eq!(look["dx"], 100.0);
+        // Camera default yaw 0.15 − 100 * 0.0022 = −0.07
+        assert!((look["yaw"].as_f64().unwrap() + 0.07).abs() < 1e-3);
+
+        let cap = rt.call("capture_frame", json!({ "max_width": 320 })).unwrap();
+        assert_eq!(cap["ok"], false);
+        assert_eq!(cap["max_width"], 320);
+        assert!(cap["note"].as_str().unwrap().contains("observe"));
     }
 }
