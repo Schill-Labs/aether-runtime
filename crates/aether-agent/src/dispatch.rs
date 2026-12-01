@@ -230,6 +230,7 @@ use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
+use crate::light_card::LightCard;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -540,6 +541,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    light_card: LightCard,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -798,6 +800,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            light_card: LightCard::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -1366,6 +1369,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.light_card.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -1771,6 +1775,7 @@ impl ToolRuntime {
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.light_card.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -3244,6 +3249,7 @@ impl ToolRuntime {
             "listener_latch" => self.listener_latch_tool(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "light_card" => self.light_card_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -9445,6 +9451,14 @@ impl ToolRuntime {
             );
         }
     }
+
+
+    fn light_card_tool(&mut self, args: Value) -> Result<Value, String> {
+        let lux = args.get("lux").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+        let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+        self.light_card.card(lux, n)
+    }
+
 }
 
 struct FoundPath {
