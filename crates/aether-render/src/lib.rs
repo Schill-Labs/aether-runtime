@@ -6,6 +6,7 @@
 
 #[cfg(all(windows, feature = "amd-fsr-framegen"))]
 pub mod amd_framegen;
+pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
 mod density;
@@ -42,6 +43,7 @@ mod temporal;
 mod texture;
 mod weave;
 
+pub use aether_fg::AetherFrameGen;
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
@@ -852,7 +854,7 @@ impl Renderer {
         adapter: &wgpu::Adapter,
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
-        let (device, queue) = Self::request_device(adapter, false, false).await?;
+        let (device, queue) = Self::request_device(adapter, false, true).await?;
         let (extent, consumer) = setup(&device, &queue)?;
         if extent.contains(&0) {
             return Err(RenderError::Temporal(
