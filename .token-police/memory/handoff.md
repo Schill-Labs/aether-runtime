@@ -19,6 +19,11 @@
 - Append-only wins_at + scorecard axis agent_beat_track; LOSES_AT=[]
 - Branch cursor/beat-track-eab9; store docs/beat-track.md
 
+## 2026-12-01 (AE-92 AbilitySeal Wave 3)
+- Invented AbilitySeal: ability_seal grant+hash (actor_id/ability_id/cooldown_ms) — NOT GameplayAbilities panels
+- Catalog append agent_ability_seal; scorecard axis 1.05 beats_all; LOSES_AT=[]
+- Branch cursor/ability-seal-db7e; store docs/ability-seal.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

@@ -37,6 +37,31 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ability_seal',
+      description:
+        'AbilitySeal: grant an actor ability (ability_id + cooldown_ms) → ability_hash. Not GameplayAbilities panels.',
+      x_aether_tip:
+        'One-shot GAS-class ability grant+hash for closed-loop verify — not UE GameplayAbility graphs.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['actor_id', 'ability_id'],
+        properties: {
+          actor_id: { type: 'string', minLength: 1 },
+          ability_id: { type: 'string', minLength: 1 },
+          cooldown_ms: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 600000,
+            default: 0,
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'beat_track',
       description:
         'BeatTrack: seal an agent beat track (track_id + bpm + beats) → beat_hash. Not Timeline/Sequencer panels.',
