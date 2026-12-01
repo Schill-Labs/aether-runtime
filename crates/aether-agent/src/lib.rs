@@ -242,6 +242,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod clear_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -1072,12 +1073,32 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    "clear_card", // ClearCard: clear|n
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+
+    #[test]
+    fn clear_card_seals_clear() {
+        let mut rt = ToolRuntime::new();
+        let before = rt.call("bb_get", json!({ "key": "session.clear" })).unwrap();
+        assert!(before["value"].is_null());
+        assert_eq!(rt.call("clear_card", serde_json::Value::Null).unwrap(), json!({ "clear": 1 }));
+        let after = rt.call("bb_get", json!({ "key": "session.clear" })).unwrap();
+        assert_eq!(after["value"], 1);
+        assert_eq!(rt.call("clear_card", json!({ "n": 4 })).unwrap(), json!({ "clear": 4 }));
+        assert!(rt.call("clear_card", json!({ "i": 1 })).is_err());
+        let still = rt.call("bb_get", json!({ "key": "session.clear" })).unwrap();
+        assert_eq!(still["value"], 4);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_clear_card"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(crate::clear_card::round_tokens() <= 5.0);
+    }
 
     #[test]
     fn observe_roundtrip() {

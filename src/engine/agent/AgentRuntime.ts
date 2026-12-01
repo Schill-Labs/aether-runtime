@@ -8041,6 +8041,14 @@ export class AgentRuntime {
           schema_tokens,
         }
       }
+      case 'clear_card': {
+        const raw = args.n
+        if (raw != null && args && Object.keys(args).some((k) => k !== 'n')) throw new Error('clear takes n')
+        const n = raw == null ? 1 : Number(raw)
+        if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error('n out of range')
+        this.dispatch('bb_set', { key: 'session.clear', value: n })
+        return { clear: n }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
