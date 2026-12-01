@@ -106,6 +106,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod dig_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -577,6 +578,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "dig_latch", // DigLatch: open a hole at xz
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -688,6 +690,24 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn dig_latch_opens_hole() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("dig_latch", json!({"id": "d", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let seen = rt.call("inspect_entity", json!({"id": out["hole_id"]})).unwrap();
+        assert_eq!(seen["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(seen["position"]["y"].as_f64(), Some(-1.0));
+        assert_eq!(seen["position"]["z"].as_f64(), Some(0.0));
+        assert!(seen["tags"].as_array().unwrap().iter().any(|t| t == "hole"));
+        let bb = rt.call("bb_get", json!({"key": "playable.dug"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_dig_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

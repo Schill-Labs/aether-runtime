@@ -2111,6 +2111,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_dig_latch',
+      6,
+      61,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'DigLatch: open a hole at xz, measured schema tokens — NOT a dig script + hole mesh + nav dirty',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
