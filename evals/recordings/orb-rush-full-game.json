@@ -2,38 +2,42 @@
   "command_log": {
     "entries": [
       {
-        "ms": 0.105,        "ok": true,
+        "ms": 0.107,
+        "ok": true,
         "seq": 1,
         "t": 0.0,
         "tool": "plan"
       },
       {
-        "ms": 0.447,        "ok": true,
+        "ms": 0.485,
+        "ok": true,
         "seq": 2,
         "t": 2.3499999046325684,
         "tool": "run_plan"
       },
       {
-        "ms": 0.007,        "ok": true,
+        "ms": 0.008,
+        "ok": true,
         "seq": 3,
         "t": 2.3499999046325684,
         "tool": "query"
       },
       {
-        "ms": 0.007,
+        "ms": 0.006,
         "ok": true,
         "seq": 4,
         "t": 2.3499999046325684,
         "tool": "query"
       },
       {
-        "ms": 0.005,        "ok": true,
+        "ms": 0.006,
+        "ok": true,
         "seq": 5,
         "t": 2.3499999046325684,
         "tool": "check_goal"
       },
       {
-        "ms": 0.165,
+        "ms": 0.167,
         "ok": true,
         "seq": 6,
         "t": 2.3499999046325684,
@@ -56,5 +60,5 @@
   "scene": "agent_demo",
   "scorecard_agent_game_build_beats_all": true,
   "won": true,
-  "world_hash": "0ba4d36e"
+  "world_hash": "c8ef64fc"
 }
