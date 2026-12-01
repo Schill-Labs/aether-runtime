@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::squeeze_latch::SqueezeLatch;
 use crate::centerfed_latch::CenterfedLatch;
 use crate::dynamic_latch::DynamicLatch;
 use crate::pie_latch::PieLatch;
@@ -394,6 +395,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    squeeze_latch: SqueezeLatch,
     centerfed_latch: CenterfedLatch,
     dynamic: DynamicLatch,
     pie: PieLatch,
@@ -684,6 +686,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            squeeze_latch: SqueezeLatch::default(),
             centerfed_latch: CenterfedLatch::default(),
             dynamic: DynamicLatch::default(),
             pie: PieLatch::default(),
@@ -1306,6 +1309,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.squeeze_latch.clear();
                     self.centerfed_latch.clear();
                     self.dynamic.clear();
                     self.pie.clear();
@@ -1745,6 +1749,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.squeeze_latch.clear();
                     self.centerfed_latch.clear();
                     self.dynamic.clear();
                     self.pie.clear();
@@ -3182,6 +3187,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "squeeze_latch" => self.squeeze_latch_call(args),
             "centerfed_latch" => self.centerfed_latch_call(args),
             "dynamic_latch" => self.dynamic_latch(args),
             "pie_latch" => self.pie_latch(args),
@@ -10712,6 +10718,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "pace required".to_string())?;
         self.centerfed_latch.seal(id, depth, pace)
+    }
+
+    /// SqueezeLatch — agent squeeze-point seal. Not CQB panels.
+    fn squeeze_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let width = args
+            .get("width")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "width required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.squeeze_latch.seal(id, width, pace)
     }
 
 }

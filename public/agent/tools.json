@@ -11016,5 +11016,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "squeeze_latch",
+      "description": "SqueezeLatch: squeeze-point recipe \u2192 squeeze_hash. NOT UE/Unity CQB panels \u2014 id+width+pace seal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "width",
+          "pace"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Squeeze context id"
+          },
+          "width": {
+            "type": "string",
+            "enum": [
+              "tight",
+              "narrow",
+              "door"
+            ],
+            "description": "Squeeze width"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "flow",
+              "rush"
+            ],
+            "description": "Crossing pace"
+          }
+        }
+      }
+    }
   }
 ]

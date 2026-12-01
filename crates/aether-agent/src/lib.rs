@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod squeeze_latch;
 mod centerfed_latch;
 mod dynamic_latch;
 mod pie_latch;
@@ -273,6 +274,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use squeeze_latch::SqueezeLatch;
 pub use centerfed_latch::CenterfedLatch;
 pub use dynamic_latch::DynamicLatch;
 pub use pie_latch::PieLatch;
@@ -712,6 +714,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "squeeze_latch", // SqueezeLatch: squeeze-point seal (not CQB panels)
     "centerfed_latch", // CenterfedLatch: center-fed room seal (not CQB panels)
     "dynamic_latch", // DynamicLatch: dynamic-entry seal (not UE/Unity CQB panels)
     "pie_latch", // PieLatch: pieing seal (not CQB panels)
@@ -7211,6 +7214,28 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_centerfed_latch"));
+    }
+
+    #[test]
+    fn squeeze_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "squeeze_latch",
+                json!({ "id": "s1", "width": "tight", "pace": "flow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "squeeze_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["width"], "tight");
+        assert!(out["squeeze_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_squeeze_latch"));
     }
 
 }

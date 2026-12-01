@@ -3445,6 +3445,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'CenterfedLatch: center-fed room recipe→centerfed_hash — NOT UE/Unity CQB panels',
     ),
+    // Append-only Wave 4 — SqueezeLatch. Not CQB panels.
+    axis(
+      'agent_squeeze_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'SqueezeLatch: squeeze-point recipe→squeeze_hash — NOT UE/Unity CQB panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

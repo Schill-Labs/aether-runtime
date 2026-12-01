@@ -7209,6 +7209,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'squeeze_latch': {
+        // SqueezeLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const width = String(args.width ?? '').trim().toLowerCase()
+        const pace = String(args.pace ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['tight', 'narrow', 'door'].includes(width)) {
+          throw new Error('width must be tight|narrow|door')
+        }
+        if (!['slow', 'flow', 'rush'].includes(pace)) {
+          throw new Error('pace must be slow|flow|rush')
+        }
+        const payload = `squeeze|${id}|${width}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const squeeze_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _squeezeHash?: string })._squeezeHash = squeeze_hash
+        return {
+          ok: true,
+          squeeze_hash,
+          id,
+          width,
+          pace,
+          technique: 'squeeze_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
