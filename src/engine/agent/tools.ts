@@ -6794,6 +6794,35 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'breachseal_latch',
+      description:
+        'BreachsealLatch: post-breach seal-off recipe → breachseal_hash. NOT UE/Unity breach-seal panels — id+barrier+hold seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'barrier', 'hold'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Breachseal context id',
+          },
+          barrier: {
+            type: 'string',
+            enum: ['foam', 'gate', 'net'],
+            description: 'Seal barrier type',
+          },
+          hold: {
+            type: 'string',
+            enum: ['temp', 'secure', 'permanent'],
+            description: 'Hold duration class',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

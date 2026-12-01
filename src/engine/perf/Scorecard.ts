@@ -3152,6 +3152,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ZbrushConnect: one-shot stub/ztl/obj→glTF→GltfLatch+hash — NOT ZBrush DCC sync panels (closes-parity + beats_all)',
     ),
+    // Append-only Wave 4 — BreachsealLatch. Not breach-seal panels.
+    axis(
+      'agent_breachseal_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'BreachsealLatch: post-breach seal-off recipe→breachseal_hash — NOT UE/Unity breach-seal panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

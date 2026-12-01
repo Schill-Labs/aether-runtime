@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod breachseal_latch;
 mod zbrush_connect;
 mod cloak_latch;
 mod medevac_latch;
@@ -248,6 +249,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use breachseal_latch::BreachsealLatch;
 pub use zbrush_connect::{ZbrushConnect, FIXTURE_GLTF_URL as ZBRUSH_FIXTURE_GLTF_URL};
 pub use cloak_latch::CloakLatch;
 pub use intercept_latch::InterceptLatch;
@@ -662,6 +664,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "breachseal_latch", // BreachsealLatch: post-breach seal-off (not breach-seal panels)
     "zbrush_connect", // ZbrushConnect: seal|export|invoke|verify (not ZBrush DCC panels)
     "zbrush_export",  // one-shot stub/ztl/goz → glTF → GltfLatch + hash verify
     "cloak_latch", // CloakLatch: stealth-cloak seal (not cloak panels)
@@ -6544,6 +6547,28 @@ mod tests {
         let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
         assert!(log["size"].as_u64().unwrap() >= 1);
     }
+    #[test]
+    fn breachseal_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "breachseal_latch",
+                json!({ "id": "door1", "barrier": "foam", "hold": "secure" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "breachseal_latch");
+        assert_eq!(out["not"], "ue_unity_breach_seal_panels");
+        assert_eq!(out["barrier"], "foam");
+        assert!(out["breachseal_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_breachseal_latch"));
+    }
+
 }
 
 #[cfg(test)]

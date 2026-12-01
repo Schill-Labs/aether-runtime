@@ -9790,5 +9790,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "breachseal_latch",
+      "description": "BreachsealLatch: post-breach seal-off recipe \u2192 breachseal_hash. NOT UE/Unity breach-seal panels \u2014 id+barrier+hold seal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "barrier",
+          "hold"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Breachseal context id"
+          },
+          "barrier": {
+            "type": "string",
+            "enum": [
+              "foam",
+              "gate",
+              "net"
+            ],
+            "description": "Seal barrier type"
+          },
+          "hold": {
+            "type": "string",
+            "enum": [
+              "temp",
+              "secure",
+              "permanent"
+            ],
+            "description": "Hold duration class"
+          }
+        }
+      }
+    }
   }
 ]
