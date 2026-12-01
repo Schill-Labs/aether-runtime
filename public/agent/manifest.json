@@ -414,7 +414,8 @@
     "shower_latch",
     "washer_latch",
     "dryer_latch",
-    "dresser_latch"
+    "dresser_latch",
+    "rug_latch"
   ],
-  "tool_count": 401
+  "tool_count": 402
 }

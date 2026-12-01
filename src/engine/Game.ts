@@ -1076,6 +1076,7 @@ export class Game {
         'agent_bathtub_latch',
         'agent_dryer_latch',
         'agent_dresser_latch',
+        'agent_rug_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

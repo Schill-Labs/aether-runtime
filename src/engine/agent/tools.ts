@@ -9409,6 +9409,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'rug_latch',
+      description:
+        'RugLatch: place a 1x1 pile at y=0.125 and set playable.spread. NOT a rug prefab + edge + lay.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..63 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
