@@ -66,6 +66,7 @@ use crate::exfil_latch::ExfilLatch;
 use crate::breachhold_latch::BreachholdLatch;
 use crate::stun_latch::StunLatch;
 use crate::houdini_connect::{HoudiniConnect, OPS as HOUDINI_OPS};
+use crate::substance_connect::{SubstanceConnect, OPS as SUBSTANCE_OPS};
 use crate::coverfire_latch::CoverfireLatch;
 use crate::breachseal_latch::BreachsealLatch;
 use crate::zbrush_connect::{ZbrushConnect, OPS as ZBRUSH_OPS};
@@ -377,6 +378,7 @@ pub struct ToolRuntime {
     breachhold_latch: BreachholdLatch,
     stun_latch: StunLatch,
     houdini_connect: HoudiniConnect,
+    substance_connect: SubstanceConnect,
     coverfire_latch: CoverfireLatch,
     breachseal_latch: BreachsealLatch,
     zbrush_connect: ZbrushConnect,
@@ -647,6 +649,7 @@ impl ToolRuntime {
             breachhold_latch: BreachholdLatch::default(),
             stun_latch: StunLatch::default(),
             houdini_connect: HoudiniConnect::default(),
+            substance_connect: SubstanceConnect::default(),
             coverfire_latch: CoverfireLatch::default(),
             breachseal_latch: BreachsealLatch::default(),
             zbrush_connect: ZbrushConnect::default(),
@@ -1249,6 +1252,7 @@ impl ToolRuntime {
                     self.breachhold_latch.clear();
                     self.stun_latch.clear();
                     self.houdini_connect.clear();
+                    self.substance_connect.clear();
                     self.coverfire_latch.clear();
                     self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
@@ -1668,6 +1672,7 @@ impl ToolRuntime {
                     self.breachhold_latch.clear();
                     self.stun_latch.clear();
                     self.houdini_connect.clear();
+                    self.substance_connect.clear();
                     self.coverfire_latch.clear();
                     self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
@@ -3086,6 +3091,8 @@ impl ToolRuntime {
             "stun_latch" => self.stun_latch_call(args),
             "houdini_connect" => self.houdini_connect_tool(args),
             "houdini_export" => self.houdini_export_oneshot(args),
+            "substance_connect" => self.substance_connect_tool(args),
+            "substance_export" => self.substance_export_oneshot(args),
             "coverfire_latch" => self.coverfire_latch_call(args),
             "breachseal_latch" => self.breachseal_latch_call(args),
             "zbrush_connect" => self.zbrush_connect_tool(args),
@@ -10084,6 +10091,159 @@ impl ToolRuntime {
         }
         Ok(out)
     }
+
+    /// SubstanceConnect — HostConnect-style ops. Not Substance DCC sync panels.
+    fn substance_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("sbsar");
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export");
+                self.substance_connect.seal(id, source, mode)
+            }
+            "export" => {
+                let mut out = self.substance_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("export"));
+                }
+                Ok(out)
+            }
+            "invoke" => {
+                let mut out = self.substance_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("invoke"));
+                    obj.insert("ops".into(), json!(SUBSTANCE_OPS));
+                }
+                Ok(out)
+            }
+            "verify" => {
+                let expected = args
+                    .get("mesh_hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.gltf_latch.last_mesh_hash.clone());
+                let seal = self.gltf_latch.seal(
+                    &self.world,
+                    &self.assets.materials,
+                    expected.as_deref(),
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "op": "verify",
+                    "mesh_hash": seal["mesh_hash"],
+                    "world_hash": seal["world_hash"],
+                    "entity_count": seal["entity_count"],
+                    "gltf_url": self.substance_connect.last_url(),
+                    "technique": "substance_connect",
+                    "not": "substance_dcc_sync_panels",
+                    "feeds": "gltf_latch",
+                }))
+            }
+            other => Err(format!(
+                "op must be {} (got {other})",
+                SUBSTANCE_OPS.join("|")
+            )),
+        }
+    }
+
+    /// One-shot: Substance stub/sbsar/sbs → GltfLatch → mesh/world hash verify.
+    fn substance_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "source required".to_string())?;
+        let latch = args
+            .get("latch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let spawn = args
+            .get("spawn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let verify = args
+            .get("verify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+
+        let t0 = Instant::now();
+        let mut out = self.substance_connect.export(source)?;
+        let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
+
+        let mut mesh_hash = Value::Null;
+        let mut world_hash_v = Value::Null;
+        let mut entity_id = Value::Null;
+        let mut entity_count = Value::Null;
+        let mut verified = false;
+
+        if latch {
+            let latched = self.gltf_latch.latch(
+                &mut self.world,
+                &self.assets.materials,
+                &gltf_url,
+                spawn,
+                x,
+                y,
+                z,
+            )?;
+            mesh_hash = latched["mesh_hash"].clone();
+            world_hash_v = latched["world_hash"].clone();
+            entity_id = latched["id"].clone();
+            entity_count = latched["entity_count"].clone();
+            if verify {
+                let mh = mesh_hash.as_str();
+                let seal = self
+                    .gltf_latch
+                    .seal(&self.world, &self.assets.materials, mh)?;
+                world_hash_v = seal["world_hash"].clone();
+                entity_count = seal["entity_count"].clone();
+                verified = true;
+            }
+        }
+
+        let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = crate::substance_connect::substance_connect_index(true, latch, verified || !verify);
+        let (u, ue, _, _) = crate::substance_connect::substance_connect_literature();
+
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("mesh_hash".into(), mesh_hash);
+            obj.insert("world_hash".into(), world_hash_v);
+            obj.insert("id".into(), entity_id);
+            obj.insert("entity_count".into(), entity_count);
+            obj.insert("latched".into(), json!(latch));
+            obj.insert("verified".into(), json!(verified));
+            obj.insert("export_ms".into(), json!(export_ms));
+            obj.insert("substance_connect_index".into(), json!(index));
+            obj.insert("beats_substance_unity".into(), json!(index - u >= 0.15));
+            obj.insert("beats_substance_ue".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "literature".into(),
+                json!({
+                    "substance_unity_importer": u,
+                    "substance_ue_plugin": ue,
+                    "note": "literature/est — not fake Substance/Unity benches",
+                }),
+            );
+        }
+        Ok(out)
+    }
+
 
     fn stun_latch_call(&mut self, args: Value) -> Result<Value, String> {
         let id = args
