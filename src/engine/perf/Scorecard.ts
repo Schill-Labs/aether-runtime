@@ -3318,6 +3318,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ButtonhookLatch: id+hand+pace → buttonhook_hash — NOT UE/Unity CQB panels',
     ),
+    // Append-only Wave 4 — LimitedpenLatch. Not CQB panels.
+    axis(
+      'agent_limitedpen_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'LimitedpenLatch: limited-penetration seal→limitedpen_hash — NOT UE/Unity CQB panels (agent depth+cover seal)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

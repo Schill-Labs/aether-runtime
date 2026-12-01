@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod limitedpen_latch;
 mod buttonhook_latch;
 mod crisscross_latch;
 mod hallclear_latch;
@@ -262,6 +263,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use limitedpen_latch::LimitedpenLatch;
 pub use buttonhook_latch::ButtonhookLatch;
 pub use crisscross_latch::CrisscrossLatch;
 pub use hallclear_latch::HallclearLatch;
@@ -690,6 +692,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "limitedpen_latch", // LimitedpenLatch: limited-penetration seal (not CQB panels)
     "buttonhook_latch",  // ButtonhookLatch entry seal — not CQB panels
     "crisscross_latch", // CrisscrossLatch: crisscross entry seal (not CQB panels)
     "hallclear_latch", // HallclearLatch: hallway-clear seal (not CQB panels)
@@ -6931,6 +6934,35 @@ mod tests {
             .any(|v| *v == "agent_buttonhook_latch"));
     }
 
+    #[test]
+    fn limitedpen_latch_limitedpen_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "limitedpen_latch",
+                json!({
+                    "id": "l1",
+                    "depth": "two",
+                    "cover": "hard"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "limitedpen_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["limitedpen_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_limitedpen_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
 }
 
 #[cfg(test)]

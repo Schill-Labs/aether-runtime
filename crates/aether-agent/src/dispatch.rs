@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::limitedpen_latch::LimitedpenLatch;
 use crate::buttonhook_latch::ButtonhookLatch;
 use crate::crisscross_latch::CrisscrossLatch;
 use crate::hallclear_latch::HallclearLatch;
@@ -383,6 +384,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    limitedpen_latch: LimitedpenLatch,
     buttonhook_latch: ButtonhookLatch,
     crisscross: CrisscrossLatch,
     hallclear: HallclearLatch,
@@ -662,6 +664,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            limitedpen_latch: LimitedpenLatch::default(),
             buttonhook_latch: ButtonhookLatch::default(),
             crisscross: CrisscrossLatch::default(),
             hallclear: HallclearLatch::default(),
@@ -1273,6 +1276,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.limitedpen_latch.clear();
                     self.buttonhook_latch.clear();
                     self.crisscross.clear();
                     self.hallclear.clear();
@@ -1701,6 +1705,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.limitedpen_latch.clear();
                     self.buttonhook_latch.clear();
                     self.crisscross.clear();
                     self.hallclear.clear();
@@ -3127,6 +3132,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "limitedpen_latch" => self.limitedpen_latch_call(args),
             "buttonhook_latch" => self.buttonhook_latch_call(args),
             "crisscross_latch" => self.crisscross_latch(args),
             "hallclear_latch" => self.hallclear_latch(args),
@@ -10321,6 +10327,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "pace required".to_string())?;
         self.buttonhook_latch.seal(id, hand, pace)
+    }
+
+    /// LimitedpenLatch — agent limited-penetration seal. Not UE/Unity CQB panels.
+    fn limitedpen_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "depth required".to_string())?;
+        let cover = args
+            .get("cover")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cover required".to_string())?;
+        self.limitedpen_latch.seal(id, depth, cover)
     }
 
 }

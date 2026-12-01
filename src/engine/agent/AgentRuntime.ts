@@ -6771,6 +6771,43 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'limitedpen_latch': {
+        // LimitedpenLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const depth = String(args.depth ?? '')
+          .trim()
+          .toLowerCase()
+        const cover = String(args.cover ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['one', 'two', 'three'].includes(depth)) {
+          throw new Error('depth must be one|two|three')
+        }
+        if (!['none', 'hard', 'soft'].includes(cover)) {
+          throw new Error('cover must be none|hard|soft')
+        }
+        const payload = `limitedpen|${id}|${depth}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const limitedpen_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _limitedpenHash?: string })._limitedpenHash = limitedpen_hash
+        return {
+          ok: true,
+          limitedpen_hash,
+          id,
+          depth,
+          cover,
+          technique: 'limitedpen_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

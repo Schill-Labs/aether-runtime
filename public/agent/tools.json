@@ -10502,5 +10502,46 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "limitedpen_latch",
+      "description": "LimitedpenLatch: limited-penetration seal \u2192 limitedpen_hash. NOT UE/Unity CQB panels \u2014 agent id+depth+cover seal.",
+      "x_aether_tip": "One-shot limited pen \u2014 id + depth + cover; verify limitedpen_hash; keeps agent_ease.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "depth",
+          "cover"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Limitedpen id (e.g. l1)"
+          },
+          "depth": {
+            "type": "string",
+            "enum": [
+              "one",
+              "two",
+              "three"
+            ],
+            "description": "Penetration depth"
+          },
+          "cover": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hard",
+              "soft"
+            ],
+            "description": "Cover type"
+          }
+        }
+      }
+    }
   }
 ]
