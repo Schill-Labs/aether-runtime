@@ -37,6 +37,39 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'vfx_latch',
+      description:
+        'VfxLatch: particle/VFX recipe → vfx_hash. NOT Niagara / VFX Graph — agent recipe+hash seal, not visual effect graph panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['cue'],
+        properties: {
+          cue: {
+            type: 'string',
+            description: 'VFX cue id (e.g. spark_burst)',
+          },
+          count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50000,
+            default: 128,
+            description: 'Particle count 1..50000',
+          },
+          lifetime_ms: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 60000,
+            default: 900,
+            description: 'Lifetime ms 1..60000',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'soft_intent',
       description:
         'SoftIntent: bind an agent soft-body/cloth recipe (id, particles, stiffness) and seal soft_hash (not Chaos cloth / SoftBody panels).',
