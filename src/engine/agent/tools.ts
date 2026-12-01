@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'interact_latch',
+      description:
+        'InteractLatch: use/interact recipe → interact_hash. NOT UE Interact / Unity Use panels — id+target_key+verb seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key', 'verb'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Interact context id',
+          },
+          target_key: {
+            type: 'string',
+            description: 'Interactable target key',
+          },
+          verb: {
+            type: 'string',
+            enum: ['use', 'open', 'talk', 'pickup', 'hack'],
+            description: 'Interact verb',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'throw_latch',
       description:
         'ThrowLatch: throw/lob seal → throw_hash. NOT UE Throw / Unity projectile panels — agent id+item_key+arc seal.',

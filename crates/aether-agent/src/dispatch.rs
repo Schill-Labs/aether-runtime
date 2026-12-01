@@ -46,6 +46,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::interact_latch::InteractLatch;
 use crate::mark_latch::MarkLatch;
 use crate::dash_latch::DashLatch;
 use crate::climb_latch::ClimbLatch;
@@ -301,6 +302,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    interact_latch: InteractLatch,
     throw_latch: ThrowLatch,
     melee_latch: MeleeLatch,
     vault_latch: VaultLatch,
@@ -482,6 +484,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            interact_latch: InteractLatch::default(),
             throw_latch: ThrowLatch::default(),
             melee_latch: MeleeLatch::default(),
             vault_latch: VaultLatch::default(),
@@ -973,6 +976,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.interact_latch.clear();
                     self.throw_latch.clear();
                     self.melee_latch.clear();
                     self.vault_latch.clear();
@@ -1301,6 +1305,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.interact_latch.clear();
                 self.throw_latch.clear();
                 self.melee_latch.clear();
                 self.vault_latch.clear();
@@ -2632,6 +2637,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "interact_latch" => self.interact_latch_call(args),
             "throw_latch" => self.throw_latch_call(args),
             "melee_latch" => self.melee_latch_call(args),
             "vault_latch" => self.vault_latch_call(args),
@@ -5482,6 +5488,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// InteractLatch — agent use/interact seal. Not interact/use panels.
+    fn interact_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let verb = args
+            .get("verb")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "verb required".to_string())?;
+        self.interact_latch.seal(id, target_key, verb)
     }
 
     /// ThrowLatch — agent throw/lob seal. Not UE Throw / Unity projectile panels.

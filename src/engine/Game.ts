@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_interact_latch', // InteractLatch — not interact/use panels
         'agent_throw_latch', // ThrowLatch — not throw/projectile panels
         'agent_melee_latch', // MeleeLatch — not melee/attack panels
         'agent_vault_latch', // VaultLatch — not vault/obstacle panels
