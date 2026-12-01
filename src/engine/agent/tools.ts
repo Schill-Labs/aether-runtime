@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cover_latch',
+      description:
+        'CoverLatch: take-cover seal (id+stance+exposure → cover_hash). NOT UE/Unity cover panels.',
+      x_aether_tip:
+        'One-shot cover_hash seal — beats UE/Unity cover panels (agent_cover_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'stance', 'exposure'],
+        properties: {
+          id: { type: 'string', description: 'Cover action id' },
+          stance: {
+            type: 'string',
+            enum: ['crouch', 'prone', 'stand'],
+            description: 'Stance crouch|prone|stand',
+          },
+          exposure: {
+            type: 'string',
+            enum: ['full', 'half', 'blind'],
+            description: 'Exposure full|half|blind',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

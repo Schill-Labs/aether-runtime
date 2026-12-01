@@ -28,6 +28,7 @@ use crate::gen_ops::{
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::cover_latch::CoverLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
@@ -152,6 +153,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     gens: GenStore,
+    cover_latch: CoverLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -217,6 +219,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             gens: GenStore::default(),
+            cover_latch: CoverLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -592,6 +595,7 @@ impl ToolRuntime {
                 if all {
                     self.pack_latch.clear();
                     self.gens.clear();
+                    self.cover_latch.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -803,6 +807,7 @@ impl ToolRuntime {
                 self.assets.clear_all();
                 self.pack_latch.clear();
                 self.gens.clear();
+                self.cover_latch.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1889,6 +1894,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cover_latch" => self.cover_latch_call(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -3924,6 +3930,23 @@ impl ToolRuntime {
             "not": ["spark_generators", "unreal_canvas", "unity_generators"],
             "baselines": gen_literature(),
         }))
+    }
+
+    /// CoverLatch — agent take-cover seal. Not cover panels.
+    fn cover_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let stance = args
+            .get("stance")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "stance required".to_string())?;
+        let exposure = args
+            .get("exposure")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "exposure required".to_string())?;
+        self.cover_latch.seal(id, stance, exposure)
     }
 
 }

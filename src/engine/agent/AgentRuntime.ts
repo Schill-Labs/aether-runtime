@@ -1364,6 +1364,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'cover_latch': {
+        // CoverLatch — NOT UE/Unity cover panels.
+        const id = String(args.id ?? '').trim()
+        const stance = String(args.stance ?? '')
+          .trim()
+          .toLowerCase()
+        const exposure = String(args.exposure ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['crouch', 'prone', 'stand'].includes(stance)) {
+          throw new Error('stance must be crouch|prone|stand')
+        }
+        if (!['full', 'half', 'blind'].includes(exposure)) {
+          throw new Error('exposure must be full|half|blind')
+        }
+        const payload = `cover|${id}|${stance}|${exposure}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const cover_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _coverHash?: string })._coverHash = cover_hash
+        return {
+          ok: true,
+          cover_hash,
+          id,
+          stance,
+          exposure,
+          technique: 'cover_latch',
+          not: 'ue_unity_cover_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
