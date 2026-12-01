@@ -318,6 +318,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod dahi_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -1238,12 +1239,29 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "dahi_card", // DahiCard: dahi|n
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+
+    #[test]
+    fn dahi_card_seals_dahi() {
+        let mut rt = ToolRuntime::new();
+        assert!(rt.call("bb_get", json!({ "key": "session.dahi" })).unwrap()["value"].is_null());
+        assert_eq!(rt.call("dahi_card", serde_json::Value::Null).unwrap(), json!({ "dahi": 1 }));
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.dahi" })).unwrap()["value"], 1);
+        assert_eq!(rt.call("dahi_card", json!({ "n": 4 })).unwrap(), json!({ "dahi": 4 }));
+        assert!(rt.call("dahi_card", json!({ "i": 1 })).is_err());
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.dahi" })).unwrap()["value"], 4);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_dahi_card"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(crate::dahi_card::round_tokens() <= 5.0);
+    }
 
     #[test]
     fn observe_roundtrip() {
