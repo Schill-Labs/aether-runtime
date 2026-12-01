@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod mine_latch;
 mod hook_latch;
 mod grow_latch;
 mod stamina_latch;
@@ -792,6 +793,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mine_latch", // MineLatch: pull a tagged ore off the ground
     "hook_latch", // HookLatch: pull the player to one xz point
     "grow_latch", // GrowLatch: crop scales to 2 and marks ripe
     "stamina_latch", // StaminaLatch: move-key spends a meter; empty pawn stays put
@@ -8264,6 +8266,23 @@ mod tests {
         assert_eq!(held["position"]["x"].as_f64(), Some(6.0));
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_hook_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn mine_latch_pulls_ore() {
+        let mut rt = ToolRuntime::new();
+        let ore = rt.call("spawn", json!({"kind": "monolith", "tag": "ore", "x": 1.0})).unwrap();
+        let out = rt.call("mine_latch", json!({"id": "m", "tag": "ore"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["ore_id"], ore["id"]);
+        let gone = rt.call("inspect_entity", json!({"id": ore["id"]})).unwrap();
+        assert_eq!(gone["ok"], false);
+        let bb = rt.call("bb_get", json!({"key": "playable.mined"})).unwrap();
+        assert_eq!(bb["value"], "ore");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_mine_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

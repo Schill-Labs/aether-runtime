@@ -368,7 +368,8 @@
     "swap_latch",
     "stamina_latch",
     "grow_latch",
-    "hook_latch"
+    "hook_latch",
+    "mine_latch"
   ],
-  "tool_count": 355
+  "tool_count": 356
 }

@@ -8588,6 +8588,24 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'mine_latch',
+      description:
+        'MineLatch: remove the first entity with this tag and set playable.mined to that tag. NOT an ore prefab + extract script + bag.',
+      x_aether_tip: 'Spawn the ore first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Ore tag (e.g. ore)' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

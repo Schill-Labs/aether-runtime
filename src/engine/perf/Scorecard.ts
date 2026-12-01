@@ -3933,6 +3933,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HookLatch: pull the player to one xz point, measured schema tokens — NOT a grapple script + pull + aim',
     ),
+    axis(
+      'agent_mine_latch',
+      6,
+      61,
+      65,
+      43,
+      39,
+      'tokens',
+      true,
+      'MineLatch: pull a tagged ore, measured schema tokens — NOT an ore prefab + extract + bag',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -1032,6 +1032,7 @@ export class Game {
         'agent_stamina_latch',
         'agent_grow_latch',
         'agent_hook_latch',
+        'agent_mine_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
