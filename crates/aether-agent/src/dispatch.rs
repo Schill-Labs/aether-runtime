@@ -45,6 +45,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::save_latch::SaveLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
@@ -213,6 +214,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    save: SaveLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -302,6 +304,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            save: SaveLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -701,6 +704,7 @@ self.wire_latch.clear();
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.save.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -934,6 +938,7 @@ self.wire_latch.clear();
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                    self.save.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2152,6 +2157,11 @@ self.wire_latch.clear();
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "save_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let slot = args.get("slot").and_then(|v| v.as_u64()).ok_or_else(|| "slot required".to_string())? as u32;
+                self.save.apply(&mut self.world, id, slot)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

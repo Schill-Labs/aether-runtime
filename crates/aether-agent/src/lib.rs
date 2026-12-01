@@ -32,6 +32,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod save_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -87,6 +88,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use save_latch::SaveLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
@@ -316,6 +318,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "save_latch", // SaveLatch: one slot saves, the same call later restores
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -422,6 +425,25 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn save_latch_roundtrip() {
+        let mut rt = ToolRuntime::new();
+        let spawned = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "player", "x": 3.0, "z": 5.0}))
+            .unwrap();
+        let saved = rt.call("save_latch", json!({"id": "sv", "slot": 1})).unwrap();
+        assert_eq!(saved["loaded"], false);
+        assert_eq!(saved["schema_tokens"], 5);
+        rt.call("set_transform", json!({"id": spawned["id"], "x": 9.0, "z": 9.0})).unwrap();
+        let loaded = rt.call("save_latch", json!({"id": "sv", "slot": 1})).unwrap();
+        assert_eq!(loaded["loaded"], true);
+        assert_eq!(loaded["x"].as_f64(), Some(3.0));
+        assert_eq!(loaded["z"].as_f64(), Some(5.0));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_save_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

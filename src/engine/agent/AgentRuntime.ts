@@ -1061,6 +1061,42 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'save_latch': {
+        const id = String(args.id ?? '').trim()
+        const slot = num(args.slot)
+        if (!id) throw new Error('id required')
+        if (slot == null || slot < 1 || slot > 3) throw new Error('slot must be 1..=3')
+        const n = Math.floor(slot)
+        const box = (this as unknown as { _saves?: Array<{ x: number; z: number } | null> })
+        const slots = (box._saves ??= [null, null, null, null])
+        const player = this.host.world.tagged('player')[0]
+        const prior = slots[n]
+        const x = prior ? prior.x : player ? player.object.position.x : 0
+        const z = prior ? prior.z : player ? player.object.position.z : 0
+        if (!prior) slots[n] = { x, z }
+        const spawned = !player
+        const who = player ?? (this.dispatch('spawn', { kind: 'orb', tag: 'player', x, y: 0, z, spin: false }) as { id: number; object?: { position: { x: number; y: number; z: number } } })
+        if (player) {
+          player.object.position.x = x
+          player.object.position.y = 0
+          player.object.position.z = z
+        }
+        return {
+          ok: true,
+          id,
+          slot: n,
+          x,
+          z,
+          loaded: !!prior,
+          spawned,
+          player_id: player ? player.id : who.id,
+          technique: 'save_latch',
+          not: 'save_script_load_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, slot: n }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

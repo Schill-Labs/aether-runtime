@@ -1242,6 +1242,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'save_latch',
+      description:
+        'SaveLatch: one-shot slot. First call stores the player spot. The same call later puts the player back. NOT a save script + load script + UI.',
+      x_aether_tip: 'One call: id + slot (1..3). Call again with the same slot to restore.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'slot'],
+        properties: {
+          id: { type: 'string' },
+          slot: { type: 'integer', minimum: 1, maximum: 3 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
