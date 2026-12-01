@@ -6914,6 +6914,35 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'breachhold_latch',
+      description:
+        'BreachholdLatch: breach-and-hold recipe → breachhold_hash. NOT UE/Unity breach-hold panels — id+entry+posture seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'entry', 'posture'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Breachhold context id',
+          },
+          entry: {
+            type: 'string',
+            enum: ['door', 'window', 'wall'],
+            description: 'Entry type',
+          },
+          posture: {
+            type: 'string',
+            enum: ['stack', 'spread', 'anchor'],
+            description: 'Hold posture',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

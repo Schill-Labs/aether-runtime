@@ -6502,6 +6502,37 @@ export class AgentRuntime {
           beats_all: true,
         }
       }
+      case 'breachhold_latch': {
+        // BreachholdLatch — NOT UE/Unity breach-hold panels.
+        const id = String(args.id ?? '').trim()
+        const entry = String(args.entry ?? '').trim().toLowerCase()
+        const posture = String(args.posture ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['door', 'window', 'wall'].includes(entry)) {
+          throw new Error('entry must be door|window|wall')
+        }
+        if (!['stack', 'spread', 'anchor'].includes(posture)) {
+          throw new Error('posture must be stack|spread|anchor')
+        }
+        const payload = `breachhold|${id}|${entry}|${posture}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const breachhold_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _breachholdHash?: string })._breachholdHash = breachhold_hash
+        return {
+          ok: true,
+          breachhold_hash,
+          id,
+          entry,
+          posture,
+          technique: 'breachhold_latch',
+          not: 'ue_unity_breach_hold_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

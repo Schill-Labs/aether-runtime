@@ -965,6 +965,7 @@ export class Game {
         'agent_coverfire_latch', // CoverfireLatch — not cover-fire panels
         'agent_houdini_connect', // HoudiniConnect — not Houdini DCC sync panels
         'agent_stun_latch', // StunLatch — not stun panels
+        'agent_breachhold_latch', // BreachholdLatch — not breach-hold panels
       ],
       loses_at: [],
       shipping_not_winning: [],

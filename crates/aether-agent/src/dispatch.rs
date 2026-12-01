@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::breachhold_latch::BreachholdLatch;
 use crate::stun_latch::StunLatch;
 use crate::houdini_connect::{HoudiniConnect, OPS as HOUDINI_OPS};
 use crate::coverfire_latch::CoverfireLatch;
@@ -373,6 +374,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    breachhold_latch: BreachholdLatch,
     stun_latch: StunLatch,
     houdini_connect: HoudiniConnect,
     coverfire_latch: CoverfireLatch,
@@ -642,6 +644,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            breachhold_latch: BreachholdLatch::default(),
             stun_latch: StunLatch::default(),
             houdini_connect: HoudiniConnect::default(),
             coverfire_latch: CoverfireLatch::default(),
@@ -1243,6 +1246,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.breachhold_latch.clear();
                     self.stun_latch.clear();
                     self.houdini_connect.clear();
                     self.coverfire_latch.clear();
@@ -1661,6 +1665,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.breachhold_latch.clear();
                     self.stun_latch.clear();
                     self.houdini_connect.clear();
                     self.coverfire_latch.clear();
@@ -3077,6 +3082,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "breachhold_latch" => self.breachhold_latch_call(args),
             "stun_latch" => self.stun_latch_call(args),
             "houdini_connect" => self.houdini_connect_tool(args),
             "houdini_export" => self.houdini_export_oneshot(args),
@@ -10093,6 +10099,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "duration required".to_string())?;
         self.stun_latch.seal(id, method, duration)
+    }
+
+    /// BreachholdLatch — agent breach-and-hold seal. Not breach-hold panels.
+    fn breachhold_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let entry = args
+            .get("entry")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "entry required".to_string())?;
+        let posture = args
+            .get("posture")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "posture required".to_string())?;
+        self.breachhold_latch.seal(id, entry, posture)
     }
 
 }

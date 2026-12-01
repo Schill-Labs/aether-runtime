@@ -3200,6 +3200,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'StunLatch: stun/disable seal→stun_hash — NOT stun panels (closes-parity + beats_all)',
     ),
+    // Append-only Wave 4 — BreachholdLatch. Not breach-hold panels.
+    axis(
+      'agent_breachhold_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'BreachholdLatch: breach-and-hold recipe→breachhold_hash — NOT UE/Unity breach-hold panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

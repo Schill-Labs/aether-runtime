@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod breachhold_latch;
 mod stun_latch;
 mod houdini_connect;
 mod coverfire_latch;
@@ -252,6 +253,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use breachhold_latch::BreachholdLatch;
 pub use stun_latch::StunLatch;
 pub use houdini_connect::{HoudiniConnect, FIXTURE_GLTF_URL as HOUDINI_FIXTURE_GLTF_URL};
 pub use coverfire_latch::CoverfireLatch;
@@ -670,6 +672,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "breachhold_latch", // BreachholdLatch: breach-and-hold seal (not breach-hold panels)
     "stun_latch", // StunLatch: stun/disable seal (not stun panels)
     "houdini_connect", // HoudiniConnect: seal|export|invoke|verify (not Houdini DCC panels)
     "houdini_export",  // one-shot stub/hip/hipnc → glTF → GltfLatch + hash verify
@@ -6673,6 +6676,28 @@ mod tests {
             .iter()
             .any(|v| v == "agent_stun_latch"));
     }
+    #[test]
+    fn breachhold_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "breachhold_latch",
+                json!({ "id": "room1", "entry": "door", "posture": "stack" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "breachhold_latch");
+        assert_eq!(out["not"], "ue_unity_breach_hold_panels");
+        assert_eq!(out["entry"], "door");
+        assert!(out["breachhold_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_breachhold_latch"));
+    }
+
 }
 
 #[cfg(test)]
