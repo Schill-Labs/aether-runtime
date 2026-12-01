@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'throw_latch',
+      description:
+        'ThrowLatch: throw/lob seal → throw_hash. NOT UE Throw / Unity projectile panels — agent id+item_key+arc seal.',
+      x_aether_tip:
+        'One-shot throw — id + item_key + arc; verify throw_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'item_key', 'arc'],
+        properties: {
+          id: { type: 'string', description: 'Throw id (e.g. yard_nade)' },
+          item_key: {
+            type: 'string',
+            description: 'Item key (e.g. item.grenade)',
+          },
+          arc: {
+            type: 'string',
+            enum: ['lob', 'flat', 'bounce', 'cook'],
+            description: 'Throw arc',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'vault_latch',
       description:
         'VaultLatch: vault-over seal (id+obstacle_key+height → vault_hash). NOT UE Vault / Unity obstacle panels.',

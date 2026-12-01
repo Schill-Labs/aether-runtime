@@ -77,6 +77,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::throw_latch::ThrowLatch;
 use crate::vault_latch::VaultLatch;
 use crate::sprint_latch::SprintLatch;
 use crate::heal_latch::HealLatch;
@@ -300,6 +301,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    throw_latch: ThrowLatch,
     melee_latch: MeleeLatch,
     vault_latch: VaultLatch,
     sprint: SprintLatch,
@@ -480,6 +482,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            throw_latch: ThrowLatch::default(),
             melee_latch: MeleeLatch::default(),
             vault_latch: VaultLatch::default(),
             sprint: SprintLatch::default(),
@@ -970,6 +973,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.throw_latch.clear();
                     self.melee_latch.clear();
                     self.vault_latch.clear();
                     self.sprint.clear();
@@ -1297,6 +1301,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.throw_latch.clear();
                 self.melee_latch.clear();
                 self.vault_latch.clear();
                 self.sprint.clear();
@@ -2627,6 +2632,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "throw_latch" => self.throw_latch_call(args),
             "melee_latch" => self.melee_latch_call(args),
             "vault_latch" => self.vault_latch_call(args),
             "sprint_latch" => self.sprint_latch(args),
@@ -5476,6 +5482,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ThrowLatch — agent throw/lob seal. Not UE Throw / Unity projectile panels.
+    fn throw_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let item_key = args
+            .get("item_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "item_key required".to_string())?;
+        let arc = args
+            .get("arc")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "arc required".to_string())?;
+        self.throw_latch.seal(id, item_key, arc)
     }
 
     fn melee_latch_call(&mut self, args: Value) -> Result<Value, String> {

@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (ThrowLatch Wave 4)
+- Invented ThrowLatch: throw_latch seals id + item_key + arc → FNV throw_hash
+- Append-only wins_at/scorecard axis agent_throw_latch; tip beats_all kept
+- Not UE Throw / Unity projectile panels; left Heal #171 alone
+- Branch cursor/throw-latch-938d
+
 ## 2026-12-01 (HealLatch Wave 4)
 - Invented HealLatch: heal_latch seals id + target_key + kind → FNV heal_hash
 - Append-only wins_at/scorecard axis agent_heal_latch; tip beats_all kept
