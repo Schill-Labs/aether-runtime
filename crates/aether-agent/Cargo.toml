@@ -52,3 +52,7 @@ harness = false
 [[bench]]
 name = "verse_latch"
 harness = false
+
+[[bench]]
+name = "joint_latch"
+harness = false

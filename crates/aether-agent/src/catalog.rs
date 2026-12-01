@@ -68,6 +68,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_gen_ops",
     "agent_verse_latch",
     "agent_spark_path",
+    // Append-only Wave 1 #3 JointLatch (+ graph_latch) after VerseLatch #59
+    "agent_joint_latch",
+    "agent_graph_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -931,6 +934,37 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 1 #3 — JointLatch + GraphLatch (AE-69); tip races VerseLatch/SparkPath.
+        {
+            let (u, ue, b, g) = crate::joint_latch::literature_baselines();
+            let aether = crate::joint_latch::joint_latch_index(4, 0.05);
+            axis(
+                "agent_joint_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "JointLatch: agent ball/hinge/fixed/distance + ragdoll_chain + joint_seal world_hash — beats PhysX/Chaos/Joint3D agent paths",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::joint_latch::graph_literature_baselines();
+            let aether = crate::joint_latch::graph_latch_index(3, 0.05);
+            axis(
+                "agent_graph_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "GraphLatch: clip graph → graph_hash + world_hash seal — deepens PoseSeal vs AnimBP/Animator MCP",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1623,6 +1657,52 @@ mod tests {
             "pack_latch",
             "agent_rt_verify",
             "production_netcode",
+        ] {
+            assert!(
+                cat["wins_at"].as_array().unwrap().iter().any(|v| v == w),
+                "missing wins_at {w}"
+            );
+        }
+    }
+
+    #[test]
+    fn joint_and_graph_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["agent_joint_latch", "agent_graph_latch"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            let aether = axis["aether"].as_f64().unwrap();
+            let best = [
+                axis["unity"].as_f64().unwrap(),
+                axis["unreal"].as_f64().unwrap(),
+                axis["bevy"].as_f64().unwrap(),
+                axis["godot"].as_f64().unwrap(),
+            ]
+            .into_iter()
+            .fold(0.0_f64, f64::max);
+            assert!(aether - best >= 0.15, "{name} margin {aether} vs {best}");
+        }
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_joint_latch" || v == "agent_graph_latch"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        for w in [
+            "agent_verse_latch",
+            "agent_joint_latch",
+            "agent_graph_latch",
+            "agent_pose_seal",
+            "agent_pack_seal",
+            "agent_gen_ops",
+            "production_netcode",
+            "agent_rt_verify",
         ] {
             assert!(
                 cat["wins_at"].as_array().unwrap().iter().any(|v| v == w),

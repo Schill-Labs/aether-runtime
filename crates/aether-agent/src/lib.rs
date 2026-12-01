@@ -16,6 +16,7 @@ mod pack_latch;
 mod verse_latch;
 mod spark_path;
 mod gen_ops;
+mod joint_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -46,6 +47,7 @@ pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -265,6 +267,11 @@ pub const NATIVE_DONE: &[&str] = &[
     "inspect_entity",
     "enable_physics",
     "impulse",
+    "joint_latch",  // JointLatch: ball/hinge/fixed/distance + ragdoll_chain
+    "joint_break",
+    "joint_limit",
+    "joint_seal",   // joint digest + world_hash
+    "graph_latch",  // clip graph → graph_hash + world_hash
     "sim_stats",
     "pathfind",
     "path_follow",
@@ -1388,6 +1395,112 @@ mod tests {
         rt.call("set_control_mode", json!({ "mode": "fly" })).unwrap();
         let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
         assert!(log["size"].as_u64().unwrap() >= 1);
+    }
+}
+
+#[cfg(test)]
+mod joint_latch_tools {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn joint_seal_and_ragdoll_change_world_hash() {
+        let mut rt = ToolRuntime::new();
+        let a = rt
+            .call("spawn", json!({ "kind": "orb", "x": 0.0, "y": 1.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let b = rt
+            .call("spawn", json!({ "kind": "orb", "x": 2.0, "y": 1.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let c = rt
+            .call("spawn", json!({ "kind": "orb", "x": 4.0, "y": 1.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let d = rt
+            .call("spawn", json!({ "kind": "orb", "x": 6.0, "y": 1.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
+        let h0 = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let seal = rt
+            .call(
+                "joint_seal",
+                json!({
+                    "joints": [
+                        { "a": a, "b": b, "kind": "distance", "rest": 2.0 },
+                        { "a": b, "b": c, "kind": "ball", "rest": 2.0 },
+                        { "a": c, "b": d, "kind": "hinge", "rest": 2.0 },
+                        { "a": a, "b": d, "kind": "fixed", "rest": 0.0 }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        assert!(seal["joint_latch_index"].as_f64().unwrap() >= 0.9);
+        assert_eq!(seal["beats_unity_joints"], true);
+        let h1 = seal["world_hash"].as_str().unwrap().to_string();
+        assert_ne!(h0, h1, "joint_seal must fold into world_hash");
+
+        let chain = rt
+            .call(
+                "joint_latch",
+                json!({ "recipe": "ragdoll_chain", "bodies": [a, b, c], "rest": 0.9 }),
+            )
+            .unwrap();
+        assert_eq!(chain["recipe"], "ragdoll_chain");
+        assert_eq!(chain["joints"].as_array().unwrap().len(), 2);
+
+        rt.call("impulse", json!({ "id": a, "x": 3.0, "y": 1.0 })).unwrap();
+        rt.call("sim_step", json!({ "dt": 0.016, "steps": 3 })).unwrap();
+        let h2 = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(h1, h2);
+
+        let br = rt
+            .call("joint_break", json!({ "id": chain["joints"][0] }))
+            .unwrap();
+        assert_eq!(br["broken"], true);
+    }
+
+    #[test]
+    fn graph_latch_seals_clip_graph() {
+        let mut rt = ToolRuntime::new();
+        let stub = rt
+            .call("load_gltf", json!({ "url": "stub://idle,walk,run" }))
+            .unwrap();
+        let id = stub["id"].as_i64().unwrap();
+        rt.call(
+            "clip_graph_define",
+            json!({
+                "id": id,
+                "nodes": [
+                    { "name": "idle", "clip": "idle" },
+                    { "name": "loco", "blend": { "a": "walk", "b": "run", "param": "speed" } }
+                ],
+                "edges": [{ "from": "idle", "to": "loco" }],
+                "start": "idle"
+            }),
+        )
+        .unwrap();
+        let latch = rt.call("graph_latch", json!({ "id": id })).unwrap();
+        assert_eq!(latch["ok"], true);
+        assert!(latch["graph_hash"].as_str().unwrap().len() >= 8);
+        assert_eq!(latch["beats_unreal_animbp"], true);
+        let h = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(h, latch["world_hash"]);
     }
 }
 

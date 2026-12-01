@@ -33,6 +33,7 @@
     "bench:pack-latch": "node scripts/bench-pack-latch.mjs",
     "bench:game-port": "node scripts/bench-game-port.mjs",
     "bench:ease": "node scripts/bench-ease.mjs",
+    "bench:joint-latch": "node scripts/bench-joint-latch.mjs",
     "bench:native": "cargo bench-agent",
     "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime && npm run bench:stability && npm run bench:dcc && npm run bench:pack-latch",
     "eval:game-build": "node scripts/eval-agent-game-build.mjs",

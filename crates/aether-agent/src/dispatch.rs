@@ -26,6 +26,10 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::verse_latch::VerseLatch;
+use crate::joint_latch::{
+    graph_latch_index, graph_literature_baselines, joint_latch_index, literature_baselines as joint_literature,
+    literature_json as joint_literature_json, JointStore, KINDS as JOINT_KINDS,
+};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -154,6 +158,7 @@ pub struct ToolRuntime {
     pack_latch: PackLatch,
     verse_latch: VerseLatch,
     gens: GenStore,
+    joints: JointStore,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -220,6 +225,7 @@ impl ToolRuntime {
             pack_latch: PackLatch::default(),
             verse_latch: VerseLatch::default(),
             gens: GenStore::default(),
+            joints: JointStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -596,6 +602,7 @@ impl ToolRuntime {
                     self.pack_latch.clear();
         self.verse_latch.clear();
                     self.gens.clear();
+                    self.joints.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -605,7 +612,7 @@ impl ToolRuntime {
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
-                let motion = self.assets.motion_digest();
+                let motion = self.motion_with_joints();
                 let (hash, entity_count) = world_hash_into_motion(
                     &self.world,
                     &self.assets.materials,
@@ -808,6 +815,7 @@ impl ToolRuntime {
                 self.pack_latch.clear();
         self.verse_latch.clear();
                 self.gens.clear();
+                self.joints.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1430,6 +1438,42 @@ impl ToolRuntime {
                 }
                 Ok(json!({ "id": id, "ok": true }))
             }
+            "joint_latch" => self.joint_latch(args),
+            "joint_break" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_u64())
+                    .map(|i| i as u32)
+                    .ok_or_else(|| "id required".to_string())?;
+                if !self.joints.break_joint(id) {
+                    return Err(format!("joint {id} not found"));
+                }
+                Ok(json!({ "ok": true, "id": id, "broken": true, "technique": "joint_latch" }))
+            }
+            "joint_limit" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_u64())
+                    .map(|i| i as u32)
+                    .ok_or_else(|| "id required".to_string())?;
+                let limit_min = args.get("limit_min").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let limit_max = args
+                    .get("limit_max")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(limit_min as f64 + 1.0) as f32;
+                if !self.joints.limit(id, limit_min, limit_max) {
+                    return Err(format!("joint {id} not found or broken"));
+                }
+                Ok(json!({
+                    "ok": true,
+                    "id": id,
+                    "limit_min": limit_min,
+                    "limit_max": limit_max,
+                    "technique": "joint_latch",
+                }))
+            }
+            "joint_seal" => self.joint_seal(args),
+            "graph_latch" => self.graph_latch(args),
             "sim_stats" => {
                 let (active, arrived, stuck, rate) = self.paths.contract();
                 Ok(json!({
@@ -3111,8 +3155,35 @@ impl ToolRuntime {
 
     fn detach_entity(&mut self, id: i32) {
         self.physics.free_entity(id);
+        self.joints.scrub_entity(id);
         self.paths.clear(Some(id));
         self.flow_followers.remove(&id);
+    }
+
+    fn motion_with_joints(&self) -> String {
+        let m = self.assets.motion_digest();
+        let j = self.joints.digest();
+        let g = self
+            .joints
+            .last_graph_seal
+            .as_deref()
+            .unwrap_or("");
+        let mut out = m;
+        if !j.is_empty() {
+            if out.is_empty() {
+                out = format!("j:{j}");
+            } else {
+                out = format!("{out}|j:{j}");
+            }
+        }
+        if !g.is_empty() {
+            if out.is_empty() {
+                out = format!("g:{g}");
+            } else {
+                out = format!("{out}|g:{g}");
+            }
+        }
+        out
     }
 
     fn enable_physics(&mut self, id: i32, radius: f32) -> bool {
@@ -3245,6 +3316,7 @@ impl ToolRuntime {
     fn tick_sim(&mut self, dt: f32) -> u32 {
         let checks = self.physics.step(dt, -18.0, 0.35, 0.12, 2.5);
         self.last_contact_checks = checks;
+        self.joints.solve(&mut self.physics);
         let mut phys_pos = Vec::new();
         self.physics
             .for_each_alive(|id, x, y, z| phys_pos.push((id, x, y, z)));
@@ -3935,7 +4007,7 @@ impl ToolRuntime {
         let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let motion = format!(
             "{}|gen:{}",
-            self.assets.motion_digest(),
+            self.motion_with_joints(),
             self.gens.digest()
         );
         let (world_hash, entity_count) = world_hash_into_motion(
@@ -3961,6 +4033,189 @@ impl ToolRuntime {
             "technique": "gen_ops",
             "not": ["spark_generators", "unreal_canvas", "unity_generators"],
             "baselines": gen_literature(),
+        }))
+    }
+
+    fn joint_latch(&mut self, args: Value) -> Result<Value, String> {
+        // Recipe: ragdoll_chain — sequential ball joints across bodies[].
+        if args
+            .get("recipe")
+            .and_then(|v| v.as_str())
+            .map(|s| s.eq_ignore_ascii_case("ragdoll_chain"))
+            .unwrap_or(false)
+        {
+            let bodies: Vec<i32> = args
+                .get("bodies")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| "ragdoll_chain requires bodies[]".to_string())?
+                .iter()
+                .filter_map(|v| v.as_i64().map(|i| i as i32))
+                .collect();
+            if bodies.len() < 2 {
+                return Err("ragdoll_chain needs ≥2 bodies".into());
+            }
+            let rest = args.get("rest").and_then(|v| v.as_f64()).unwrap_or(0.85) as f32;
+            let mut ids = Vec::new();
+            for w in bodies.windows(2) {
+                let a = w[0];
+                let b = w[1];
+                if self.world.get(a).is_none() || self.world.get(b).is_none() {
+                    return Err(format!("entity {a} or {b} not found"));
+                }
+                if self.physics.index_of(a).is_none() {
+                    self.enable_physics(a, 0.4);
+                }
+                if self.physics.index_of(b).is_none() {
+                    self.enable_physics(b, 0.4);
+                }
+                let j = self.joints.latch("ball", a, b, rest, rest * 0.5, rest * 1.5)?;
+                ids.push(j.id);
+            }
+            return Ok(json!({
+                "ok": true,
+                "recipe": "ragdoll_chain",
+                "joints": ids,
+                "bodies": bodies.len(),
+                "technique": "joint_latch",
+                "not": ["physx_joints", "chaos_constraint", "godot_joint3d"],
+            }));
+        }
+
+        let a = args
+            .get("a")
+            .and_then(|v| v.as_i64())
+            .map(|i| i as i32)
+            .ok_or_else(|| "a required".to_string())?;
+        let b = args
+            .get("b")
+            .and_then(|v| v.as_i64())
+            .map(|i| i as i32)
+            .ok_or_else(|| "b required".to_string())?;
+        if self.world.get(a).is_none() || self.world.get(b).is_none() {
+            return Err(format!("entity {a} or {b} not found"));
+        }
+        let kind = args
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("distance");
+        let rest = args.get("rest").and_then(|v| v.as_f64()).map(|r| r as f32);
+        let rest = rest.unwrap_or_else(|| {
+            let pa = self.world.get(a).unwrap();
+            let pb = self.world.get(b).unwrap();
+            let dx = pb.x - pa.x;
+            let dy = pb.y - pa.y;
+            let dz = pb.z - pa.z;
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        });
+        let limit_min = args
+            .get("limit_min")
+            .and_then(|v| v.as_f64())
+            .map(|r| r as f32)
+            .unwrap_or(0.0);
+        let limit_max = args
+            .get("limit_max")
+            .and_then(|v| v.as_f64())
+            .map(|r| r as f32)
+            .unwrap_or(rest.max(1.0) * 2.0);
+        if self.physics.index_of(a).is_none() {
+            self.enable_physics(a, 0.55);
+        }
+        if self.physics.index_of(b).is_none() {
+            self.enable_physics(b, 0.55);
+        }
+        let j = self
+            .joints
+            .latch(kind, a, b, rest, limit_min, limit_max)?;
+        Ok(json!({
+            "ok": true,
+            "id": j.id,
+            "kind": j.kind,
+            "a": j.a,
+            "b": j.b,
+            "rest": j.rest,
+            "limit_min": j.limit_min,
+            "limit_max": j.limit_max,
+            "technique": "joint_latch",
+            "kinds": JOINT_KINDS,
+            "not": ["physx_joints", "chaos_constraint", "godot_joint3d"],
+        }))
+    }
+
+    fn joint_seal(&mut self, args: Value) -> Result<Value, String> {
+        // Optional inline latch batch: joints:[{a,b,kind?...}]
+        if let Some(arr) = args.get("joints").and_then(|v| v.as_array()) {
+            for jargs in arr {
+                let _ = self.joint_latch(jargs.clone())?;
+            }
+        }
+        let t0 = Instant::now();
+        let sealed = self.joints.seal();
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let motion = self.motion_with_joints();
+        let (world_hash, entity_count) = world_hash_into_motion(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+            &motion,
+        );
+        let n = self.joints.active().count();
+        let index = joint_latch_index(n.max(1), seal_ms);
+        let (u, ue, _, _) = joint_literature();
+        Ok(json!({
+            "ok": true,
+            "seal": sealed,
+            "joints": n,
+            "seal_ms": seal_ms,
+            "world_hash": world_hash,
+            "entity_count": entity_count,
+            "joint_latch_index": index,
+            "beats_unity_joints": index - u >= 0.15,
+            "beats_unreal_constraint": index - ue >= 0.15,
+            "technique": "joint_latch",
+            "not": ["physx_joints", "chaos_constraint", "godot_joint3d", "rapier_joints"],
+            "baselines": joint_literature_json(),
+        }))
+    }
+
+    fn graph_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .map(|i| i as i32)
+            .ok_or_else(|| "id required".to_string())?;
+        let Some(graph) = self.assets.clip_graphs.get(&id) else {
+            return Err(format!("no clip graph on entity {id} — call clip_graph_define first"));
+        };
+        let t0 = Instant::now();
+        let digest = graph.digest();
+        let nodes = graph.nodes.len();
+        let graph_hash = crate::hash::fnv_digest(&digest);
+        self.joints.last_graph_seal = Some(graph_hash.clone());
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let motion = self.motion_with_joints();
+        let (world_hash, entity_count) = world_hash_into_motion(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+            &motion,
+        );
+        let index = graph_latch_index(nodes.max(1), latch_ms);
+        let (u, ue, _, _) = graph_literature_baselines();
+        Ok(json!({
+            "ok": true,
+            "id": id,
+            "graph_hash": graph_hash,
+            "nodes": nodes,
+            "current": graph.current,
+            "latch_ms": latch_ms,
+            "world_hash": world_hash,
+            "entity_count": entity_count,
+            "graph_latch_index": index,
+            "beats_unity_animator": index - u >= 0.15,
+            "beats_unreal_animbp": index - ue >= 0.15,
+            "technique": "graph_latch",
+            "not": ["anim_blueprint", "animator_controller"],
+            "digest": digest,
         }))
     }
 

@@ -275,6 +275,90 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'joint_latch',
+      description:
+        'JointLatch: create ball/hinge/fixed/distance joint (or recipe ragdoll_chain). Not PhysX/Chaos/Joint3D.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          a: { type: 'integer' },
+          b: { type: 'integer' },
+          kind: { type: 'string', enum: ['ball', 'hinge', 'fixed', 'distance'], default: 'distance' },
+          rest: { type: 'number' },
+          limit_min: { type: 'number' },
+          limit_max: { type: 'number' },
+          recipe: { type: 'string', enum: ['ragdoll_chain'] },
+          bodies: { type: 'array', items: { type: 'integer' } },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'joint_break',
+      description: 'Break a JointLatch joint by id.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'integer' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'joint_limit',
+      description: 'Update JointLatch limit_min/limit_max.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'integer' },
+          limit_min: { type: 'number', default: 0 },
+          limit_max: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'joint_seal',
+      description:
+        'Seal JointLatch joints → joint_hash + world_hash. Optional joints[] batch first.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          joints: {
+            type: 'array',
+            items: { type: 'object', additionalProperties: true },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'graph_latch',
+      description:
+        'GraphLatch: seal clip graph → graph_hash + world_hash (deepens PoseSeal vs AnimBP MCP).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'integer' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'sound',
       description: 'Play a procedural cue.',
       parameters: {
