@@ -4681,6 +4681,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour',
     ),
+    axis('rennin_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'RenninCard: rennin|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
