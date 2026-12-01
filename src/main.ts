@@ -78,13 +78,31 @@ window.dispatchEvent(
 )
 
 game.agent.call('ping')
-setTimeout(() => {
-  const toast = document.getElementById('toast')
-  if (toast) {
-    toast.hidden = false
-    toast.textContent = 'Agent API live — window.aether.call("observe") · tools at /agent/tools.json'
-    setTimeout(() => {
-      toast.hidden = true
-    }, 4500)
-  }
-}, 600)
+
+// SaaS first-session: /app/?first=1&goal=… → one-shot boot_playable (entitlement gate is saas/)
+const bootParams = new URLSearchParams(location.search)
+if (bootParams.get('first') === '1' || bootParams.get('boot') === 'playable') {
+  const goal = bootParams.get('goal') || 'neon yard with cinematic camera'
+  void game.agent.call('boot_playable', { goal }).then((result) => {
+    const toast = document.getElementById('toast')
+    if (toast) {
+      toast.hidden = false
+      toast.textContent = `First playable — boot_playable(${JSON.stringify(goal)})`
+      setTimeout(() => {
+        toast.hidden = true
+      }, 4500)
+    }
+    return result
+  })
+} else {
+  setTimeout(() => {
+    const toast = document.getElementById('toast')
+    if (toast) {
+      toast.hidden = false
+      toast.textContent = 'Agent API live — window.aether.call("observe") · tools at /agent/tools.json'
+      setTimeout(() => {
+        toast.hidden = true
+      }, 4500)
+    }
+  }, 600)
+}

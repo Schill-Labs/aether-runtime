@@ -13,6 +13,7 @@ import {
   upsertEntitlement,
   lookupByApiKey,
   isEntitled,
+  ensureWorkspace,
 } from './entitlements.mjs'
 import {
   stripeConfig,
@@ -21,6 +22,7 @@ import {
   constructEvent,
   mapSubStatus,
 } from './stripe.mjs'
+import { bootSnippet, firstPlayablePath, FIRST_PLAYABLE_GOAL } from './onboarding.mjs'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const PUBLIC = join(ROOT, 'public')
@@ -189,6 +191,9 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/workspace') {
       return serveStatic(res, 'workspace.html')
     }
+    if (req.method === 'GET' && pathname === '/onboarding') {
+      return serveStatic(res, 'onboarding.html')
+    }
     if (req.method === 'GET' && pathname === '/health') {
       const cfg = stripeConfig()
       return json(res, 200, {
@@ -271,7 +276,58 @@ const server = createServer(async (req, res) => {
         status: ent.status,
         plan: ent.plan,
         apiKeyPrefix: ent.apiKeyPrefix,
+        workspaceId: ent.workspaceId ?? null,
+        workspaceName: ent.workspaceName ?? null,
         entitled: true,
+      })
+    }
+
+    // First-session onboarding: create/name workspace + return boot snippet (entitlement-gated)
+    if (
+      (req.method === 'POST' || req.method === 'GET') &&
+      pathname === '/api/onboarding'
+    ) {
+      const ent = await requireEntitlement(req, res)
+      if (!ent) return
+      let body = {}
+      if (req.method === 'POST') {
+        const raw = await readBody(req)
+        try {
+          body = raw.length ? JSON.parse(raw.toString('utf8')) : {}
+        } catch {
+          return json(res, 400, { error: 'invalid_json' })
+        }
+      }
+      const name =
+        typeof body.name === 'string'
+          ? body.name
+          : url.searchParams.get('name') || undefined
+      let workspace
+      try {
+        workspace = await ensureWorkspace(ent.customerId, { name })
+      } catch (err) {
+        const code = err?.code || 'workspace_failed'
+        return json(res, code === 'not_entitled' ? 401 : 400, {
+          error: code,
+          message: String(err.message || err),
+        })
+      }
+      const goal =
+        typeof body.goal === 'string' && body.goal.trim()
+          ? body.goal.trim().slice(0, 240)
+          : FIRST_PLAYABLE_GOAL
+      return json(res, 200, {
+        customerId: workspace.customerId,
+        workspaceId: workspace.workspaceId,
+        workspaceName: workspace.workspaceName,
+        plan: workspace.plan,
+        status: workspace.status,
+        apiKeyPrefix: workspace.apiKeyPrefix,
+        toolsUrl: '/agent/tools.json',
+        bootSnippet: bootSnippet({ goal }),
+        firstPlayableUrl: firstPlayablePath(goal),
+        firstPlayableGoal: goal,
+        protocol: 'aether.agent.v1',
       })
     }
 
