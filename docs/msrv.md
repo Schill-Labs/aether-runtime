@@ -31,8 +31,10 @@ cargo test -p aether-render
 cargo bench -p aether-render --bench frame_smoke
 cargo bench -p aether-render --bench pbr_instances
 cargo bench -p aether-render --bench density_fps -- --json
-# headless Linux without GPU: mesa lavapipe ICD
+# headless Linux without GPU: mesa lavapipe ICD (required for density zero-lose)
 #   sudo apt-get install -y mesa-vulkan-drivers
 #   export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-# npm run bench:density  # prefers wgpu density_fps; CPU proxy force-loses scorecard
+# npm run bench:density  # prefers wgpu density_fps; auto-sets VK_ICD when lvp ICD exists
+# CPU proxy path: gpu_measured=false → scorecard force_lose (honest; no fake FPS)
+# CI job density-fps-lavapipe installs mesa-vulkan-drivers and gates beats_all_density
 ```

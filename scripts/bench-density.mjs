@@ -20,10 +20,23 @@ const baselines = {
   source: 'literature_agent_workflow_v1',
 }
 
+function lavapipeIcd() {
+  const candidates = [
+    process.env.VK_ICD_FILENAMES,
+    '/usr/share/vulkan/icd.d/lvp_icd.json',
+    '/usr/share/vulkan/icd.d/lvp_icd.x86_64.json',
+  ].filter(Boolean)
+  for (const p of candidates) {
+    // VK_ICD_FILENAMES may already be a colon-list; keep as-is when set.
+    if (p.includes(':') || existsSync(p)) return p
+  }
+  return null
+}
+
 function tryNativeGpu() {
-  const lvp = '/usr/share/vulkan/icd.d/lvp_icd.json'
   const env = { ...process.env }
-  if (!env.VK_ICD_FILENAMES && existsSync(lvp)) {
+  const lvp = lavapipeIcd()
+  if (lvp && !process.env.VK_ICD_FILENAMES) {
     env.VK_ICD_FILENAMES = lvp
   }
   const r = spawnSync(
