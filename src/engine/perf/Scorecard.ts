@@ -4494,6 +4494,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ClockLatch: face at y=1.75 and a pendulum at y=1.25 — NOT a clock prefab + hands + chime',
     ),
+    axis('tvorog_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'TvorogCard: tvorog|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
