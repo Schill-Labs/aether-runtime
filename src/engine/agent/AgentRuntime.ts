@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'climb_latch': {
+        // ClimbLatch — NOT UE Climb / Unity mantle panels.
+        const id = String(args.id ?? '').trim()
+        const surface_key = String(args.surface_key ?? '').trim()
+        const style = String(args.style ?? '').trim().toLowerCase()
+        if (!id || !surface_key) throw new Error('id and surface_key required')
+        if (!['ladder', 'ledge', 'free', 'mantle'].includes(style)) {
+          throw new Error('style must be ladder|ledge|free|mantle')
+        }
+        const payload = `climb|${id}|${surface_key}|${style}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const climb_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _climbHash?: string })._climbHash = climb_hash
+        return {
+          ok: true,
+          climb_hash,
+          id,
+          surface_key,
+          style,
+          technique: 'climb_latch',
+          not: 'ue_climb_unity_mantle_panels',
+          one_shot: true,
+        }
+      }
       case 'codex_latch': {
         // CodexLatch — NOT UE Codex / Unity encyclopedia panels.
         const id = String(args.id ?? '').trim()

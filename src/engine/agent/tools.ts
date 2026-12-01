@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'climb_latch',
+      description:
+        'ClimbLatch: climb/mantle recipe → climb_hash. NOT UE Climb / Unity mantle panels — id+surface_key+style seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'surface_key', 'style'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Climb context id',
+          },
+          surface_key: {
+            type: 'string',
+            description: 'Climbable surface key',
+          },
+          style: {
+            type: 'string',
+            enum: ['ladder', 'ledge', 'free', 'mantle'],
+            description: 'Climb style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'codex_latch',
       description:
         'CodexLatch: lore/codex seal (id+entry_key+category → codex_hash). NOT UE Codex / Unity encyclopedia panels.',
