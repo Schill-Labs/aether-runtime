@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'weather_latch': {
+        // WeatherLatch — NOT UE Sky Atmosphere / Unity Weather panels.
+        const preset = String(args.preset ?? '').trim().toLowerCase()
+        const intensity = Number(args.intensity ?? 0.5)
+        const time_of_day = String(args.time_of_day ?? 'day').trim().toLowerCase()
+        const presets = new Set(['clear', 'rain', 'fog', 'storm', 'snow', 'dust'])
+        if (!presets.has(preset)) throw new Error('preset must be clear|rain|fog|storm|snow|dust')
+        if (!(intensity >= 0 && intensity <= 1)) throw new Error('intensity must be 0..=1')
+        if (!['dawn', 'day', 'dusk', 'night'].includes(time_of_day)) {
+          throw new Error('time_of_day must be dawn|day|dusk|night')
+        }
+        const payload = `weather|${preset}|${intensity.toFixed(4)}|${time_of_day}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const weather_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _weatherHash?: string })._weatherHash = weather_hash
+        return {
+          ok: true,
+          weather_hash,
+          preset,
+          intensity,
+          time_of_day,
+          technique: 'weather_latch',
+          not: 'ue_sky_unity_weather_panels',
+          one_shot: true,
+        }
+      }
       case 'trade_latch': {
         // TradeLatch — NOT UE Economy / Unity IAP panels.
         const buyer = String(args.buyer ?? '').trim()

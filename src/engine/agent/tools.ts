@@ -37,6 +37,39 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'weather_latch',
+      description:
+        'WeatherLatch: weather/atmosphere seal → weather_hash. NOT UE Sky Atmosphere / Unity Weather panels — agent weather without Sky/Weather UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['preset'],
+        properties: {
+          preset: {
+            type: 'string',
+            enum: ['clear', 'rain', 'fog', 'storm', 'snow', 'dust'],
+            description: 'Weather preset',
+          },
+          intensity: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0.5,
+            description: 'Intensity 0..=1',
+          },
+          time_of_day: {
+            type: 'string',
+            enum: ['dawn', 'day', 'dusk', 'night'],
+            default: 'day',
+            description: 'Time of day',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'trade_latch',
       description:
         'TradeLatch: economy/trade seal (buyer+seller+sku+price → trade_hash). NOT UE Economy / Unity IAP panels.',

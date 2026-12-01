@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — WeatherLatch. Not UE Sky / Unity Weather panels (dual-tag).
+    axis(
+      'agent_weather_latch',
+      1.06,
+      0.36,
+      0.40,
+      0.18,
+      0.24,
+      'index',
+      false,
+      'WeatherLatch: weather seal→weather_hash — NOT UE Sky Atmosphere / Unity Weather panels (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — TradeLatch. Not UE Economy / Unity IAP panels.
     axis(
       'agent_trade_latch',

@@ -57,6 +57,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::weather_latch::WeatherLatch;
 use crate::ai_latch::AiLatch;
 use crate::loot_latch::LootLatch;
 use crate::zone_latch::ZoneLatch;
@@ -247,6 +248,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    weather: WeatherLatch,
     craft_latch: CraftLatch,
     ai_latch: AiLatch,
     loot_latch: LootLatch,
@@ -377,6 +379,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            weather: WeatherLatch::default(),
             craft_latch: CraftLatch::default(),
             ai_latch: AiLatch::default(),
             loot_latch: LootLatch::default(),
@@ -817,6 +820,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.weather.clear();
                     self.craft_latch.clear();
                     self.ai_latch.clear();
                     self.loot_latch.clear();
@@ -1094,6 +1098,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.weather.clear();
                 self.craft_latch.clear();
                 self.ai_latch.clear();
                 self.loot_latch.clear();
@@ -2377,6 +2382,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "weather_latch" => self.weather_latch(args),
             "trade_latch" => self.trade_latch_call(args),
             "craft_latch" => self.craft_latch_call(args),
             "ai_latch" => self.ai_latch_call(args),
@@ -5176,6 +5182,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// WeatherLatch — weather seal. Not UE Sky Atmosphere / Unity Weather panels.
+    fn weather_latch(&mut self, args: Value) -> Result<Value, String> {
+        let preset = args
+            .get("preset")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "preset required".to_string())?;
+        let intensity = args
+            .get("intensity")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.5) as f32;
+        let time_of_day = args
+            .get("time_of_day")
+            .and_then(|v| v.as_str())
+            .unwrap_or("day");
+        self.weather.seal(preset, intensity, time_of_day)
     }
 
     /// TradeLatch — agent economy/trade seal. Not UE Economy / Unity IAP panels.
