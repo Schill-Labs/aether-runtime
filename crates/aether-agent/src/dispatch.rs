@@ -60,6 +60,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::fortify_latch::FortifyLatch;
 use crate::resupply_latch::ResupplyLatch;
 use crate::clear_latch::ClearLatch;
 use crate::takedown_latch::TakedownLatch;
@@ -373,6 +374,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    fortify_latch: FortifyLatch,
     holdout_latch: HoldoutLatch,
     trap_latch: TrapLatch,
     ambush_latch: AmbushLatch,
@@ -615,6 +617,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            fortify_latch: FortifyLatch::default(),
             holdout_latch: HoldoutLatch::default(),
             trap_latch: TrapLatch::default(),
             ambush_latch: AmbushLatch::default(),
@@ -1157,6 +1160,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.fortify_latch.clear();
                     self.holdout_latch.clear();
                     self.trap_latch.clear();
                     self.ambush_latch.clear();
@@ -1546,6 +1550,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.fortify_latch.clear();
                 self.holdout_latch.clear();
                 self.trap_latch.clear();
                 self.ambush_latch.clear();
@@ -2937,6 +2942,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "fortify_latch" => self.fortify_latch_call(args),
             "holdout_latch" => self.holdout_latch_call(args),
             "trap_latch" => self.trap_latch_call(args),
             "ambush_latch" => self.ambush_latch_call(args),
@@ -5848,6 +5854,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FortifyLatch — agent barricade/fortify seal. Not fortify panels.
+    fn fortify_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let piece = args
+            .get("piece")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "piece required".to_string())?;
+        let strength = args
+            .get("strength")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "strength required".to_string())?;
+        self.fortify_latch.seal(id, piece, strength)
     }
 
     fn holdout_latch_call(&mut self, args: Value) -> Result<Value, String> {

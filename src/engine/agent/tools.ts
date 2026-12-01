@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'fortify_latch',
+      description:
+        'FortifyLatch: barricade recipe → fortify_hash. NOT UE/Unity fortify panels — id+piece+strength seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'piece', 'strength'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Fortify context id',
+          },
+          piece: {
+            type: 'string',
+            enum: ['sandbag', 'board', 'wire'],
+            description: 'Barricade piece',
+          },
+          strength: {
+            type: 'string',
+            enum: ['light', 'medium', 'heavy'],
+            description: 'Fortify strength',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'trap_latch',
       description:
         'TrapLatch: trap/place seal (id+kind+arm → trap_hash). NOT UE/Unity trap panels.',

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_fortify_latch', // FortifyLatch — not fortify panels
         'agent_holdout_latch', // HoldoutLatch — not holdout panels
         'agent_trap_latch', // TrapLatch — not trap panels
         'agent_ambush_latch', // AmbushLatch — not ambush AI panels

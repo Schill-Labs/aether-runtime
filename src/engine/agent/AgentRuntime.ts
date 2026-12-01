@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'fortify_latch': {
+        // FortifyLatch — NOT UE/Unity fortify panels.
+        const id = String(args.id ?? '').trim()
+        const piece = String(args.piece ?? '').trim().toLowerCase()
+        const strength = String(args.strength ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['sandbag', 'board', 'wire'].includes(piece)) {
+          throw new Error('piece must be sandbag|board|wire')
+        }
+        if (!['light', 'medium', 'heavy'].includes(strength)) {
+          throw new Error('strength must be light|medium|heavy')
+        }
+        const payload = `fortify|${id}|${piece}|${strength}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const fortify_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _fortifyHash?: string })._fortifyHash = fortify_hash
+        return {
+          ok: true,
+          fortify_hash,
+          id,
+          piece,
+          strength,
+          technique: 'fortify_latch',
+          not: 'ue_unity_fortify_panels',
+          one_shot: true,
+        }
+      }
       case 'trap_latch': {
         // TrapLatch — NOT UE/Unity trap panels.
         const id = String(args.id ?? '').trim()
