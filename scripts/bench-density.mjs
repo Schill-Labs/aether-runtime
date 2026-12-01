@@ -1,5 +1,5 @@
 /**
- * Density FPS for 5k instances.
+ * PulseLatch density FPS for 5k instances (AE-52 decent margin ≥2×).
  * Prefers native wgpu bench (GPU-measured). Falls back to CPU transform proxy
  * with gpu_measured=false so scorecard force-loses (honest).
  */
@@ -113,14 +113,18 @@ if (native && native.gpu_measured) {
     fps >= baselines.unreal &&
     fps >= baselines.bevy &&
     fps >= baselines.godot
+  const decent_margin_2x = fps >= 240
   result = {
     ...native,
     baselines,
     density_fps_5k_for_scorecard: Math.round(fps * 100) / 100,
     beats_all_density: beats,
+    decent_margin_2x,
+    decent_margin_fps: 240,
+    invention: native.invention || 'pulselatch_v1',
     gpu_measured: true,
-    pass: native.pass !== false && fps > 0,
-    path: 'wgpu_native',
+    pass: native.pass !== false && decent_margin_2x,
+    path: 'wgpu_pulselatch',
   }
 } else {
   result = { ...cpuProxy(), path: 'cpu_proxy', native_error: native?.note ?? 'no_gpu_or_cargo' }

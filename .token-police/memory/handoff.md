@@ -107,3 +107,8 @@
 - PoseLatch pose 1.12; ContactShade photoreal 1.16; ECS 1.25; nav latch 1.12–1.15; density no-depth lean
 - Remaining FAIL: density ≥2× needs gpu_measured ≥240
 - Branch cursor/decent-margin-deepen-b0f5; store docs/margin-audit.md
+
+## 2026-12-01 (AE-52 PulseLatch density ≥2×)
+- Tip base fbc429a (#45 Ease); invent PulseLatch procedural markers + BurstPresent
+- CI density-fps-lavapipe gates fps≥240 decent_margin_2x; LOSES_AT stays []
+- Branch cursor/density-2x-margin-b0f5

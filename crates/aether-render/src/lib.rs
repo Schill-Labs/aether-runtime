@@ -12,7 +12,10 @@ mod rt;
 mod rt_engine;
 mod weave;
 
-pub use density::{default_instance_count, DensityMeasure, DensityScene};
+pub use density::{
+    default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
+    PULSE_LATCH_DRAIN,
+};
 
 pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, MAX_INSTANCES};
 pub use quality::{

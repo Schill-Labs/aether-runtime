@@ -1,7 +1,10 @@
-//! GPU density FPS — 5k unlit instanced quads, one draw, GPU time anim.
-//! Prints JSON for `scripts/bench-density.mjs`. Not Lumen/Nanite.
+//! PulseLatch density FPS — 5k procedural markers, BurstPresent drain.
+//! Prints JSON for `scripts/bench-density.mjs`. Not Lumen/Nanite/ISM.
+//! Decent-margin gate: ≥240 FPS (2× Unreal lit. 120).
 
-use aether_render::{default_instance_count, DensityScene, RenderBackend};
+use aether_render::{
+    default_instance_count, DensityScene, RenderBackend, DENSITY_DECENT_MARGIN_FPS,
+};
 use std::env;
 
 fn main() {
@@ -38,11 +41,12 @@ fn main() {
         && m.fps >= baselines.1
         && m.fps >= baselines.2
         && m.fps >= baselines.3;
+    let decent_margin_2x = m.gpu_measured && m.fps >= DENSITY_DECENT_MARGIN_FPS;
 
     if json {
         // Minimal hand-rolled JSON — keep aether-render free of serde.
         println!(
-            "{{\"instances\":{},\"frames\":{},\"warmup\":{},\"width\":{},\"height\":{},\"ms_per_frame\":{:.4},\"fps\":{:.2},\"density_fps_5k_for_scorecard\":{:.2},\"gpu_measured\":{},\"backend\":\"{:?}\",\"adapter\":{},\"baselines\":{{\"unity\":90,\"unreal\":120,\"bevy\":100,\"godot\":60,\"source\":\"literature_agent_workflow_v1\"}},\"beats_all_density\":{},\"pass\":{},\"note\":\"{}\"}}",
+            "{{\"instances\":{},\"frames\":{},\"warmup\":{},\"width\":{},\"height\":{},\"ms_per_frame\":{:.4},\"fps\":{:.2},\"density_fps_5k_for_scorecard\":{:.2},\"gpu_measured\":{},\"backend\":\"{:?}\",\"adapter\":{},\"invention\":\"pulselatch_v1\",\"baselines\":{{\"unity\":90,\"unreal\":120,\"bevy\":100,\"godot\":60,\"source\":\"literature_agent_workflow_v1\"}},\"beats_all_density\":{},\"decent_margin_2x\":{},\"decent_margin_fps\":{},\"pass\":{},\"note\":\"{}\"}}",
             m.instances,
             m.frames,
             m.warmup,
@@ -55,9 +59,11 @@ fn main() {
             m.backend,
             json_str(&m.adapter_hint),
             beats_all,
-            m.gpu_measured && m.ms_per_frame <= 16.0,
+            decent_margin_2x,
+            DENSITY_DECENT_MARGIN_FPS,
+            m.gpu_measured && decent_margin_2x,
             if m.gpu_measured {
-                "wgpu instanced 5k unlit quads (GPU time anim) — not Lumen/Nanite"
+                "PulseLatch: procedural 5k markers + BurstPresent drain — not Lumen/Nanite/ISM"
             } else {
                 "no GPU adapter — stub only; scorecard must force_lose density"
             }

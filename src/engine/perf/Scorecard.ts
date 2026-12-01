@@ -301,7 +301,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       60,
       'fps',
       false,
-      '5k unlit instanced quads GPU FPS (wgpu) / browser sample; CPU proxy defaults lose',
+      'PulseLatch 5k procedural markers GPU FPS (wgpu BurstPresent); ≥2× Unreal 120 → ≥240; CPU proxy force-loses',
     ),
     axis(
       'intent_weave_add_latency_ms',
