@@ -763,6 +763,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_coaster_latch",
     // Append-only — NapkinLatch: folded cloth. plan_play stays last.
     "agent_napkin_latch",
+    // Recorded nav goal. Tip stays agent_plan_play.
+    "agent_nav_goal",
     "agent_plan_play",
 ];
 
@@ -6227,6 +6229,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "NapkinLatch: folded 0.5×0.5 cloth at y=0.5 — NOT a napkin prefab + fold + lay",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::nav_goal::literature();
+            axis(
+                "nav_goal_tokens",
+                crate::nav_goal::nav_goal_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "nav goal as {g} vs steps_literature × one editor_play payload. Not the orb-rush goal. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15675,6 +15691,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_nav_goal");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "nav_goal_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
