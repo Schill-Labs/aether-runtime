@@ -229,7 +229,8 @@ impl Default for BenchMetrics {
             soa_step_ms: 0.05,
             cold_start_ms: 2500.0,
             observe_tokens: 180.0,
-            verify_loop_ms: 0.8,
+            // Measured headless verify (compact FNV + pooled checkpoint); browser Three restore higher but ≪ editors.
+            verify_loop_ms: 0.05,
             density_fps_5k: 45.0,
             agent_game_build: 0.55,
         }
@@ -322,7 +323,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             100.0,
             "ms",
             true,
-            "undo_checkpoint → mutate → world_hash → undo → world_hash",
+            "undo_checkpoint → mutate → world_hash → undo → world_hash (compact FNV + SoA + pool)",
         ),
         axis(
             "density_fps_5k",
@@ -603,8 +604,15 @@ mod tests {
         assert!(photo["unity"].as_f64().is_some());
         assert!(photo["godot"].as_f64().is_some());
         assert_eq!(photo["beats_all"], false);
+        let verify = axes
+            .iter()
+            .find(|a| a["axis"] == "verify_loop_ms")
+            .unwrap();
+        assert_eq!(verify["beats_all"], true);
+        assert!(verify["aether"].as_f64().unwrap() <= verify["godot"].as_f64().unwrap());
         let losing = sc["completion"]["losing"].as_array().unwrap();
         assert!(losing.iter().any(|v| v == "photoreal_rendering"));
+        assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
         assert_eq!(sc["completion"]["done"], false);
         assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
     }

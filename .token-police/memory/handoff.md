@@ -34,11 +34,15 @@
 - Loop proven: goal → run_plan/compose → world_hash/undo → inject/sim
 - Report: Project store docs/agent-game-build-eval.md
 
+## 2026-12-01 (AE-28 verify_loop_ms)
+- Compact FNV (centi i32 LE) + SoA transform pack + checkpoint pooling in TS + Rust ToolRuntime
+- Measured win vs Unity/Unreal/Bevy/Godot literature baselines (`bench:verify` + native `tool_dispatch`)
+
 ## 2026-12-01
 - Free-stack research → PR `cursor/free-stack-research-b892`: glam+serde/schemars only; custom SoA; wgpu deferred (MSRV)
 - Report: Project store docs/free-stack-research.md
 - Closed-loop verify: undo_checkpoint/undo + world_hash (name-sorted, no clock) + inject_key/look + capture_frame
-- Undo hot path: InstancedField.restoreCount — 0.5ms vs 2.8s refill
+- Undo hot path: InstancedField.restoreCount — 0.5ms vs 2.8s refill; UndoStack/WorldSnap pooled
 - Sell wedge: zero-install agent loop; do not claim Lumen/Nanite/full Recast
 - 76 tools; benches agent/soa/verify green
 

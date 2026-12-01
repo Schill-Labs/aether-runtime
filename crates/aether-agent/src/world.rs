@@ -50,6 +50,23 @@ pub struct WorldSnap {
     pub accent: String,
 }
 
+impl WorldSnap {
+    /// Empty pooled snap — capacity filled by `World::snapshot_into`.
+    pub fn empty() -> Self {
+        Self {
+            entities: BTreeMap::new(),
+            next_id: 1,
+            scene: String::new(),
+            mood: String::new(),
+            instances: 0,
+            elapsed: 0.0,
+            camera: Camera::default(),
+            quality: String::new(),
+            accent: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct World {
     entities: BTreeMap<i32, Entity>,
@@ -178,20 +195,27 @@ impl World {
     }
 
     pub fn snapshot(&self, elapsed: f32) -> WorldSnap {
-        WorldSnap {
-            entities: self.entities.clone(),
-            next_id: self.next_id,
-            scene: self.scene.clone(),
-            mood: self.mood.clone(),
-            instances: self.instances,
-            elapsed,
-            camera: self.camera,
-            quality: self.quality.clone(),
-            accent: self.accent.clone(),
-        }
+        let mut snap = WorldSnap::empty();
+        self.snapshot_into(&mut snap, elapsed);
+        snap
+    }
+
+    /// Fill an existing snap (checkpoint pool) — reuses BTreeMap capacity when possible.
+    pub fn snapshot_into(&self, snap: &mut WorldSnap, elapsed: f32) {
+        snap.entities.clear();
+        snap.entities.extend(self.entities.iter().map(|(k, v)| (*k, v.clone())));
+        snap.next_id = self.next_id;
+        snap.scene.clone_from(&self.scene);
+        snap.mood.clone_from(&self.mood);
+        snap.instances = self.instances;
+        snap.elapsed = elapsed;
+        snap.camera = self.camera;
+        snap.quality.clone_from(&self.quality);
+        snap.accent.clone_from(&self.accent);
     }
 
     pub fn restore(&mut self, snap: WorldSnap) -> f32 {
+        let elapsed = snap.elapsed;
         self.entities = snap.entities;
         self.next_id = snap.next_id;
         self.scene = snap.scene;
@@ -200,6 +224,19 @@ impl World {
         self.camera = snap.camera;
         self.quality = snap.quality;
         self.accent = snap.accent;
+        elapsed
+    }
+
+    /// Restore from a borrowed snap (keeps pooled snap intact for recycle).
+    pub fn restore_from(&mut self, snap: &WorldSnap) -> f32 {
+        self.entities = snap.entities.clone();
+        self.next_id = snap.next_id;
+        self.scene.clone_from(&snap.scene);
+        self.mood.clone_from(&snap.mood);
+        self.instances = snap.instances;
+        self.camera = snap.camera;
+        self.quality.clone_from(&snap.quality);
+        self.accent.clone_from(&snap.accent);
         snap.elapsed
     }
 }

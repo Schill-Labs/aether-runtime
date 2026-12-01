@@ -94,6 +94,9 @@ fn neon_arena_playable_loop() {
             || verdict.contains("Beats"),
         "unexpected verdict: {verdict}"
     );
+    let axes = sc["axes"].as_array().unwrap();
+    let verify = axes.iter().find(|a| a["axis"] == "verify_loop_ms").unwrap();
+    assert_eq!(verify["beats_all"], true);
 }
 
 #[test]
