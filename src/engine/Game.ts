@@ -170,7 +170,7 @@ export class Game {
   private readonly toastEl: HTMLElement | null
   private readonly agentLogEl: HTMLElement | null
 
-  constructor(canvas: HTMLCanvasElement, touchControls?: HTMLElement | null) {
+  constructor(canvas: HTMLCanvasElement, touchControls?: HTMLElement | null, loadAtrium = true) {
     this.canvas = canvas
     this.input = new Input(canvas, touchControls)
     this.fly = new FlyCamera(window.innerWidth / window.innerHeight)
@@ -402,13 +402,13 @@ export class Game {
       if (next) this.applyQualitySettings()
     })
 
-    this.applyMood(this.mood)
+    if (loadAtrium) this.applyMood(this.mood)
     this.applyQualitySettings()
     void this.physics.init('/wasm/physics.wasm').then((backend) => {
       this.board.set('physics_backend', backend)
       this.toast(`Physics → ${backend}`)
     })
-    void this.loadScene('atrium')
+    if (loadAtrium) void this.loadScene('atrium')
 
     this.fpsEl = document.getElementById('fps')
     this.drawEl = document.getElementById('draw')

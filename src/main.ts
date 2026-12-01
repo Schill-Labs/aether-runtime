@@ -1,12 +1,16 @@
 import './styles.css'
 import { Game } from './engine/Game'
-import { AGENT_TOOLS } from './engine/agent/tools'
+import { AGENT_TOOLS, type AgentResult } from './engine/agent/tools'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#viewport')
 if (!canvas) throw new Error('Missing #viewport canvas')
 
-const game = new Game(canvas, document.getElementById('touch-controls'))
-game.start()
+const bootParams = new URLSearchParams(location.search)
+const packagedGoal = !bootParams.has('first') && !bootParams.has('boot')
+  ? document.documentElement.dataset.aetherDefaultGoal
+  : undefined
+const game = new Game(canvas, document.getElementById('touch-controls'), !packagedGoal)
+if (!packagedGoal) game.start()
 
 const form = document.querySelector<HTMLFormElement>('#ai-form')
 const input = document.querySelector<HTMLInputElement>('#prompt')
@@ -79,8 +83,16 @@ window.dispatchEvent(
 
 game.agent.call('ping')
 
+if (packagedGoal) {
+  const goal = bootParams.get('goal') || packagedGoal
+  void Promise.resolve(game.agent.call('boot_playable', { goal })).then(async (result) => {
+    const boot = result.data as { results?: AgentResult[] } | undefined
+    if (!result.ok || !boot?.results?.[0]?.ok) await game.agent.call('boot_playable', { goal: 'atrium' })
+    game.start()
+  })
+}
+
 // SaaS first-session: /app/?first=1&goal=… → one-shot boot_playable (entitlement gate is saas/)
-const bootParams = new URLSearchParams(location.search)
 if (bootParams.get('first') === '1' || bootParams.get('boot') === 'playable') {
   const goal = bootParams.get('goal') || 'neon yard with cinematic camera'
   void Promise.resolve(game.agent.call('boot_playable', { goal })).then((result) => {
