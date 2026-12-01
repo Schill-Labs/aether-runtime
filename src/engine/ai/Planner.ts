@@ -29,6 +29,15 @@ export function planGoal(goal: string): Plan {
     }
   }
 
+  if (g.startsWith('build win')) {
+    return {
+      goal,
+      rationale: ['Compose, drive, and verify the win.'],
+      steps: [{ tool: 'build_win', args: { g: 'yard' } }],
+      efficiency_notes: ['One call returns the spawned count and win bit.'],
+    }
+  }
+
   steps.push({ tool: 'observe', args: { limit: 16, digest: true } })
   rationale.push('Sense world before acting (digest).')
 

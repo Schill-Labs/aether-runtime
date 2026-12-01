@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type { World } from '../ecs/World'
 import type { FlyCamera } from '../core/FlyCamera'
-import { compose } from '../ai/Composer'
+import type { Input } from '../core/Input'
+import { compose, type ComposeResult } from '../ai/Composer'
 import { createPrefab, type PrefabKind } from '../ai/Prefabs'
 import { MOODS, type Mood } from '../render/Environment'
 import {
@@ -39,6 +40,7 @@ export type AgentHost = {
   scene: THREE.Scene
   world: World
   fly: FlyCamera
+  input: Input
   accent: THREE.Color
   time: { elapsed: number; fps: number }
   renderer: { drawCalls: number }
@@ -192,7 +194,7 @@ export type AgentHost = {
   setWeave: (enabled?: boolean, latchHz?: number, presentHz?: number) => unknown
   weaveStats: () => unknown
   setControlMode: (mode: string) => { mode: string }
-  checkGoal: (playerTag?: string, goalTag?: string, radius?: number) => unknown
+  checkGoal: (playerTag?: string, goalTag?: string, radius?: number) => { won: boolean }
   loadGltfUrl: (
     url: string,
     x: number,
@@ -567,6 +569,42 @@ export class AgentRuntime {
           mood: this.host.moodName(),
           quality: this.host.quality(),
         }
+      case 'build_win': {
+        const requested = args.g ?? args.goal
+        const goal = typeof requested === 'string' ? requested.toLowerCase() : 'yard'
+        const prompt = /arena|orb/.test(goal) ? '8 orbs' :
+          /vault|crystal/.test(goal) ? '6 crystals' : '12 golden monoliths'
+        const { spawned: n } = this.dispatch('compose', { prompt }) as ComposeResult
+
+        const { world, input, fly } = this.host
+        if (!world.tagged('player').length) {
+          this.dispatch('spawn', { kind: 'crystal', tag: 'player', z: 10, spin: false })
+        }
+        if (!world.tagged('goal').length) {
+          this.dispatch('spawn', { kind: 'orb', tag: 'goal', y: 1, z: -8, spin: false })
+        }
+        const player = world.tagged('player')[0]!.object.position
+        const target = world.tagged('goal')[0]!.object.position
+        this.host.setControlMode('character')
+        fly.yaw = Math.atan2(player.x - target.x, player.z - target.z)
+
+        const held = [...input.keys]
+        const locked = input.mouse.locked
+        input.keys.clear()
+        input.mouse.locked = false
+        try {
+          this.host.injectKey('KeyW', true)
+          for (let i = 0; i < 32; i++) {
+            if (this.host.checkGoal().won) return { n, w: 1 }
+            this.dispatch('sim_step', { seconds: 0.25 })
+          }
+          return { n, w: Number(this.host.checkGoal().won) }
+        } finally {
+          input.keys.clear()
+          for (const key of held) input.keys.add(key)
+          input.mouse.locked = locked
+        }
+      }
       case 'observe': {
         const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
         const tag = typeof args.tag === 'string' ? args.tag : undefined

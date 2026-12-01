@@ -4783,6 +4783,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
     axis('cover_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'CoverOn: omitted args seal full cover and reply true'),
     axis('rank_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'RankOn: omitted args seal rank 1 and reply true'),
     axis('weather_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'WeatherOn: omitted args seal a clear day and reply true'),
+    axis(
+      'build_win_tokens',
+      7,
+      67,
+      67,
+      42,
+      69,
+      'tokens',
+      true,
+      'Estimated tokens for build_win {g:yard} plus {n,w} receipt vs build-then-assert panels. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

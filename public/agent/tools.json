@@ -11,7 +11,7 @@
         "properties": {
           "tag": {
             "type": "string",
-            "description": "Optional tag filter (prop, ai, monolith, \u2026)"
+            "description": "Optional tag filter (prop, ai, monolith, …)"
           },
           "limit": {
             "type": "integer",
@@ -42,7 +42,7 @@
     "type": "function",
     "function": {
       "name": "maya_connect",
-      "description": "MayaConnect: Maya\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.",
+      "description": "MayaConnect: Maya→glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer maya_export one-shot. Or op=invoke with source=stub://hero or file://hero.ma.",
       "parameters": {
         "type": "object",
@@ -111,7 +111,7 @@
     "type": "function",
     "function": {
       "name": "maya_export",
-      "description": "One-shot MayaConnect: stub/ma/mb \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Maya\u2192Unity FBX / Maya\u2192UE Interchange panels.",
+      "description": "One-shot MayaConnect: stub/ma/mb → glTF → GltfLatch + mesh/world hash verify. Beats Maya→Unity FBX / Maya→UE Interchange panels.",
       "x_aether_tip": "source=stub://hero or file://hero.ma. Defaults latch+verify. Fixture proves seal without Maya install.",
       "parameters": {
         "type": "object",
@@ -155,7 +155,7 @@
     "type": "function",
     "function": {
       "name": "exfil_latch",
-      "description": "ExfilLatch: extraction-route seal \u2192 exfil_hash. NOT UE/Unity exfil panels \u2014 agent exfil without exfil UI.",
+      "description": "ExfilLatch: extraction-route seal → exfil_hash. NOT UE/Unity exfil panels — agent exfil without exfil UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -195,8 +195,8 @@
     "type": "function",
     "function": {
       "name": "smoke_latch",
-      "description": "SmokeLatch: smoke seal (id+density+drift \u2192 smoke_hash). NOT UE/Unity smoke panels.",
-      "x_aether_tip": "One-shot smoke_hash seal \u2014 beats UE/Unity smoke panels (agent_smoke_latch beats_all).",
+      "description": "SmokeLatch: smoke seal (id+density+drift → smoke_hash). NOT UE/Unity smoke panels.",
+      "x_aether_tip": "One-shot smoke_hash seal — beats UE/Unity smoke panels (agent_smoke_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -236,8 +236,8 @@
     "type": "function",
     "function": {
       "name": "rappel_latch",
-      "description": "RappelLatch: rappel seal (id+height+speed \u2192 rappel_hash). NOT UE/Unity rappel panels.",
-      "x_aether_tip": "One-shot rappel_hash seal \u2014 beats UE/Unity rappel panels (agent_rappel_latch beats_all).",
+      "description": "RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.",
+      "x_aether_tip": "One-shot rappel_hash seal — beats UE/Unity rappel panels (agent_rappel_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -277,8 +277,8 @@
     "type": "function",
     "function": {
       "name": "flashbang_latch",
-      "description": "FlashbangLatch: flashbang seal (id+power+fuse \u2192 flashbang_hash). NOT UE/Unity stun panels.",
-      "x_aether_tip": "One-shot flashbang_hash seal \u2014 beats UE/Unity stun panels (agent_flashbang_latch beats_all).",
+      "description": "FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.",
+      "x_aether_tip": "One-shot flashbang_hash seal — beats UE/Unity stun panels (agent_flashbang_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -318,8 +318,8 @@
     "type": "function",
     "function": {
       "name": "medevac_latch",
-      "description": "MedevacLatch: casualty extract seal (id+carry+priority \u2192 medevac_hash). NOT UE/Unity medevac panels.",
-      "x_aether_tip": "One-shot medevac_hash seal \u2014 beats UE/Unity medevac panels (agent_medevac_latch beats_all).",
+      "description": "MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.",
+      "x_aether_tip": "One-shot medevac_hash seal — beats UE/Unity medevac panels (agent_medevac_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -359,7 +359,7 @@
     "type": "function",
     "function": {
       "name": "suppress_latch",
-      "description": "SuppressLatch: area-suppress recipe \u2192 suppress_hash. NOT UE/Unity suppress panels \u2014 id+volume+duration seal.",
+      "description": "SuppressLatch: area-suppress recipe → suppress_hash. NOT UE/Unity suppress panels — id+volume+duration seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -399,8 +399,8 @@
     "type": "function",
     "function": {
       "name": "decoy_latch",
-      "description": "DecoyLatch: decoy/dummy seal \u2192 decoy_hash. NOT UE/Unity decoy panels \u2014 agent id+kind+lifespan seal.",
-      "x_aether_tip": "One-shot decoy \u2014 id + kind + lifespan; verify decoy_hash; keeps agent_ease.",
+      "description": "DecoyLatch: decoy/dummy seal → decoy_hash. NOT UE/Unity decoy panels — agent id+kind+lifespan seal.",
+      "x_aether_tip": "One-shot decoy — id + kind + lifespan; verify decoy_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -440,7 +440,7 @@
     "type": "function",
     "function": {
       "name": "intercept_latch",
-      "description": "InterceptLatch: intercept/cut-off seal \u2192 intercept_hash. NOT UE/Unity intercept panels \u2014 agent intercept without intercept UI.",
+      "description": "InterceptLatch: intercept/cut-off seal → intercept_hash. NOT UE/Unity intercept panels — agent intercept without intercept UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -480,8 +480,8 @@
     "type": "function",
     "function": {
       "name": "blender_connect",
-      "description": "BlenderConnect: headless Blender\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/Unreal DCC sync panels. op=seal|export|invoke|verify.",
-      "x_aether_tip": "Prefer blender_export one-shot. Or op=invoke with source=file://hero.blend for export\u2192latch\u2192hash verify.",
+      "description": "BlenderConnect: headless Blender→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/Unreal DCC sync panels. op=seal|export|invoke|verify.",
+      "x_aether_tip": "Prefer blender_export one-shot. Or op=invoke with source=file://hero.blend for export→latch→hash verify.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -561,7 +561,7 @@
     "type": "function",
     "function": {
       "name": "blender_export",
-      "description": "One-shot BlenderConnect: bpy CLI or stub\u2192fixture glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity FBX / UE Interchange multi-step panels.",
+      "description": "One-shot BlenderConnect: bpy CLI or stub→fixture glTF → GltfLatch + mesh/world hash verify. Beats Unity FBX / UE Interchange multi-step panels.",
       "x_aether_tip": "source=file://hero.blend (or stub://). Defaults latch+verify. Set AETHER_BLENDER=1 for real bpy.",
       "parameters": {
         "type": "object",
@@ -617,8 +617,8 @@
     "type": "function",
     "function": {
       "name": "hackdoor_latch",
-      "description": "HackdoorLatch: door-hack seal \u2192 hackdoor_hash. NOT UE/Unity hack panels \u2014 agent id+method+noise seal.",
-      "x_aether_tip": "One-shot door hack \u2014 id + method + noise; verify hackdoor_hash; keeps agent_ease.",
+      "description": "HackdoorLatch: door-hack seal → hackdoor_hash. NOT UE/Unity hack panels — agent id+method+noise seal.",
+      "x_aether_tip": "One-shot door hack — id + method + noise; verify hackdoor_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -658,7 +658,7 @@
     "type": "function",
     "function": {
       "name": "evac_latch",
-      "description": "EvacLatch: civilian-evac seal \u2192 evac_hash. NOT UE/Unity evac panels \u2014 agent evac without evac UI.",
+      "description": "EvacLatch: civilian-evac seal → evac_hash. NOT UE/Unity evac panels — agent evac without evac UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -698,8 +698,8 @@
     "type": "function",
     "function": {
       "name": "drone_latch",
-      "description": "DroneLatch: recon-drone seal (id+flight+feed \u2192 drone_hash). NOT UE/Unity drone panels.",
-      "x_aether_tip": "One-shot drone_hash seal \u2014 beats UE/Unity drone panels (agent_drone_latch beats_all).",
+      "description": "DroneLatch: recon-drone seal (id+flight+feed → drone_hash). NOT UE/Unity drone panels.",
+      "x_aether_tip": "One-shot drone_hash seal — beats UE/Unity drone panels (agent_drone_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -739,7 +739,7 @@
     "type": "function",
     "function": {
       "name": "lockdown_latch",
-      "description": "LockdownLatch: area lockdown recipe \u2192 lockdown_hash. NOT UE/Unity lockdown panels \u2014 id+scope+level seal.",
+      "description": "LockdownLatch: area lockdown recipe → lockdown_hash. NOT UE/Unity lockdown panels — id+scope+level seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -779,8 +779,8 @@
     "type": "function",
     "function": {
       "name": "recon_latch",
-      "description": "ReconLatch: recon sweep seal (id+path+stealth \u2192 recon_hash). NOT UE/Unity recon panels.",
-      "x_aether_tip": "One-shot recon_hash seal \u2014 beats UE/Unity recon panels (agent_recon_latch beats_all).",
+      "description": "ReconLatch: recon sweep seal (id+path+stealth → recon_hash). NOT UE/Unity recon panels.",
+      "x_aether_tip": "One-shot recon_hash seal — beats UE/Unity recon panels (agent_recon_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -820,8 +820,8 @@
     "type": "function",
     "function": {
       "name": "interrogate_latch",
-      "description": "InterrogateLatch: interrogate seal \u2192 interrogate_hash. NOT UE/Unity dialogue-force panels \u2014 agent id+tone+leverage seal.",
-      "x_aether_tip": "One-shot interrogate \u2014 id + tone + leverage; verify interrogate_hash; keeps agent_ease.",
+      "description": "InterrogateLatch: interrogate seal → interrogate_hash. NOT UE/Unity dialogue-force panels — agent id+tone+leverage seal.",
+      "x_aether_tip": "One-shot interrogate — id + tone + leverage; verify interrogate_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -861,7 +861,7 @@
     "type": "function",
     "function": {
       "name": "escort_latch",
-      "description": "EscortLatch: escort/protect seal \u2192 escort_hash. NOT UE/Unity escort panels \u2014 agent escort without escort UI.",
+      "description": "EscortLatch: escort/protect seal → escort_hash. NOT UE/Unity escort panels — agent escort without escort UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -901,7 +901,7 @@
     "type": "function",
     "function": {
       "name": "fortify_latch",
-      "description": "FortifyLatch: barricade recipe \u2192 fortify_hash. NOT UE/Unity fortify panels \u2014 id+piece+strength seal.",
+      "description": "FortifyLatch: barricade recipe → fortify_hash. NOT UE/Unity fortify panels — id+piece+strength seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -941,8 +941,8 @@
     "type": "function",
     "function": {
       "name": "trap_latch",
-      "description": "TrapLatch: trap/place seal (id+kind+arm \u2192 trap_hash). NOT UE/Unity trap panels.",
-      "x_aether_tip": "One-shot trap_hash seal \u2014 beats UE/Unity trap panels (agent_trap_latch beats_all).",
+      "description": "TrapLatch: trap/place seal (id+kind+arm → trap_hash). NOT UE/Unity trap panels.",
+      "x_aether_tip": "One-shot trap_hash seal — beats UE/Unity trap panels (agent_trap_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -982,8 +982,8 @@
     "type": "function",
     "function": {
       "name": "ambush_latch",
-      "description": "AmbushLatch: ambush setup seal \u2192 ambush_hash. NOT UE/Unity ambush AI panels \u2014 agent id+setup+trigger seal.",
-      "x_aether_tip": "One-shot ambush \u2014 id + setup + trigger; verify ambush_hash; keeps agent_ease.",
+      "description": "AmbushLatch: ambush setup seal → ambush_hash. NOT UE/Unity ambush AI panels — agent id+setup+trigger seal.",
+      "x_aether_tip": "One-shot ambush — id + setup + trigger; verify ambush_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1023,7 +1023,7 @@
     "type": "function",
     "function": {
       "name": "resupply_latch",
-      "description": "ResupplyLatch: kit resupply recipe \u2192 resupply_hash. NOT UE/Unity resupply panels \u2014 id+kit+source seal.",
+      "description": "ResupplyLatch: kit resupply recipe → resupply_hash. NOT UE/Unity resupply panels — id+kit+source seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1063,8 +1063,8 @@
     "type": "function",
     "function": {
       "name": "rally_latch",
-      "description": "RallyLatch: squad rally seal (id+form+hold \u2192 rally_hash). NOT UE/Unity rally panels.",
-      "x_aether_tip": "One-shot rally_hash seal \u2014 beats UE/Unity rally panels (agent_rally_latch beats_all).",
+      "description": "RallyLatch: squad rally seal (id+form+hold → rally_hash). NOT UE/Unity rally panels.",
+      "x_aether_tip": "One-shot rally_hash seal — beats UE/Unity rally panels (agent_rally_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1104,7 +1104,7 @@
     "type": "function",
     "function": {
       "name": "clear_latch",
-      "description": "ClearLatch: room-clear seal \u2192 clear_hash. NOT UE/Unity CQB panels \u2014 agent room clear without CQB UI.",
+      "description": "ClearLatch: room-clear seal → clear_hash. NOT UE/Unity CQB panels — agent room clear without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1144,8 +1144,8 @@
     "type": "function",
     "function": {
       "name": "overwatch_latch",
-      "description": "OverwatchLatch: overwatch hold seal \u2192 overwatch_hash. NOT UE/Unity overwatch panels \u2014 agent id+arc+trigger seal.",
-      "x_aether_tip": "One-shot overwatch \u2014 id + arc + trigger; verify overwatch_hash; keeps agent_ease.",
+      "description": "OverwatchLatch: overwatch hold seal → overwatch_hash. NOT UE/Unity overwatch panels — agent id+arc+trigger seal.",
+      "x_aether_tip": "One-shot overwatch — id + arc + trigger; verify overwatch_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1185,8 +1185,8 @@
     "type": "function",
     "function": {
       "name": "flank_latch",
-      "description": "FlankLatch: flank-route seal (id+side+pace \u2192 flank_hash). NOT UE/Unity flank AI panels.",
-      "x_aether_tip": "One-shot flank_hash seal \u2014 beats UE/Unity flank AI panels (agent_flank_latch beats_all).",
+      "description": "FlankLatch: flank-route seal (id+side+pace → flank_hash). NOT UE/Unity flank AI panels.",
+      "x_aether_tip": "One-shot flank_hash seal — beats UE/Unity flank AI panels (agent_flank_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1226,7 +1226,7 @@
     "type": "function",
     "function": {
       "name": "takedown_latch",
-      "description": "TakedownLatch: stealth takedown recipe \u2192 takedown_hash. NOT UE/Unity stealth-kill panels \u2014 id+approach+lethal seal.",
+      "description": "TakedownLatch: stealth takedown recipe → takedown_hash. NOT UE/Unity stealth-kill panels — id+approach+lethal seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1265,7 +1265,7 @@
     "type": "function",
     "function": {
       "name": "breach_latch",
-      "description": "BreachLatch: door-breach seal \u2192 breach_hash. NOT UE/Unity breach panels \u2014 agent breach without breach UI.",
+      "description": "BreachLatch: door-breach seal → breach_hash. NOT UE/Unity breach panels — agent breach without breach UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1305,8 +1305,8 @@
     "type": "function",
     "function": {
       "name": "snipe_latch",
-      "description": "SnipeLatch: long-range aim seal \u2192 snipe_hash. NOT UE Sniper / Unity scope panels \u2014 agent id+range+hold seal.",
-      "x_aether_tip": "One-shot snipe \u2014 id + range + hold; verify snipe_hash; keeps agent_ease.",
+      "description": "SnipeLatch: long-range aim seal → snipe_hash. NOT UE Sniper / Unity scope panels — agent id+range+hold seal.",
+      "x_aether_tip": "One-shot snipe — id + range + hold; verify snipe_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1346,7 +1346,7 @@
     "type": "function",
     "function": {
       "name": "shield_latch",
-      "description": "ShieldLatch: ballistic shield recipe \u2192 shield_hash. NOT UE Shield / Unity block panels \u2014 id+raise+angle seal.",
+      "description": "ShieldLatch: ballistic shield recipe → shield_hash. NOT UE Shield / Unity block panels — id+raise+angle seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1386,7 +1386,7 @@
     "type": "function",
     "function": {
       "name": "spot_latch",
-      "description": "SpotLatch: spot/callout seal \u2192 spot_hash. NOT UE Spot / Unity ping panels \u2014 agent spot without ping UI.",
+      "description": "SpotLatch: spot/callout seal → spot_hash. NOT UE Spot / Unity ping panels — agent spot without ping UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1421,8 +1421,8 @@
     "type": "function",
     "function": {
       "name": "burst_latch",
-      "description": "BurstLatch: burst-fire seal (id+count+cadence \u2192 burst_hash). NOT UE Burst / Unity firemode panels.",
-      "x_aether_tip": "One-shot burst_hash seal \u2014 beats UE Burst / Unity firemode panels (agent_burst_latch beats_all).",
+      "description": "BurstLatch: burst-fire seal (id+count+cadence → burst_hash). NOT UE Burst / Unity firemode panels.",
+      "x_aether_tip": "One-shot burst_hash seal — beats UE Burst / Unity firemode panels (agent_burst_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1462,8 +1462,8 @@
     "type": "function",
     "function": {
       "name": "dive_latch",
-      "description": "DiveLatch: combat dive seal \u2192 dive_hash. NOT UE Dive / Unity dive panels \u2014 agent id+direction+land seal.",
-      "x_aether_tip": "One-shot dive \u2014 id + direction + land; verify dive_hash; keeps agent_ease.",
+      "description": "DiveLatch: combat dive seal → dive_hash. NOT UE Dive / Unity dive panels — agent id+direction+land seal.",
+      "x_aether_tip": "One-shot dive — id + direction + land; verify dive_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1504,7 +1504,7 @@
     "type": "function",
     "function": {
       "name": "jam_latch",
-      "description": "JamLatch: weapon jam recipe \u2192 jam_hash. NOT UE Jam / Unity malfunction panels \u2014 id+severity+clear seal.",
+      "description": "JamLatch: weapon jam recipe → jam_hash. NOT UE Jam / Unity malfunction panels — id+severity+clear seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1544,7 +1544,7 @@
     "type": "function",
     "function": {
       "name": "recover_latch",
-      "description": "RecoverLatch: get-up/recover seal \u2192 recover_hash. NOT UE Recover / Unity stun panels \u2014 agent recover without stun UI.",
+      "description": "RecoverLatch: get-up/recover seal → recover_hash. NOT UE Recover / Unity stun panels — agent recover without stun UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1584,8 +1584,8 @@
     "type": "function",
     "function": {
       "name": "cover_fire_latch",
-      "description": "CoverFireLatch: suppressing fire seal (id+zone_key+density \u2192 cover_fire_hash). NOT UE Suppress / Unity cover-fire panels.",
-      "x_aether_tip": "One-shot cover_fire_hash seal \u2014 beats UE Suppress / Unity cover-fire panels (agent_cover_fire_latch beats_all).",
+      "description": "CoverFireLatch: suppressing fire seal (id+zone_key+density → cover_fire_hash). NOT UE Suppress / Unity cover-fire panels.",
+      "x_aether_tip": "One-shot cover_fire_hash seal — beats UE Suppress / Unity cover-fire panels (agent_cover_fire_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1620,7 +1620,7 @@
     "type": "function",
     "function": {
       "name": "steady_latch",
-      "description": "SteadyLatch: steady-aim seal \u2192 steady_hash. NOT UE Steady / Unity breath panels \u2014 agent steady aim without breath UI.",
+      "description": "SteadyLatch: steady-aim seal → steady_hash. NOT UE Steady / Unity breath panels — agent steady aim without breath UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1660,7 +1660,7 @@
     "type": "function",
     "function": {
       "name": "strafe_latch",
-      "description": "StrafeLatch: strafe recipe \u2192 strafe_hash. NOT UE Strafe / Unity move panels \u2014 id+side+pace seal.",
+      "description": "StrafeLatch: strafe recipe → strafe_hash. NOT UE Strafe / Unity move panels — id+side+pace seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1700,8 +1700,8 @@
     "type": "function",
     "function": {
       "name": "vault_up_latch",
-      "description": "VaultUpLatch: vault-up seal (id+ledge_key+speed \u2192 vault_up_hash). NOT UE Vault / Unity climb panels. Distinct from vault_latch.",
-      "x_aether_tip": "One-shot vault_up_hash seal \u2014 beats UE Vault / Unity climb panels (agent_vault_up_latch beats_all).",
+      "description": "VaultUpLatch: vault-up seal (id+ledge_key+speed → vault_up_hash). NOT UE Vault / Unity climb panels. Distinct from vault_latch.",
+      "x_aether_tip": "One-shot vault_up_hash seal — beats UE Vault / Unity climb panels (agent_vault_up_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1736,8 +1736,8 @@
     "type": "function",
     "function": {
       "name": "stance_latch",
-      "description": "StanceLatch: combat stance seal \u2192 stance_hash. NOT UE Stance / Unity pose panels \u2014 agent id+pose+ready seal.",
-      "x_aether_tip": "One-shot stance \u2014 id + pose + ready; verify stance_hash; keeps agent_ease.",
+      "description": "StanceLatch: combat stance seal → stance_hash. NOT UE Stance / Unity pose panels — agent id+pose+ready seal.",
+      "x_aether_tip": "One-shot stance — id + pose + ready; verify stance_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1777,7 +1777,7 @@
     "type": "function",
     "function": {
       "name": "peek_latch",
-      "description": "PeekLatch: lean/peek seal \u2192 peek_hash. NOT UE/Unity peek panels \u2014 agent peek without peek UI.",
+      "description": "PeekLatch: lean/peek seal → peek_hash. NOT UE/Unity peek panels — agent peek without peek UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1817,8 +1817,8 @@
     "type": "function",
     "function": {
       "name": "prone_latch",
-      "description": "ProneLatch: prone/crawl seal (id+posture+crawl \u2192 prone_hash). NOT UE Prone / Unity stance panels.",
-      "x_aether_tip": "One-shot prone_hash seal \u2014 beats UE Prone / Unity stance panels (agent_prone_latch beats_all).",
+      "description": "ProneLatch: prone/crawl seal (id+posture+crawl → prone_hash). NOT UE Prone / Unity stance panels.",
+      "x_aether_tip": "One-shot prone_hash seal — beats UE Prone / Unity stance panels (agent_prone_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1858,7 +1858,7 @@
     "type": "function",
     "function": {
       "name": "holster_latch",
-      "description": "HolsterLatch: holster/draw recipe \u2192 holster_hash. NOT UE Holster / Unity equip panels \u2014 id+weapon_key+action seal.",
+      "description": "HolsterLatch: holster/draw recipe → holster_hash. NOT UE Holster / Unity equip panels — id+weapon_key+action seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1893,8 +1893,8 @@
     "type": "function",
     "function": {
       "name": "ragdoll_latch",
-      "description": "RagdollLatch: ragdoll seal \u2192 ragdoll_hash. NOT UE Ragdoll / Unity puppet panels \u2014 agent id+mode+blend seal.",
-      "x_aether_tip": "One-shot ragdoll \u2014 id + mode + blend; verify ragdoll_hash; keeps agent_ease.",
+      "description": "RagdollLatch: ragdoll seal → ragdoll_hash. NOT UE Ragdoll / Unity puppet panels — agent id+mode+blend seal.",
+      "x_aether_tip": "One-shot ragdoll — id + mode + blend; verify ragdoll_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1934,7 +1934,7 @@
     "type": "function",
     "function": {
       "name": "blind_latch",
-      "description": "BlindLatch: blindfire seal \u2192 blind_hash. NOT UE BlindFire / Unity hipfire panels \u2014 agent blindfire without hipfire UI.",
+      "description": "BlindLatch: blindfire seal → blind_hash. NOT UE BlindFire / Unity hipfire panels — agent blindfire without hipfire UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -1974,8 +1974,8 @@
     "type": "function",
     "function": {
       "name": "finisher_latch",
-      "description": "FinisherLatch: finisher seal \u2192 finisher_hash. NOT UE Finisher / Unity execute panels \u2014 agent id+style+from seal.",
-      "x_aether_tip": "One-shot finisher \u2014 id + style + from; verify finisher_hash; keeps agent_ease.",
+      "description": "FinisherLatch: finisher seal → finisher_hash. NOT UE Finisher / Unity execute panels — agent id+style+from seal.",
+      "x_aether_tip": "One-shot finisher — id + style + from; verify finisher_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2015,7 +2015,7 @@
     "type": "function",
     "function": {
       "name": "charge_latch",
-      "description": "ChargeLatch: charge/rush recipe \u2192 charge_hash. NOT UE Charge / Unity rush panels \u2014 id+distance+impact seal.",
+      "description": "ChargeLatch: charge/rush recipe → charge_hash. NOT UE Charge / Unity rush panels — id+distance+impact seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2055,8 +2055,8 @@
     "type": "function",
     "function": {
       "name": "pin_latch",
-      "description": "PinLatch: pin/hold seal (id+hold+escape \u2192 pin_hash). NOT UE Pin / Unity grapple panels.",
-      "x_aether_tip": "One-shot pin_hash seal \u2014 beats UE Pin / Unity grapple panels (agent_pin_latch beats_all).",
+      "description": "PinLatch: pin/hold seal (id+hold+escape → pin_hash). NOT UE Pin / Unity grapple panels.",
+      "x_aether_tip": "One-shot pin_hash seal — beats UE Pin / Unity grapple panels (agent_pin_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2096,7 +2096,7 @@
     "type": "function",
     "function": {
       "name": "foot_latch",
-      "description": "FootLatch: footstep/surface seal \u2192 foot_hash. NOT UE Footstep / Unity surface panels \u2014 agent footsteps without surface UI.",
+      "description": "FootLatch: footstep/surface seal → foot_hash. NOT UE Footstep / Unity surface panels — agent footsteps without surface UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2138,8 +2138,8 @@
     "type": "function",
     "function": {
       "name": "whistle_latch",
-      "description": "WhistleLatch: whistle/call seal (id+call+range \u2192 whistle_hash). NOT UE Whistle / Unity callout panels.",
-      "x_aether_tip": "One-shot whistle_hash seal \u2014 beats UE Whistle / Unity callout panels (agent_whistle_latch beats_all).",
+      "description": "WhistleLatch: whistle/call seal (id+call+range → whistle_hash). NOT UE Whistle / Unity callout panels.",
+      "x_aether_tip": "One-shot whistle_hash seal — beats UE Whistle / Unity callout panels (agent_whistle_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2179,8 +2179,8 @@
     "type": "function",
     "function": {
       "name": "counter_latch",
-      "description": "CounterLatch: counter/riposte seal \u2192 counter_hash. NOT UE Counter / Unity combat panels \u2014 agent id+window+style seal.",
-      "x_aether_tip": "One-shot counter \u2014 id + window + style; verify counter_hash; keeps agent_ease.",
+      "description": "CounterLatch: counter/riposte seal → counter_hash. NOT UE Counter / Unity combat panels — agent id+window+style seal.",
+      "x_aether_tip": "One-shot counter — id + window + style; verify counter_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2220,7 +2220,7 @@
     "type": "function",
     "function": {
       "name": "scope_latch",
-      "description": "ScopeLatch: optic/scope recipe \u2192 scope_hash. NOT UE Scope / Unity optic panels \u2014 id+zoom+reticle seal.",
+      "description": "ScopeLatch: optic/scope recipe → scope_hash. NOT UE Scope / Unity optic panels — id+zoom+reticle seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2261,7 +2261,7 @@
     "type": "function",
     "function": {
       "name": "breath_latch",
-      "description": "BreathLatch: breath-hold seal \u2192 breath_hash. NOT UE Breath / Unity stamina panels \u2014 agent breath-hold without stamina UI.",
+      "description": "BreathLatch: breath-hold seal → breath_hash. NOT UE Breath / Unity stamina panels — agent breath-hold without stamina UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2301,8 +2301,8 @@
     "type": "function",
     "function": {
       "name": "mantle_latch",
-      "description": "MantleLatch: mantle/ledge seal (id+ledge_key+height \u2192 mantle_hash). NOT UE Mantle / Unity vault panels.",
-      "x_aether_tip": "One-shot mantle_hash seal \u2014 beats UE Mantle / Unity vault panels (agent_mantle_latch beats_all).",
+      "description": "MantleLatch: mantle/ledge seal (id+ledge_key+height → mantle_hash). NOT UE Mantle / Unity vault panels.",
+      "x_aether_tip": "One-shot mantle_hash seal — beats UE Mantle / Unity vault panels (agent_mantle_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2337,8 +2337,8 @@
     "type": "function",
     "function": {
       "name": "dual_latch",
-      "description": "DualLatch: dual-wield seal \u2192 dual_hash. NOT UE DualWield / Unity dual panels \u2014 agent id+primary+secondary seal.",
-      "x_aether_tip": "One-shot dual \u2014 id + primary + secondary; verify dual_hash; keeps agent_ease.",
+      "description": "DualLatch: dual-wield seal → dual_hash. NOT UE DualWield / Unity dual panels — agent id+primary+secondary seal.",
+      "x_aether_tip": "One-shot dual — id + primary + secondary; verify dual_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2368,7 +2368,7 @@
     "type": "function",
     "function": {
       "name": "flash_latch",
-      "description": "FlashLatch: flashlight recipe \u2192 flash_hash. NOT UE Flashlight / Unity light panels \u2014 id+power+color seal.",
+      "description": "FlashLatch: flashlight recipe → flash_hash. NOT UE Flashlight / Unity light panels — id+power+color seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2408,7 +2408,7 @@
     "type": "function",
     "function": {
       "name": "carry_latch",
-      "description": "CarryLatch: carry/pickup seal \u2192 carry_hash. NOT UE Carry / Unity pickup panels \u2014 agent carry without pickup UI.",
+      "description": "CarryLatch: carry/pickup seal → carry_hash. NOT UE Carry / Unity pickup panels — agent carry without pickup UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2443,8 +2443,8 @@
     "type": "function",
     "function": {
       "name": "wallrun_latch",
-      "description": "WallrunLatch: wall-run seal (id+wall_key+side \u2192 wallrun_hash). NOT UE WallRun / Unity parkour panels.",
-      "x_aether_tip": "One-shot wallrun_hash seal \u2014 beats UE WallRun / Unity parkour panels (agent_wallrun_latch beats_all).",
+      "description": "WallrunLatch: wall-run seal (id+wall_key+side → wallrun_hash). NOT UE WallRun / Unity parkour panels.",
+      "x_aether_tip": "One-shot wallrun_hash seal — beats UE WallRun / Unity parkour panels (agent_wallrun_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2479,8 +2479,8 @@
     "type": "function",
     "function": {
       "name": "zip_latch",
-      "description": "ZipLatch: zipline seal \u2192 zip_hash. NOT UE Zipline / Unity cable panels \u2014 agent id+line_key+speed seal.",
-      "x_aether_tip": "One-shot zip \u2014 id + line_key + speed; verify zip_hash; keeps agent_ease.",
+      "description": "ZipLatch: zipline seal → zip_hash. NOT UE Zipline / Unity cable panels — agent id+line_key+speed seal.",
+      "x_aether_tip": "One-shot zip — id + line_key + speed; verify zip_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2515,7 +2515,7 @@
     "type": "function",
     "function": {
       "name": "brace_latch",
-      "description": "BraceLatch: weapon brace recipe \u2192 brace_hash. NOT UE Brace / Unity stability panels \u2014 id+support+stability seal.",
+      "description": "BraceLatch: weapon brace recipe → brace_hash. NOT UE Brace / Unity stability panels — id+support+stability seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2556,7 +2556,7 @@
     "type": "function",
     "function": {
       "name": "hack_latch",
-      "description": "HackLatch: hack/breach seal \u2192 hack_hash. NOT UE Hack / Unity minigame panels \u2014 agent breach without minigame UI.",
+      "description": "HackLatch: hack/breach seal → hack_hash. NOT UE Hack / Unity minigame panels — agent breach without minigame UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2592,8 +2592,8 @@
     "type": "function",
     "function": {
       "name": "lean_latch",
-      "description": "LeanLatch: cover lean seal (id+side+amount \u2192 lean_hash). NOT UE Lean / Unity peek panels.",
-      "x_aether_tip": "One-shot lean_hash seal \u2014 beats UE Lean / Unity peek panels (agent_lean_latch beats_all).",
+      "description": "LeanLatch: cover lean seal (id+side+amount → lean_hash). NOT UE Lean / Unity peek panels.",
+      "x_aether_tip": "One-shot lean_hash seal — beats UE Lean / Unity peek panels (agent_lean_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2633,8 +2633,8 @@
     "type": "function",
     "function": {
       "name": "scan_latch",
-      "description": "ScanLatch: scan/reveal seal \u2192 scan_hash. NOT UE Scan / Unity reveal panels \u2014 agent id+radius_key+filter seal.",
-      "x_aether_tip": "One-shot scan \u2014 id + radius_key + filter; verify scan_hash; keeps agent_ease.",
+      "description": "ScanLatch: scan/reveal seal → scan_hash. NOT UE Scan / Unity reveal panels — agent id+radius_key+filter seal.",
+      "x_aether_tip": "One-shot scan — id + radius_key + filter; verify scan_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2670,7 +2670,7 @@
     "type": "function",
     "function": {
       "name": "pierce_latch",
-      "description": "PierceLatch: pierce ammo recipe \u2192 pierce_hash. NOT UE Pierce / Unity penetration panels \u2014 id+ammo_key+grade seal.",
+      "description": "PierceLatch: pierce ammo recipe → pierce_hash. NOT UE Pierce / Unity penetration panels — id+ammo_key+grade seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2706,8 +2706,8 @@
     "type": "function",
     "function": {
       "name": "crouch_latch",
-      "description": "CrouchLatch: crouch/prone seal (id+stance+hold \u2192 crouch_hash). NOT UE Crouch / Unity stance panels.",
-      "x_aether_tip": "One-shot crouch_hash seal \u2014 beats UE Crouch / Unity stance panels (agent_crouch_latch beats_all).",
+      "description": "CrouchLatch: crouch/prone seal (id+stance+hold → crouch_hash). NOT UE Crouch / Unity stance panels.",
+      "x_aether_tip": "One-shot crouch_hash seal — beats UE Crouch / Unity stance panels (agent_crouch_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2747,7 +2747,7 @@
     "type": "function",
     "function": {
       "name": "interact_latch",
-      "description": "InteractLatch: use/interact recipe \u2192 interact_hash. NOT UE Interact / Unity Use panels \u2014 id+target_key+verb seal.",
+      "description": "InteractLatch: use/interact recipe → interact_hash. NOT UE Interact / Unity Use panels — id+target_key+verb seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2784,8 +2784,8 @@
     "type": "function",
     "function": {
       "name": "throw_latch",
-      "description": "ThrowLatch: throw/lob seal \u2192 throw_hash. NOT UE Throw / Unity projectile panels \u2014 agent id+item_key+arc seal.",
-      "x_aether_tip": "One-shot throw \u2014 id + item_key + arc; verify throw_hash; keeps agent_ease.",
+      "description": "ThrowLatch: throw/lob seal → throw_hash. NOT UE Throw / Unity projectile panels — agent id+item_key+arc seal.",
+      "x_aether_tip": "One-shot throw — id + item_key + arc; verify throw_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2821,8 +2821,8 @@
     "type": "function",
     "function": {
       "name": "vault_latch",
-      "description": "VaultLatch: vault-over seal (id+obstacle_key+height \u2192 vault_hash). NOT UE Vault / Unity obstacle panels.",
-      "x_aether_tip": "One-shot vault_hash seal \u2014 beats UE Vault / Unity obstacle panels (agent_vault_latch beats_all).",
+      "description": "VaultLatch: vault-over seal (id+obstacle_key+height → vault_hash). NOT UE Vault / Unity obstacle panels.",
+      "x_aether_tip": "One-shot vault_hash seal — beats UE Vault / Unity obstacle panels (agent_vault_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2858,7 +2858,7 @@
     "type": "function",
     "function": {
       "name": "sprint_latch",
-      "description": "SprintLatch: sprint/stamina seal \u2192 sprint_hash. NOT UE Sprint / Unity stamina panels \u2014 agent sprint without stamina UI.",
+      "description": "SprintLatch: sprint/stamina seal → sprint_hash. NOT UE Sprint / Unity stamina panels — agent sprint without stamina UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2894,7 +2894,7 @@
     "type": "function",
     "function": {
       "name": "mark_latch",
-      "description": "MarkLatch: mark/tag recipe \u2192 mark_hash. NOT UE Mark / Unity tag panels \u2014 id+target_key+style seal.",
+      "description": "MarkLatch: mark/tag recipe → mark_hash. NOT UE Mark / Unity tag panels — id+target_key+style seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2930,8 +2930,8 @@
     "type": "function",
     "function": {
       "name": "heal_latch",
-      "description": "HealLatch: heal/revive seal \u2192 heal_hash. NOT UE Heal / Unity health panels \u2014 agent id+target_key+kind seal.",
-      "x_aether_tip": "One-shot heal \u2014 id + target_key + kind; verify heal_hash; keeps agent_ease.",
+      "description": "HealLatch: heal/revive seal → heal_hash. NOT UE Heal / Unity health panels — agent id+target_key+kind seal.",
+      "x_aether_tip": "One-shot heal — id + target_key + kind; verify heal_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -2967,8 +2967,8 @@
     "type": "function",
     "function": {
       "name": "lock_latch",
-      "description": "LockLatch: target-lock seal (id+target_key+strength \u2192 lock_hash). NOT UE Lock-On / Unity soft-lock panels.",
-      "x_aether_tip": "One-shot lock_hash seal \u2014 beats UE Lock-On / Unity soft-lock panels (agent_lock_latch beats_all).",
+      "description": "LockLatch: target-lock seal (id+target_key+strength → lock_hash). NOT UE Lock-On / Unity soft-lock panels.",
+      "x_aether_tip": "One-shot lock_hash seal — beats UE Lock-On / Unity soft-lock panels (agent_lock_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3004,7 +3004,7 @@
     "type": "function",
     "function": {
       "name": "aim_latch",
-      "description": "AimLatch: aim/ADS seal \u2192 aim_hash. NOT UE Aim / Unity ADS panels \u2014 agent aim without aim/ADS UI.",
+      "description": "AimLatch: aim/ADS seal → aim_hash. NOT UE Aim / Unity ADS panels — agent aim without aim/ADS UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3045,7 +3045,7 @@
     "type": "function",
     "function": {
       "name": "dash_latch",
-      "description": "DashLatch: dash/dodge recipe \u2192 dash_hash. NOT UE Dash / Unity dodge panels \u2014 id+direction+i_frames_ms seal.",
+      "description": "DashLatch: dash/dodge recipe → dash_hash. NOT UE Dash / Unity dodge panels — id+direction+i_frames_ms seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3084,8 +3084,8 @@
     "type": "function",
     "function": {
       "name": "trophy_latch",
-      "description": "TrophyLatch: achievement/trophy seal \u2192 trophy_hash. NOT UE Achievements / Unity trophy panels \u2014 agent id+trophy_key+rarity seal.",
-      "x_aether_tip": "One-shot trophy \u2014 id + trophy_key + rarity; verify trophy_hash; keeps agent_ease.",
+      "description": "TrophyLatch: achievement/trophy seal → trophy_hash. NOT UE Achievements / Unity trophy panels — agent id+trophy_key+rarity seal.",
+      "x_aether_tip": "One-shot trophy — id + trophy_key + rarity; verify trophy_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3121,8 +3121,8 @@
     "type": "function",
     "function": {
       "name": "spectate_latch",
-      "description": "SpectateLatch: spectate seal (id+target_key+mode \u2192 spectate_hash). NOT UE Spectate / Unity spectator panels.",
-      "x_aether_tip": "One-shot spectate_hash seal \u2014 beats UE Spectate / Unity spectator panels (agent_spectate_latch beats_all).",
+      "description": "SpectateLatch: spectate seal (id+target_key+mode → spectate_hash). NOT UE Spectate / Unity spectator panels.",
+      "x_aether_tip": "One-shot spectate_hash seal — beats UE Spectate / Unity spectator panels (agent_spectate_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3158,7 +3158,7 @@
     "type": "function",
     "function": {
       "name": "parry_latch",
-      "description": "ParryLatch: parry/block seal \u2192 parry_hash. NOT UE Parry / Unity block panels \u2014 agent defense without combat UI.",
+      "description": "ParryLatch: parry/block seal → parry_hash. NOT UE Parry / Unity block panels — agent defense without combat UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3196,7 +3196,7 @@
     "type": "function",
     "function": {
       "name": "climb_latch",
-      "description": "ClimbLatch: climb/mantle recipe \u2192 climb_hash. NOT UE Climb / Unity mantle panels \u2014 id+surface_key+style seal.",
+      "description": "ClimbLatch: climb/mantle recipe → climb_hash. NOT UE Climb / Unity mantle panels — id+surface_key+style seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3232,8 +3232,8 @@
     "type": "function",
     "function": {
       "name": "codex_latch",
-      "description": "CodexLatch: lore/codex seal (id+entry_key+category \u2192 codex_hash). NOT UE Codex / Unity encyclopedia panels.",
-      "x_aether_tip": "One-shot codex_hash seal \u2014 beats UE Codex / Unity encyclopedia panels (agent_codex_latch beats_all).",
+      "description": "CodexLatch: lore/codex seal (id+entry_key+category → codex_hash). NOT UE Codex / Unity encyclopedia panels.",
+      "x_aether_tip": "One-shot codex_hash seal — beats UE Codex / Unity encyclopedia panels (agent_codex_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3270,7 +3270,7 @@
     "type": "function",
     "function": {
       "name": "pet_latch",
-      "description": "PetLatch: companion/pet seal \u2192 pet_hash. NOT UE Pet / Unity companion panels \u2014 agent companions without pet UI.",
+      "description": "PetLatch: companion/pet seal → pet_hash. NOT UE Pet / Unity companion panels — agent companions without pet UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3306,8 +3306,8 @@
     "type": "function",
     "function": {
       "name": "bounty_latch",
-      "description": "BountyLatch: bounty/contract seal \u2192 bounty_hash. NOT UE Bounty / Unity contract panels \u2014 agent id+target_key+reward_key seal.",
-      "x_aether_tip": "One-shot bounty \u2014 id + target_key + reward_key; verify bounty_hash; keeps agent_ease.",
+      "description": "BountyLatch: bounty/contract seal → bounty_hash. NOT UE Bounty / Unity contract panels — agent id+target_key+reward_key seal.",
+      "x_aether_tip": "One-shot bounty — id + target_key + reward_key; verify bounty_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3337,7 +3337,7 @@
     "type": "function",
     "function": {
       "name": "stealth_latch",
-      "description": "StealthLatch: stealth recipe \u2192 stealth_hash. NOT UE Stealth / Unity detection panels \u2014 id+posture+noise seal.",
+      "description": "StealthLatch: stealth recipe → stealth_hash. NOT UE Stealth / Unity detection panels — id+posture+noise seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3378,8 +3378,8 @@
     "type": "function",
     "function": {
       "name": "shop_latch",
-      "description": "ShopLatch: vendor/shop seal (id+stock_key+currency \u2192 shop_hash). NOT UE Shop / Unity IAP store panels.",
-      "x_aether_tip": "One-shot shop_hash seal \u2014 beats UE Shop / Unity IAP panels (agent_shop_latch beats_all).",
+      "description": "ShopLatch: vendor/shop seal (id+stock_key+currency → shop_hash). NOT UE Shop / Unity IAP store panels.",
+      "x_aether_tip": "One-shot shop_hash seal — beats UE Shop / Unity IAP panels (agent_shop_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3415,7 +3415,7 @@
     "type": "function",
     "function": {
       "name": "mount_latch",
-      "description": "MountLatch: ride/mount seal \u2192 mount_hash. NOT UE Mount / Unity ride panels \u2014 agent mounts without mount/ride UI.",
+      "description": "MountLatch: ride/mount seal → mount_hash. NOT UE Mount / Unity ride panels — agent mounts without mount/ride UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3452,8 +3452,8 @@
     "type": "function",
     "function": {
       "name": "camp_latch",
-      "description": "CampLatch: rest/camp site seal \u2192 camp_hash. NOT UE Camp / Unity rest panels \u2014 agent id+services+safe seal.",
-      "x_aether_tip": "One-shot camp \u2014 id + services CSV (e.g. save,craft) + safe bool; verify camp_hash; keeps agent_ease.",
+      "description": "CampLatch: rest/camp site seal → camp_hash. NOT UE Camp / Unity rest panels — agent id+services+safe seal.",
+      "x_aether_tip": "One-shot camp — id + services CSV (e.g. save,craft) + safe bool; verify camp_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3483,7 +3483,7 @@
     "type": "function",
     "function": {
       "name": "toast_latch",
-      "description": "ToastLatch: toast recipe \u2192 toast_hash. NOT UE Notification / Unity toast panels \u2014 id+severity+text_key seal.",
+      "description": "ToastLatch: toast recipe → toast_hash. NOT UE Notification / Unity toast panels — id+severity+text_key seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3519,8 +3519,8 @@
     "type": "function",
     "function": {
       "name": "rank_latch",
-      "description": "RankLatch: XP/rank seal (owner+level+xp \u2192 rank_hash). NOT UE Progression / Unity XP panels.",
-      "x_aether_tip": "One-shot rank_hash seal \u2014 beats UE Progression / Unity XP panels (agent_rank_latch beats_all).",
+      "description": "RankLatch: XP/rank seal (owner+level+xp → rank_hash). NOT UE Progression / Unity XP panels.",
+      "x_aether_tip": "One-shot rank_hash seal — beats UE Progression / Unity XP panels (agent_rank_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3553,7 +3553,7 @@
     "type": "function",
     "function": {
       "name": "dock_latch",
-      "description": "DockLatch: vehicle dock/garage seal \u2192 dock_hash. NOT UE Hangar / Unity garage panels \u2014 agent docks without hangar/garage UI.",
+      "description": "DockLatch: vehicle dock/garage seal → dock_hash. NOT UE Hangar / Unity garage panels — agent docks without hangar/garage UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3583,8 +3583,8 @@
     "type": "function",
     "function": {
       "name": "load_latch",
-      "description": "LoadLatch: loading screen seal \u2192 load_hash. NOT UE Loading Screen / Unity splash panels \u2014 agent id+tips+style seal.",
-      "x_aether_tip": "One-shot load screen \u2014 id + tips CSV + style bar|spinner|cinematic|minimal; verify load_hash; keeps agent_ease.",
+      "description": "LoadLatch: loading screen seal → load_hash. NOT UE Loading Screen / Unity splash panels — agent id+tips+style seal.",
+      "x_aether_tip": "One-shot load screen — id + tips CSV + style bar|spinner|cinematic|minimal; verify load_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3620,7 +3620,7 @@
     "type": "function",
     "function": {
       "name": "gate_latch",
-      "description": "GateLatch: progress gate recipe \u2192 gate_hash. NOT UE Gate / Unity checkpoint panels \u2014 id+requires+state seal.",
+      "description": "GateLatch: progress gate recipe → gate_hash. NOT UE Gate / Unity checkpoint panels — id+requires+state seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3655,8 +3655,8 @@
     "type": "function",
     "function": {
       "name": "wave_latch",
-      "description": "WaveLatch: encounter wave seal (id+spawns+index \u2192 wave_hash). NOT UE Wave Spawner / Unity wave panels.",
-      "x_aether_tip": "One-shot wave_hash seal \u2014 beats UE Wave Spawner / Unity wave panels (agent_wave_latch beats_all).",
+      "description": "WaveLatch: encounter wave seal (id+spawns+index → wave_hash). NOT UE Wave Spawner / Unity wave panels.",
+      "x_aether_tip": "One-shot wave_hash seal — beats UE Wave Spawner / Unity wave panels (agent_wave_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3688,7 +3688,7 @@
     "type": "function",
     "function": {
       "name": "boost_latch",
-      "description": "BoostLatch: temporary buff/boost seal \u2192 boost_hash. NOT UE GameplayEffect / Unity buff panels \u2014 agent buffs without GameplayEffect UI.",
+      "description": "BoostLatch: temporary buff/boost seal → boost_hash. NOT UE GameplayEffect / Unity buff panels — agent buffs without GameplayEffect UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3728,8 +3728,8 @@
     "type": "function",
     "function": {
       "name": "combo_latch",
-      "description": "ComboLatch: combat combo seal \u2192 combo_hash. NOT UE Combo Graph / Unity combo panels \u2014 agent id+steps+window_ms seal.",
-      "x_aether_tip": "One-shot combo \u2014 id + steps CSV (e.g. l,l,h) + window_ms 50..5000; verify combo_hash; keeps agent_ease.",
+      "description": "ComboLatch: combat combo seal → combo_hash. NOT UE Combo Graph / Unity combo panels — agent id+steps+window_ms seal.",
+      "x_aether_tip": "One-shot combo — id + steps CSV (e.g. l,l,h) + window_ms 50..5000; verify combo_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3761,7 +3761,7 @@
     "type": "function",
     "function": {
       "name": "radar_latch",
-      "description": "RadarLatch: proximity radar recipe \u2192 radar_hash. NOT UE/Unity radar widgets \u2014 id+radius+filters seal.",
+      "description": "RadarLatch: proximity radar recipe → radar_hash. NOT UE/Unity radar widgets — id+radius+filters seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3792,8 +3792,8 @@
     "type": "function",
     "function": {
       "name": "trail_latch",
-      "description": "TrailLatch: trail/breadcrumb seal (id+points+fade \u2192 trail_hash). NOT UE Trail / Unity trail renderer panels.",
-      "x_aether_tip": "One-shot trail_hash seal \u2014 beats UE Trail / Unity trail renderer panels (agent_trail_latch beats_all).",
+      "description": "TrailLatch: trail/breadcrumb seal (id+points+fade → trail_hash). NOT UE Trail / Unity trail renderer panels.",
+      "x_aether_tip": "One-shot trail_hash seal — beats UE Trail / Unity trail renderer panels (agent_trail_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3825,7 +3825,7 @@
     "type": "function",
     "function": {
       "name": "hint_latch",
-      "description": "HintLatch: tutorial/hint seal \u2192 hint_hash. NOT UE Tutorial / Unity Onboarding panels \u2014 agent hints without tutorial UI.",
+      "description": "HintLatch: tutorial/hint seal → hint_hash. NOT UE Tutorial / Unity Onboarding panels — agent hints without tutorial UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3862,8 +3862,8 @@
     "type": "function",
     "function": {
       "name": "ping_latch",
-      "description": "PingLatch: world ping/marker seal \u2192 ping_hash. NOT UE Ping / Unity ping widgets \u2014 agent kind+target+from seal.",
-      "x_aether_tip": "One-shot ping \u2014 kind danger|loot|go|look|help|enemy + target + from; verify ping_hash; keeps agent_ease.",
+      "description": "PingLatch: world ping/marker seal → ping_hash. NOT UE Ping / Unity ping widgets — agent kind+target+from seal.",
+      "x_aether_tip": "One-shot ping — kind danger|loot|go|look|help|enemy + target + from; verify ping_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3901,7 +3901,7 @@
     "type": "function",
     "function": {
       "name": "party_latch",
-      "description": "PartyLatch: squad recipe \u2192 party_hash. NOT UE Party / Unity Lobby party \u2014 id+members+leader seal.",
+      "description": "PartyLatch: squad recipe → party_hash. NOT UE Party / Unity Lobby party — id+members+leader seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3931,7 +3931,7 @@
     "type": "function",
     "function": {
       "name": "map_latch",
-      "description": "MapLatch: minimap/marker seal \u2192 map_hash. NOT UE MiniMap / Unity minimap widgets \u2014 agent markers without minimap UI.",
+      "description": "MapLatch: minimap/marker seal → map_hash. NOT UE MiniMap / Unity minimap widgets — agent markers without minimap UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3963,7 +3963,7 @@
     "type": "function",
     "function": {
       "name": "emote_latch",
-      "description": "EmoteLatch: gesture/emote seal (id+clip+looping \u2192 emote_hash). NOT UE Emote / Unity AnimEvent panels.",
+      "description": "EmoteLatch: gesture/emote seal (id+clip+looping → emote_hash). NOT UE Emote / Unity AnimEvent panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -3993,8 +3993,8 @@
     "type": "function",
     "function": {
       "name": "dialog_latch",
-      "description": "DialogLatch: branching dialogue seal \u2192 dialog_hash. NOT UE Dialogue / Unity Dialogue System panels \u2014 agent id+nodes+start seal.",
-      "x_aether_tip": "One-shot dialogue graph \u2014 id + nodes CSV + start node; verify dialog_hash; keeps agent_ease.",
+      "description": "DialogLatch: branching dialogue seal → dialog_hash. NOT UE Dialogue / Unity Dialogue System panels — agent id+nodes+start seal.",
+      "x_aether_tip": "One-shot dialogue graph — id + nodes CSV + start node; verify dialog_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4024,7 +4024,7 @@
     "type": "function",
     "function": {
       "name": "crowd_latch",
-      "description": "CrowdLatch: crowd/NPC density seal \u2192 crowd_hash. NOT UE Mass Crowd / Unity crowd panels \u2014 agent crowds without Mass/crowd UI.",
+      "description": "CrowdLatch: crowd/NPC density seal → crowd_hash. NOT UE Mass Crowd / Unity crowd panels — agent crowds without Mass/crowd UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4063,7 +4063,7 @@
     "type": "function",
     "function": {
       "name": "match_latch",
-      "description": "MatchLatch: match session recipe \u2192 match_hash. NOT UE Online Subsystem / Unity Lobby \u2014 mode+seats+region seal.",
+      "description": "MatchLatch: match session recipe → match_hash. NOT UE Online Subsystem / Unity Lobby — mode+seats+region seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4102,7 +4102,7 @@
     "type": "function",
     "function": {
       "name": "perk_latch",
-      "description": "PerkLatch: progression/perk seal (id+tree+rank \u2192 perk_hash). NOT UE Skill Tree / Unity talent panels.",
+      "description": "PerkLatch: progression/perk seal (id+tree+rank → perk_hash). NOT UE Skill Tree / Unity talent panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4134,8 +4134,8 @@
     "type": "function",
     "function": {
       "name": "cover_latch",
-      "description": "CoverLatch: cover/combat stance seal \u2192 cover_hash. NOT UE Cover system / Unity cover panels \u2014 agent id+stance+facing seal.",
-      "x_aether_tip": "One-shot cover \u2014 id + stance full|half|crouch|blind|none + facing; verify cover_hash; keeps agent_ease.",
+      "description": "CoverLatch: cover/combat stance seal → cover_hash. NOT UE Cover system / Unity cover panels — agent id+stance+facing seal.",
+      "x_aether_tip": "One-shot cover — id + stance full|half|crouch|blind|none + facing; verify cover_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4172,7 +4172,7 @@
     "type": "function",
     "function": {
       "name": "weather_latch",
-      "description": "WeatherLatch: weather/atmosphere seal \u2192 weather_hash. NOT UE Sky Atmosphere / Unity Weather panels \u2014 agent weather without Sky/Weather UI.",
+      "description": "WeatherLatch: weather/atmosphere seal → weather_hash. NOT UE Sky Atmosphere / Unity Weather panels — agent weather without Sky/Weather UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4218,7 +4218,7 @@
     "type": "function",
     "function": {
       "name": "trade_latch",
-      "description": "TradeLatch: economy/trade seal (buyer+seller+sku+price \u2192 trade_hash). NOT UE Economy / Unity IAP panels.",
+      "description": "TradeLatch: economy/trade seal (buyer+seller+sku+price → trade_hash). NOT UE Economy / Unity IAP panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4251,7 +4251,7 @@
     "type": "function",
     "function": {
       "name": "ai_latch",
-      "description": "AiLatch: NPC habit recipe \u2192 ai_hash. NOT UE Behavior Tree / Unity NavMeshAgent \u2014 agent id+habit+target seal.",
+      "description": "AiLatch: NPC habit recipe → ai_hash. NOT UE Behavior Tree / Unity NavMeshAgent — agent id+habit+target seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4289,8 +4289,8 @@
     "type": "function",
     "function": {
       "name": "loot_latch",
-      "description": "LootLatch: drop/loot table seal \u2192 loot_hash. NOT UE Loot tables / Unity loot drop panels \u2014 agent id+drops+seed seal.",
-      "x_aether_tip": "One-shot loot table \u2014 id + drops CSV (item:weight) + seed; verify loot_hash; keeps agent_ease.",
+      "description": "LootLatch: drop/loot table seal → loot_hash. NOT UE Loot tables / Unity loot drop panels — agent id+drops+seed seal.",
+      "x_aether_tip": "One-shot loot table — id + drops CSV (item:weight) + seed; verify loot_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4321,7 +4321,7 @@
     "type": "function",
     "function": {
       "name": "zone_latch",
-      "description": "ZoneLatch: streaming zone seal \u2192 zone_hash. NOT World Partition / Addressables panels \u2014 agent zone graph without streaming UI.",
+      "description": "ZoneLatch: streaming zone seal → zone_hash. NOT World Partition / Addressables panels — agent zone graph without streaming UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4353,7 +4353,7 @@
     "type": "function",
     "function": {
       "name": "cut_latch",
-      "description": "CutLatch: cutscene seal (id+beats+cam_hash \u2192 cut_hash). NOT Sequencer / Timeline director panels \u2014 AAA easy cutscene.",
+      "description": "CutLatch: cutscene seal (id+beats+cam_hash → cut_hash). NOT Sequencer / Timeline director panels — AAA easy cutscene.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4382,7 +4382,7 @@
     "type": "function",
     "function": {
       "name": "cam_latch",
-      "description": "CamLatch: cinematic camera recipe \u2192 cam_hash. NOT Sequencer / Cinemachine \u2014 agent id+mode+look_at seal.",
+      "description": "CamLatch: cinematic camera recipe → cam_hash. NOT Sequencer / Cinemachine — agent id+mode+look_at seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4419,8 +4419,8 @@
     "type": "function",
     "function": {
       "name": "input_latch",
-      "description": "InputLatch: action map bind \u2192 input_hash. NOT Unity Input System / UE Enhanced Input panels \u2014 agent map_id+actions+device seal.",
-      "x_aether_tip": "One-shot input map \u2014 map_id + actions CSV + device keyboard|gamepad|touch|mixed|any; verify input_hash; keeps agent_ease.",
+      "description": "InputLatch: action map bind → input_hash. NOT Unity Input System / UE Enhanced Input panels — agent map_id+actions+device seal.",
+      "x_aether_tip": "One-shot input map — map_id + actions CSV + device keyboard|gamepad|touch|mixed|any; verify input_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4457,7 +4457,7 @@
     "type": "function",
     "function": {
       "name": "quest_latch",
-      "description": "QuestLatch: objective/quest seal \u2192 quest_hash. NOT UE Quest Framework / Unity Quest System panels \u2014 agent objectives without quest UI.",
+      "description": "QuestLatch: objective/quest seal → quest_hash. NOT UE Quest Framework / Unity Quest System panels — agent objectives without quest UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4493,7 +4493,7 @@
     "type": "function",
     "function": {
       "name": "market_latch",
-      "description": "MarketLatch: marketplace pack import seal (source+sku+version \u2192 market_hash). NOT Asset Store/Fab panels \u2014 keeps pack_latch.",
+      "description": "MarketLatch: marketplace pack import seal (source+sku+version → market_hash). NOT Asset Store/Fab panels — keeps pack_latch.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4531,7 +4531,7 @@
     "type": "function",
     "function": {
       "name": "ecs_pack",
-      "description": "EcsPack: ECS composition pack seal \u2192 ecs_pack_hash. NOT DOTS/Mass panels \u2014 agent id+components recipe.",
+      "description": "EcsPack: ECS composition pack seal → ecs_pack_hash. NOT DOTS/Mass panels — agent id+components recipe.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4562,7 +4562,7 @@
     "type": "function",
     "function": {
       "name": "hud_bind",
-      "description": "HudBind: widget\u2192path HUD data-bind digest \u2192 hud_bind_hash. NOT UMG ViewModels / UI Toolkit binding panels.",
+      "description": "HudBind: widget→path HUD data-bind digest → hud_bind_hash. NOT UMG ViewModels / UI Toolkit binding panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4605,7 +4605,7 @@
     "type": "function",
     "function": {
       "name": "mat_latch",
-      "description": "MatLatch: PBR material recipe \u2192 mat_hash. NOT Shader Graph / Material Editor \u2014 agent id+base_color+roughness+metallic seal.",
+      "description": "MatLatch: PBR material recipe → mat_hash. NOT Shader Graph / Material Editor — agent id+base_color+roughness+metallic seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4644,7 +4644,7 @@
     "type": "function",
     "function": {
       "name": "line_latch",
-      "description": "LineLatch: bind dialogue/VO line (id+speaker+text) \u2192 line_hash. NOT MetaHuman/Wave panels \u2014 agent dialogue seal.",
+      "description": "LineLatch: bind dialogue/VO line (id+speaker+text) → line_hash. NOT MetaHuman/Wave panels — agent dialogue seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4675,7 +4675,7 @@
     "type": "function",
     "function": {
       "name": "job_latch",
-      "description": "JobLatch: deferred job/schedule seal \u2192 job_hash. NOT Unity Job System / UE TaskGraph \u2014 agent id+deps+priority recipe.",
+      "description": "JobLatch: deferred job/schedule seal → job_hash. NOT Unity Job System / UE TaskGraph — agent id+deps+priority recipe.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4693,7 +4693,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Dependency job ids (\u226464)"
+            "description": "Dependency job ids (≤64)"
           },
           "priority": {
             "type": "integer",
@@ -4710,7 +4710,7 @@
     "type": "function",
     "function": {
       "name": "xr_latch",
-      "description": "XrLatch: bind XR session recipe (form_factor+tracking) \u2192 xr_hash. NOT OpenXR/XR Toolkit panels \u2014 agent XR seal.",
+      "description": "XrLatch: bind XR session recipe (form_factor+tracking) → xr_hash. NOT OpenXR/XR Toolkit panels — agent XR seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4748,7 +4748,7 @@
     "type": "function",
     "function": {
       "name": "mobile_host",
-      "description": "MobileHost: mobile host package seal \u2192 mobile_host_hash. NOT Unity mobile player / UE mobile packaging UI \u2014 agent os+abi+version recipe.",
+      "description": "MobileHost: mobile host package seal → mobile_host_hash. NOT Unity mobile player / UE mobile packaging UI — agent os+abi+version recipe.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4788,7 +4788,7 @@
     "type": "function",
     "function": {
       "name": "ship_artifact",
-      "description": "ShipArtifact: real publish artifact digest (cook_hash+version \u2192 artifact_hash). NOT Hub/UBT package UI \u2014 AAA-assist ship gap beyond stub.",
+      "description": "ShipArtifact: real publish artifact digest (cook_hash+version → artifact_hash). NOT Hub/UBT package UI — AAA-assist ship gap beyond stub.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4824,7 +4824,7 @@
     "type": "function",
     "function": {
       "name": "content_weave",
-      "description": "ContentWeave: one-shot art/audio/VFX/UI bind batch \u2192 weave_hash. NOT per-panel GenOps \u2014 AAA easy content channels in one call.",
+      "description": "ContentWeave: one-shot art/audio/VFX/UI bind batch → weave_hash. NOT per-panel GenOps — AAA easy content channels in one call.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4863,7 +4863,7 @@
     "type": "function",
     "function": {
       "name": "assist_apply",
-      "description": "AssistApply: execute AssistLatch stage chain \u2192 apply_hash. NOT Hub wizards / Gauntlet \u2014 AAA one-shot apply (plan>gen_ops>prefab>cook>playtest>ship).",
+      "description": "AssistApply: execute AssistLatch stage chain → apply_hash. NOT Hub wizards / Gauntlet — AAA one-shot apply (plan>gen_ops>prefab>cook>playtest>ship).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4894,8 +4894,8 @@
     "type": "function",
     "function": {
       "name": "studio_latch",
-      "description": "StudioLatch: AAA content director \u2192 studio_hash. NOT Editor/DCC production boards \u2014 pillar digest agents execute.",
-      "x_aether_tip": "One-shot studio pass \u2014 title + pillars (art/audio/vfx/ui/net/levels\u2026) + budget_tokens; verify studio_hash; keeps game_build.",
+      "description": "StudioLatch: AAA content director → studio_hash. NOT Editor/DCC production boards — pillar digest agents execute.",
+      "x_aether_tip": "One-shot studio pass — title + pillars (art/audio/vfx/ui/net/levels…) + budget_tokens; verify studio_hash; keeps game_build.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4932,7 +4932,7 @@
     "type": "function",
     "function": {
       "name": "genre_pack",
-      "description": "GenrePack: AAA genre recipe kit \u2192 genre_hash. NOT Hub project templates \u2014 agent kit+hash so AAA slices are easy.",
+      "description": "GenrePack: AAA genre recipe kit → genre_hash. NOT Hub project templates — agent kit+hash so AAA slices are easy.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -4965,7 +4965,7 @@
     "type": "function",
     "function": {
       "name": "assist_latch",
-      "description": "AssistLatch: one-shot AAA vertical-slice assist \u2192 assist_hash (plan\u2192gen_ops\u2192prefab\u2192cook\u2192playtest\u2192ship). NOT Hub/wizard checklists \u2014 agent chain digest, not DCC chrome.",
+      "description": "AssistLatch: one-shot AAA vertical-slice assist → assist_hash (plan→gen_ops→prefab→cook→playtest→ship). NOT Hub/wizard checklists — agent chain digest, not DCC chrome.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5000,7 +5000,7 @@
     "type": "function",
     "function": {
       "name": "fracture_latch",
-      "description": "FractureLatch: fracture/destruct recipe \u2192 fracture_hash. NOT Chaos Destruction \u2014 agent recipe+hash seal, not destruction panels.",
+      "description": "FractureLatch: fracture/destruct recipe → fracture_hash. NOT Chaos Destruction — agent recipe+hash seal, not destruction panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5033,7 +5033,7 @@
     "type": "function",
     "function": {
       "name": "host_pack",
-      "description": "HostPack: seal native desktop host package recipe \u2192 host_pack_hash. NOT UE packaged build / Unity Hub \u2014 agent host seal, keeps cold_start.",
+      "description": "HostPack: seal native desktop host package recipe → host_pack_hash. NOT UE packaged build / Unity Hub — agent host seal, keeps cold_start.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5070,8 +5070,8 @@
     "type": "function",
     "function": {
       "name": "listener_latch",
-      "description": "ListenerLatch: bind 3D listener pose + max_distance \u2192 listener_hash. Not Unity AudioSource attenuation panels.",
-      "x_aether_tip": "One-shot spatial listener seal for agent verify \u2014 not AudioSource rolloff UI. Keeps agent_rtt path.",
+      "description": "ListenerLatch: bind 3D listener pose + max_distance → listener_hash. Not Unity AudioSource attenuation panels.",
+      "x_aether_tip": "One-shot spatial listener seal for agent verify — not AudioSource rolloff UI. Keeps agent_rtt path.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5110,7 +5110,7 @@
     "type": "function",
     "function": {
       "name": "locale_latch",
-      "description": "LocaleLatch: string table bind \u2192 locale_hash. NOT TextMeshPro / localization panels \u2014 agent recipe+hash seal, not TMP UI.",
+      "description": "LocaleLatch: string table bind → locale_hash. NOT TextMeshPro / localization panels — agent recipe+hash seal, not TMP UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5163,7 +5163,7 @@
     "type": "function",
     "function": {
       "name": "pose_latch_plus",
-      "description": "PoseLatch++: bind extended joints beyond humanoid-8 \u2192 pose_plus_hash. NOT Mecanim/AnimBP \u2014 keeps agent_pose_seal.",
+      "description": "PoseLatch++: bind extended joints beyond humanoid-8 → pose_plus_hash. NOT Mecanim/AnimBP — keeps agent_pose_seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5195,8 +5195,8 @@
     "type": "function",
     "function": {
       "name": "query_latch",
-      "description": "QueryLatch: seal spatial overlap/sweep/ray recipe \u2192 query_hash (NOT Unity Overlap / UE Sweep panels). Keeps verify_loop / query rtt.",
-      "x_aether_tip": "One-shot spatial query seal \u2014 kind overlap|sweep|ray; verify query_hash; not Overlap/Sweep panels.",
+      "description": "QueryLatch: seal spatial overlap/sweep/ray recipe → query_hash (NOT Unity Overlap / UE Sweep panels). Keeps verify_loop / query rtt.",
+      "x_aether_tip": "One-shot spatial query seal — kind overlap|sweep|ray; verify query_hash; not Overlap/Sweep panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5241,7 +5241,7 @@
     "type": "function",
     "function": {
       "name": "foliage_latch",
-      "description": "FoliageLatch: foliage scatter bind \u2192 foliage_hash. NOT UE Foliage / Terrain paint \u2014 agent recipe+hash seal, not paint tools.",
+      "description": "FoliageLatch: foliage scatter bind → foliage_hash. NOT UE Foliage / Terrain paint — agent recipe+hash seal, not paint tools.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5279,8 +5279,8 @@
     "type": "function",
     "function": {
       "name": "morph_latch",
-      "description": "MorphLatch: morph/blendshape weight seal \u2192 morph_hash. NOT Mecanim BlendShapes \u2014 agent weight channels + hash, not Unity BlendShapes panels.",
-      "x_aether_tip": "One-shot morph weights \u2014 id + name\u21920..1 map (1..64); verify morph_hash; keeps pose_seal.",
+      "description": "MorphLatch: morph/blendshape weight seal → morph_hash. NOT Mecanim BlendShapes — agent weight channels + hash, not Unity BlendShapes panels.",
+      "x_aether_tip": "One-shot morph weights — id + name→0..1 map (1..64); verify morph_hash; keeps pose_seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5294,7 +5294,7 @@
             "description": "Morph target set id"
           },
           "weights": {
-            "description": "Morph name \u2192 weight 0..1 (object map), or array of {name, weight}",
+            "description": "Morph name → weight 0..1 (object map), or array of {name, weight}",
             "oneOf": [
               {
                 "type": "object",
@@ -5342,8 +5342,8 @@
     "type": "function",
     "function": {
       "name": "cook_seal",
-      "description": "CookSeal: seal an asset cook/addressable pack digest (pack_id + entries) \u2192 cook_hash. Not Addressables/IoStore panels.",
-      "x_aether_tip": "One-shot cook digest for agent verify \u2014 not Unity Addressables or Unreal IoStore UI.",
+      "description": "CookSeal: seal an asset cook/addressable pack digest (pack_id + entries) → cook_hash. Not Addressables/IoStore panels.",
+      "x_aether_tip": "One-shot cook digest for agent verify — not Unity Addressables or Unreal IoStore UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5370,7 +5370,7 @@
     "type": "function",
     "function": {
       "name": "ship_latch",
-      "description": "ShipLatch: publish/cook digest \u2192 ship_hash. NOT Hub/UBT export panels \u2014 agent cook seal, not packaging UI.",
+      "description": "ShipLatch: publish/cook digest → ship_hash. NOT Hub/UBT export panels — agent cook seal, not packaging UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5403,7 +5403,7 @@
     "type": "function",
     "function": {
       "name": "vfx_latch",
-      "description": "VfxLatch: particle/VFX recipe \u2192 vfx_hash. NOT Niagara / VFX Graph \u2014 agent recipe+hash seal, not visual effect graph panels.",
+      "description": "VfxLatch: particle/VFX recipe → vfx_hash. NOT Niagara / VFX Graph — agent recipe+hash seal, not visual effect graph panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5438,7 +5438,7 @@
     "function": {
       "name": "soft_intent",
       "description": "SoftIntent: bind an agent soft-body/cloth recipe (id, particles, stiffness) and seal soft_hash (not Chaos cloth / SoftBody panels).",
-      "x_aether_tip": "One-shot soft/cloth authoring \u2014 does not touch soa_step claims; not Unreal Chaos cloth or Unity SoftBody.",
+      "x_aether_tip": "One-shot soft/cloth authoring — does not touch soa_step claims; not Unreal Chaos cloth or Unity SoftBody.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5467,8 +5467,8 @@
     "type": "function",
     "function": {
       "name": "drive_latch",
-      "description": "DriveLatch: bind agent drive contract (mode/max_speed/turn_rate) \u2192 drive_hash (NOT CharacterController/CMC panels).",
-      "x_aether_tip": "One-shot drive contract \u2014 mode walk|run|fly|swim|vehicle; verify drive_hash; not CMC.",
+      "description": "DriveLatch: bind agent drive contract (mode/max_speed/turn_rate) → drive_hash (NOT CharacterController/CMC panels).",
+      "x_aether_tip": "One-shot drive contract — mode walk|run|fly|swim|vehicle; verify drive_hash; not CMC.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5509,7 +5509,7 @@
     "type": "function",
     "function": {
       "name": "wheel_latch",
-      "description": "WheelLatch: bind vehicle wheel contract (count/drive/steer) \u2192 wheel_hash. NOT WheelCollider / Chaos Vehicle \u2014 agent wheel seal, not vehicle physics panels.",
+      "description": "WheelLatch: bind vehicle wheel contract (count/drive/steer) → wheel_hash. NOT WheelCollider / Chaos Vehicle — agent wheel seal, not vehicle physics panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5553,7 +5553,7 @@
     "type": "function",
     "function": {
       "name": "shader_intent",
-      "description": "ShaderIntent: text\u2192validated sandboxed WGSL + hash. Refuses unsafe/unbounded loops. Not Shader Graph / Material Editor.",
+      "description": "ShaderIntent: text→validated sandboxed WGSL + hash. Refuses unsafe/unbounded loops. Not Shader Graph / Material Editor.",
       "x_aether_tip": "Pass a short material intent string; never request while-true / loop { / atomics.",
       "parameters": {
         "type": "object",
@@ -5575,7 +5575,7 @@
     "function": {
       "name": "ik_intent",
       "description": "IkIntent: bind an IK effector (id, bone, xyz target) and seal ik_hash (not Control Rig / SkeletonIK panels).",
-      "x_aether_tip": "One-shot IK goal+seal \u2014 extends pose_seal; not Unreal Control Rig or Unity Animation Rigging panels.",
+      "x_aether_tip": "One-shot IK goal+seal — extends pose_seal; not Unreal Control Rig or Unity Animation Rigging panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5608,8 +5608,8 @@
     "type": "function",
     "function": {
       "name": "ability_seal",
-      "description": "AbilitySeal: grant an actor ability (ability_id + cooldown_ms) \u2192 ability_hash. Not GameplayAbilities panels.",
-      "x_aether_tip": "One-shot GAS-class ability grant+hash for closed-loop verify \u2014 not UE GameplayAbility graphs.",
+      "description": "AbilitySeal: grant an actor ability (ability_id + cooldown_ms) → ability_hash. Not GameplayAbilities panels.",
+      "x_aether_tip": "One-shot GAS-class ability grant+hash for closed-loop verify — not UE GameplayAbility graphs.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5640,8 +5640,8 @@
     "type": "function",
     "function": {
       "name": "beat_track",
-      "description": "BeatTrack: seal an agent beat track (track_id + bpm + beats) \u2192 beat_hash. Not Timeline/Sequencer panels.",
-      "x_aether_tip": "One-shot bpm+beats seal for closed-loop verify \u2014 not Unity Timeline / Unreal Sequencer UI.",
+      "description": "BeatTrack: seal an agent beat track (track_id + bpm + beats) → beat_hash. Not Timeline/Sequencer panels.",
+      "x_aether_tip": "One-shot bpm+beats seal for closed-loop verify — not Unity Timeline / Unreal Sequencer UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5673,7 +5673,7 @@
     "type": "function",
     "function": {
       "name": "post_latch",
-      "description": "PostLatch: compose bloom+vignette+exposure recipe \u2192 post_hash. NOT URP/UE PP volumes \u2014 agent post seal, not post-process volume panels.",
+      "description": "PostLatch: compose bloom+vignette+exposure recipe → post_hash. NOT URP/UE PP volumes — agent post seal, not post-process volume panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5707,7 +5707,7 @@
     "type": "function",
     "function": {
       "name": "prefab_seal",
-      "description": "PrefabSeal: bind prefab instance id+pos \u2192 prefab_hash. NOT Unity Prefab panels \u2014 extends pack_seal.",
+      "description": "PrefabSeal: bind prefab instance id+pos → prefab_hash. NOT Unity Prefab panels — extends pack_seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5743,7 +5743,7 @@
     "function": {
       "name": "volume_intent",
       "description": "VolumeIntent: stamp an agent volume/fog field (density, height_m, rgb) and seal volume_hash (not Niagara fog panels).",
-      "x_aether_tip": "One-shot volume/fog authoring \u2014 does not touch density_fps claims; not Unreal Niagara ExponentialHeightFog.",
+      "x_aether_tip": "One-shot volume/fog authoring — does not touch density_fps claims; not Unreal Niagara ExponentialHeightFog.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5786,8 +5786,8 @@
     "type": "function",
     "function": {
       "name": "host_seal",
-      "description": "HostSeal: seal a headless ToolRuntime host profile (tick_hz + max_entities) \u2192 host_hash. Not UE dedicated-server panels.",
-      "x_aether_tip": "One-shot headless host digest for soak/cold_start \u2014 not dedicated-server UI.",
+      "description": "HostSeal: seal a headless ToolRuntime host profile (tick_hz + max_entities) → host_hash. Not UE dedicated-server panels.",
+      "x_aether_tip": "One-shot headless host digest for soak/cold_start — not dedicated-server UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -5813,7 +5813,7 @@
     "function": {
       "name": "compose",
       "description": "Natural-language world authoring. Spawns prefabs and/or changes mood from a prompt (offline intent parser). TIP: prefer load_scene / boot_playable when a packaged scene fits.",
-      "x_aether_tip": "Prefer load_scene or boot_playable over N\u00d7 compose/spawn for common goals.",
+      "x_aether_tip": "Prefer load_scene or boot_playable over N× compose/spawn for common goals.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6006,7 +6006,7 @@
     "function": {
       "name": "clear",
       "description": "Clear props. Default: AI-authored only. Pass all=true to clear every prop.",
-      "x_aether_tip": "Wipes world \u2014 follow with boot_playable or load_scene; stale ids invalidate.",
+      "x_aether_tip": "Wipes world — follow with boot_playable or load_scene; stale ids invalidate.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6036,8 +6036,8 @@
     "type": "function",
     "function": {
       "name": "burst_spawn",
-      "description": "GPU-instanced crowd spawn (1 draw call). Use for thousands of units \u2014 faster agent bulk authoring than per-entity spawn.",
-      "x_aether_tip": "Lean InstanceSoa fill for density/scorecard \u2014 not GPU InstancedField.",
+      "description": "GPU-instanced crowd spawn (1 draw call). Use for thousands of units — faster agent bulk authoring than per-entity spawn.",
+      "x_aether_tip": "Lean InstanceSoa fill for density/scorecard — not GPU InstancedField.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6283,7 +6283,7 @@
     "type": "function",
     "function": {
       "name": "joint_seal",
-      "description": "Seal JointLatch joints \u2192 joint_hash + world_hash. Optional joints[] batch first.",
+      "description": "Seal JointLatch joints → joint_hash + world_hash. Optional joints[] batch first.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6303,7 +6303,7 @@
     "type": "function",
     "function": {
       "name": "graph_latch",
-      "description": "GraphLatch: seal clip graph \u2192 graph_hash + world_hash (deepens PoseSeal vs AnimBP MCP).",
+      "description": "GraphLatch: seal clip graph → graph_hash + world_hash (deepens PoseSeal vs AnimBP MCP).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6396,8 +6396,8 @@
     "type": "function",
     "function": {
       "name": "ecs_compose",
-      "description": "Apply an ECS skill or plugin pack with $last binding. Agent-first compose \u2014 faster than Bevy plugin hunting.",
-      "x_aether_tip": "One-call skill/pack apply with $last binding \u2014 beats Bevy plugin hunt.",
+      "description": "Apply an ECS skill or plugin pack with $last binding. Agent-first compose — faster than Bevy plugin hunting.",
+      "x_aether_tip": "One-call skill/pack apply with $last binding — beats Bevy plugin hunt.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6419,7 +6419,7 @@
     "function": {
       "name": "list_scenes",
       "description": "List builtin + /scenes/*.json hot-loadable scene names.",
-      "x_aether_tip": "Then load_scene; packaged JSON beats N\u00d7 spawn.",
+      "x_aether_tip": "Then load_scene; packaged JSON beats N× spawn.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -6711,7 +6711,7 @@
     "type": "function",
     "function": {
       "name": "import_asset",
-      "description": "PackLatch: latch a user-owned cross-engine asset (glTF/GLB/FBX/extracted Unity). Raw .uasset/.unitypackage \u2192 needs_export recipe. Paid licenses stay with user; no DRM strip.",
+      "description": "PackLatch: latch a user-owned cross-engine asset (glTF/GLB/FBX/extracted Unity). Raw .uasset/.unitypackage → needs_export recipe. Paid licenses stay with user; no DRM strip.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7033,7 +7033,7 @@
     "type": "function",
     "function": {
       "name": "gen_seal",
-      "description": "Seal generator ops \u2192 gen_hash + world_hash closed-loop verify. Optional ops[] batch first.",
+      "description": "Seal generator ops → gen_hash + world_hash closed-loop verify. Optional ops[] batch first.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7053,7 +7053,7 @@
     "type": "function",
     "function": {
       "name": "shade_seal",
-      "description": "ShadeSeal: bake contact AO recipe \u2192 shade_hash. NOT GTAO/VSM \u2014 agent AO/contact seal, not screen-space AO or variance shadow maps.",
+      "description": "ShadeSeal: bake contact AO recipe → shade_hash. NOT GTAO/VSM — agent AO/contact seal, not screen-space AO or variance shadow maps.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7081,7 +7081,7 @@
     "function": {
       "name": "wire_latch",
       "description": "WireLatch: in-process socket/WebRTC stub + CAL checksum seal (not NGO/EOS panels). Keeps lockstep_checksum margins.",
-      "x_aether_tip": "One-shot transport latch \u2014 peers\u22651 + payload; verify checksum; pair with net_sync/replay_commands for CAL authority.",
+      "x_aether_tip": "One-shot transport latch — peers≥1 + payload; verify checksum; pair with net_sync/replay_commands for CAL authority.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7106,7 +7106,7 @@
     "type": "function",
     "function": {
       "name": "bounce_bake",
-      "description": "BounceField++: bake compact GI bounce probes \u2192 gi_hash + world_hash seal. NOT Lumen \u2014 agent probe GI, not hardware RT.",
+      "description": "BounceField++: bake compact GI bounce probes → gi_hash + world_hash seal. NOT Lumen — agent probe GI, not hardware RT.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7164,7 +7164,7 @@
     "function": {
       "name": "height_stamp",
       "description": "HeightIntent: stamp a sparse heightfield peak patch and seal field_hash+world_hash (not Landscape/Terrain editors).",
-      "x_aether_tip": "One-shot height authoring \u2014 sparse stamps keep density_fps honest; pair with rebuild_nav if nav needed.",
+      "x_aether_tip": "One-shot height authoring — sparse stamps keep density_fps honest; pair with rebuild_nav if nav needed.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7212,7 +7212,7 @@
     "function": {
       "name": "sound_op",
       "description": "SoundLatch: spatial cue on a mixer bus (not Wwise/FMOD/AudioMixer panels). Optional gain mutates bus.",
-      "x_aether_tip": "Prefer sound_seal({ops:[\u2026]}) for closed-loop world_hash verify.",
+      "x_aether_tip": "Prefer sound_seal({ops:[…]}) for closed-loop world_hash verify.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7268,7 +7268,7 @@
     "type": "function",
     "function": {
       "name": "sound_seal",
-      "description": "Seal spatial cues + mixer/listener \u2192 sound_hash + world_hash. Optional ops[] batch first.",
+      "description": "Seal spatial cues + mixer/listener → sound_hash + world_hash. Optional ops[] batch first.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7298,7 +7298,7 @@
     "function": {
       "name": "hud_op",
       "description": "HudCompose: set HUD widget state (not UMG/uGUI/Control editor panels).",
-      "x_aether_tip": "Prefer hud_seal({ops:[\u2026]}) for closed-loop world_hash verify.",
+      "x_aether_tip": "Prefer hud_seal({ops:[…]}) for closed-loop world_hash verify.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7337,7 +7337,7 @@
     "type": "function",
     "function": {
       "name": "hud_seal",
-      "description": "Seal HUD widgets \u2192 hud_hash + world_hash closed-loop verify. Optional ops[] batch first.",
+      "description": "Seal HUD widgets → hud_hash + world_hash closed-loop verify. Optional ops[] batch first.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -7945,7 +7945,7 @@
     "type": "function",
     "function": {
       "name": "pose_seal",
-      "description": "PoseSeal: sample joints \u2192 FNV pose_hash + world_hash closed-loop verify (not screenshot AnimBP verify).",
+      "description": "PoseSeal: sample joints → FNV pose_hash + world_hash closed-loop verify (not screenshot AnimBP verify).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -8249,7 +8249,7 @@
     "function": {
       "name": "editor_apply",
       "description": "Agent-native one-shot: optional select id + translate/rotate/scale/material; returns world_hash (optional export). Beats MCP multi-round DCC scripting.",
-      "x_aether_tip": "One-RTT select+xform+material+hash \u2014 beats DCC+MCP loops.",
+      "x_aether_tip": "One-RTT select+xform+material+hash — beats DCC+MCP loops.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -8817,7 +8817,7 @@
     "type": "function",
     "function": {
       "name": "capture_frame",
-      "description": "JPEG data URL of the viewport (token-heavy \u2014 prefer observe/world_hash). Max width caps size.",
+      "description": "JPEG data URL of the viewport (token-heavy — prefer observe/world_hash). Max width caps size.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -8886,8 +8886,8 @@
     "type": "function",
     "function": {
       "name": "check_goal",
-      "description": "Aether-native win check: tag proximity (player\u2192goal). Prefer over editor trigger volumes.",
-      "x_aether_tip": "Aether-native win check \u2014 tags + radius, not editor triggers.",
+      "description": "Aether-native win check: tag proximity (player→goal). Prefer over editor trigger volumes.",
+      "x_aether_tip": "Aether-native win check — tags + radius, not editor triggers.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -8914,7 +8914,7 @@
     "type": "function",
     "function": {
       "name": "set_weave",
-      "description": "Intent Weave cadence: latch_hz (authoritative) vs present_hz (display). Not DLSS/FSR FG \u2014 authored motion presents; world_hash unchanged.",
+      "description": "Intent Weave cadence: latch_hz (authoritative) vs present_hz (display). Not DLSS/FSR FG — authored motion presents; world_hash unchanged.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -8955,7 +8955,7 @@
     "type": "function",
     "function": {
       "name": "convert_unity_pack",
-      "description": "Register a Unity Asset Store pack from user-exported glTF/FBX/textures into Aether prefab catalog. Refuses .unitypackage/AssetBundles \u2014 use official Unity export. No DRM crack.",
+      "description": "Register a Unity Asset Store pack from user-exported glTF/FBX/textures into Aether prefab catalog. Refuses .unitypackage/AssetBundles — use official Unity export. No DRM crack.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9040,7 +9040,7 @@
     "type": "function",
     "function": {
       "name": "convert_unreal_export",
-      "description": "Register an Unreal Marketplace pack from official editor export (glTF/FBX/textures). Refuses encrypted .uasset/.umap/.pak \u2014 never cracked.",
+      "description": "Register an Unreal Marketplace pack from official editor export (glTF/FBX/textures). Refuses encrypted .uasset/.umap/.pak — never cracked.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9123,8 +9123,8 @@
     "type": "function",
     "function": {
       "name": "import_paid_pack",
-      "description": "Generic paid-store import: source=unity|unreal + exported mesh/textures \u2192 catalog. Legal export only; DRM formats return official export recipes.",
-      "x_aether_tip": "Never pass .uasset/.unitypackage \u2014 export glTF/FBX first; repair_from_error maps DRM refuses.",
+      "description": "Generic paid-store import: source=unity|unreal + exported mesh/textures → catalog. Legal export only; DRM formats return official export recipes.",
+      "x_aether_tip": "Never pass .uasset/.unitypackage — export glTF/FBX first; repair_from_error maps DRM refuses.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9188,7 +9188,7 @@
     "function": {
       "name": "boot_playable",
       "description": "One-shot playable: load scene + character mode + camera + digest observe. Prefer over multi-step MCP/PIE babysitting. Outer steps_to_playable = 1.",
-      "x_aether_tip": "Easiest path to a playable scene \u2014 one agent call. Pass goal keywords (neon/arena/vault/agent_demo).",
+      "x_aether_tip": "Easiest path to a playable scene — one agent call. Pass goal keywords (neon/arena/vault/agent_demo).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9209,7 +9209,7 @@
     "function": {
       "name": "ship_playable",
       "description": "One call: boot a scene, play a tick, publish a sealed replica. Outer steps_to_playable = 1. Competitors split editor play and export.",
-      "x_aether_tip": "Full loop (boot\u2192scene\u2192play\u2192publish). Use goal \"aaa slice\" to win agent_demo, or \"neon yard\" to cruise.",
+      "x_aether_tip": "Full loop (boot→scene→play→publish). Use goal \"aaa slice\" to win agent_demo, or \"neon yard\" to cruise.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9229,7 +9229,7 @@
     "type": "function",
     "function": {
       "name": "repair_from_error",
-      "description": "Map a tool failure to recovery steps (and optionally execute). Uses last error if error omitted. Agent-native self-heal \u2014 not editor dialogs.",
+      "description": "Map a tool failure to recovery steps (and optionally execute). Uses last error if error omitted. Agent-native self-heal — not editor dialogs.",
       "x_aether_tip": "On any tool fail: repair_from_error({execute:true}) before inventing a new plan.",
       "parameters": {
         "type": "object",
@@ -9253,7 +9253,7 @@
     "function": {
       "name": "ease_measure",
       "description": "Measure agent-ease axes: steps_to_playable, agent_self_heal_rate, schema_clarity_index vs literature Unity/Unreal/Bevy/Godot baselines.",
-      "x_aether_tip": "Bench/scorecard helper \u2014 not needed in normal authoring loops.",
+      "x_aether_tip": "Bench/scorecard helper — not needed in normal authoring loops.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9276,8 +9276,8 @@
     "type": "function",
     "function": {
       "name": "prompt_seal",
-      "description": "One surface: prompt \u2192 plan/boot steps \u2192 seal with world_hash + digest. Spark-class UX with agent-grade verify (not credit gen / MCP hops).",
-      "x_aether_tip": "Prefer over Spark-style prompt\u2192play when you need a sealed world_hash.",
+      "description": "One surface: prompt → plan/boot steps → seal with world_hash + digest. Spark-class UX with agent-grade verify (not credit gen / MCP hops).",
+      "x_aether_tip": "Prefer over Spark-style prompt→play when you need a sealed world_hash.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9316,7 +9316,7 @@
     "type": "function",
     "function": {
       "name": "skill_graph",
-      "description": "Compile goal \u2192 minimal tool DAG + recover edges (auto-heal recipes). Beats Unity 7 CLI skill sprawl / UE6 Tool Search.",
+      "description": "Compile goal → minimal tool DAG + recover edges (auto-heal recipes). Beats Unity 7 CLI skill sprawl / UE6 Tool Search.",
       "x_aether_tip": "Inspect graph.recover before execute; feed nodes to run_plan or call tools in edge order.",
       "parameters": {
         "type": "object",
@@ -9339,7 +9339,7 @@
     "type": "function",
     "function": {
       "name": "skill_latch",
-      "description": "SkillLatch: compile+execute skill_graph (+ optional human_steps co-seat) \u2192 world_hash. Beats Unity 7 Hub/CLI/CoreCLR/Pipeline \u2014 one outer call.",
+      "description": "SkillLatch: compile+execute skill_graph (+ optional human_steps co-seat) → world_hash. Beats Unity 7 Hub/CLI/CoreCLR/Pipeline — one outer call.",
       "x_aether_tip": "Prefer skill_latch over unity-style CLI skill install+eval. Pass human_steps for agents+humans same seal.",
       "parameters": {
         "type": "object",
@@ -9415,7 +9415,7 @@
     "type": "function",
     "function": {
       "name": "scene_port",
-      "description": "Port Unity/Godot scene or prefab structure export \u2192 Aether spawn/script plan. Legal JSON/.tscn text only \u2014 refuses .unitypackage/.dll.",
+      "description": "Port Unity/Godot scene or prefab structure export → Aether spawn/script plan. Legal JSON/.tscn text only — refuses .unitypackage/.dll.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9440,7 +9440,7 @@
     "type": "function",
     "function": {
       "name": "blueprint_latch",
-      "description": "Latch Unreal Blueprint/level JSON export \u2192 run_plan steps. Refuses .umap/.uasset/.pak \u2014 official export only.",
+      "description": "Latch Unreal Blueprint/level JSON export → run_plan steps. Refuses .umap/.uasset/.pak — official export only.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9465,7 +9465,7 @@
     "type": "function",
     "function": {
       "name": "gdscript_map",
-      "description": "Map Godot .tscn / GDScript stubs \u2192 Aether attach_script/patrol tools. No GDScript VM.",
+      "description": "Map Godot .tscn / GDScript stubs → Aether attach_script/patrol tools. No GDScript VM.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9490,7 +9490,7 @@
     "type": "function",
     "function": {
       "name": "bevy_schedule_bridge",
-      "description": "Bridge Bevy schedule/system export \u2192 ecs_compose / rebuild_nav / enable_physics. Not Bevy plugin parity.",
+      "description": "Bridge Bevy schedule/system export → ecs_compose / rebuild_nav / enable_physics. Not Bevy plugin parity.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9515,7 +9515,7 @@
     "type": "function",
     "function": {
       "name": "game_port",
-      "description": "One-shot GamePort: detect engine \u2192 scene_port / blueprint_latch / gdscript_map / bevy_schedule_bridge. Optional apply:true. Assets still via PackLatch.",
+      "description": "One-shot GamePort: detect engine → scene_port / blueprint_latch / gdscript_map / bevy_schedule_bridge. Optional apply:true. Assets still via PackLatch.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9543,8 +9543,8 @@
     "type": "function",
     "function": {
       "name": "script_load",
-      "description": "RuneLatch: load/replace a named JSON op script (allowlisted tools). Hot \u2014 no editor, no recompile.",
-      "x_aether_tip": "Agent-native scripts: script_load \u2192 script_edit \u2192 script_run({expect_hash}) beats GDScript/C#/Bevy recompile loops.",
+      "description": "RuneLatch: load/replace a named JSON op script (allowlisted tools). Hot — no editor, no recompile.",
+      "x_aether_tip": "Agent-native scripts: script_load → script_edit → script_run({expect_hash}) beats GDScript/C#/Bevy recompile loops.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9600,7 +9600,7 @@
     "type": "function",
     "function": {
       "name": "script_edit",
-      "description": "RuneLatch: patch a loaded script (ops replace | append | set_at). In-process \u2014 no GDScript reload / C# domain reload.",
+      "description": "RuneLatch: patch a loaded script (ops replace | append | set_at). In-process — no GDScript reload / C# domain reload.",
       "x_aether_tip": "Prefer append/set_at for small patches; then script_run for world_hash verify.",
       "parameters": {
         "type": "object",
@@ -9709,7 +9709,7 @@
     "type": "function",
     "function": {
       "name": "host_connect",
-      "description": "HostConnect: shared bridge + Claude/Codex/Cursor adapters \u2194 aether.call / tools.json. NOT Unity/Unreal Hub AI plugins. op=seal|schemas|invoke|adapters.",
+      "description": "HostConnect: shared bridge + Claude/Codex/Cursor adapters ↔ aether.call / tools.json. NOT Unity/Unreal Hub AI plugins. op=seal|schemas|invoke|adapters.",
       "x_aether_tip": "Seal a host binding, export host-shaped schemas, or invoke a host tool-call through the bridge.",
       "parameters": {
         "type": "object",
@@ -9765,7 +9765,7 @@
     "type": "function",
     "function": {
       "name": "breachseal_latch",
-      "description": "BreachsealLatch: post-breach seal-off recipe \u2192 breachseal_hash. NOT UE/Unity breach-seal panels \u2014 id+barrier+hold seal.",
+      "description": "BreachsealLatch: post-breach seal-off recipe → breachseal_hash. NOT UE/Unity breach-seal panels — id+barrier+hold seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9805,8 +9805,8 @@
     "type": "function",
     "function": {
       "name": "coverfire_latch",
-      "description": "CoverfireLatch: covering-fire seal \u2192 coverfire_hash. NOT UE/Unity cover-fire panels \u2014 agent id+pattern+intensity seal.",
-      "x_aether_tip": "One-shot cover fire \u2014 id + pattern + intensity; verify coverfire_hash; keeps agent_ease.",
+      "description": "CoverfireLatch: covering-fire seal → coverfire_hash. NOT UE/Unity cover-fire panels — agent id+pattern+intensity seal.",
+      "x_aether_tip": "One-shot cover fire — id + pattern + intensity; verify coverfire_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -9846,7 +9846,7 @@
     "type": "function",
     "function": {
       "name": "houdini_connect",
-      "description": "HoudiniConnect: Houdini\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Houdini DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
+      "description": "HoudiniConnect: Houdini→glTF seal/export/invoke/verify feeding GltfLatch. NOT Houdini DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer houdini_export one-shot. Or op=invoke with source=stub://fx or file://fx.hip.",
       "parameters": {
         "type": "object",
@@ -9915,7 +9915,7 @@
     "type": "function",
     "function": {
       "name": "houdini_export",
-      "description": "One-shot HoudiniConnect: stub/hip/bgeo \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Houdini\u2192Unity FBX / Houdini\u2192UE Interchange panels.",
+      "description": "One-shot HoudiniConnect: stub/hip/bgeo → glTF → GltfLatch + mesh/world hash verify. Beats Houdini→Unity FBX / Houdini→UE Interchange panels.",
       "x_aether_tip": "source=stub://fx or file://fx.hip. Defaults latch+verify. Fixture proves seal without Houdini install.",
       "parameters": {
         "type": "object",
@@ -9959,7 +9959,7 @@
     "type": "function",
     "function": {
       "name": "substance_connect",
-      "description": "SubstanceConnect: Substance\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Substance DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
+      "description": "SubstanceConnect: Substance→glTF seal/export/invoke/verify feeding GltfLatch. NOT Substance DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer substance_export one-shot. Or op=invoke with source=stub://fx or file://mat.sbsar.",
       "parameters": {
         "type": "object",
@@ -10028,7 +10028,7 @@
     "type": "function",
     "function": {
       "name": "substance_export",
-      "description": "One-shot SubstanceConnect: stub/hip/bgeo \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Substance\u2192Unity FBX / Substance\u2192UE Interchange panels.",
+      "description": "One-shot SubstanceConnect: stub/hip/bgeo → glTF → GltfLatch + mesh/world hash verify. Beats Substance→Unity FBX / Substance→UE Interchange panels.",
       "x_aether_tip": "source=stub://fx or file://mat.sbsar. Defaults latch+verify. Fixture proves seal without Substance install.",
       "parameters": {
         "type": "object",
@@ -10072,7 +10072,7 @@
     "type": "function",
     "function": {
       "name": "breachhold_latch",
-      "description": "BreachholdLatch: breach-and-hold recipe \u2192 breachhold_hash. NOT UE/Unity breach-hold panels \u2014 id+entry+posture seal.",
+      "description": "BreachholdLatch: breach-and-hold recipe → breachhold_hash. NOT UE/Unity breach-hold panels — id+entry+posture seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10112,8 +10112,8 @@
     "type": "function",
     "function": {
       "name": "overwatchfire_latch",
-      "description": "OverwatchfireLatch: overwatch-fire seal \u2192 overwatchfire_hash. NOT UE/Unity overwatch-fire panels \u2014 agent id+arc+discipline seal.",
-      "x_aether_tip": "One-shot overwatch fire \u2014 id + arc + discipline; verify overwatchfire_hash; keeps agent_ease.",
+      "description": "OverwatchfireLatch: overwatch-fire seal → overwatchfire_hash. NOT UE/Unity overwatch-fire panels — agent id+arc+discipline seal.",
+      "x_aether_tip": "One-shot overwatch fire — id + arc + discipline; verify overwatchfire_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10153,7 +10153,7 @@
     "type": "function",
     "function": {
       "name": "stackup_latch",
-      "description": "StackupLatch: door-stack recipe \u2192 stackup_hash. NOT UE/Unity stack panels \u2014 id+side+order seal.",
+      "description": "StackupLatch: door-stack recipe → stackup_hash. NOT UE/Unity stack panels — id+side+order seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10193,8 +10193,8 @@
     "type": "function",
     "function": {
       "name": "slice_latch",
-      "description": "SliceLatch: pie-slice peek seal \u2192 slice_hash. NOT UE/Unity slice panels \u2014 agent id+angle+pace seal.",
-      "x_aether_tip": "One-shot slice peek \u2014 id + angle + pace; verify slice_hash; keeps agent_ease.",
+      "description": "SliceLatch: pie-slice peek seal → slice_hash. NOT UE/Unity slice panels — agent id+angle+pace seal.",
+      "x_aether_tip": "One-shot slice peek — id + angle + pace; verify slice_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10234,8 +10234,8 @@
     "type": "function",
     "function": {
       "name": "doorwedge_latch",
-      "description": "DoorwedgeLatch: door-wedge seal (id+side+hold \u2192 doorwedge_hash). NOT UE/Unity door panels.",
-      "x_aether_tip": "One-shot doorwedge_hash seal \u2014 beats UE/Unity door panels (agent_doorwedge_latch beats_all).",
+      "description": "DoorwedgeLatch: door-wedge seal (id+side+hold → doorwedge_hash). NOT UE/Unity door panels.",
+      "x_aether_tip": "One-shot doorwedge_hash seal — beats UE/Unity door panels (agent_doorwedge_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10275,7 +10275,7 @@
     "type": "function",
     "function": {
       "name": "hallclear_latch",
-      "description": "HallclearLatch: hallway-clear seal \u2192 hallclear_hash. NOT UE/Unity CQB panels \u2014 agent hall clear without CQB UI.",
+      "description": "HallclearLatch: hallway-clear seal → hallclear_hash. NOT UE/Unity CQB panels — agent hall clear without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10315,7 +10315,7 @@
     "type": "function",
     "function": {
       "name": "crisscross_latch",
-      "description": "CrisscrossLatch: crisscross entry seal \u2192 crisscross_hash. NOT UE/Unity CQB panels \u2014 agent crisscross without CQB UI.",
+      "description": "CrisscrossLatch: crisscross entry seal → crisscross_hash. NOT UE/Unity CQB panels — agent crisscross without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10355,8 +10355,8 @@
     "type": "function",
     "function": {
       "name": "buttonhook_latch",
-      "description": "ButtonhookLatch: buttonhook entry seal (id+hand+pace \u2192 buttonhook_hash). NOT UE/Unity CQB panels.",
-      "x_aether_tip": "One-shot buttonhook_hash seal \u2014 beats UE/Unity CQB panels (agent_buttonhook_latch beats_all).",
+      "description": "ButtonhookLatch: buttonhook entry seal (id+hand+pace → buttonhook_hash). NOT UE/Unity CQB panels.",
+      "x_aether_tip": "One-shot buttonhook_hash seal — beats UE/Unity CQB panels (agent_buttonhook_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10395,8 +10395,8 @@
     "type": "function",
     "function": {
       "name": "limitedpen_latch",
-      "description": "LimitedpenLatch: limited-penetration seal \u2192 limitedpen_hash. NOT UE/Unity CQB panels \u2014 agent id+depth+cover seal.",
-      "x_aether_tip": "One-shot limited pen \u2014 id + depth + cover; verify limitedpen_hash; keeps agent_ease.",
+      "description": "LimitedpenLatch: limited-penetration seal → limitedpen_hash. NOT UE/Unity CQB panels — agent id+depth+cover seal.",
+      "x_aether_tip": "One-shot limited pen — id + depth + cover; verify limitedpen_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10436,7 +10436,7 @@
     "type": "function",
     "function": {
       "name": "fbx_connect",
-      "description": "FbxConnect: FBX\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE FBX import docks. Sibling of BlenderConnect. op=seal|export|invoke|verify.",
+      "description": "FbxConnect: FBX→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE FBX import docks. Sibling of BlenderConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer fbx_export one-shot. Or op=invoke with source=stub://hero or file://hero.fbx.",
       "parameters": {
         "type": "object",
@@ -10505,7 +10505,7 @@
     "type": "function",
     "function": {
       "name": "fbx_export",
-      "description": "One-shot FbxConnect: stub/fbx \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity FBX Importer / UE FBX Interchange docks.",
+      "description": "One-shot FbxConnect: stub/fbx → glTF → GltfLatch + mesh/world hash verify. Beats Unity FBX Importer / UE FBX Interchange docks.",
       "x_aether_tip": "source=stub://hero or file://hero.fbx. Defaults latch+verify. Fixture proves seal without FBX SDK.",
       "parameters": {
         "type": "object",
@@ -10549,7 +10549,7 @@
     "type": "function",
     "function": {
       "name": "mirror_latch",
-      "description": "MirrorLatch: mirror-corner seal \u2192 mirror_hash. NOT UE/Unity mirror panels \u2014 agent corner mirror without panel UI.",
+      "description": "MirrorLatch: mirror-corner seal → mirror_hash. NOT UE/Unity mirror panels — agent corner mirror without panel UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10588,7 +10588,7 @@
     "type": "function",
     "function": {
       "name": "threshold_latch",
-      "description": "ThresholdLatch: door-threshold recipe \u2192 threshold_hash. NOT UE/Unity threshold panels \u2014 id+cross+cover seal.",
+      "description": "ThresholdLatch: door-threshold recipe → threshold_hash. NOT UE/Unity threshold panels — id+cross+cover seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10628,7 +10628,7 @@
     "type": "function",
     "function": {
       "name": "roomdominate_latch",
-      "description": "RoomdominateLatch: room-dominate seal \u2192 roomdominate_hash. NOT UE/Unity CQB panels \u2014 agent room dominate without CQB UI.",
+      "description": "RoomdominateLatch: room-dominate seal → roomdominate_hash. NOT UE/Unity CQB panels — agent room dominate without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10668,7 +10668,7 @@
     "type": "function",
     "function": {
       "name": "deliberate_latch",
-      "description": "DeliberateLatch: deliberate-clear recipe \u2192 deliberate_hash. NOT UE/Unity CQB panels \u2014 id+sector+pace seal.",
+      "description": "DeliberateLatch: deliberate-clear recipe → deliberate_hash. NOT UE/Unity CQB panels — id+sector+pace seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10708,8 +10708,8 @@
     "type": "function",
     "function": {
       "name": "strongwall_latch",
-      "description": "StrongwallLatch: strong-wall seal (id+side+hold \u2192 strongwall_hash). NOT UE/Unity CQB panels.",
-      "x_aether_tip": "One-shot strongwall_hash seal \u2014 beats UE/Unity CQB panels (agent_strongwall_latch beats_all).",
+      "description": "StrongwallLatch: strong-wall seal (id+side+hold → strongwall_hash). NOT UE/Unity CQB panels.",
+      "x_aether_tip": "One-shot strongwall_hash seal — beats UE/Unity CQB panels (agent_strongwall_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10749,7 +10749,7 @@
     "type": "function",
     "function": {
       "name": "fatalfunnel_latch",
-      "description": "FatalfunnelLatch: fatal-funnel seal \u2192 fatalfunnel_hash. NOT UE/Unity CQB panels \u2014 agent funnel seal without CQB UI.",
+      "description": "FatalfunnelLatch: fatal-funnel seal → fatalfunnel_hash. NOT UE/Unity CQB panels — agent funnel seal without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10789,7 +10789,7 @@
     "type": "function",
     "function": {
       "name": "pie_latch",
-      "description": "PieLatch: pieing seal \u2192 pie_hash. NOT UE/Unity CQB panels \u2014 agent pie without CQB UI.",
+      "description": "PieLatch: pieing seal → pie_hash. NOT UE/Unity CQB panels — agent pie without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10829,7 +10829,7 @@
     "type": "function",
     "function": {
       "name": "dynamic_latch",
-      "description": "DynamicLatch: dynamic-entry seal \u2192 dynamic_hash. NOT UE/Unity CQB panels \u2014 agent entry without CQB UI.",
+      "description": "DynamicLatch: dynamic-entry seal → dynamic_hash. NOT UE/Unity CQB panels — agent entry without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10869,7 +10869,7 @@
     "type": "function",
     "function": {
       "name": "centerfed_latch",
-      "description": "CenterfedLatch: center-fed room recipe \u2192 centerfed_hash. NOT UE/Unity CQB panels \u2014 id+depth+pace seal.",
+      "description": "CenterfedLatch: center-fed room recipe → centerfed_hash. NOT UE/Unity CQB panels — id+depth+pace seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10909,7 +10909,7 @@
     "type": "function",
     "function": {
       "name": "squeeze_latch",
-      "description": "SqueezeLatch: squeeze-point recipe \u2192 squeeze_hash. NOT UE/Unity CQB panels \u2014 id+width+pace seal.",
+      "description": "SqueezeLatch: squeeze-point recipe → squeeze_hash. NOT UE/Unity CQB panels — id+width+pace seal.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10949,7 +10949,7 @@
     "type": "function",
     "function": {
       "name": "usd_connect",
-      "description": "UsdConnect: USD\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE USD import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.",
+      "description": "UsdConnect: USD→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE USD import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer usd_export one-shot. Or op=invoke with source=stub://hero or file://hero.usd.",
       "parameters": {
         "type": "object",
@@ -11018,7 +11018,7 @@
     "type": "function",
     "function": {
       "name": "usd_export",
-      "description": "One-shot UsdConnect: stub/usd \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity USD / UE USD Interchange docks.",
+      "description": "One-shot UsdConnect: stub/usd → glTF → GltfLatch + mesh/world hash verify. Beats Unity USD / UE USD Interchange docks.",
       "x_aether_tip": "source=stub://hero or file://hero.usd. Defaults latch+verify. Fixture proves seal without USD libs.",
       "parameters": {
         "type": "object",
@@ -11062,8 +11062,8 @@
     "type": "function",
     "function": {
       "name": "bounding_latch",
-      "description": "BoundingLatch: bounding-overwatch seal (id+role+distance \u2192 bounding_hash). NOT UE/Unity CQB panels.",
-      "x_aether_tip": "One-shot bounding_hash seal \u2014 beats UE/Unity CQB panels (agent_bounding_latch beats_all).",
+      "description": "BoundingLatch: bounding-overwatch seal (id+role+distance → bounding_hash). NOT UE/Unity CQB panels.",
+      "x_aether_tip": "One-shot bounding_hash seal — beats UE/Unity CQB panels (agent_bounding_latch beats_all).",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11103,7 +11103,7 @@
     "type": "function",
     "function": {
       "name": "serpentine_latch",
-      "description": "SerpentineLatch: serpentine path seal \u2192 serpentine_hash. NOT UE/Unity CQB panels \u2014 agent path without CQB UI.",
+      "description": "SerpentineLatch: serpentine path seal → serpentine_hash. NOT UE/Unity CQB panels — agent path without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11143,7 +11143,7 @@
     "type": "function",
     "function": {
       "name": "cornerclear_latch",
-      "description": "CornerclearLatch: corner-clear seal \u2192 cornerclear_hash. NOT UE/Unity CQB panels \u2014 agent corner clear without CQB UI.",
+      "description": "CornerclearLatch: corner-clear seal → cornerclear_hash. NOT UE/Unity CQB panels — agent corner clear without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11182,7 +11182,7 @@
     "type": "function",
     "function": {
       "name": "highlow_latch",
-      "description": "HighlowLatch: high-low entry seal \u2192 highlow_hash. NOT UE/Unity CQB panels \u2014 agent high-low without CQB UI.",
+      "description": "HighlowLatch: high-low entry seal → highlow_hash. NOT UE/Unity CQB panels — agent high-low without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11220,7 +11220,7 @@
     "type": "function",
     "function": {
       "name": "obj_connect",
-      "description": "ObjConnect: OBJ\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE OBJ import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.",
+      "description": "ObjConnect: OBJ→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE OBJ import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer obj_export one-shot. Or op=invoke with source=stub://prop or file://prop.obj.",
       "parameters": {
         "type": "object",
@@ -11289,7 +11289,7 @@
     "type": "function",
     "function": {
       "name": "obj_export",
-      "description": "One-shot ObjConnect: stub/obj \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity OBJ / UE OBJ Interchange docks.",
+      "description": "One-shot ObjConnect: stub/obj → glTF → GltfLatch + mesh/world hash verify. Beats Unity OBJ / UE OBJ Interchange docks.",
       "x_aether_tip": "source=stub://prop or file://prop.obj. Defaults latch+verify. Fixture proves seal without heavy converters.",
       "parameters": {
         "type": "object",
@@ -11333,7 +11333,7 @@
     "type": "function",
     "function": {
       "name": "crossdeck_latch",
-      "description": "CrossdeckLatch: cross-deck seal \u2192 crossdeck_hash. NOT UE/Unity CQB panels \u2014 agent deck cross without CQB UI.",
+      "description": "CrossdeckLatch: cross-deck seal → crossdeck_hash. NOT UE/Unity CQB panels — agent deck cross without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11373,8 +11373,8 @@
     "type": "function",
     "function": {
       "name": "quickpeek_latch",
-      "description": "QuickpeekLatch: quick-peek seal \u2192 quickpeek_hash. NOT UE/Unity CQB panels \u2014 agent id+side+duration seal.",
-      "x_aether_tip": "One-shot quick peek \u2014 id + side + duration; verify quickpeek_hash; keeps agent_ease.",
+      "description": "QuickpeekLatch: quick-peek seal → quickpeek_hash. NOT UE/Unity CQB panels — agent id+side+duration seal.",
+      "x_aether_tip": "One-shot quick peek — id + side + duration; verify quickpeek_hash; keeps agent_ease.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11414,7 +11414,7 @@
     "type": "function",
     "function": {
       "name": "narrowhall_latch",
-      "description": "NarrowhallLatch: narrow-hall seal \u2192 narrowhall_hash. NOT UE/Unity CQB panels \u2014 agent narrow hall without CQB UI.",
+      "description": "NarrowhallLatch: narrow-hall seal → narrowhall_hash. NOT UE/Unity CQB panels — agent narrow hall without CQB UI.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11454,7 +11454,7 @@
     "type": "function",
     "function": {
       "name": "stairwell_latch",
-      "description": "StairwellLatch: stairwell seal \u2192 stairwell_hash. NOT UE/Unity CQB panels.",
+      "description": "StairwellLatch: stairwell seal → stairwell_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11494,7 +11494,7 @@
     "type": "function",
     "function": {
       "name": "vehicleclear_latch",
-      "description": "VehicleclearLatch: vehicle-clear seal \u2192 vehicleclear_hash. NOT UE/Unity CQB panels.",
+      "description": "VehicleclearLatch: vehicle-clear seal → vehicleclear_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11535,7 +11535,7 @@
     "type": "function",
     "function": {
       "name": "rooftop_latch",
-      "description": "RooftopLatch: rooftop seal \u2192 rooftop_hash. NOT UE/Unity CQB panels.",
+      "description": "RooftopLatch: rooftop seal → rooftop_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11575,7 +11575,7 @@
     "type": "function",
     "function": {
       "name": "basement_latch",
-      "description": "BasementLatch: basement seal \u2192 basement_hash. NOT UE/Unity CQB panels.",
+      "description": "BasementLatch: basement seal → basement_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11615,7 +11615,7 @@
     "type": "function",
     "function": {
       "name": "attic_latch",
-      "description": "AtticLatch: attic seal \u2192 attic_hash. NOT UE/Unity CQB panels.",
+      "description": "AtticLatch: attic seal → attic_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11655,7 +11655,7 @@
     "type": "function",
     "function": {
       "name": "courtyard_latch",
-      "description": "CourtyardLatch: courtyard seal \u2192 courtyard_hash. NOT UE/Unity CQB panels.",
+      "description": "CourtyardLatch: courtyard seal → courtyard_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11695,7 +11695,7 @@
     "type": "function",
     "function": {
       "name": "alley_latch",
-      "description": "AlleyLatch: alley seal \u2192 alley_hash. NOT UE/Unity CQB panels.",
+      "description": "AlleyLatch: alley seal → alley_hash. NOT UE/Unity CQB panels.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11735,7 +11735,7 @@
     "type": "function",
     "function": {
       "name": "hangar_latch",
-      "description": "HangarLatch: one-shot hangar-bay seal \u2192 hangar_hash. NOT UE/Unity CQB panels. 3 fields, 1 step.",
+      "description": "HangarLatch: one-shot hangar-bay seal → hangar_hash. NOT UE/Unity CQB panels. 3 fields, 1 step.",
       "x_aether_tip": "One call: id + bay + door. Read schema_tokens (chars/4) and hangar_hash. Keeps steps_to_playable.",
       "parameters": {
         "type": "object",
@@ -11776,7 +11776,7 @@
     "type": "function",
     "function": {
       "name": "jetway_latch",
-      "description": "JetwayLatch: one-shot jet-bridge seal \u2192 jetway_hash. NOT UE/Unity spline panels. 3 fields, 1 step.",
+      "description": "JetwayLatch: one-shot jet-bridge seal → jetway_hash. NOT UE/Unity spline panels. 3 fields, 1 step.",
       "x_aether_tip": "One call: id + span + lip. Read schema_tokens (chars/4) and jetway_hash. Replaces a multi-tool bridge loop.",
       "parameters": {
         "type": "object",
@@ -12112,7 +12112,7 @@
     "type": "function",
     "function": {
       "name": "see_act",
-      "description": "One observe\u2192act round. The digest stays inside the call. Reply is {w,h}. a=go possess-drives to the goal.",
+      "description": "One observe→act round. The digest stays inside the call. Reply is {w,h}. a=go possess-drives to the goal.",
       "x_aether_tip": "Prefer over observe then a second tool. Schema is {a:\"go\"}.",
       "parameters": {
         "type": "object",
@@ -12133,7 +12133,7 @@
     "type": "function",
     "function": {
       "name": "plan_act",
-      "description": "Plan a goal, run the first act, return {a,ok} only (\u226412 tokens). Not a multi-tool dump.",
+      "description": "Plan a goal, run the first act, return {a,ok} only (≤12 tokens). Not a multi-tool dump.",
       "x_aether_tip": "g is the goal, e.g. \"neon yard\". The act result stays inside the call.",
       "parameters": {
         "type": "object",
@@ -12151,7 +12151,7 @@
     "type": "function",
     "function": {
       "name": "ship_act",
-      "description": "Pack a playable and return the first observe as {s,n} only (\u226410 tokens). Not a pack+inspect dump.",
+      "description": "Pack a playable and return the first observe as {s,n} only (≤10 tokens). Not a pack+inspect dump.",
       "x_aether_tip": "g is the goal, default aaa. The pack result stays inside the call.",
       "parameters": {
         "type": "object",
@@ -12169,7 +12169,7 @@
     "type": "function",
     "function": {
       "name": "build_round",
-      "description": "Goal \u2192 compose \u2192 play \u2192 observe card {s,n} only (\u226412 tokens). Not Godot editor panels.",
+      "description": "Goal → compose → play → observe card {s,n} only (≤12 tokens). Not Godot editor panels.",
       "x_aether_tip": "g is yard, arena, vault, or a compose prompt. Panel dumps stay inside the call.",
       "parameters": {
         "type": "object",
@@ -12187,7 +12187,7 @@
     "type": "function",
     "function": {
       "name": "play_loop",
-      "description": "Evidence play loop in one call. Receipt is {w} only. play_loop_tokens is schema plus receipt (\u226412).",
+      "description": "Evidence play loop in one call. Receipt is {w} only. play_loop_tokens is schema plus receipt (≤12).",
       "x_aether_tip": "g is win. Possess, drive, check, and the command log stay inside.",
       "parameters": {
         "type": "object",
@@ -13509,7 +13509,7 @@
     "type": "function",
     "function": {
       "name": "zbrush_connect",
-      "description": "ZbrushConnect: ZBrush\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT ZBrush DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
+      "description": "ZbrushConnect: ZBrush→glTF seal/export/invoke/verify feeding GltfLatch. NOT ZBrush DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer zbrush_export one-shot. Or op=invoke with source=stub://hero or file://hero.ztl.",
       "parameters": {
         "type": "object",
@@ -13578,7 +13578,7 @@
     "type": "function",
     "function": {
       "name": "zbrush_export",
-      "description": "One-shot ZbrushConnect: stub/ztl/obj \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats ZBrush\u2192Unity FBX / ZBrush\u2192UE Interchange panels.",
+      "description": "One-shot ZbrushConnect: stub/ztl/obj → glTF → GltfLatch + mesh/world hash verify. Beats ZBrush→Unity FBX / ZBrush→UE Interchange panels.",
       "x_aether_tip": "source=stub://hero or file://hero.ztl. Defaults latch+verify. Fixture proves seal without ZBrush install.",
       "parameters": {
         "type": "object",
@@ -13846,7 +13846,7 @@
     "type": "function",
     "function": {
       "name": "painting_latch",
-      "description": "PaintingLatch: place a 0.5\u00d70.5 canvas with its bottom edge at y=1.5, and set playable.framed. NOT a painting prefab + canvas + hang.",
+      "description": "PaintingLatch: place a 0.5×0.5 canvas with its bottom edge at y=1.5, and set playable.framed. NOT a painting prefab + canvas + hang.",
       "x_aether_tip": "One call: id + x + z. x must sit in -64..63.5 so the right edge stays in range.",
       "parameters": {
         "type": "object",
@@ -13910,7 +13910,7 @@
     "type": "function",
     "function": {
       "name": "console_host",
-      "description": "ConsoleHost: console-class runtime seal \u2192 console_host_hash. NOT a Unity/Unreal console SKU \u2014 one call covers input map, safe-area, storage, and a cert-profile stub.",
+      "description": "ConsoleHost: console-class runtime seal → console_host_hash. NOT a Unity/Unreal console SKU — one call covers input map, safe-area, storage, and a cert-profile stub.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -14309,7 +14309,7 @@
     "type": "function",
     "function": {
       "name": "plate_latch",
-      "description": "PlateLatch: place a 0.5\u00d70.5 dish at y=0.125 and set playable.served. NOT a plate prefab + rim + set.",
+      "description": "PlateLatch: place a 0.5×0.5 dish at y=0.125 and set playable.served. NOT a plate prefab + rim + set.",
       "x_aether_tip": "One call: id + x + z. x and z must sit in -64..63.5 so the far rim stays in range.",
       "parameters": {
         "type": "object",
@@ -14477,7 +14477,7 @@
     "type": "function",
     "function": {
       "name": "tray_latch",
-      "description": "TrayLatch: place a 1\u00d70.5 serving tray at y=0.25 and set playable.carried. NOT a tray prefab + lip + carry.",
+      "description": "TrayLatch: place a 1×0.5 serving tray at y=0.25 and set playable.carried. NOT a tray prefab + lip + carry.",
       "x_aether_tip": "One call: id + x + z. x must sit in -64..63 and z in -64..63.5 so the far corners stay in range.",
       "parameters": {
         "type": "object",
@@ -14505,7 +14505,7 @@
     "type": "function",
     "function": {
       "name": "coaster_latch",
-      "description": "CoasterLatch: place a 0.25\u00d70.25 pad at y=0.375 and set playable.padded. NOT a coaster prefab + pad + set.",
+      "description": "CoasterLatch: place a 0.25×0.25 pad at y=0.375 and set playable.padded. NOT a coaster prefab + pad + set.",
       "x_aether_tip": "One call: id + x + z. x and z must sit in -64..63.75 so the far corners stay in range.",
       "parameters": {
         "type": "object",
@@ -14533,7 +14533,7 @@
     "type": "function",
     "function": {
       "name": "napkin_latch",
-      "description": "NapkinLatch: place a folded 0.5\u00d70.5 cloth at y=0.5 and set playable.laid. NOT a napkin prefab + fold + lay.",
+      "description": "NapkinLatch: place a folded 0.5×0.5 cloth at y=0.5 and set playable.laid. NOT a napkin prefab + fold + lay.",
       "x_aether_tip": "One call: id + x + z. x and z must sit in -64..63.5 so the far corners stay in range.",
       "parameters": {
         "type": "object",
@@ -14761,6 +14761,23 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "build_win",
+      "description": "Compose a playable and prove the win in one call. Receipt is {n,w} only.",
+      "x_aether_tip": "g is yard.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
       }
     }
   }

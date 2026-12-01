@@ -603,6 +603,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_build_round",
     // Append-only — play_loop: evidence loop, receipt tokens
     "agent_play_loop",
+    "agent_build_win",
     // Append-only — KeyLatch: one call opens a tagged gate
     "agent_key_latch",
     // Append-only — ReachLatch: reach-point win (not AAA MarkLatch enemy tag)
@@ -6345,6 +6346,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         {
             let (u, ue, b, g) = crate::weather_on::literature_round_baselines();
             axis("weather_on_round_tokens", crate::weather_on::round_tokens(), u, ue, b, g, "tokens", true, "WeatherOn: omitted args seal a clear day and reply true")
+        },
+        {
+            let (u, ue, b, g) = crate::build_win::panel_literature();
+            axis(
+                "build_win_tokens",
+                crate::build_win::build_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "Estimated tokens for build_win {g:yard} plus {n,w} receipt vs Godot/Unity/Unreal/Bevy build-then-assert panels (same estimator). Loop ≤12",
+            )
         },
     ];
 
@@ -18244,6 +18259,31 @@ mod tests {
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn build_win_tokens_beat_godot_panels() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "build_win_tokens")
+            .expect("missing build_win_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 12.0);
+        assert_eq!(aether, crate::build_win::build_win_tokens());
+        assert!(axis["bevy"].as_f64().unwrap() / aether >= 2.0);
+        assert!(LOSES_AT.is_empty());
+        assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_build_win").unwrap();
+        let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < play);
+        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
