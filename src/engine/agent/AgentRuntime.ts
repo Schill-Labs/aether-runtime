@@ -9769,6 +9769,14 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'brine_card': {
+        const raw = args.n
+        if (raw != null && args && Object.keys(args).some((k) => k !== 'n')) throw new Error('brine takes n')
+        const n = raw == null ? 1 : Number(raw)
+        if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error('n out of range')
+        this.dispatch('bb_set', { key: 'session.brine', value: n })
+        return { brine: n }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
