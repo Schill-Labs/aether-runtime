@@ -99,6 +99,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "painting_latch",
     "bb_set",
     "bb_get",
     "bb_list",

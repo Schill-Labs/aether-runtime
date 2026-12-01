@@ -3676,6 +3676,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'boot_playable one-shot JSON chars/4 vs Unity/UE/Bevy/Godot multi-step loops (literature/est, same estimator)',
     ),
+    axis(
+      'agent_painting_latch',
+      6,
+      65,
+      69,
+      43,
+      41,
+      'tokens',
+      true,
+      'PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
