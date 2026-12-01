@@ -615,6 +615,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_swap_latch",
     // Append-only — StaminaLatch: move-key spends a meter; empty pawn stays put
     "agent_stamina_latch",
+    // play_loop receipt. Tip stays agent_plan_play.
+    "agent_play_reply",
     "agent_plan_play",
 ];
 
@@ -4968,6 +4970,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "StaminaLatch: move-key spends a meter and an empty pawn stays put, measured schema tokens — NOT a stamina component + drain + regen",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::play_loop::panel_literature();
+            axis(
+                "play_loop_reply_tokens",
+                crate::play_loop::reply_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "play_loop receipt {w} vs play-session panels. The combined loop stays play_loop_tokens.",
             )
         },
     ];
@@ -14416,6 +14432,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_play_reply");
+        let reply = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "play_loop_reply_tokens").unwrap();
+        assert_eq!(reply["beats_all"], true);
+        assert_eq!(reply["aether"], 2.0);
+        let best = [reply["unity"].as_f64().unwrap(), reply["unreal"].as_f64().unwrap(), reply["bevy"].as_f64().unwrap(), reply["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 2.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
