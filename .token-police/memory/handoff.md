@@ -23,3 +23,7 @@
 - Native: plan, compose, burst_spawn, set_mood/set_camera/set_quality, optimize; run_plan via plan
 - PR #5 cursor/rust-plan-compose-spawn-4211; cargo test --workspace green
 - Remaining: nav, query, physics, save/load, playtest, assets, audio, editor, net
+## 2026-11-30 AE-11
+- Planner observe→compact; verify goal path
+- Catalog: closed_loop_verify win; clip_graphs/editor → shipping_not_winning
+- bench:agent + bench:verify green; PR #6
