@@ -57,6 +57,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_ease",
     "boot_playable",
     "repair_from_error",
+    "agent_playtest_critic",
     "prompt_seal",
     "skill_graph",
     "digest_world_memory",
@@ -851,7 +852,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 g,
                 "index",
                 false,
-                "repair_from_error matched recovery recipes / fixtures — not editor dialog click-through",
+                "repair_from_error + playtest_critic matched recovery — not Unity UTF / UE Gauntlet / editor dialogs",
             )
         },
         {
@@ -1859,7 +1860,13 @@ mod tests {
         );
         let cat = list_catalog(&["ping"]);
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
-        for w in ["agent_ease", "boot_playable", "repair_from_error", "production_netcode"] {
+        for w in [
+            "agent_ease",
+            "boot_playable",
+            "repair_from_error",
+            "agent_playtest_critic",
+            "production_netcode",
+        ] {
             assert!(
                 cat["wins_at"]
                     .as_array()
