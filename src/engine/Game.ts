@@ -1017,6 +1017,7 @@ export class Game {
         'agent_publish_latch',
         'agent_fold_latch',
         'agent_loop_latch',
+        'agent_surf_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
