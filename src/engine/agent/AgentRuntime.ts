@@ -1062,8 +1062,50 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const hook = (this as unknown as { _hook?: { x: number; z: number; done: boolean } | null })._hook
+        const player = this.host.world.tagged('player')[0]
+        if (hook && player && !hook.done) {
+          const dx = hook.x - player.object.position.x
+          const dz = hook.z - player.object.position.z
+          const dist = Math.hypot(dx, dz)
+          const stepLen = Math.min(8 * Math.max(0, seconds), dist)
+          if (dist <= 0.4 || dist - stepLen <= 0.4) {
+            player.object.position.x = hook.x
+            player.object.position.z = hook.z
+            hook.done = true
+          } else if (dist > 1e-4) {
+            player.object.position.x += (dx / dist) * stepLen
+            player.object.position.z += (dz / dist) * stepLen
+          }
+        }
+        return step
+      }
+      case 'hook_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 64 || z < -64 || z > 64) {
+          throw new Error('x and z required')
+        }
+        const hook = { x, z, done: false }
+        ;(this as unknown as { _hook?: { x: number; z: number; done: boolean } | null })._hook = hook
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          hooked: false,
+          technique: 'hook_latch',
+          not: 'grapple_script_pull_aim',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
