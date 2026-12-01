@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'escort_latch',
+      description:
+        'EscortLatch: escort/protect seal → escort_hash. NOT UE/Unity escort panels — agent escort without escort UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Escort context id (e.g. vip_1)',
+          },
+          stance: {
+            type: 'string',
+            enum: ['close', 'loose', 'rear'],
+            default: 'close',
+            description: 'Escort stance',
+          },
+          range: {
+            type: 'string',
+            enum: ['near', 'mid', 'far'],
+            default: 'near',
+            description: 'Escort range band',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'fortify_latch',
       description:
         'FortifyLatch: barricade recipe → fortify_hash. NOT UE/Unity fortify panels — id+piece+strength seal.',

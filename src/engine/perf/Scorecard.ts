@@ -727,6 +727,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_escort_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'EscortLatch: escort/protect seal→escort_hash — NOT UE/Unity escort panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — FortifyLatch. Not fortify panels.
     axis(
       'agent_fortify_latch',
