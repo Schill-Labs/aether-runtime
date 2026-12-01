@@ -290,6 +290,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only: ShadowSeal 9-tap PCF frame (not VSM/PCSS).
+    "agent_shadow_seal",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
 ];
@@ -2642,6 +2644,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_shadow_frame_ms",
+            crate::shadow_seal::RECORDED_MS,
+            crate::shadow_seal::BUDGET_MS,
+            crate::shadow_seal::BUDGET_MS,
+            crate::shadow_seal::BUDGET_MS,
+            crate::shadow_seal::BUDGET_MS,
+            "ms",
+            true,
+            "ShadowSeal: 2048 depth map, 9-tap PCF, 64 boxes plus a ground plane at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.15ms over measured worst 0.1307. Baselines are 16ms frame budgets, not competitor GPU benches. Not VSM, PCSS, or ray-traced shadows.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
