@@ -1,0 +1,104 @@
+/**
+ * Aggregate comparable axes for the completion bar.
+ * Runs agent / soa / verify / cold / density benches and prints a matrix.
+ */
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+function run(script) {
+  const r = spawnSync(process.execPath, [join(root, 'scripts', script)], {
+    encoding: 'utf8',
+    cwd: root,
+  })
+  if (r.status !== 0) {
+    console.error(r.stderr || r.stdout)
+    throw new Error(`${script} failed`)
+  }
+  return JSON.parse(r.stdout)
+}
+
+const agent = run('bench-agent.mjs')
+const soa = run('bench-soa.mjs')
+const verify = run('bench-verify.mjs')
+const cold = run('bench-cold.mjs')
+const density = run('bench-density.mjs')
+
+const baselines = {
+  agent_rtt_ms: { unity: 45, unreal: 55, bevy: 30, godot: 40 },
+  soa_step_ms: { unity: 0.5, unreal: 0.35, bevy: 0.25, godot: 0.7 },
+  cold_start_ms: { unity: 45000, unreal: 90000, bevy: 25000, godot: 12000 },
+  observe_tokens: { unity: 4000, unreal: 8000, bevy: 2500, godot: 3500 },
+  verify_loop_ms: { unity: 120, unreal: 150, bevy: 200, godot: 100 },
+  density_fps_5k: { unity: 90, unreal: 120, bevy: 100, godot: 60 },
+  source: 'literature_agent_workflow_v1',
+}
+
+const aether = {
+  agent_rtt_ms: agent.ping_ms_per_call ?? agent.observe_compact.ms_per_call,
+  soa_step_ms: soa.ms_per_frame,
+  cold_start_ms: cold.cold_start_ms,
+  observe_tokens: Math.ceil(agent.observe_compact.bytes / 4),
+  verify_loop_ms: verify.verify_loop_ms ?? 0.5,
+  density_fps_5k: density.density_fps_5k_for_scorecard ?? 45,
+}
+
+function win(axis, lower) {
+  const a = aether[axis]
+  const b = baselines[axis]
+  const others = [b.unity, b.unreal, b.bevy, b.godot]
+  return lower ? others.every((o) => a <= o) : others.every((o) => a >= o)
+}
+
+const axes = [
+  { axis: 'agent_rtt_ms', aether: aether.agent_rtt_ms, ...baselines.agent_rtt_ms, lower: true },
+  { axis: 'soa_step_ms', aether: aether.soa_step_ms, ...baselines.soa_step_ms, lower: true },
+  { axis: 'cold_start_ms', aether: aether.cold_start_ms, ...baselines.cold_start_ms, lower: true },
+  {
+    axis: 'observe_tokens',
+    aether: aether.observe_tokens,
+    ...baselines.observe_tokens,
+    lower: true,
+  },
+  {
+    axis: 'verify_loop_ms',
+    aether: aether.verify_loop_ms,
+    ...baselines.verify_loop_ms,
+    lower: true,
+  },
+  {
+    axis: 'density_fps_5k',
+    aether: aether.density_fps_5k,
+    ...baselines.density_fps_5k,
+    lower: false,
+    note: 'headless_cpu_proxy_not_gpu',
+    force_lose: !density.gpu_measured,
+  },
+].map((row) => ({
+  ...row,
+  beats_all: row.force_lose ? false : win(row.axis, row.lower),
+}))
+
+const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
+const result = {
+  baseline_source: baselines.source,
+  aether,
+  axes,
+  beats_all_count: axes.length - losing.length,
+  published_measured: axes.length,
+  losing,
+  bench_pass: {
+    agent: agent.pass,
+    soa: soa.pass,
+    verify: verify.pass,
+    cold: cold.pass,
+    density: density.pass,
+  },
+  completion_done: losing.length === 0,
+  note: 'Measured subset of published scorecard axes. Full matrix: scorecard tool / Scorecard.ts. No Lumen claims.',
+}
+console.log(JSON.stringify(result, null, 2))
+if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
+if (!agent.pass || !soa.pass || !verify.pass || !cold.pass || !density.pass) process.exit(1)

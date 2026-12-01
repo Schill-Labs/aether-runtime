@@ -51,16 +51,21 @@ Not AAAA. Not Lumen. Not full Recast. Not console SKUs. We optimize for **LLM to
 ## Benches
 
 ```bash
+npm run bench:scorecard   # RTT / soa / cold / tokens / verify / density
 npm run bench:soa
 npm run bench:navmesh
 npm run bench:raster
 npm run bench:agent
 npm run bench:verify
+npm run bench:cold
+npm run bench:density
 npm run eval:game-build   # goal → run_plan → world_hash/undo → playable gates
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
 cargo bench -p aether-agent --bench tool_dispatch # in-process tool RTT
 cargo bench -p aether-render --bench frame_smoke  # wgpu clear or stub fallback
 ```
+
+Completion: beat Unity/Unreal/Bevy/Godot on every published `scorecard` axis + unsupervised agent game build. No fake Lumen/Nanite.
 
 Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu offscreen clear/readback (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).

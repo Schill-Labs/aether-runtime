@@ -17,6 +17,9 @@
     "bench:raster": "node scripts/bench-raster.mjs",
     "bench:agent": "node scripts/bench-agent.mjs",
     "bench:verify": "node scripts/bench-verify.mjs",
+    "bench:cold": "node scripts/bench-cold.mjs",
+    "bench:density": "node scripts/bench-density.mjs",
+    "bench:scorecard": "node scripts/bench-scorecard.mjs",
     "eval:game-build": "node scripts/eval-agent-game-build.mjs"
   },
   "dependencies": {

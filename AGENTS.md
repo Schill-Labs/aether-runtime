@@ -2,7 +2,7 @@
 
 ## Competitive truth
 
-Aether aims to **beat Unreal/Bevy on agent-native axes** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`). It does **not** currently beat them on photoreal rendering, ECS ecosystem, or shipping toolchain. Call `scorecard` / `list_catalog` for the live matrix.
+Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify). Invent agent-native systems; do not claim Lumen/Nanite. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` for the live matrix.
 
 Protocol: `aether.agent.v1`  
 Entry: `await aether.call(tool, args)` (some tools async)  

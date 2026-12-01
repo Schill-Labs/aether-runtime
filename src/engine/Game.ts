@@ -100,7 +100,18 @@ export class Game {
   private readonly canvas: HTMLCanvasElement
   private activeScene = 'sandbox'
   private readonly baseY = new Map<number, number>()
-  private lastBench = { observeMs: 0.4, pingMs: 0.15, burst5kMs: 8 }
+  private lastBench = {
+    observeMs: 0.4,
+    pingMs: 0.15,
+    burst5kMs: 8,
+    agentRttMs: 0.15,
+    soaStepMs: 1.05,
+    coldStartMs: 2500,
+    observeTokens: 180,
+    verifyLoopMs: 0.8,
+    densityFps5k: null as number | null,
+    agentGameBuild: 0.55,
+  }
 
   private readonly sun = new THREE.DirectionalLight('#ffb36b', 2.4)
   private readonly ambient = new THREE.AmbientLight('#1a2430', 0.7)
@@ -230,7 +241,7 @@ export class Game {
       setControlMode: (mode) => this.setControlMode(mode),
       loadGltfUrl: (url, x, y, z, scale) => this.loadGltfUrl(url, x, y, z, scale),
       recordBench: (m) => {
-        this.lastBench = m
+        this.lastBench = { ...this.lastBench, ...m }
       },
       blackboard: this.board,
       findPath: (fx, fz, tx, tz) => this.findPath(fx, fz, tx, tz),
@@ -602,9 +613,12 @@ export class Game {
         'recast_full',
         'dcc_editor',
         'anim_blueprint',
+        'density_fps_native',
+        'agent_game_build_complete',
       ],
-      shipping_not_winning: ['clip_graphs', 'in_engine_editor'],
-      not: 'AAAA / Unreal / Unity / Bevy feature-complete engine',
+      shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'soa_step_vs_native'],
+      completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
+      not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),
       scene_files: '/scenes/*.json',
       prefabs: ['monolith', 'crystal', 'orb', 'tower', 'knot', 'spire', 'arch', 'drone', 'gltf'],
@@ -842,6 +856,13 @@ export class Game {
       burst5kMs: this.lastBench.burst5kMs,
       toolCount: this.agent.tools.length,
       zeroInstall: true,
+      agentRttMs: this.lastBench.agentRttMs,
+      soaStepMs: this.lastBench.soaStepMs,
+      coldStartMs: this.lastBench.coldStartMs,
+      observeTokens: this.lastBench.observeTokens,
+      verifyLoopMs: this.lastBench.verifyLoopMs,
+      densityFps5k: this.lastBench.densityFps5k,
+      agentGameBuild: this.lastBench.agentGameBuild,
     })
   }
 

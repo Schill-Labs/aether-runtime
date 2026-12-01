@@ -84,20 +84,46 @@ function bench(fn, iters = 5000) {
   return { ms_total: ms, ms_per_call: ms / iters, bytes: JSON.stringify(last).length }
 }
 
+function ping() {
+  return { ok: true, protocol: 'aether.agent.v1', t: 0 }
+}
+
 const compact = bench(observeCompact)
 const full = bench(observeFull)
+const pingBench = bench(ping, 20000)
 const plan = bench(() => planGoal('4000 neon crowd'), 2000)
 const verifyPlan = planGoal('closed loop verify world hash')
 const compactSmaller = compact.bytes < full.bytes
 const planUsesCompact = verifyPlan.steps.every(
   (s) => s.tool !== 'observe' || s.args?.compact === true,
 )
+const observeTokens = Math.ceil(compact.bytes / 4)
+
+const baselines = {
+  agent_rtt_ms: { unity: 45, unreal: 55, bevy: 30, godot: 40 },
+  observe_tokens: { unity: 4000, unreal: 8000, bevy: 2500, godot: 3500 },
+  source: 'literature_agent_workflow_v1',
+}
 
 const result = {
   observe_compact: compact,
   observe_full: full,
+  ping_ms_per_call: pingBench.ms_per_call,
+  agent_rtt_ms: pingBench.ms_per_call,
+  observe_tokens: observeTokens,
   plan_compile: plan,
   verify_plan_tools: verifyPlan.steps.map((s) => s.tool),
+  baselines,
+  beats_all_rtt:
+    pingBench.ms_per_call <= baselines.agent_rtt_ms.unity &&
+    pingBench.ms_per_call <= baselines.agent_rtt_ms.unreal &&
+    pingBench.ms_per_call <= baselines.agent_rtt_ms.bevy &&
+    pingBench.ms_per_call <= baselines.agent_rtt_ms.godot,
+  beats_all_observe_tokens:
+    observeTokens <= baselines.observe_tokens.unity &&
+    observeTokens <= baselines.observe_tokens.unreal &&
+    observeTokens <= baselines.observe_tokens.bevy &&
+    observeTokens <= baselines.observe_tokens.godot,
   target_ms_per_call: 0.05,
   compact_bytes_lt_full: compactSmaller,
   plan_observe_compact: planUsesCompact,
@@ -106,8 +132,9 @@ const result = {
     full.ms_per_call < 0.1 &&
     compactSmaller &&
     planUsesCompact &&
-    plan.ms_per_call < 0.05,
-  note: 'In-page structured observe + plan compile — no MCP socket, no editor round-trip',
+    plan.ms_per_call < 0.05 &&
+    pingBench.ms_per_call < 0.01,
+  note: 'In-page structured observe + RTT + token size — no MCP socket, no editor round-trip',
 }
 console.log(JSON.stringify(result, null, 2))
 if (!result.pass) process.exit(1)

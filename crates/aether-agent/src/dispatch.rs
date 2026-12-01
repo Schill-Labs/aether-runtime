@@ -430,16 +430,42 @@ impl ToolRuntime {
 
                 let observe_ms = round3_f64(mean(&observe_samples));
                 let ping_ms = round3_f64(mean(&ping_samples));
+                let observe_bytes = self
+                    .call("observe", json!({ "limit": 16, "compact": true }))
+                    .map(|v| v.to_string().len())
+                    .unwrap_or(0);
+                let observe_tokens = (observe_bytes as f64 / 4.0).ceil();
+
+                let v0 = std::time::Instant::now();
+                let _ = self.call("undo_checkpoint", json!({ "label": "bench_verify" }));
+                let _ = self.call(
+                    "spawn",
+                    json!({ "kind": "orb", "x": 0.1, "y": 1.0, "z": 0.1 }),
+                );
+                let h1 = self.call("world_hash", json!({}))?;
+                let _ = self.call("undo", json!({}));
+                let h2 = self.call("world_hash", json!({}))?;
+                let verify_loop_ms = round3_f64(v0.elapsed().as_secs_f64() * 1000.0);
+
                 self.last_bench = BenchMetrics {
                     observe_ms,
                     ping_ms,
                     burst5k_ms: round3_f64(burst5k),
+                    agent_rtt_ms: ping_ms,
+                    soa_step_ms: self.last_bench.soa_step_ms,
+                    cold_start_ms: self.last_bench.cold_start_ms,
+                    observe_tokens,
+                    verify_loop_ms,
+                    density_fps_5k: self.last_bench.density_fps_5k,
+                    agent_game_build: self.last_bench.agent_game_build,
                 };
 
                 let targets = json!({
                     "observe_ms_p50": 0.5,
                     "ping_ms_p50": 0.2,
                     "instanced_fill_5k_ms": 8,
+                    "verify_loop_ms": 5,
+                    "observe_tokens": 500,
                 });
                 let obs_p50 = round3_f64(percentile(&observe_samples, 0.5));
                 let ping_p50 = round3_f64(percentile(&ping_samples, 0.5));
@@ -450,6 +476,11 @@ impl ToolRuntime {
                     "ping_ms": ping_ms,
                     "ping_ms_p50": ping_p50,
                     "ping_ms_p99": round3_f64(percentile(&ping_samples, 0.99)),
+                    "agent_rtt_ms": ping_ms,
+                    "observe_bytes": observe_bytes,
+                    "observe_tokens": observe_tokens,
+                    "verify_loop_ms": verify_loop_ms,
+                    "verify_hash_match_after_undo": h1.get("hash") == h2.get("hash"),
                     "instanced_fill": {
                         "count": instances,
                         "drawCalls": 0,
@@ -463,13 +494,15 @@ impl ToolRuntime {
                         "ping": ping_p50 <= 0.2,
                         "instanced_fill": fill_ms
                             <= 8.0 * (instances as f64 / 5000.0),
+                        "verify_loop": verify_loop_ms <= 5.0,
+                        "observe_tokens": observe_tokens <= 500.0,
                     },
                     "scorecard": agent_scorecard(
                         self.last_bench,
                         NATIVE_DONE.len(),
                         false,
                     ),
-                    "note": "Full call() latency. Instanced fill is entity spawn (no GPU field on native).",
+                    "note": "Full call() latency + verify loop + observe tokens. Instanced fill is entity spawn (no GPU field on native).",
                 }))
             }
             "set_mood" => {
