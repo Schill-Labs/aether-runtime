@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'interrogate_latch': {
+        // InterrogateLatch — NOT UE/Unity dialogue-force panels.
+        const id = String(args.id ?? '').trim()
+        const tone = String(args.tone ?? '')
+          .trim()
+          .toLowerCase()
+        const leverage = String(args.leverage ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['calm', 'harsh', 'bluff'].includes(tone)) {
+          throw new Error('tone must be calm|harsh|bluff')
+        }
+        if (!['evidence', 'threat', 'deal'].includes(leverage)) {
+          throw new Error('leverage must be evidence|threat|deal')
+        }
+        const payload = `interrogate|${id}|${tone}|${leverage}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const interrogate_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _interrogateHash?: string })._interrogateHash = interrogate_hash
+        return {
+          ok: true,
+          interrogate_hash,
+          id,
+          tone,
+          leverage,
+          technique: 'interrogate_latch',
+          not: 'ue_unity_dialogue_force_panels',
+          one_shot: true,
+        }
+      }
       case 'escort_latch': {
         // EscortLatch — NOT UE/Unity escort panels.
         const id = String(args.id ?? '').trim()

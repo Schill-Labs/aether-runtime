@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — InterrogateLatch. Not dialogue-force panels.
+    axis(
+      'agent_interrogate_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'InterrogateLatch: interrogate seal→interrogate_hash — NOT UE/Unity dialogue-force panels (agent tone+leverage seal)',
+    ),
     axis(
       'agent_escort_latch',
       1.06,

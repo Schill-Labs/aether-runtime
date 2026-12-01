@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_interrogate_latch', // InterrogateLatch — not dialogue-force panels
         'agent_escort_latch', // EscortLatch — not escort panels
         'agent_fortify_latch', // FortifyLatch — not fortify panels
         'agent_holdout_latch', // HoldoutLatch — not holdout panels
