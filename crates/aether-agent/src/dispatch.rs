@@ -3515,6 +3515,12 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "curtain_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                crate::curtain_latch::seal(&mut self.world, &mut self.blackboard, id, x, z)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),
@@ -11424,9 +11430,6 @@ impl ToolRuntime {
         self.narrowhall.seal(id, width, pace)
     }
 
-}
-
-
     /// StairwellLatch — stairwell seal. Not UE/Unity CQB panels.
     fn stairwell_latch(&mut self, args: Value) -> Result<Value, String> {
         let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
@@ -11482,6 +11485,8 @@ impl ToolRuntime {
         let cover = args.get("cover").and_then(|v| v.as_str()).unwrap_or("dumpster");
         self.alley_latch.seal(id, length, cover)
     }
+}
+
 struct FoundPath {
     path: Option<Vec<NavPoint>>,
     via: &'static str,
