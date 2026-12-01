@@ -4670,6 +4670,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PotLatch: base at y=0.125, rim at y=0.5, side lug at y=0.375 — NOT a pot prefab + lug + stew',
     ),
+    axis(
+      'agent_pitcher_latch',
+      6,
+      64,
+      68,
+      45,
+      41,
+      'tokens',
+      true,
+      'PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
