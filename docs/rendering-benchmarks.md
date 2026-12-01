@@ -70,6 +70,22 @@ MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each ro
 | 2560×1440 | 0.585 / 2.790 / 2.924 | 16.6 / 17.6 / 17.8 | 389.5 |
 | 3840×2160 | 1.288 / 1.302 / 1.306 | 21.6 / 23.0 / 26.2 | 397.9 |
 
+### Studio comparison against Unreal 5.8.4
+
+The MikeTest RTX 5060 Ti rendered the same Lantern mesh, authored maps, 2K studio HDR, ground material and fixed 1280 by 720 camera. Six direction probes checked the latitude, longitude and interpolation coordinates of the HDR after conversion from Three.js world axes to Unreal cubemap axes. The Unreal capture uses a 270-degree cubemap source angle and an authored scene yaw of zero. Unreal's path tracer used 1,024 samples per pixel, eight bounces and no denoiser. A separate 64-sample path trace measured reference convergence.
+
+The table uses 623,998 pixels with full opacity in every original HDR capture. SSIM uses complete 11 by 11 windows, including 598,678 windows across the full image. Every display image uses the same ACES filmic curve and sRGB conversion at exposure 1. HDR RMSE measures RGB in scene-linear Rec.709. The crops were selected before reviewing the Unreal images.
+
+| Surface or crop | Aether SSIM | Lumen SSIM | Aether HDR RMSE | Lumen HDR RMSE |
+| --- | ---: | ---: | ---: | ---: |
+| All shared opaque surfaces | 0.97220 | 0.98438 | 0.02530 | 0.00834 |
+| Lantern and fittings | 0.95599 | 0.96817 | 0.02288 | 0.01099 |
+| Floor contact | 0.95256 | 0.98490 | 0.01664 | 0.00425 |
+
+Lumen was closer to the path trace on all three regions. In Aether, moving from HDR environment lighting alone to 1,024-direction baked ground visibility reduced floor-contact HDR RMSE from 0.02439 to 0.01664. For scale, the 64-sample and 1,024-sample Unreal path traces differ by 0.00592 HDR RMSE across the full image. These results cover one static asset under one environment.
+
+The standalone Unreal DX12 game viewport on the same RTX used hardware Lumen, native TAA, 100% render scale and uncapped offscreen rendering. After 30 warmup frames, its median / p95 GPU frame spans were 3.661 / 4.726 ms at 1280 by 720 (3,678 measured frames) and 9.316 / 9.657 ms at 3840 by 2160 (1,465 measured frames). The Aether table above measures the WebGL renderer with SMAA and baked receiver visibility. Lumen computes additional lighting at runtime. Both timings exclude physical display scanout.
+
 ### Hardware ray-traced sun shadows
 
 `cargo run --locked --release -p aether-host --example vulkan_ray_shadows -- OUTPUT_DIR` captures the same 640×360 Orb Rush scene with raster lighting and with a hardware visibility query per lit fragment. The PBR pass uses the authored mesh vertex and index buffers for its bottom-level acceleration structures. The top-level structure follows the live object transforms. This path traces opaque directional shadows. [Khronos ray-query shadow method](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html)
