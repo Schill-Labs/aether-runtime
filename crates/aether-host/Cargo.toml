@@ -1,0 +1,17 @@
+[package]
+name = "aether-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Native host smoke binary for Aether Rust foundation"
+
+[[bin]]
+name = "aether-host"
+path = "src/main.rs"
+
+[dependencies]
+aether-core.workspace = true
+aether-agent.workspace = true
+aether-render.workspace = true
+glam.workspace = true
