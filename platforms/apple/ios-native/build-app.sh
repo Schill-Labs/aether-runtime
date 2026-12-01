@@ -83,12 +83,20 @@ else
     node --experimental-strip-types "$metal/export-scene.mjs" "$bundle/orb-rush-metal.json"
 fi
 
-CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$out/cargo}"
-mkdir -p "$CARGO_TARGET_DIR"
-CARGO_TARGET_DIR=$(CDPATH='' cd -- "$CARGO_TARGET_DIR" && pwd)
-export CARGO_TARGET_DIR
-(cd "$root" && cargo build --locked --release -p aether-apple-orb-rush --target "$rust_target")
-bridge="$CARGO_TARGET_DIR/$rust_target/release/libaether_apple_orb_rush.a"
+if [ -n "${AETHER_IOS_PREBUILT_DIR:-}" ]; then
+    bridge="$AETHER_IOS_PREBUILT_DIR/$rust_target/release/libaether_apple_orb_rush.a"
+    if [ ! -f "$bridge" ]; then
+        echo "Prebuilt Rust bridge not found: $bridge" >&2
+        exit 2
+    fi
+else
+    CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$out/cargo}"
+    mkdir -p "$CARGO_TARGET_DIR"
+    CARGO_TARGET_DIR=$(CDPATH='' cd -- "$CARGO_TARGET_DIR" && pwd)
+    export CARGO_TARGET_DIR
+    (cd "$root" && cargo build --locked --release -p aether-apple-orb-rush --target "$rust_target")
+    bridge="$CARGO_TARGET_DIR/$rust_target/release/libaether_apple_orb_rush.a"
+fi
 xcrun --sdk "$sdk" swiftc -swift-version 6 -O -parse-as-library \
     -target "$swift_target" -sdk "$SDKROOT" \
     -import-objc-header "$metal/bridge/OrbRushBridge.h" "$metal/OrbRush.swift" \
