@@ -13112,5 +13112,23 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "dist_win",
+      "description": "Play to a win and return {d,w} only. d is distance in tenths.",
+      "x_aether_tip": "g is win.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
+
 ]
