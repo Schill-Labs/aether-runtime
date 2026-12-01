@@ -8,7 +8,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **`agent_game_build` (measured win):** agent-first rubric (not editor babysitting) — `npm run eval:game-build` proves unsupervised build→play→win (`orb-rush-full-game` won + `nav-physics-playable`). Index **1.0** vs Unity 0.48 / Unreal 0.38 / Bevy 0.32 / Godot 0.42 → **`beats_all`**. In `wins_at`.
 
-**Honest limits:** do not claim Lumen / Nanite. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Photoreal is a measured win** (EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade; index 1.16 ≥ Unreal 1.0 + decent margin) — see [`docs/pbr.md`](./docs/pbr.md). RT: TraceSeal hybrid (`agent_rt_verify_ms`) — [`docs/rt.md`](./docs/rt.md). **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast. **Decent margin:** bare `beats_all` is not enough — target ≥2× latency/throughput or ≥+0.15 index vs best competitor.
+The competitive targets are ≥2× latency or throughput improvement, or ≥+0.15 on a shared quality index. Aether has local evidence for its [PBR](./docs/pbr.md) and [TraceSeal](./docs/rt.md) workloads. Cross-engine rendering comparisons are pending. MIT LaneBake includes dirty-AABB rebuilds and follow contracts. `bench:nav` and `bench:nav:native` use `literature_recast_detour_v1` as their comparator.
 
 **ECS win (invention, not Bevy parity):** agent-compose ecosystem — SoA **catalog + skill recipes + plugin packs** (`ecs_catalog` / `ecs_compose` / `list_catalog.ecs`). Measured compose latency/success via `bench:ecs-compose` beats literature Bevy/Unity plugin-hunt ms; maturity index beats Bevy culture baseline. Catalog: **`agent_ecs_catalog` ∈ `wins_at`**; axis **`ecs_ecosystem_maturity` beats_all**.
 
@@ -29,7 +29,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `deterministic_sim_step` | proven by soak (fixed-dt + seed replay) | no |
 | `intent_weave_add_latency_ms` | `bench:weave` / `intent_weave` | yes |
 | `intent_weave_present_fps` | `bench:weave` / `intent_weave` | no |
-| `agent_rt_verify_ms` | `cargo bench -p aether-render --bench trace_seal` | yes |
+| `agent_rt_verify_ms` | `cargo bench -p aether-render --bench trace_seal` | Aether fixture only |
 | `ecs_ecosystem_maturity` ↑ | `bench:ecs-compose` / native `ecs_compose_bench` | no |
 | `steps_to_playable` | `ship_playable` outer-call list (`boot_playable` is the same count) | yes |
 | `schema_tokens` | `ship_playable` payload chars/4 vs literature steps × one editor payload | yes |
@@ -68,7 +68,7 @@ Re-run: `npm run bench:tool-runtime` · `npm run bench:agent` / `bench:verify` �
 | `agent_stability_soak` | **1.0** measured (2k-step twin lockstep, 0 mismatches) | 0.30 est | 0.35 est | 0.45 est | 0.40 est |
 | `intent_weave_add_latency_ms` | **~3.7 ms** @720p present | 14 est FG | 16 est FG | 50 (no FG) | 50 (no FG) |
 | `intent_weave_present_fps` | **~270 FPS** weave throughput | 120 FG | 120 FG | 60 | 60 |
-| `agent_rt_verify_ms` | **~0.23 ms p50** TraceSeal HwRayQuery (lavapipe) | 400 est | 450 est | 180 est | 220 est |
+| `agent_rt_verify_ms` | **0.167 ms p50** TraceSeal shadow fixture, RX 7900 XTX Vulkan | not measured | not measured | not measured | not measured |
 
 
 Competitor columns are **literature/est** (`literature_agent_workflow_v1`) — not fake Unity benches. Intent Weave is **not** DLSS/FSR FG quality — authored-motion present path; `beats_all` required (zero-lose).
@@ -85,4 +85,4 @@ cargo bench-agent
 cargo bench-stability
 ```
 
-**ZERO-LOSE RT:** `agent_rt_verify_ms` must `beats_all` vs Unreal (measured TraceSeal ≪ Lumen ~450ms). Photoreal stays **1.16** / `wins_at` (ContactShade decent margin). ECS + PoseLatch + dcc preserved.
+Same-scene GPU timing and image-quality comparisons are pending. [Rendering benchmarks](./docs/rendering-benchmarks.md) documents the existing Aether measurements, graphics SDK targets, and comparison workloads.

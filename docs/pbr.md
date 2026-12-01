@@ -1,6 +1,6 @@
 # wgpu photoreal stack (Track B)
 
-Agent-first GPU fidelity in `aether-render` — **not** a Three.js port, **not** Lumen/Nanite/hw-RT.
+Native offscreen PBR in `aether-render` with agent-accessible capture.
 
 ## What shipped
 
@@ -13,18 +13,18 @@ Agent-first GPU fidelity in `aether-render` — **not** a Three.js port, **not**
 | Contact | **ContactShade** | Depth-neighbor crevice darkening (not hw AO / Lumen) |
 | Mesh | Unit cube + ground | GPU instances + glossy floor for reflections |
 | Capture | Agent gates | Offscreen RGBA → unique/luma/hotspot/edge gates |
-| Index | `photoreal_rendering` | Measured **1.16** (≥ Unreal 1.0 + decent margin) |
+| Index | `photoreal_rendering` | **1.16** on the internal feature and capture-gate rubric |
 
 ## Explicit non-claims
 
 No **Lumen**, **Nanite**, or **hardware ray tracing**. RT scorecard axis is AE-34 (complementary). Framegen AE-35 / stability AE-36 are separate.
 
-## Photoreal index (measured)
+## Internal quality rubric
 
 ```
 feature_score = GGX 0.20 + EnvRadiance 0.25 + MirrorDepth 0.25 + BounceField 0.20 + ContactShade 0.10  (= 1.00)
 + capture gates_pass 0.16
-= 1.16  → beats_all + decent margin vs Unreal 1.0 / Unity 0.75 / Bevy 0.55 / Godot 0.45
+= 1.16 for this fixture
 ```
 
 Historical #20 GGX-only baseline: **0.50**.
@@ -46,4 +46,4 @@ cargo bench -p aether-render --bench frame_smoke
 
 ## Scorecard
 
-`scorecard` / `list_catalog`: `photoreal` ∈ `wins_at` (not `loses_at`, not `shipping_not_winning`).
+The scorecard records Aether's internal rubric value. Cross-engine image comparisons are pending. [Rendering benchmarks](rendering-benchmarks.md) describes how to capture actual pixels and compare with a common reference.
