@@ -764,6 +764,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_coaster_latch",
     // Append-only — NapkinLatch: folded cloth. plan_play stays last.
     "agent_napkin_latch",
+    "agent_nav_goal",
     // Append-only — GlassLatch: foot, stem, and rim. plan_play stays last.
     "agent_glass_latch",
     // Append-only — ForkLatch: handle and two tines. plan_play stays last.
@@ -6243,6 +6244,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "NapkinLatch: folded 0.5×0.5 cloth at y=0.5 — NOT a napkin prefab + fold + lay",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::nav_goal::literature();
+            axis(
+                "nav_goal_tokens",
+                crate::nav_goal::nav_goal_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "Estimated tokens for the recorded Aether nav/physics goal as {g}. Competitor costs model literature step counts multiplied by the estimated cost of an example editor_play payload.",
             )
         },
         {
@@ -15807,6 +15822,20 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let nav = wins.iter().position(|v| v == "agent_nav_goal").unwrap();
+        assert!(nav < i);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "nav_goal_tokens")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert!(axis["note"].as_str().unwrap().starts_with("Estimated tokens"));
+        let aether = axis["aether"].as_f64().unwrap();
+        let godot = axis["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
