@@ -114,7 +114,8 @@ const DEFAULTS = {
   observeTokens: 95,
   // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
   verifyLoopMs: 0.05,
-  densityFps5k: 45,
+  // evals/recordings/density-fps-5k.json — Apple M5 Metal, 5k PulseLatch, gpu_measured.
+  densityFps5k: 15778.14,
   // Measured: orb-rush hard-gate won + nav/physics enrichment (`eval:game-build`).
   agentGameBuild: AGENT_GAME_BUILD_MEASURED,
   stabilitySoak: 1.0,
@@ -313,7 +314,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       60,
       'fps',
       false,
-      'PulseLatch 5k procedural markers GPU FPS (wgpu BurstPresent); ≥2× Unreal 120 → ≥240; CPU proxy force-loses',
+      'PulseLatch 5k markers, wgpu BurstPresent. Default is evals/recordings/density-fps-5k.json (gpu_measured). ≥2× Unreal 120. CPU stub is not this number.',
     ),
     axis(
       'intent_weave_add_latency_ms',

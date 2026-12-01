@@ -1,0 +1,26 @@
+{
+  "instances": 5000,
+  "frames": 240,
+  "warmup": 15,
+  "width": 1280,
+  "height": 720,
+  "ms_per_frame": 0.0634,
+  "fps": 15778.14,
+  "density_fps_5k_for_scorecard": 15778.14,
+  "gpu_measured": true,
+  "backend": "Wgpu",
+  "adapter": "Apple M5 (Metal)",
+  "invention": "pulselatch_v1",
+  "baselines": {
+    "unity": 90,
+    "unreal": 120,
+    "bevy": 100,
+    "godot": 60,
+    "source": "literature_agent_workflow_v1"
+  },
+  "beats_all_density": true,
+  "decent_margin_2x": true,
+  "decent_margin_fps": 240,
+  "pass": true,
+  "note": "PulseLatch: procedural 5k markers + BurstPresent drain \u2014 not Lumen/Nanite/ISM"
+}

@@ -391,6 +391,16 @@ pub struct BenchMetrics {
     pub skill_latch_index: f64,
 }
 
+/// Checked-in PulseLatch wgpu run. CPU stub stays out of this number.
+pub fn recorded_density_fps_5k() -> f64 {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../evals/recordings/density-fps-5k.json"
+    ))
+    .expect("density-fps-5k recording");
+    assert_eq!(v["gpu_measured"], true, "recording must be a GPU measure");
+    v["fps"].as_f64().expect("fps")
+}
+
 impl Default for BenchMetrics {
     fn default() -> Self {
         // Match TS Game.lastBench defaults until `benchmark` runs.
@@ -406,7 +416,7 @@ impl Default for BenchMetrics {
             observe_tokens: 95.0,
             // Measured headless verify (compact FNV + pooled checkpoint); browser Three restore higher but ≪ editors.
             verify_loop_ms: 0.05,
-            density_fps_5k: 45.0,
+            density_fps_5k: recorded_density_fps_5k(),
             // Measured: eval:game-build hard-gate won + nav/physics enrichment (agent-first rubric = 1.0).
             agent_game_build: 1.0,
             // CI `stability_soak` bench proves 1.0; default assumes measured win until re-bench.
@@ -538,7 +548,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             60.0,
             "fps",
             false,
-            "PulseLatch 5k procedural markers GPU FPS (wgpu BurstPresent); ≥2× Unreal 120 → ≥240; CPU proxy force-loses",
+            "PulseLatch 5k markers, wgpu BurstPresent. Default is evals/recordings/density-fps-5k.json (gpu_measured). ≥2× Unreal 120. CPU stub is not this number.",
         ),
         axis(
             "intent_weave_add_latency_ms",
@@ -1670,6 +1680,32 @@ mod tests {
         assert_eq!(det["beats_all"], true);
         assert!(!losing.iter().any(|v| v == "agent_stability_soak"));
         assert!(!losing.iter().any(|v| v == "deterministic_sim_step"));
+    }
+
+    #[test]
+    fn density_fps_recorded_gpu_beats_all() {
+        let fps = recorded_density_fps_5k();
+        assert!(fps >= 240.0, "2× Unreal 120, got {fps}");
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "density_fps_5k")
+            .unwrap();
+        assert!((axis["aether"].as_f64().unwrap() - fps).abs() < 1e-6);
+        assert!(axis["aether"].as_f64().unwrap() >= axis["unreal"].as_f64().unwrap() * 2.0);
+        assert_eq!(axis["beats_all"], true);
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "density_fps_5k"));
+        let ts = include_str!("../../../src/engine/perf/Scorecard.ts");
+        assert!(
+            ts.contains(&format!("{fps}")),
+            "Scorecard.ts default must match the GPU recording {fps}"
+        );
     }
 
     #[test]

@@ -600,6 +600,21 @@ mod tests {
     }
 
     #[test]
+    fn pulselatch_5k_fullres_clears_2x_when_gpu() {
+        let mut s = pollster::block_on(DensityScene::try_open(1280, 720, 5000));
+        let m = s.measure_fps(8, 60);
+        if !m.gpu_measured {
+            return;
+        }
+        assert!(
+            m.fps >= DENSITY_DECENT_MARGIN_FPS,
+            "PulseLatch {} fps on {}",
+            m.fps,
+            m.adapter_hint
+        );
+    }
+
+    #[test]
     fn decent_margin_constant() {
         assert!((DENSITY_DECENT_MARGIN_FPS - 240.0).abs() < 1e-9);
         assert_eq!(PULSE_LATCH_DRAIN, 32);
