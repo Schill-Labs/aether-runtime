@@ -63,6 +63,7 @@ use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::prefab_seal::PrefabSeal;
 use crate::root_seal::RootSeal;
 use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
@@ -182,6 +183,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    prefab_seal: PrefabSeal,
     cue_seal: CueSeal,
     volume: VolumeIntent,
     host_seal: HostSeal,
@@ -262,6 +264,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            prefab_seal: PrefabSeal::default(),
             cue_seal: CueSeal::default(),
             volume: VolumeIntent::default(),
             host_seal: HostSeal::default(),
@@ -652,6 +655,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.prefab_seal.clear();
                     self.cue_seal.clear();
                     self.volume.clear();
                     self.host_seal.clear();
@@ -878,6 +882,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.prefab_seal.clear();
                 self.cue_seal.clear();
                 self.volume.clear();
                 self.host_seal.clear();
@@ -2081,6 +2086,7 @@ self.wire_latch.clear();
                 }))
             }
             "pack_seal" => self.pack_seal(args),
+            "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "cue_seal" => self.cue_seal(args),
@@ -4723,6 +4729,22 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PrefabSeal — instance bind+hash. NOT Unity Prefab panels.
+    fn prefab_seal_tool(&mut self, args: Value) -> Result<Value, String> {
+        let prefab_id = args
+            .get("prefab_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let instance_id = args
+            .get("instance_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        self.prefab_seal.seal(prefab_id, instance_id, x, y, z)
     }
 
     fn cue_seal(&mut self, args: Value) -> Result<Value, String> {

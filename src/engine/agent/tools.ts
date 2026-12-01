@@ -37,6 +37,26 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'prefab_seal',
+      description:
+        'PrefabSeal: bind prefab instance id+pos → prefab_hash. NOT Unity Prefab panels — extends pack_seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['prefab_id', 'instance_id'],
+        properties: {
+          prefab_id: { type: 'string' },
+          instance_id: { type: 'string' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'volume_intent',
       description:
         'VolumeIntent: stamp an agent volume/fog field (density, height_m, rgb) and seal volume_hash (not Niagara fog panels).',
