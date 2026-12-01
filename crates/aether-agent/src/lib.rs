@@ -43,6 +43,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod lock_latch;
 mod dash_latch;
 mod glide_latch;
 mod trophy_latch;
@@ -177,6 +178,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use lock_latch::LockLatch;
 pub use dash_latch::DashLatch;
 pub use glide_latch::GlideLatch;
 pub use trophy_latch::TrophyLatch;
@@ -472,6 +474,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "lock_latch", // LockLatch target-lock seal — not lock-on panels
     "aim_latch",   // AimLatch: aim/ADS seal (not aim panels)
     "dash_latch", // DashLatch: dash/dodge seal (not dash/dodge panels)
     "glide_latch", // GlideLatch: glide/soar seal (not glide/flight panels)
@@ -2739,6 +2742,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn lock_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "lock_latch",
+                json!({ "id": "yard_focus", "target_key": "npc.boss", "strength": "hard" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_lockon_unity_softlock_panels");
+        assert_eq!(out["technique"], "lock_latch");
+        assert!(out["lock_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_lock_latch"));
     }
 
     #[test]

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_lock_latch', // LockLatch — not lock-on panels
         'agent_aim_latch', // AimLatch — not aim/ADS panels
         'agent_dash_latch', // DashLatch — not dash/dodge panels
         'agent_glide_latch', // GlideLatch — not glide/flight panels
