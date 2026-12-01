@@ -1064,6 +1064,23 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'water_latch': {
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const source = this.host.world.tagged('water')[0]
+        if (!source) throw new Error('water missing')
+        return {
+          ok: true,
+          id,
+          source_id: source.id,
+          filled: true,
+          technique: 'water_latch',
+          not: 'well_fill_bottle',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

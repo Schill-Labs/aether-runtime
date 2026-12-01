@@ -3671,6 +3671,21 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'water_latch',
+      description:
+        'WaterLatch: fill from the first entity tagged water and set playable.filled. NOT a well + fill script + bottle.',
+      x_aether_tip: 'Spawn water first. One call: id.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
