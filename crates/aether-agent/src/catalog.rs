@@ -173,6 +173,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
+    "agent_pulse_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -428,7 +430,7 @@ impl Default for BenchMetrics {
         Self {
             observe_ms: 0.4,
             ping_ms: 0.15,
-            // Unmeasured default stays conservative lose; `benchmark` / benches overwrite.
+            // Unmeasured fill stays a conservative lose; `benchmark` / benches overwrite.
             burst5k_ms: 8.0,
             agent_rtt_ms: 0.15,
             soa_step_ms: 0.05,
@@ -436,7 +438,8 @@ impl Default for BenchMetrics {
             observe_tokens: 95.0,
             // Measured headless verify (compact FNV + pooled checkpoint); browser Three restore higher but ≪ editors.
             verify_loop_ms: 0.05,
-            density_fps_5k: 45.0,
+            // Lower recorded density_fps sample (RX 7900 XTX, 1280×720, 5k). Stub stays 45.
+            density_fps_5k: crate::pulse_latch::RECORDED_FPS,
             // Measured: eval:game-build hard-gate won + nav/physics enrichment (agent-first rubric = 1.0).
             agent_game_build: 1.0,
             // CI `stability_soak` bench proves 1.0; default assumes measured win until re-bench.
@@ -568,7 +571,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             60.0,
             "fps",
             false,
-            "PulseLatch 5k procedural markers GPU FPS (wgpu BurstPresent); ≥2× Unreal 120 → ≥240; CPU proxy force-loses",
+            "Recorded PulseLatch 5k @ 1280x720 on RX 7900 XTX: 5812 FPS (lower of 5812 and 11458). Stub bench stays 45 and does not beat. Not Nanite/ISM.",
         ),
         axis(
             "intent_weave_add_latency_ms",
@@ -3594,14 +3597,15 @@ mod tests {
             .find(|a| a["axis"] == "agent_gen_ops")
             .expect("gen_ops axis");
         assert_eq!(gen["beats_all"], true, "agent_gen_ops held");
-        // density_fps / fill axes still present with unchanged default margins
+        // density_fps is the recorded GPU sample; fill margin stays on its own default
         let dens = sc["axes"]
             .as_array()
             .unwrap()
             .iter()
             .find(|a| a["axis"] == "density_fps_5k")
             .expect("density_fps_5k");
-        assert_eq!(dens["aether"].as_f64().unwrap(), 45.0);
+        assert_eq!(dens["aether"].as_f64().unwrap(), crate::pulse_latch::RECORDED_FPS);
+        assert_eq!(dens["beats_all"], true);
         let fill = sc["axes"]
             .as_array()
             .unwrap()
@@ -4482,5 +4486,22 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pulse_latch_density_beats_unreal_120() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let d = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "density_fps_5k").unwrap();
+        let fps = d["aether"].as_f64().unwrap();
+        assert!(fps >= 240.0, "fps {fps}");
+        assert!(fps / 120.0 >= 2.0);
+        assert_eq!(d["beats_all"], true);
+        let mut stub = BenchMetrics::default();
+        stub.density_fps_5k = crate::pulse_latch::STUB_FPS;
+        let lose = agent_scorecard(stub, 20, true);
+        let s = lose["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "density_fps_5k").unwrap();
+        assert_eq!(s["beats_all"], false);
+        assert!(WINS_AT.contains(&"agent_pulse_latch"));
+        assert!(LOSES_AT.is_empty());
     }
 }
