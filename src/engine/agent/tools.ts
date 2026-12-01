@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'party_latch',
+      description:
+        'PartyLatch: squad recipe → party_hash. NOT UE Party / Unity Lobby party — id+members+leader seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'members', 'leader'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Party/squad id',
+          },
+          members: {
+            type: 'string',
+            description: 'Comma-separated member ids',
+          },
+          leader: {
+            type: 'string',
+            description: 'Leader member id',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'map_latch',
       description:
         'MapLatch: minimap/marker seal → map_hash. NOT UE MiniMap / Unity minimap widgets — agent markers without minimap UI.',

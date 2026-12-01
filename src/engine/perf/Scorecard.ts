@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — PartyLatch. Not Party / Lobby panels.
+    axis(
+      'agent_party_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'PartyLatch: squad recipe→party_hash — NOT UE Party / Unity Multiplayer Lobby party panels',
+    ),
     // Append-only Wave 4 — MapLatch. Not minimap widgets (dual-tag).
     axis(
       'agent_map_latch',
