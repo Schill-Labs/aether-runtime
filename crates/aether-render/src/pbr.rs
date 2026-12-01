@@ -1,6 +1,8 @@
-//! Lean metallic-roughness PBR + GPU instancing (agent-oriented).
+//! Lean metallic-roughness PBR + EnvRadiance IBL + GPU instancing.
 //!
-//! Cook–Torrance GGX + directional light + ambient. No IBL / SSR / Lumen / Nanite.
+//! Cook–Torrance GGX + directional light + analytical image-based lighting.
+//! MirrorDepth SSR / BounceField are fullscreen post (see `post.rs`).
+//! No Lumen / Nanite / hardware RT (AE-34 owns raytracing axis).
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -97,7 +99,6 @@ impl Default for Camera {
 
 impl Camera {
     pub fn view_proj(&self, aspect: f32) -> (Mat4, Vec3) {
-        // glam 0.33 deprecates Mat4::look_at_rh / perspective_rh; keep Mat4 math for MSRV 1.87.
         #[allow(deprecated)]
         let view = Mat4::look_at_rh(
             Vec3::from_array(self.eye),
@@ -135,47 +136,69 @@ pub struct FrameUniforms {
     pub camera_pos: [f32; 4],
     pub light_dir: [f32; 4],
     pub light_color: [f32; 4],
+    /// xyz = sky zenith color, w = ibl intensity
+    pub ibl_sky: [f32; 4],
+    /// xyz = ground / horizon color, w = unused
+    pub ibl_ground: [f32; 4],
 }
 
 /// Unit cube (−0.5…0.5) with flat face normals. 36 verts (no index buffer — lean).
 pub fn unit_cube() -> Vec<Vertex> {
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
-        ([0.0, 0.0, 1.0], [
-            [-0.5, -0.5, 0.5],
-            [0.5, -0.5, 0.5],
-            [0.5, 0.5, 0.5],
-            [-0.5, 0.5, 0.5],
-        ]),
-        ([0.0, 0.0, -1.0], [
-            [0.5, -0.5, -0.5],
-            [-0.5, -0.5, -0.5],
-            [-0.5, 0.5, -0.5],
-            [0.5, 0.5, -0.5],
-        ]),
-        ([0.0, 1.0, 0.0], [
-            [-0.5, 0.5, 0.5],
-            [0.5, 0.5, 0.5],
-            [0.5, 0.5, -0.5],
-            [-0.5, 0.5, -0.5],
-        ]),
-        ([0.0, -1.0, 0.0], [
-            [-0.5, -0.5, -0.5],
-            [0.5, -0.5, -0.5],
-            [0.5, -0.5, 0.5],
-            [-0.5, -0.5, 0.5],
-        ]),
-        ([1.0, 0.0, 0.0], [
-            [0.5, -0.5, 0.5],
-            [0.5, -0.5, -0.5],
-            [0.5, 0.5, -0.5],
-            [0.5, 0.5, 0.5],
-        ]),
-        ([-1.0, 0.0, 0.0], [
-            [-0.5, -0.5, -0.5],
-            [-0.5, -0.5, 0.5],
-            [-0.5, 0.5, 0.5],
-            [-0.5, 0.5, -0.5],
-        ]),
+        (
+            [0.0, 0.0, 1.0],
+            [
+                [-0.5, -0.5, 0.5],
+                [0.5, -0.5, 0.5],
+                [0.5, 0.5, 0.5],
+                [-0.5, 0.5, 0.5],
+            ],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [
+                [0.5, -0.5, -0.5],
+                [-0.5, -0.5, -0.5],
+                [-0.5, 0.5, -0.5],
+                [0.5, 0.5, -0.5],
+            ],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [
+                [-0.5, 0.5, 0.5],
+                [0.5, 0.5, 0.5],
+                [0.5, 0.5, -0.5],
+                [-0.5, 0.5, -0.5],
+            ],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [
+                [-0.5, -0.5, -0.5],
+                [0.5, -0.5, -0.5],
+                [0.5, -0.5, 0.5],
+                [-0.5, -0.5, 0.5],
+            ],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [
+                [0.5, -0.5, 0.5],
+                [0.5, -0.5, -0.5],
+                [0.5, 0.5, -0.5],
+                [0.5, 0.5, 0.5],
+            ],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [
+                [-0.5, -0.5, -0.5],
+                [-0.5, -0.5, 0.5],
+                [-0.5, 0.5, 0.5],
+                [-0.5, 0.5, -0.5],
+            ],
+        ),
     ];
     let mut out = Vec::with_capacity(36);
     for (n, q) in faces {
@@ -187,6 +210,28 @@ pub fn unit_cube() -> Vec<Vertex> {
                     normal: n,
                 });
             }
+        }
+    }
+    out
+}
+
+/// Large ground plane for MirrorDepth SSR (Y-up, centered at origin).
+pub fn ground_plane(half_extent: f32) -> Vec<Vertex> {
+    let h = half_extent;
+    let n = [0.0, 1.0, 0.0];
+    let q = [
+        [-h, 0.0, -h],
+        [h, 0.0, -h],
+        [h, 0.0, h],
+        [-h, 0.0, h],
+    ];
+    let mut out = Vec::with_capacity(6);
+    for t in [[0usize, 1, 2], [0, 2, 3]] {
+        for &i in &t {
+            out.push(Vertex {
+                position: q[i],
+                normal: n,
+            });
         }
     }
     out
@@ -222,12 +267,51 @@ pub fn neon_grid(count: u32) -> Vec<MeshInstance> {
     out
 }
 
+/// Reflection probe scene: glossy floor + metal/dielectric cubes for capture gates.
+pub fn reflection_scene() -> Vec<MeshInstance> {
+    let mut out = vec![
+        // Glossy floor tile (drawn as flat cube) — MirrorDepth target
+        MeshInstance {
+            position: [0.0, -0.05, 0.0],
+            scale: 14.0,
+            yaw: 0.0,
+            albedo: [0.12, 0.13, 0.15],
+            metallic: 0.92,
+            roughness: 0.08,
+        },
+    ];
+    // Scale Y down for floor slab
+    out[0].scale = 1.0; // will use ground mesh separately; keep accent cubes:
+    out.clear();
+    let accents = [
+        ([0.0, 0.6, 0.0], [0.95, 0.55, 0.15], 0.95, 0.12, 1.1),
+        ([-2.2, 0.55, 1.4], [0.2, 0.85, 0.75], 0.05, 0.35, 1.0),
+        ([2.4, 0.7, -1.0], [0.85, 0.2, 0.35], 0.8, 0.18, 1.2),
+        ([-1.0, 0.45, -2.5], [0.7, 0.75, 0.9], 0.9, 0.15, 0.9),
+        ([1.6, 0.5, 2.2], [0.95, 0.9, 0.35], 0.1, 0.4, 0.95),
+        ([0.5, 1.4, -0.5], [0.4, 0.55, 1.0], 0.85, 0.2, 0.7),
+    ];
+    for (pos, albedo, metallic, roughness, scale) in accents {
+        out.push(MeshInstance {
+            position: pos,
+            scale,
+            yaw: pos[0] * 0.3 + pos[2] * 0.1,
+            albedo,
+            metallic,
+            roughness,
+        });
+    }
+    out
+}
+
 pub const PBR_WGSL: &str = r#"
 struct FrameUniforms {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
+    ibl_sky: vec4<f32>,
+    ibl_ground: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -249,6 +333,11 @@ struct VsOut {
     @location(1) normal: vec3<f32>,
     @location(2) albedo_metallic: vec4<f32>,
     @location(3) roughness: f32,
+};
+
+struct FsOut {
+    @location(0) color: vec4<f32>,
+    @location(1) aux: vec4<f32>,
 };
 
 @vertex
@@ -287,8 +376,35 @@ fn F_Schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
 
+fn F_Schlick_roughness(cos_theta: f32, f0: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+}
+
+/// EnvRadiance — analytical hemisphere irradiance + GGX specular env (no cubemap upload).
+fn env_radiance(n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32) -> vec3<f32> {
+    let up = frame.ibl_sky.xyz;
+    let down = frame.ibl_ground.xyz;
+    let hemi = mix(down, up, n.y * 0.5 + 0.5);
+    let irradiance = hemi * frame.ibl_sky.w;
+
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let NoV = max(dot(n, v), 0.0);
+    let F = F_Schlick_roughness(NoV, f0, roughness);
+    let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
+    let diffuse_ibl = kd * albedo * irradiance;
+
+    // Specular: sample env along reflection with roughness lobe blur (analytic).
+    let r = reflect(-v, n);
+    let spec_env = mix(down, up, r.y * 0.5 + 0.5);
+    // Roughness fades sharp specular env; metals keep tint.
+    let spec_intensity = frame.ibl_sky.w * (1.0 - roughness * 0.85);
+    let specular_ibl = F * spec_env * spec_intensity * mix(0.35, 1.0, metallic);
+
+    return diffuse_ibl + specular_ibl;
+}
+
 @fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_main(in: VsOut) -> FsOut {
     let n = normalize(in.normal);
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
     let l = normalize(frame.light_dir.xyz);
@@ -311,11 +427,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let diffuse = kd * albedo / PI;
     let radiance = frame.light_color.xyz * frame.light_dir.w;
     let direct = (diffuse + spec) * radiance * NoL;
-    let ambient = albedo * 0.06;
-    let color = direct + ambient;
-    // Simple Reinhard + sRGB-ish output (target is sRGB texture).
+    let ibl = env_radiance(n, v, albedo, metallic, roughness);
+    let color = direct + ibl;
     let mapped = color / (color + vec3<f32>(1.0));
-    return vec4<f32>(mapped, 1.0);
+
+    var out: FsOut;
+    out.color = vec4<f32>(mapped, 1.0);
+    // aux: encoded normal + roughness for MirrorDepth / BounceField
+    out.aux = vec4<f32>(n * 0.5 + 0.5, roughness);
+    return out;
 }
 "#;
 

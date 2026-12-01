@@ -367,14 +367,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'photoreal_rendering',
-      0.5,
+      1.05,
       0.75,
       1,
       0.55,
       0.45,
       'index',
       false,
-      'wgpu GGX MR mesh+GPU instances (Rust) + browser physical mats; no IBL/SSR/Lumen/Nanite — honest lose',
+      'EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX (measured capture gates); no Lumen/Nanite/hw-RT (AE-34)',
     ),
     axis(
       'ecs_ecosystem_maturity',

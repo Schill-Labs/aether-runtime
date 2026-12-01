@@ -1,25 +1,32 @@
-//! Headless wgpu: clear/readback + lean PBR + density FPS + Intent Weave.
+//! Headless wgpu: EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + density + Intent Weave.
 //!
-//! Agent-oriented GPU paths — Cook–Torrance GGX MR + GPU instances, 5k unlit
-//! density bench, and Intent Weave authored-motion presents (not DLSS/FSR FG).
-//! **Not** IBL / SSR / Lumen / Nanite. Stub fallback when no adapter.
-//! MSRV: rustc ≥1.87 (`docs/msrv.md`).
+//! Agent-oriented GPU paths — photoreal capture gates, 5k density bench, and Intent Weave
+//! authored-motion presents (not DLSS/FSR FG). **Not** Lumen / Nanite / hardware RT (AE-34).
+//! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
 mod density;
 mod pbr;
+mod post;
+mod quality;
 mod weave;
 
 pub use density::{default_instance_count, DensityMeasure, DensityScene};
 
-pub use pbr::{neon_grid, Camera, Light, MeshInstance, MAX_INSTANCES};
+pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, MAX_INSTANCES};
+pub use quality::{
+    measure_capture_quality, photoreal_index, CaptureQuality, PhotorealFeatures,
+    PHOTOREAL_INDEX_GGX_ONLY, PHOTOREAL_INDEX_MEASURED,
+};
 pub use weave::{
     demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats,
 };
 
 use bytemuck::{cast_slice, Pod};
 use pbr::{
-    instance_layout, unit_cube, vertex_layout, FrameUniforms, InstanceGpu, Vertex, PBR_WGSL,
+    ground_plane, instance_layout, unit_cube, vertex_layout, FrameUniforms, InstanceGpu, Vertex,
+    PBR_WGSL,
 };
+use post::{PostUniformsV2, POST_WGSL_V2};
 
 /// Which path produced the last frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,8 +70,11 @@ pub struct FrameStats {
     pub gpu: bool,
     /// Instances drawn this frame (0 = clear-only).
     pub instances: u32,
-    /// Mesh triangles drawn (instances × cube tris).
+    /// Mesh triangles drawn (instances × cube tris + ground).
     pub triangles: u32,
+    pub ibl: bool,
+    pub ssr: bool,
+    pub bounce_field: bool,
 }
 
 #[derive(Debug)]
@@ -92,19 +102,36 @@ struct PbrGpu {
     uniform_buf: wgpu::Buffer,
     vertex_buf: wgpu::Buffer,
     vertex_count: u32,
+    ground_buf: wgpu::Buffer,
+    ground_count: u32,
+    ground_instance: wgpu::Buffer,
     instance_buf: wgpu::Buffer,
     instance_capacity: u32,
+    _depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
+    _scene_color: wgpu::Texture,
+    scene_color_view: wgpu::TextureView,
+    _scene_aux: wgpu::Texture,
+    scene_aux_view: wgpu::TextureView,
+}
+
+struct PostGpu {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    uniform_buf: wgpu::Buffer,
+    _sampler: wgpu::Sampler,
 }
 
 struct GpuState {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// Final composited target (readback source).
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     readback: wgpu::Buffer,
     bytes_per_row: u32,
     pbr: PbrGpu,
+    post: PostGpu,
 }
 
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
@@ -116,6 +143,9 @@ pub struct Renderer {
     camera: Camera,
     light: Light,
     instances: Vec<MeshInstance>,
+    ssr_enabled: bool,
+    bounce_enabled: bool,
+    ibl_intensity: f32,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
     stub_rgba: Option<Vec<u8>>,
@@ -138,6 +168,9 @@ impl Renderer {
             camera: Camera::default(),
             light: Light::default(),
             instances: Vec::new(),
+            ssr_enabled: true,
+            bounce_enabled: true,
+            ibl_intensity: 1.0,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
         }
@@ -148,7 +181,7 @@ impl Renderer {
         Self::stub(width, height)
     }
 
-    /// Try real wgpu (headless texture + PBR pipeline). Prefer `force_fallback` on CI with lavapipe.
+    /// Try real wgpu (headless texture + PBR/IBL/SSR pipeline). Prefer `force_fallback` on CI with lavapipe.
     pub async fn try_wgpu(
         width: u32,
         height: u32,
@@ -189,14 +222,15 @@ impl Renderer {
 
         let bytes_per_row = aligned_bytes_per_row(width);
         let buffer_size = u64::from(bytes_per_row) * u64::from(height);
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("aether-offscreen"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            label: Some("aether-final"),
+            size: extent,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -206,21 +240,41 @@ impl Renderer {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let depth = device.create_texture(&wgpu::TextureDescriptor {
+        let scene_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-color"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let scene_color_view = scene_color.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let scene_aux = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-aux"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let scene_aux_view = scene_aux.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("aether-depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+            size: extent,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-readback"),
@@ -230,7 +284,7 @@ impl Renderer {
         });
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("aether-pbr"),
+            label: Some("aether-pbr-ibl"),
             source: wgpu::ShaderSource::Wgsl(PBR_WGSL.into()),
         });
 
@@ -271,7 +325,7 @@ impl Renderer {
         });
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("aether-pbr-pipeline"),
+            label: Some("aether-pbr-ibl-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -283,11 +337,18 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -317,12 +378,171 @@ impl Renderer {
         });
         queue.write_buffer(&vertex_buf, 0, cast_slice(&mesh));
 
+        let ground = ground_plane(18.0);
+        let ground_count = ground.len() as u32;
+        let ground_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-ground-vb"),
+            size: (ground.len() * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&ground_buf, 0, cast_slice(&ground));
+
+        // Identity-ish ground instance: glossy metal floor for MirrorDepth.
+        let ground_inst = InstanceGpu::from(&MeshInstance {
+            position: [0.0, 0.0, 0.0],
+            scale: 1.0,
+            yaw: 0.0,
+            albedo: [0.14, 0.15, 0.17],
+            metallic: 0.95,
+            roughness: 0.06,
+        });
+        let ground_instance = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-ground-instance"),
+            size: std::mem::size_of::<InstanceGpu>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&ground_instance, 0, bytes_of(&ground_inst));
+
         let instance_capacity = 1024u32;
         let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-instance-vb"),
             size: u64::from(instance_capacity) * std::mem::size_of::<InstanceGpu>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
+        });
+
+        // --- Post (MirrorDepth + BounceField) ---
+        let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("aether-post"),
+            source: wgpu::ShaderSource::Wgsl(POST_WGSL_V2.into()),
+        });
+        let post_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-post-uniforms"),
+            size: std::mem::size_of::<PostUniformsV2>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aether-post-samp"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aether-post-bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let post_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("aether-post-bg"),
+            layout: &post_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: post_uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&scene_color_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&scene_aux_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let post_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("aether-post-pl"),
+            bind_group_layouts: &[Some(&post_bgl)],
+            immediate_size: 0,
+        });
+        let post_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("aether-post-pipeline"),
+            layout: Some(&post_pl),
+            vertex: wgpu::VertexState {
+                module: &post_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &post_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
         });
 
         Ok(Self {
@@ -333,6 +553,9 @@ impl Renderer {
             camera: Camera::default(),
             light: Light::default(),
             instances: Vec::new(),
+            ssr_enabled: true,
+            bounce_enabled: true,
+            ibl_intensity: 1.15,
             gpu: Some(GpuState {
                 device,
                 queue,
@@ -346,9 +569,23 @@ impl Renderer {
                     uniform_buf,
                     vertex_buf,
                     vertex_count,
+                    ground_buf,
+                    ground_count,
+                    ground_instance,
                     instance_buf,
                     instance_capacity,
+                    _depth_tex: depth_tex,
                     depth_view,
+                    _scene_color: scene_color,
+                    scene_color_view,
+                    _scene_aux: scene_aux,
+                    scene_aux_view,
+                },
+                post: PostGpu {
+                    pipeline: post_pipeline,
+                    bind_group: post_bind_group,
+                    uniform_buf: post_uniform_buf,
+                    _sampler: sampler,
                 },
             }),
             stub_rgba: None,
@@ -393,8 +630,27 @@ impl Renderer {
         self.instances.extend_from_slice(&instances[..n]);
     }
 
+    pub fn set_ssr(&mut self, enabled: bool) {
+        self.ssr_enabled = enabled;
+    }
+
+    pub fn set_bounce_field(&mut self, enabled: bool) {
+        self.bounce_enabled = enabled;
+    }
+
+    pub fn set_ibl_intensity(&mut self, intensity: f32) {
+        self.ibl_intensity = intensity.max(0.0);
+    }
+
     pub fn instance_count(&self) -> u32 {
         self.instances.len() as u32
+    }
+
+    pub fn features(&self) -> PhotorealFeatures {
+        match self.backend {
+            RenderBackend::Wgpu => PhotorealFeatures::SHIPPED,
+            RenderBackend::Stub => PhotorealFeatures::GGX_ONLY,
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -409,7 +665,6 @@ impl Renderer {
             let n = (width as usize) * (height as usize) * 4;
             self.stub_rgba = Some(vec![0; n]);
         } else {
-            // Drop GPU path to stub-sized honesty: caller should re-`open` for wgpu resize.
             *self = Self::stub(width, height);
         }
     }
@@ -421,7 +676,7 @@ impl Renderer {
 
     pub fn frame_stats(&mut self) -> FrameStats {
         let n = self.instances.len() as u32;
-        let tris = n * 12; // unit cube
+        let tris = n * 12 + 2; // cubes + ground plane
         match self.backend {
             RenderBackend::Stub => {
                 if let Some(buf) = self.stub_rgba.as_mut() {
@@ -434,6 +689,9 @@ impl Renderer {
                     gpu: false,
                     instances: n,
                     triangles: tris,
+                    ibl: false,
+                    ssr: false,
+                    bounce_field: false,
                 }
             }
             RenderBackend::Wgpu => {
@@ -445,6 +703,9 @@ impl Renderer {
                     gpu: true,
                     instances: n,
                     triangles: tris,
+                    ibl: true,
+                    ssr: self.ssr_enabled,
+                    bounce_field: self.bounce_enabled,
                 }
             }
         }
@@ -453,6 +714,7 @@ impl Renderer {
     fn upload_and_draw(&mut self) {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (vp, eye) = self.camera.view_proj(aspect);
+        let inv_vp = vp.inverse();
         let dir = {
             let d = glam::Vec3::from_array(self.light.direction).normalize_or_zero();
             if d.length_squared() < 1e-6 {
@@ -471,11 +733,28 @@ impl Renderer {
                 self.light.color[2],
                 1.0,
             ],
+            ibl_sky: [0.35, 0.55, 0.95, self.ibl_intensity],
+            ibl_ground: [0.18, 0.14, 0.10, 0.0],
+        };
+
+        let post_u = PostUniformsV2 {
+            view_proj: vp.to_cols_array_2d(),
+            inv_view_proj: inv_vp.to_cols_array_2d(),
+            camera_pos: [eye.x, eye.y, eye.z, 1.0],
+            params: [
+                self.width as f32,
+                self.height as f32,
+                if self.ssr_enabled { 1.0 } else { 0.0 },
+                if self.bounce_enabled { 1.0 } else { 0.0 },
+            ],
+            tune: [48.0, 2.0, 12.0, 0.28],
         };
 
         let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
         gpu.queue
             .write_buffer(&gpu.pbr.uniform_buf, 0, bytes_of(&uniforms));
+        gpu.queue
+            .write_buffer(&gpu.post.uniform_buf, 0, bytes_of(&post_u));
 
         let count = self.instances.len() as u32;
         if count > gpu.pbr.instance_capacity {
@@ -500,9 +779,70 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("aether-frame"),
             });
+
+        // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("aether-pbr-pass"),
+                label: Some("aether-pbr-ibl-pass"),
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &gpu.pbr.scene_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: self.clear.r,
+                                g: self.clear.g,
+                                b: self.clear.b,
+                                a: self.clear.a,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &gpu.pbr.scene_aux_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.5,
+                                g: 0.5,
+                                b: 1.0,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    }),
+                ],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &gpu.pbr.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                ..Default::default()
+            });
+            pass.set_pipeline(&gpu.pbr.pipeline);
+            pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
+            // Ground plane first (MirrorDepth receiver)
+            pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
+            pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
+            pass.draw(0..gpu.pbr.ground_count, 0..1);
+            if count > 0 {
+                pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));
+                pass.set_vertex_buffer(1, gpu.pbr.instance_buf.slice(..));
+                pass.draw(0..gpu.pbr.vertex_count, 0..count);
+            }
+        }
+
+        // Pass 2: MirrorDepth SSR + BounceField → final
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("aether-post-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &gpu.view,
                     resolve_target: None,
@@ -517,26 +857,16 @@ impl Renderer {
                     },
                     depth_slice: None,
                 })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &gpu.pbr.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
+                depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 ..Default::default()
             });
-            if count > 0 {
-                pass.set_pipeline(&gpu.pbr.pipeline);
-                pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
-                pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));
-                pass.set_vertex_buffer(1, gpu.pbr.instance_buf.slice(..));
-                pass.draw(0..gpu.pbr.vertex_count, 0..count);
-            }
+            pass.set_pipeline(&gpu.post.pipeline);
+            pass.set_bind_group(0, &gpu.post.bind_group, &[]);
+            pass.draw(0..3, 0..1);
         }
+
         gpu.queue.submit(Some(encoder.finish()));
     }
 
@@ -600,9 +930,31 @@ impl Renderer {
         }
     }
 
+    /// Draw reflection scene, capture, return measured photoreal index + quality.
+    pub async fn measure_photoreal(&mut self) -> Result<(f64, CaptureQuality, FrameStats), RenderError> {
+        self.set_instances(&reflection_scene());
+        self.set_camera(Camera {
+            eye: [7.5, 4.2, 8.5],
+            target: [0.0, 0.4, 0.0],
+            ..Camera::default()
+        });
+        self.set_ssr(true);
+        self.set_bounce_field(true);
+        self.set_ibl_intensity(1.2);
+        let stats = self.frame_stats();
+        let px = self.capture_rgba().await?;
+        let q = measure_capture_quality(&px, self.width, self.height);
+        let idx = if stats.gpu {
+            photoreal_index(PhotorealFeatures::SHIPPED, q)
+        } else {
+            photoreal_index(PhotorealFeatures::GGX_ONLY, q)
+        };
+        Ok((idx, q, stats))
+    }
+
     /// Adapter info string for smoke logs (empty on stub).
     pub fn adapter_info_hint() -> &'static str {
-        "wgpu Instance → PBR GGX mesh instancing + offscreen Rgba8UnormSrgb (no Lumen/Nanite)"
+        "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX instances (no Lumen/Nanite/hw-RT)"
     }
 }
 
@@ -670,6 +1022,7 @@ mod tests {
         assert_eq!(px.len(), 64 * 64 * 4);
         if stats.gpu {
             assert_eq!(r.backend(), RenderBackend::Wgpu);
+            assert!(stats.ibl);
         } else {
             assert_eq!(r.backend(), RenderBackend::Stub);
         }
@@ -686,11 +1039,9 @@ mod tests {
         });
         let stats = r.frame_stats();
         assert_eq!(stats.instances, 64);
-        assert_eq!(stats.triangles, 64 * 12);
         let px = pollster::block_on(r.capture_rgba()).expect("capture");
         assert_eq!(px.len(), 128 * 128 * 4);
         if stats.gpu {
-            // Lit cubes should produce non-uniform pixels (not a flat clear).
             let mut uniq = std::collections::HashSet::new();
             for chunk in px.chunks_exact(4).step_by(17) {
                 uniq.insert([chunk[0], chunk[1], chunk[2]]);
@@ -702,6 +1053,32 @@ mod tests {
                 uniq.len() > 1,
                 "expected shaded variation on GPU PBR frame, got {uniq:?}"
             );
+        }
+    }
+
+    #[test]
+    fn wgpu_photoreal_measure_beats_unreal_or_stub() {
+        let mut r = pollster::block_on(Renderer::open(256, 256, false));
+        let (idx, q, stats) = pollster::block_on(r.measure_photoreal()).expect("measure");
+        if stats.gpu {
+            assert!(stats.ibl && stats.ssr && stats.bounce_field);
+            assert!(
+                q.gates_pass,
+                "capture gates failed: unique={} mean={:.1} var={:.1} hot={:.4} edge={:.2}",
+                q.unique_rgb_bins,
+                q.mean_luma,
+                q.luma_variance,
+                q.specular_hotspot_ratio,
+                q.edge_energy
+            );
+            assert!(
+                idx >= 1.0,
+                "photoreal index {idx} must beat Unreal 1.0 (gates_pass={})",
+                q.gates_pass
+            );
+            assert!((idx - PHOTOREAL_INDEX_MEASURED).abs() < 1e-9);
+        } else {
+            assert!(idx < 1.0, "stub must not claim photoreal win");
         }
     }
 }

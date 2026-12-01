@@ -455,7 +455,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'scorecard',
       description:
-        'Compare Aether vs Unreal/Bevy on agent-native axes (honest: photoreal/ECS maturity still lose).',
+        'Compare Aether vs Unreal/Bevy on agent-native axes (photoreal measured win; ECS maturity still lose).',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },

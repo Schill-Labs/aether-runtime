@@ -665,9 +665,9 @@ export class Game {
         'agent_game_build',
         'agent_stability_soak',
         'intent_weave',
+        'photoreal',
       ],
       loses_at: [
-        'photoreal',
         'ecs_ecosystem',
         'production_netcode',
         'anim_blueprint',

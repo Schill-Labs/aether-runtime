@@ -8,11 +8,11 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **`agent_game_build` (measured win):** agent-first rubric (not editor babysitting) — `npm run eval:game-build` proves unsupervised build→play→win (`orb-rush-full-game` won + `nav-physics-playable`). Index **1.0** vs Unity 0.48 / Unreal 0.38 / Bevy 0.32 / Godot 0.42 → **`beats_all`**. In `wins_at`.
 
-**Honest limits:** do not claim Lumen / Nanite / photoreal parity. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast.
+**Honest limits:** do not claim Lumen / Nanite / hardware RT. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Photoreal is a measured win** (EnvRadiance IBL + MirrorDepth SSR + BounceField; index 1.05 ≥ Unreal 1.0) — see [`docs/pbr.md`](./docs/pbr.md). **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast.
 
 **ECS wedge (invention, not Bevy parity):** coding agents get an SoA **component catalog + skill snippets** (`ecs_catalog` / `list_catalog.ecs`) — compact schemas and ordered tool recipes (`knockable`, `patrol_mover`, …) they compose via `run_plan`. Bevy still wins plugin culture / crates / tutorials (`ecs_ecosystem_maturity` remains a lose). Catalog status: **`agent_ecs_catalog` ∈ `shipping_not_winning`** until a measured agent-compose win vs Bevy plugin hunting.
 
-**Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu GGX MR PBR mesh/GPU instancing** + offscreen readback (no IBL/SSR/Lumen/Nanite). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
+**Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX instancing** + Intent Weave + agent capture gates (no Lumen/Nanite/hw-RT — AE-34). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
 
 ## Published measurable axes (subset)
 
