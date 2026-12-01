@@ -125,6 +125,7 @@ pub enum RenderError {
     Temporal(String),
     Geometry(&'static str),
     Timing(&'static str),
+    Lighting(&'static str),
 }
 
 impl std::fmt::Display for RenderError {
@@ -137,6 +138,7 @@ impl std::fmt::Display for RenderError {
             Self::SurfaceConfiguration(e) => write!(f, "configure surface: {e}"),
             Self::Temporal(e) => write!(f, "temporal: {e}"),
             Self::Geometry(e) => write!(f, "geometry: {e}"),
+            Self::Lighting(message) => write!(f, "lighting: {message}"),
             Self::Timing(e) => write!(f, "GPU timing: {e}"),
         }
     }
@@ -219,6 +221,7 @@ pub struct Renderer {
     ssr_enabled: bool,
     bounce_enabled: bool,
     ibl_intensity: f32,
+    sun_half_angle_sin_sq: f32,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
     stub_rgba: Option<Vec<u8>>,
@@ -244,6 +247,7 @@ impl Renderer {
             ssr_enabled: true,
             bounce_enabled: true,
             ibl_intensity: 1.0,
+            sun_half_angle_sin_sq: 0.0,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
         }
@@ -742,6 +746,7 @@ impl Renderer {
             ssr_enabled: true,
             bounce_enabled: true,
             ibl_intensity: 1.15,
+            sun_half_angle_sin_sq: 0.0,
             gpu: Some(GpuState {
                 device,
                 queue,
@@ -911,6 +916,24 @@ impl Renderer {
 
     pub fn set_light(&mut self, light: Light) {
         self.light = light;
+    }
+
+    /// Configure the angular radius of the ray-traced sun. Zero uses one hard-shadow ray.
+    pub fn set_sun_angular_radius(&mut self, degrees: f32) -> Result<(), RenderError> {
+        if !(0.0..=90.0).contains(&degrees) {
+            return Err(RenderError::Lighting(
+                "sun angular radius must be between 0 and 90 degrees",
+            ));
+        }
+        if degrees > 0.0
+            && self.gpu.as_ref().and_then(|gpu| gpu.pbr.ray_shadows.as_ref()).is_none()
+        {
+            return Err(RenderError::Lighting(
+                "a finite sun requires the ray-shadow renderer",
+            ));
+        }
+        self.sun_half_angle_sin_sq = (0.5 * degrees.to_radians()).sin().powi(2);
+        Ok(())
     }
 
     /// Upload static geometry once. Subsequent scene updates supply one pose per mesh in this order.
@@ -1198,7 +1221,7 @@ impl Renderer {
                 self.light.color[0],
                 self.light.color[1],
                 self.light.color[2],
-                1.0,
+                self.sun_half_angle_sin_sq,
             ],
             ibl_sky: [0.35, 0.55, 0.95, self.ibl_intensity],
             ibl_ground: [0.18, 0.14, 0.10, 0.0],

@@ -141,6 +141,10 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_light(light);
     }
 
+    pub fn set_sun_angular_radius(&mut self, degrees: f32) -> Result<(), RenderError> {
+        self.renderer.set_sun_angular_radius(degrees)
+    }
+
     pub fn set_clear(&mut self, clear: ClearColor) {
         self.renderer.set_clear(clear);
     }

@@ -107,6 +107,7 @@ mod win {
         headless: bool,
         orb_rush: bool,
         ray_shadows: bool,
+        sun_radius: Option<f32>,
     }
 
     impl Options {
@@ -138,6 +139,10 @@ mod win {
                     }
                     Some("--temporal-smoke") if !options.temporal_smoke => options.temporal_smoke = true,
                     Some("--headless") if !options.headless => options.headless = true,
+                    Some("--sun-radius-deg") if options.sun_radius.is_none() => {
+                        options.sun_radius = Some(args.next().and_then(|v| v.into_string().ok())
+                            .ok_or("--sun-radius-deg requires an angular radius")?.parse()?);
+                    }
                     Some("--ray-shadows") if !options.ray_shadows => options.ray_shadows = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--studio") if !options.studio => options.studio = true,
@@ -147,7 +152,7 @@ mod win {
                     Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
                         options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
                     }
-                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR]] [--ray-shadows] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
+                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR]] [--ray-shadows [--sun-radius-deg DEGREES]] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
                 }
             }
             if options.studio_assets.is_some() && !options.studio {
@@ -162,6 +167,14 @@ mod win {
                     || options.framegen.is_some())
             {
                 return Err("--studio selects the windowed DX12 PBR preview".into());
+            }
+            if let Some(degrees) = options.sun_radius {
+                if !options.ray_shadows {
+                    return Err("--sun-radius-deg requires --ray-shadows".into());
+                }
+                if !(0.0..=90.0).contains(&degrees) {
+                    return Err("--sun-radius-deg must be between 0 and 90 degrees".into());
+                }
             }
             if options.ray_shadows {
                 if options.provider.is_some()
@@ -321,6 +334,9 @@ mod win {
             height,
             options.ray_shadows,
         ))?;
+        if let Some(degrees) = options.sun_radius {
+            renderer.set_sun_angular_radius(degrees)?;
+        }
         if !options.ray_shadows {
             require_dx12(&renderer)?;
         }
@@ -352,6 +368,7 @@ mod win {
         let mut receipt = json!({
             "backend": format!("{:?}", adapter.backend),
             "hardware_ray_traced_sun": options.ray_shadows,
+            "sun_angular_radius_degrees": options.sun_radius.unwrap_or(0.0),
             "adapter": adapter.name,
             "driver": adapter.driver,
             "format": format!("{:?}", renderer.format()),

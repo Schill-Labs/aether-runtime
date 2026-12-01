@@ -9,14 +9,35 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
 pub(crate) const TRACED_SUN_VISIBILITY: &str = "
 @group(2) @binding(0) var occluders: acceleration_structure;
 
+fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
+    var ray: ray_query;
+    rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryProceed(&ray);
+    return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
     if dot(normal, light) <= 0.0 {
         return 0.0;
     }
-    var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, position + 0.01 * normal, light));
-    rayQueryProceed(&ray);
-    return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+    let origin = position + 0.01 * normal;
+    let half_sin_sq = frame.light_color.w;
+    if half_sin_sq == 0.0 {
+        return trace_visibility(origin, light);
+    }
+    let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(light.y) > 0.9);
+    let tangent = normalize(cross(axis, light));
+    let bitangent = cross(light, tangent);
+    var visible = 0.0;
+    for (var i = 0u; i < 16u; i++) {
+        // Equal-solid-angle strata over the emitter disk, stable across frames.
+        let h = (f32(i) + 0.5) / 16.0 * half_sin_sq;
+        let phi = f32(i) * 2.39996323;
+        let radial = 2.0 * sqrt(h * (1.0 - h));
+        let direction = (1.0 - 2.0 * h) * light + radial * (cos(phi) * tangent + sin(phi) * bitangent);
+        visible += trace_visibility(origin, direction);
+    }
+    return visible / 16.0;
 }
 ";
 

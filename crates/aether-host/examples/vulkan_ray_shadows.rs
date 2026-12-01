@@ -2,6 +2,8 @@
 
 #[path = "dx12_present/game.rs"]
 mod game;
+#[path = "vulkan_ray_shadows/soft_sun.rs"]
+mod soft_sun;
 
 use aether_render::{Camera, Light, Renderer};
 use game::Scene;
@@ -15,14 +17,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             .ok_or("usage: vulkan_ray_shadows OUTPUT_DIR")?,
     );
     fs::create_dir_all(&output)?;
-    let timing = std::env::args_os().skip(2).collect::<Vec<_>>();
-    if !timing.is_empty() && timing != ["--gpu-timing"] {
-        return Err("expected optional --gpu-timing".into());
+    let mut timing = false;
+    let mut soft = false;
+    for flag in std::env::args_os().skip(2) {
+        match flag.to_str() {
+            Some("--gpu-timing") if !timing => timing = true,
+            Some("--soft-sun") if !soft => soft = true,
+            _ => return Err("expected optional --gpu-timing and --soft-sun".into()),
+        }
     }
-    pollster::block_on(run(output, !timing.is_empty()))
+    pollster::block_on(run(output, timing, soft))
 }
 
-async fn run(output: PathBuf, timing: bool) -> Result<(), Box<dyn Error>> {
+async fn run(output: PathBuf, timing: bool, soft: bool) -> Result<(), Box<dyn Error>> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(desc);
@@ -33,8 +40,11 @@ async fn run(output: PathBuf, timing: bool) -> Result<(), Box<dyn Error>> {
         })
         .await?;
     let [width, height] = [640, 360];
-    let mut raster = Renderer::open_offscreen_on_adapter(width, height, &adapter, false).await?;
     let mut traced = Renderer::open_offscreen_on_adapter(width, height, &adapter, true).await?;
+    if soft {
+        return soft_sun::run(&output, &adapter, &mut traced, timing).await;
+    }
+    let mut raster = Renderer::open_offscreen_on_adapter(width, height, &adapter, false).await?;
     let mut scene = Scene::load(true)?;
     let geometry = scene
         .geometry()
