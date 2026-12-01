@@ -1450,6 +1450,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'studio_latch': {
+        // StudioLatch — NOT Editor/DCC production boards (AAA content director).
+        const title = String(args.title ?? '').trim()
+        if (!title) throw new Error('title required')
+        const raw = args.pillars
+        if (!Array.isArray(raw)) throw new Error('pillars must be array')
+        let pillars = (raw as unknown[])
+          .map((p) => String(p ?? '').trim().toLowerCase())
+          .filter((p) => p.length > 0)
+        pillars = [...new Set(pillars)].sort()
+        if (!(pillars.length >= 1 && pillars.length <= 16)) {
+          throw new Error('pillars must be 1..16')
+        }
+        const budget_tokens = Math.floor(Number(args.budget_tokens ?? 50000))
+        if (!(budget_tokens >= 1 && budget_tokens <= 1000000)) {
+          throw new Error('budget_tokens must be 1..1000000')
+        }
+        const payload = `studio|${title}|${pillars.join(',')}|${budget_tokens}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const studio_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _studioHash?: string })._studioHash = studio_hash
+        return {
+          ok: true,
+          studio_hash,
+          title,
+          pillars,
+          budget_tokens,
+          technique: 'studio_latch',
+          not: 'editor_production_board',
+          one_shot: true,
+          aaa_easy: true,
+        }
+      }
       case 'genre_pack': {
         // GenrePack — NOT Hub project templates (AAA genre recipe kit + hash).
         const genre = String(args.genre ?? '')

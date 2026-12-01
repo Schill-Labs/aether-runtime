@@ -78,6 +78,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | skeleton_bind | done | PoseSeal humanoid-8 joint tokens |
 | clip_recipe | done | compact loco recipe (author tokens << AnimBP) |
 | pose_seal | done | joint sample → FNV pose_hash + world_hash; beats AnimBP agent path |
+| studio_latch | done | **StudioLatch** AAA content pillars → studio_hash (not Editor/DCC boards) |
 | morph_latch | done | **MorphLatch** morph/blendshape weights → morph_hash (not Mecanim BlendShapes) |
 | lockstep_tick | done | CAL compact FNV lockstep checksum (+ checksum_ms) |
 | publish_replica | done | CAL recovery interest delta; in-process bus (bytes reported) |

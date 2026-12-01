@@ -30,6 +30,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod studio_latch;
 mod fracture_latch;
 mod locale_latch;
 mod music_latch;
@@ -94,6 +95,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use studio_latch::StudioLatch;
 pub use assist_latch::{assist_latch_index, AssistLatch};
 pub use fracture_latch::FractureLatch;
 pub use locale_latch::LocaleLatch;
@@ -334,6 +336,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "studio_latch", // StudioLatch: AAA content director (not Editor/DCC boards)
     "genre_pack",  // GenrePack: AAA genre recipe kits (not Hub templates)
     "assist_latch", // AssistLatch AAA vertical-slice one-shot — not Hub/wizard checklists
     "fracture_latch", // FractureLatch: fracture/destruct seal (not Chaos Destruction)
@@ -927,6 +930,36 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn studio_latch_aaa_director() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "studio_latch",
+                json!({
+                    "title": "Neon Yard",
+                    "pillars": ["art", "audio", "vfx", "ui", "net", "levels"],
+                    "budget_tokens": 50000
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "studio_latch");
+        assert_eq!(out["not"], "editor_production_board");
+        assert_eq!(out["aaa_easy"], true);
+        assert!(out["studio_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_studio_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_game_build"));
+    }
     #[test]
     fn music_latch_stem_seal() {
         let mut rt = ToolRuntime::new();

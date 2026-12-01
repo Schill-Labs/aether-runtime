@@ -34,6 +34,11 @@
 - Catalog append agent_fracture_latch; scorecard axis; LOSES=[]; keep soa_step/verify_loop
 - NOT Chaos Destruction; branch cursor/fracture-latch-ee96; store docs/fracture-latch.md
 
+## 2026-12-01 (StudioLatch)
+- Invented StudioLatch: studio_latch title+pillars+budget → studio_hash (NOT Editor/DCC boards)
+- Append-only wins_at/scorecard agent_studio_latch; kept agent_game_build
+- Branch cursor/studio-latch-938d; store docs/studio-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
