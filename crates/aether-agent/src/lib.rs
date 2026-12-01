@@ -59,6 +59,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod blender_connect;
+mod maya_connect;
 mod gen_ops;
 mod medevac_latch;
 mod suppress_latch;
@@ -279,6 +280,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use blender_connect::{BlenderConnect, FIXTURE_GLTF_URL};
+pub use maya_connect::{MayaConnect, FIXTURE_GLTF_URL as MAYA_FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use medevac_latch::MedevacLatch;
 pub use suppress_latch::SuppressLatch;
@@ -637,6 +639,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "gltf_seal",  // GltfLatch: mesh_hash + world_hash verify
     "blender_connect", // BlenderConnect: seal|export|invoke|verify (not DCC panels)
     "blender_export",  // one-shot bpy/fixture → glTF → GltfLatch + hash verify
+    "maya_connect", // MayaConnect: seal|export|invoke|verify (not Maya DCC panels)
+    "maya_export",  // one-shot stub/ma/mb → glTF → GltfLatch + hash verify
     "import_asset",  // PackLatch: cross-engine latch (glTF/FBX/export recipes)
     "list_imported",
     "bind_prefab",
@@ -1532,6 +1536,47 @@ mod tests {
             .any(|v| v == "agent_blender_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
+
+    #[test]
+    fn maya_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "maya_export",
+                json!({
+                    "source": "stub://hero",
+                    "latch": true,
+                    "verify": true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "maya_connect");
+        assert_eq!(out["not"], "maya_dcc_sync_panels");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert_eq!(out["steps"], 1);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("maya_connect"));
+        assert!(out["beats_maya_unity_fbx"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "maya_connect",
+                json!({ "op": "seal", "id": "hero", "source": "ma", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_maya_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
     #[test]
     fn hackdoor_latch_hackdoor_seal() {
         let mut rt = ToolRuntime::new();

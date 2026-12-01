@@ -766,6 +766,7 @@ export class Game {
         'agent_intercept_latch', // InterceptLatch — not intercept panels
         'agent_gltf_latch',
         'agent_blender_connect', // BlenderConnect — not DCC sync panels
+        'agent_maya_connect', // MayaConnect — not Maya DCC sync panels
         'agent_hackdoor_latch', // HackdoorLatch — not hack panels
         'agent_evac_latch', // EvacLatch — not evac panels
         'agent_drone_latch', // DroneLatch — not drone panels

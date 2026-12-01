@@ -447,6 +447,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_gltf_latch",
     // Append-only — BlenderConnect (feeds GltfLatch; not DCC sync panels)
     "agent_blender_connect",
+    // Append-only — MayaConnect (sibling; not Maya DCC sync panels)
+    "agent_maya_connect",
     // Append-only Wave 2 — HeightIntent (not Landscape/Terrain editors)
     "agent_height_intent",
     // Append-only Wave 2 — RootSeal (root delta → hash; pose_seal held)
