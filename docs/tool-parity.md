@@ -51,17 +51,21 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | load_gltf | stub | registers entity; empty clips unless `stub://a,b`; no decoder |
 | play_gltf_clip | done | requires registered clips |
 | define_clip_graph / clip_graph_go | done | state machine over clip names (no skeletal playback) |
+| lockstep_tick | done | local ledger + FNV checksum; no peer sync |
+| publish_replica | done | interest + delta codec; **in-process bus only** (no BroadcastChannel/sockets) |
+| net_predict | done | PredictionClock from last replica upserts |
+| net_interp_push | done | delayed InterpBuffer push |
+| net_interp_sample | done | delayed interpolate at `elapsed - delay` |
 | enable_physics / impulse / sim_stats | missing | couple to `aether-core` SoaStore |
 | pathfind / path_follow / flow_* / navmesh_* / rebuild_nav | missing | nav P2 |
 | inspect_entity / query | missing | |
 | set_control_mode / set_ssr / set_exposure | missing | |
-| lockstep_tick / publish_replica / net_* | missing | net P2 |
 | command_log / schedule_job / attach_script / list_scripts / attach_patrol | missing | |
 | editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
 | enable_worker_physics | missing | |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `plan` branches that emit nav/editor/net/physics/query still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only).
+**Honest gaps:** `plan` branches that emit nav/physics/query/`editor_pick` still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets.
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`

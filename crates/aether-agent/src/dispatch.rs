@@ -10,6 +10,7 @@ use crate::catalog::{
 };
 use crate::compose::compose;
 use crate::hash::world_hash;
+use crate::net::{filter_interest, EntityPose, NetState};
 use crate::plan::plan_goal;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
@@ -40,7 +41,7 @@ fn kind_name(k: &SpawnKind) -> &'static str {
     }
 }
 
-/// Native agent runtime: world + clock + undo + audio/assets. Sub-ms in-process dispatch.
+/// Native agent runtime: world + clock + undo + audio/assets + local net foundation.
 #[derive(Debug)]
 pub struct ToolRuntime {
     pub world: World,
@@ -58,6 +59,7 @@ pub struct ToolRuntime {
     look_dx: f32,
     look_dy: f32,
     assets: AssetStore,
+    net: NetState,
 }
 
 impl Default for ToolRuntime {
@@ -83,6 +85,7 @@ impl ToolRuntime {
             look_dx: 0.0,
             look_dy: 0.0,
             assets: AssetStore::default(),
+            net: NetState::default(),
         }
     }
 
@@ -1032,6 +1035,167 @@ impl ToolRuntime {
                     return Err("clip_graph_go failed".into());
                 }
                 Ok(json!({ "ok": true, "state": graph.state() }))
+            }
+            "lockstep_tick" => {
+                let actions = args
+                    .get("actions")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let (input_tick, _) = self.net.lockstep.submit(actions, None);
+                let mut parts = vec![
+                    self.world.scene.clone(),
+                    self.world.size().to_string(),
+                    "0".into(), // physics count — no physics couple yet
+                ];
+                for e in self.world.values().take(32) {
+                    parts.push(format!(
+                        "{}:{:.2},{:.2}",
+                        e.id, e.x, e.z
+                    ));
+                }
+                let fingerprint = parts.join("|");
+                let checksum = self
+                    .net
+                    .lockstep
+                    .commit_checksum(input_tick, &fingerprint);
+                let tick = self.net.lockstep.advance();
+                let snap = self.net.lockstep.snapshot();
+                self.blackboard.insert("lockstep".into(), snap);
+                Ok(json!({
+                    "tick": tick,
+                    "checksum": checksum,
+                    "peerId": self.net.lockstep.peer_id,
+                }))
+            }
+            "publish_replica" => {
+                let radius = args
+                    .get("radius")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(40.0)
+                    .clamp(1.0, 200.0) as f32;
+                let all: Vec<EntityPose> = self
+                    .world
+                    .values()
+                    .map(|e| EntityPose {
+                        id: e.id,
+                        name: e.name.clone(),
+                        x: e.x,
+                        y: e.y,
+                        z: e.z,
+                    })
+                    .collect();
+                let focus = (
+                    self.world.camera.x,
+                    self.world.camera.y,
+                    self.world.camera.z,
+                );
+                self.net.focus = focus;
+                let entities = filter_interest(&all, focus, radius, 64);
+                let delta = self.net.delta.encode(self.elapsed, &entities, 0.02);
+                let seq = delta["seq"].as_u64().unwrap_or(0);
+                let upsert_list = delta["upserts"].as_array().cloned().unwrap_or_default();
+                let removes = delta["removes"].as_array().cloned().unwrap_or_default();
+                let upsert_n = upsert_list.len();
+                let remove_n = removes.len();
+                let t = delta["t"].as_f64().unwrap_or(0.0) as f32;
+                let baselined = delta["baselined"].as_bool().unwrap_or(false);
+
+                for u in &upsert_list {
+                    let id = u.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let x = u.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let y = u.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let z = u.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    self.net.prediction.correct(id, x, y, z, t);
+                    self.net.interp_push(id, x, y, z, t);
+                }
+
+                self.net.replica.publish_delta(json!({
+                    "type": "delta",
+                    "seq": seq,
+                    "t": t,
+                    "baselined": baselined,
+                    "upserts": upsert_list,
+                    "removes": removes,
+                }));
+
+                let snap_ents: Vec<Value> = entities
+                    .iter()
+                    .map(|e| json!({ "id": e.id, "name": e.name, "x": e.x, "y": e.y, "z": e.z }))
+                    .collect();
+                self.net.replica.publish_snapshot(json!({
+                    "type": "snapshot",
+                    "t": self.elapsed,
+                    "entities": snap_ents,
+                }));
+
+                let prediction = self.net.prediction.snapshot();
+                Ok(json!({
+                    "published": entities.len(),
+                    "radius": radius,
+                    "seq": seq,
+                    "upserts": upsert_n,
+                    "removes": remove_n,
+                    "prediction": prediction,
+                    "transport": "in_process",
+                    "note": "In-process ReplicaBus only — no BroadcastChannel / sockets (not production netcode).",
+                }))
+            }
+            "net_predict" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let pose = self.net.prediction.predict(id, self.elapsed);
+                let snap = self.net.prediction.snapshot();
+                Ok(json!({
+                    "ok": pose.is_some(),
+                    "pose": pose,
+                    "tracked": snap["tracked"],
+                }))
+            }
+            "net_interp_push" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let x = args
+                    .get("x")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| "x required".to_string())? as f32;
+                let y = args
+                    .get("y")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| "y required".to_string())? as f32;
+                let z = args
+                    .get("z")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| "z required".to_string())? as f32;
+                let t = args
+                    .get("t")
+                    .and_then(|v| v.as_f64())
+                    .map(|v| v as f32)
+                    .unwrap_or(self.elapsed);
+                self.net.interp_push(id, x, y, z, t);
+                Ok(json!({ "ok": true }))
+            }
+            "net_interp_sample" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                match self.net.interp.get(&id) {
+                    None => Ok(json!({ "ok": false, "pose": null })),
+                    Some(buf) => {
+                        let pose = buf.sample(self.elapsed);
+                        let snap = buf.snapshot();
+                        Ok(json!({
+                            "ok": true,
+                            "pose": pose,
+                            "samples": snap["samples"],
+                            "delay": snap["delay"],
+                        }))
+                    }
+                }
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
