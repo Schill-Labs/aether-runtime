@@ -757,6 +757,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pot_latch",
     // Append-only — PitcherLatch: body, spout, and handle. plan_play stays last.
     "agent_pitcher_latch",
+    // Recorded world hash after the nav run. Tip stays agent_plan_play.
+    "agent_hash_after",
     "agent_plan_play",
 ];
 
@@ -6176,6 +6178,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::hash_after::literature();
+            axis(
+                "hash_after_tokens",
+                crate::hash_after::hash_after_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "nav world_hash_after as {h} vs steps_literature × one editor_play payload. Not the before-hash. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15624,6 +15640,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_hash_after");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "hash_after_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
@@ -18549,7 +18572,7 @@ fn console_host_beats_all_keep_tip() {
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_pitcher_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        assert!(i + 1 == plan);
+        assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
     }
 
