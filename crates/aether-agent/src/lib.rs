@@ -14,6 +14,7 @@ mod observe;
 mod paid_pack;
 mod pack_latch;
 mod gltf_latch;
+mod obj_connect;
 mod gen_ops;
 mod patrol;
 mod plan;
@@ -43,6 +44,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use gltf_latch::GltfLatch;
+pub use obj_connect::{ObjConnect, FIXTURE_GLTF_URL as OBJ_FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -238,6 +240,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "load_gltf", // stub: entity + optional stub:// clips; no decoder
     "gltf_latch", // GltfLatch: mesh digest + optional spawn bind
     "gltf_seal",  // GltfLatch: mesh_hash + world_hash verify
+    "obj_connect", // ObjConnect: seal|export|invoke|verify (not Unity/UE OBJ docks)
+    "obj_export",  // one-shot stub/obj → glTF → GltfLatch + hash verify
     "import_asset",  // PackLatch: cross-engine latch (glTF/FBX/export recipes)
     "list_imported",
     "bind_prefab",
@@ -1388,6 +1392,41 @@ mod tests {
         rt.call("set_control_mode", json!({ "mode": "fly" })).unwrap();
         let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
         assert!(log["size"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn obj_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "obj_export",
+                json!({ "source": "stub://prop", "latch": true, "verify": true }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "obj_connect");
+        assert_eq!(out["not"], "unity_ue_obj_import_docks");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("obj_connect"));
+        assert!(out["beats_unity_obj"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "obj_connect",
+                json!({ "op": "seal", "id": "prop", "source": "obj", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_obj_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
 

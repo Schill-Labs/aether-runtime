@@ -535,6 +535,69 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'obj_connect',
+      description:
+        'ObjConnect: OBJ→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE OBJ import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.',
+      x_aether_tip:
+        'Prefer obj_export one-shot. Or op=invoke with source=stub://prop or file://prop.obj.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'export', 'invoke', 'verify'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          source: {
+            type: 'string',
+            description:
+              'obj|stub|pack (seal) or stub:// / pack:// / file://.obj (export/invoke)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['export', 'import', 'roundtrip'],
+            default: 'export',
+          },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string', description: 'Expected mesh_hash (verify)' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'obj_export',
+      description:
+        'One-shot ObjConnect: stub/obj → glTF → GltfLatch + mesh/world hash verify. Beats Unity OBJ / UE OBJ Interchange docks.',
+      x_aether_tip:
+        'source=stub://prop or file://prop.obj. Defaults latch+verify. Fixture proves seal without heavy converters.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'import_asset',
       description:
         'PackLatch: latch a user-owned cross-engine asset (glTF/GLB/FBX/extracted Unity). Raw .uasset/.unitypackage → needs_export recipe. Paid licenses stay with user; no DRM strip.',

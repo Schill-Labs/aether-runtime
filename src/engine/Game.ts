@@ -757,6 +757,8 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_gltf_latch',
+        'agent_obj_connect', // ObjConnect — not Unity/UE OBJ import docks
       ],
       loses_at: [],
       shipping_not_winning: [],
