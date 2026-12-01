@@ -68,7 +68,7 @@ Re-run: `npm run bench:tool-runtime` · `npm run bench:agent` / `bench:verify` �
 | `agent_stability_soak` | **1.0** measured (2k-step twin lockstep, 0 mismatches) | 0.30 est | 0.35 est | 0.45 est | 0.40 est |
 | `intent_weave_add_latency_ms` | **~3.7 ms** @720p present | 14 est FG | 16 est FG | 50 (no FG) | 50 (no FG) |
 | `intent_weave_present_fps` | **~270 FPS** weave throughput | 120 FG | 120 FG | 60 | 60 |
-| `agent_rt_verify_ms` | **0.167 ms p50** TraceSeal shadow fixture, RX 7900 XTX Vulkan | not measured | not measured | not measured | not measured |
+| `agent_rt_verify_ms` | **0.170–0.183 ms p50** TraceSeal shadow fixture, pinned RX 7900 XTX Vulkan | not measured | not measured | not measured | not measured |
 
 
 Competitor columns are **literature/est** (`literature_agent_workflow_v1`) — not fake Unity benches. Intent Weave is **not** DLSS/FSR FG quality — authored-motion present path; `beats_all` required (zero-lose).

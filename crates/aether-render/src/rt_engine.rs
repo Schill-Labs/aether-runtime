@@ -65,6 +65,7 @@ pub struct TraceSealer {
     seed: u32,
     last: TraceSealStats,
     last_cpu_rgba: Option<Vec<u8>>,
+    adapter: Option<wgpu::AdapterInfo>,
     gpu: Option<TraceSealGpu>,
 }
 
@@ -88,6 +89,7 @@ impl TraceSealer {
                 gpu: false,
             },
             last_cpu_rgba: None,
+            adapter: None,
             gpu: None,
         }
     }
@@ -108,8 +110,6 @@ impl TraceSealer {
         height: u32,
         force_fallback: bool,
     ) -> Result<Self, String> {
-        let width = width.max(1);
-        let height = height.max(1);
         let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
         instance_desc.backends = wgpu::Backends::VULKAN
             | wgpu::Backends::METAL
@@ -126,6 +126,16 @@ impl TraceSealer {
             .await
             .map_err(|_| "no adapter".to_string())?;
 
+        Self::try_open_on_adapter(width, height, &adapter).await
+    }
+
+    pub async fn try_open_on_adapter(
+        width: u32,
+        height: u32,
+        adapter: &wgpu::Adapter,
+    ) -> Result<Self, String> {
+        let width = width.max(1);
+        let height = height.max(1);
         let hw_rq = adapter
             .features()
             .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
@@ -197,6 +207,7 @@ impl TraceSealer {
                 gpu: true,
             },
             last_cpu_rgba: None,
+            adapter: Some(adapter.get_info()),
             gpu: Some(gpu),
         })
     }
@@ -220,6 +231,10 @@ impl TraceSealer {
     }
     pub fn last_stats(&self) -> TraceSealStats {
         self.last
+    }
+
+    pub fn adapter_info(&self) -> Option<&wgpu::AdapterInfo> {
+        self.adapter.as_ref()
     }
 
     pub fn frame(&mut self) -> TraceSealStats {

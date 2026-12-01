@@ -7,7 +7,19 @@ use aether_render::{neon_grid, Camera, RtBackend, RtMode, TraceSealer};
 use std::time::Instant;
 
 fn main() {
-    let mut s = pollster::block_on(TraceSealer::open(64, 64, false));
+    let mut s = pollster::block_on(async {
+        if std::env::var_os("WGPU_ADAPTER_NAME").is_none() {
+            return TraceSealer::open(64, 64, false).await;
+        }
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
+        let adapter = wgpu::util::initialize_adapter_from_env(&instance, None)
+            .await
+            .expect("select requested TraceSeal adapter");
+        TraceSealer::try_open_on_adapter(64, 64, &adapter)
+            .await
+            .expect("initialize requested TraceSeal adapter")
+    });
     s.set_camera(Camera {
         eye: [8.0, 6.0, 10.0],
         target: [0.0, 0.5, 0.0],
@@ -44,6 +56,12 @@ fn main() {
         "trace_seal bounce1_ms={b_ms:.4} wall={bounce_wall:.4} backend={:?}",
         b_st.backend
     );
+    if let Some(adapter) = s.adapter_info() {
+        println!(
+            "trace_seal adapter={:?} api={:?} driver={:?} info={:?}",
+            adapter.name, adapter.backend, adapter.driver, adapter.driver_info
+        );
+    }
     assert!(
         p50 < 450.0,
         "TraceSeal p50={p50} ms exceeds the local 450 ms smoke ceiling"

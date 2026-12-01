@@ -33,7 +33,7 @@ The RX 7900 XTX ran Chrome 158 on ANGLE/D3D11. The 1280×720 viewport used devic
 
 The four after runs measured 179–875 ms from navigation to first browser draw, about 0.3–0.4 ms median renderer CPU time, and 0.1–0.2 ms p95 for the in-process agent `observe` call. End-to-end AI time includes model and orchestration time. Fresh-process and repeated trials are needed to quantify startup and Ultra variance.
 
-The optimized Rust PBR benchmark on the same Radeon via Vulkan measured 2.91/3.65 ms p50/p95 for one cube and 16.45/17.47 ms for 4,096 cubes at 1920×1080. Readback includes GPU completion and an 8,294,400-byte transfer to the CPU. At 4,096 cubes, CPU submit alone measured 0.22/0.39 ms. The separate TraceSeal shadow and bounce fixture recorded 0.167 and 0.192 ms median at 64×64 with 16 cubes. The standalone photoreal capture checks luma, edges, color bins, and highlights on a 256×256 fixture. Pass `--reference-rgba` with a top-to-bottom 256×256 raw RGBA8 reference to measure RGB PSNR. Perceptual quality and motion artifacts require separate measurements.
+The optimized Rust PBR benchmark on the same Radeon via Vulkan measured 2.91/3.65 ms p50/p95 for one cube and 16.45/17.47 ms for 4,096 cubes at 1920×1080. Readback includes GPU completion and an 8,294,400-byte transfer to the CPU. At 4,096 cubes, CPU submit alone measured 0.22/0.39 ms. The separate [TraceSeal fixture](rt.md) has adapter-pinned runs on AMD and NVIDIA. The standalone photoreal capture checks luma, edges, color bins, and highlights on a 256×256 fixture. Pass `--reference-rgba` with a top-to-bottom 256×256 raw RGBA8 reference to measure RGB PSNR. Perceptual quality and motion artifacts require separate measurements.
 
 ## Native graphics targets
 

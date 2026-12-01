@@ -21,7 +21,20 @@ API: `set_rt_mode` → `frame_stats` / `agent_rt_verify` → `capture_rgba`.
 
 `agent_rt_verify_ms` (lower better): TraceSeal frame+capture at **64×64 / 16 cubes / Shadows×1**.
 
-On the RX 7900 XTX using Vulkan, the 64×64 Aether fixture measured 0.167 ms p50 for shadows and 0.192 ms p50 for one bounce. The scorecard's cross-engine comparison remains pending. [Rendering benchmarks](rendering-benchmarks.md)
+The same release binary ran with matching scene and sample counts on both machines. Use the adapter and API printed by the benchmark to verify the actual route. An unpinned MikePC run chose the integrated Radeon.
+
+| Machine and Vulkan adapter | Shadows p50, three runs | Observed path |
+| --- | ---: | --- |
+| MikePC, Radeon RX 7900 XTX | 0.170–0.183 ms | Hardware ray query |
+| MikeTest, GeForce RTX 5060 Ti, driver 596.49 | 0.109–0.115 ms | Hardware ray query |
+
+The timings include each host's submission and readback. Both machines used the compute fallback when pinned to DX12 through the current wgpu backend. These are small Aether fixture measurements. The scorecard's cross-engine comparison remains pending. [Rendering benchmarks](rendering-benchmarks.md)
+
+```powershell
+$env:WGPU_BACKEND = 'vulkan'
+$env:WGPU_ADAPTER_NAME = 'RTX 5060 Ti' # Use '7900 XTX' on MikePC.
+cargo bench --locked -p aether-render --bench trace_seal
+```
 
 ```bash
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json   # headless
