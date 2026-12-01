@@ -1,5 +1,7 @@
 # Rendering and AI benchmarks
 
+Cross-engine reporting requires the strict 1:1 preflight described in the [handoff](antigravity-handoff.md). The retained Studio measurements use different effects and timing scopes.
+
 [Engine competitor releases and capabilities](engine-competitors.md) tracks shipping features, prereleases, and announced work as of December 1, 2026.
 [Matched browser fixture](matched-browser-benchmark.md) reports the first paired Aether and PlayCanvas runs with common geometry, lighting, and camera paths.
 
