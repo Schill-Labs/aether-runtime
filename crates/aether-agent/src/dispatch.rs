@@ -163,6 +163,7 @@ use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
+use crate::ammo_card::AmmoCard;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -408,6 +409,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    ammo_card: AmmoCard,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -601,6 +603,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            ammo_card: AmmoCard::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -1104,6 +1107,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.ammo_card.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -1444,6 +1448,7 @@ impl ToolRuntime {
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.ammo_card.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2851,6 +2856,7 @@ impl ToolRuntime {
             "listener_latch" => self.listener_latch_tool(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "ammo_card" => self.ammo_card_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -7771,6 +7777,14 @@ impl ToolRuntime {
             );
         }
     }
+
+
+    fn ammo_card_tool(&mut self, args: Value) -> Result<Value, String> {
+        let mag = args.get("mag").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+        let reserve = args.get("reserve").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+        self.ammo_card.card(mag, reserve)
+    }
+
 }
 
 struct FoundPath {
