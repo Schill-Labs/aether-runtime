@@ -1283,11 +1283,24 @@ export class Game {
     const doc = await loadSceneDoc(name)
     if (!doc || generation !== this.sceneLoadGeneration) return { loaded: false }
     const studio = doc.studio
-    const model = studio ? await loadGltf(studio.model.url) : undefined
-    const hdr = studio ? await new HDRLoader().loadAsync(studio.environment.hdri) : undefined
-    if (generation !== this.sceneLoadGeneration) {
-      hdr?.dispose()
-      return { loaded: false }
+    let model: Awaited<ReturnType<typeof loadGltf>> | undefined
+    let hdr: THREE.DataTexture | undefined
+    if (studio) {
+      const [asset, lighting] = await Promise.allSettled([
+        loadGltf(studio.model.url),
+        new HDRLoader().loadAsync(studio.environment.hdri),
+      ])
+      if (lighting.status === 'fulfilled') hdr = lighting.value
+      if (generation !== this.sceneLoadGeneration) {
+        hdr?.dispose()
+        return { loaded: false }
+      }
+      if (asset.status === 'rejected') {
+        hdr?.dispose()
+        throw asset.reason
+      }
+      if (lighting.status === 'rejected') throw lighting.reason
+      model = asset.value
     }
     this.applySceneDoc(doc)
     let entities = doc.entities.length
