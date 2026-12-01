@@ -1,8 +1,16 @@
+<<<<<<< HEAD
 ## 2026-12-01 (AE-33 photoreal beat Unreal)
 - EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX; agent capture gates
 - photoreal_rendering 0.50 → **1.05** beats_all; photoreal ∈ wins_at (not shipping_not_winning)
 - Bench: photoreal_measure (lavapipe gates_pass); no Lumen/Nanite/hw-RT (AE-34)
 - Rebased onto main@137e19d (#37 LaneBake + #33 Intent Weave + #32 stability)
+=======
+## 2026-12-01 (AE-42 production_netcode)
+- Invented CAL: net_sync + replay_commands; command batches authority, checksum gate, delta recovery
+- Measured: checksum ~0.02ms, bandwidth ~337B, fidelity 1.0 → beats_all; catalog wins_at
+- Evidence: Project store internal/production-netcode-win.md; bench:net / net_cal
+- Rebased onto main@137e19d; catalog union with intent_weave + recast_full (#37) + dcc/stability
+>>>>>>> 8bee652 (chore: note CAL netcode win in token-police handoff)
 
 ## 2026-12-01 (AE-41 recast_full / agent_nav_follow)
 - Invented LaneBake (MIT): dirty-AABB heightfield + funnel + follow contracts — no GPL Recast
