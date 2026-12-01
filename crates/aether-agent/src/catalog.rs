@@ -67,6 +67,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_pack_seal",
     "agent_gen_ops",
     "agent_verse_latch",
+    "agent_spark_path",
 ];
 
 pub const LOSES_AT: &[&str] = &[];

@@ -723,6 +723,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'VerseLatch: transactional gameplay intents + world_hash seal — beats UE6 Verse+MCP literature (not a Verse port)',
     ),
+    axis(
+      'agent_spark_path',
+      0.97,
+      0.30,
+      0.25,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'SparkPath: one-shot prompt→playable→publish package — beats Unity Spark credit/cloud waits (not a Spark clone)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

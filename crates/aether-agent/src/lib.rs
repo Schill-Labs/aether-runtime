@@ -14,6 +14,7 @@ mod observe;
 mod paid_pack;
 mod pack_latch;
 mod verse_latch;
+mod spark_path;
 mod gen_ops;
 mod patrol;
 mod plan;
@@ -43,6 +44,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use verse_latch::VerseLatch;
+pub use spark_path::spark_path;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
