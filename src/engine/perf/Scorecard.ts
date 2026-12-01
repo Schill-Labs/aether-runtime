@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — VolumeIntent (density_fps_* claims unchanged).
+    axis(
+      'agent_volume_intent',
+      0.95,
+      0.22,
+      0.25,
+      0.12,
+      0.18,
+      'index',
+      false,
+      'VolumeIntent: volume_intent density/height/color field + volume_hash — beats Niagara fog MCP (not density FPS)',
+    ),
     // Append-only Wave 3 — HostSeal (not UE dedicated-server panels).
     axis(
       'agent_host_seal',

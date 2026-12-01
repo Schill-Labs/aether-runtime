@@ -36,6 +36,7 @@ mod scripts;
 mod shade_seal;
 mod stability;
 mod undo;
+mod volume_intent;
 mod wire_latch;
 mod world;
 
@@ -72,6 +73,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
@@ -276,6 +278,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
@@ -1010,6 +1013,24 @@ mod tests {
         assert_eq!(gen["beats_unity_generators"], true);
         assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
         assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+
+        let vol = rt
+            .call(
+                "volume_intent",
+                json!({
+                    "density": 0.35,
+                    "height_m": 40.0,
+                    "r": 0.6,
+                    "g": 0.7,
+                    "b": 0.8
+                }),
+            )
+            .unwrap();
+        assert_eq!(vol["technique"], "volume_intent");
+        assert_eq!(vol["ok"], true);
+        assert_eq!(vol["not"], "niagara_fog");
+        assert!(vol["volume_hash"].as_str().unwrap().len() >= 8);
+        assert!(vol["volume_intent_index"].as_f64().unwrap() >= 0.90);
 
         let ht = rt
             .call(

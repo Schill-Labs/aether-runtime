@@ -46,6 +46,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::volume_intent::VolumeIntent;
 use crate::sound_latch::{
     literature_baselines as sound_literature, literature_axis_baselines as sound_axis_baselines,
     parse_sound_op, sound_latch_index, SoundStore, BUSES as SOUND_BUSES, CUES as SOUND_CUES,
@@ -180,6 +181,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    volume: VolumeIntent,
     host_seal: HostSeal,
     height: HeightIntent,
     root_seal: RootSeal,
@@ -258,6 +260,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            volume: VolumeIntent::default(),
             host_seal: HostSeal::default(),
             height: HeightIntent::default(),
             root_seal: RootSeal::default(),
@@ -646,6 +649,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.volume.clear();
                     self.host_seal.clear();
                     self.shade.clear();
                     self.height.clear();
@@ -870,6 +874,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.volume.clear();
                 self.host_seal.clear();
                 self.shade.clear();
                 self.height.clear();
@@ -2073,6 +2078,7 @@ self.wire_latch.clear();
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
@@ -4713,6 +4719,20 @@ self.wire_latch.clear();
         }))
     }
 
+    fn volume_intent(&mut self, args: Value) -> Result<Value, String> {
+        let density = args
+            .get("density")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.35) as f32;
+        let height_m = args
+            .get("height_m")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(40.0) as f32;
+        let r = args.get("r").and_then(|v| v.as_f64()).unwrap_or(0.6) as f32;
+        let g = args.get("g").and_then(|v| v.as_f64()).unwrap_or(0.7) as f32;
+        let b = args.get("b").and_then(|v| v.as_f64()).unwrap_or(0.8) as f32;
+        self.volume.stamp(density, height_m, r, g, b)
+    }
     fn height_stamp(&mut self, args: Value) -> Result<Value, String> {
         let width = args
             .get("width")

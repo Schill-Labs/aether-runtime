@@ -37,6 +37,27 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'volume_intent',
+      description:
+        'VolumeIntent: stamp an agent volume/fog field (density, height_m, rgb) and seal volume_hash (not Niagara fog panels).',
+      x_aether_tip:
+        'One-shot volume/fog authoring — does not touch density_fps claims; not Unreal Niagara ExponentialHeightFog.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          density: { type: 'number', minimum: 0, maximum: 1, default: 0.35 },
+          height_m: { type: 'number', exclusiveMinimum: 0, maximum: 1000, default: 40 },
+          r: { type: 'number', minimum: 0, maximum: 1, default: 0.6 },
+          g: { type: 'number', minimum: 0, maximum: 1, default: 0.7 },
+          b: { type: 'number', minimum: 0, maximum: 1, default: 0.8 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'host_seal',
       description:
         'HostSeal: seal a headless ToolRuntime host profile (tick_hz + max_entities) → host_hash. Not UE dedicated-server panels.',
