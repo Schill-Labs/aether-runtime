@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod escort_latch;
 mod clear_latch;
 mod breach_latch;
 mod spot_latch;
@@ -225,6 +226,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use escort_latch::EscortLatch;
 pub use clear_latch::ClearLatch;
 pub use breach_latch::BreachLatch;
 pub use spot_latch::SpotLatch;
@@ -612,6 +614,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "escort_latch", // EscortLatch: escort/protect seal (not escort panels)
     "fortify_latch", // FortifyLatch: barricade seal (not fortify panels)
     "holdout_latch", // HoldoutLatch: defend-wave seal (not holdout panels)
     "trap_latch",  // TrapLatch trap/place seal — not trap panels
@@ -1346,6 +1349,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn escort_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "escort_latch",
+                json!({ "id": "vip_1", "stance": "close", "range": "near" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "escort_latch");
+        assert_eq!(out["not"], "ue_unity_escort_panels");
+        assert!(out["escort_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_escort_latch"));
+    }
     #[test]
     fn holdout_latch_seal() {
         let mut rt = ToolRuntime::new();

@@ -60,6 +60,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::escort_latch::EscortLatch;
 use crate::fortify_latch::FortifyLatch;
 use crate::resupply_latch::ResupplyLatch;
 use crate::clear_latch::ClearLatch;
@@ -344,6 +345,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    escort: EscortLatch,
     clear_lt: ClearLatch,
     breach: BreachLatch,
     spot: SpotLatch,
@@ -587,6 +589,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            escort: EscortLatch::default(),
             clear_lt: ClearLatch::default(),
             breach: BreachLatch::default(),
             spot: SpotLatch::default(),
@@ -1160,6 +1163,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.escort.clear();
                     self.fortify_latch.clear();
                     self.holdout_latch.clear();
                     self.trap_latch.clear();
@@ -1550,6 +1554,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.escort.clear();
                 self.fortify_latch.clear();
                 self.holdout_latch.clear();
                 self.trap_latch.clear();
@@ -2942,6 +2947,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "escort_latch" => self.escort_latch(args),
             "fortify_latch" => self.fortify_latch_call(args),
             "holdout_latch" => self.holdout_latch_call(args),
             "trap_latch" => self.trap_latch_call(args),
@@ -5854,6 +5860,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// EscortLatch — escort/protect seal. Not UE/Unity escort panels.
+    fn escort_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let stance = args
+            .get("stance")
+            .and_then(|v| v.as_str())
+            .unwrap_or("close");
+        let range = args
+            .get("range")
+            .and_then(|v| v.as_str())
+            .unwrap_or("near");
+        self.escort.seal(id, stance, range)
     }
 
     /// FortifyLatch — agent barricade/fortify seal. Not fortify panels.

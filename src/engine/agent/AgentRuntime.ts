@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'escort_latch': {
+        // EscortLatch — NOT UE/Unity escort panels.
+        const id = String(args.id ?? '').trim()
+        const stance = String(args.stance ?? 'close').trim().toLowerCase()
+        const range = String(args.range ?? 'near').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['close', 'loose', 'rear'].includes(stance)) {
+          throw new Error('stance must be close|loose|rear')
+        }
+        if (!['near', 'mid', 'far'].includes(range)) {
+          throw new Error('range must be near|mid|far')
+        }
+        const payload = `escort|${id}|${stance}|${range}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const escort_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _escortHash?: string })._escortHash = escort_hash
+        return {
+          ok: true,
+          escort_hash,
+          id,
+          stance,
+          range,
+          technique: 'escort_latch',
+          not: 'ue_unity_escort_panels',
+          one_shot: true,
+        }
+      }
       case 'fortify_latch': {
         // FortifyLatch — NOT UE/Unity fortify panels.
         const id = String(args.id ?? '').trim()
