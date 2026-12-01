@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod mana_card;
 mod assets;
 mod assist_latch;
 mod bounce_field;
@@ -405,6 +406,7 @@ pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
+pub use mana_card::ManaCard;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -797,6 +799,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "mana_card", // ManaCard: mp|n (≤5 tokens, not a mana inspector)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -5521,6 +5524,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn mana_card_pool() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("mana_card", json!({ "mp": 30, "n": 9 })).unwrap();
+        assert_eq!(out["technique"], "mana_card");
+        assert_eq!(out["line"], "30|9");
+        assert_eq!(out["mana_tokens"], 2);
+        assert!(out["mana_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]
