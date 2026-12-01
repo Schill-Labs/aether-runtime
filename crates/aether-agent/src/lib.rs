@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod rail_latch;
 mod floor_latch;
 mod pillar_latch;
 mod roof_latch;
@@ -813,6 +814,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "rail_latch", // RailLatch: handrail at y=1.5 from xz to x+2
     "floor_latch", // FloorLatch: 1x1 tile at y=0
     "pillar_latch", // PillarLatch: column from y=0 to y=4 at xz
     "roof_latch", // RoofLatch: slab at y=3 over xz..x+2, z..z+2
@@ -8761,6 +8763,26 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_floor_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn rail_latch_places_handrail() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("rail_latch", json!({"id": "a", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let a = rt.call("inspect_entity", json!({"id": out["end_a"]})).unwrap();
+        let b = rt.call("inspect_entity", json!({"id": out["end_b"]})).unwrap();
+        assert_eq!(a["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(a["position"]["y"].as_f64(), Some(1.5));
+        assert_eq!(b["position"]["x"].as_f64(), Some(4.0));
+        assert_eq!(b["position"]["y"].as_f64(), Some(1.5));
+        assert!(a["tags"].as_array().unwrap().iter().any(|t| t == "rail"));
+        let bb = rt.call("bb_get", json!({"key": "playable.railed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rail_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

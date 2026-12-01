@@ -8972,6 +8972,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'rail_latch',
+      description:
+        'RailLatch: place a handrail at y=1.5 from x,z to x+2 and set playable.railed. NOT a rail prefab + post + hand.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..62 so the far end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

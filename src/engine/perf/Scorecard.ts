@@ -4164,6 +4164,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FloorLatch: 1x1 tile at y=0, measured schema tokens — NOT a floor prefab + grid + snap',
     ),
+    axis(
+      'agent_rail_latch',
+      6,
+      63,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'RailLatch: handrail at y=1.5 from xz to x+2, measured schema tokens — NOT a rail prefab + post + hand',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
