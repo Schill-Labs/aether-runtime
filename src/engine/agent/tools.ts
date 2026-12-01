@@ -129,15 +129,6 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
       name: 'smoke_latch',
       description:
         'SmokeLatch: smoke seal (id+density+drift → smoke_hash). NOT UE/Unity smoke panels.',
@@ -155,6 +146,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'rappel_latch',
       description:
         'RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.',
@@ -172,6 +166,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'flashbang_latch',
       description:
         'FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.',
@@ -197,6 +194,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'medevac_latch',
       description:
         'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
@@ -5263,6 +5263,25 @@ export const AGENT_TOOLS = [
             type: 'array',
             items: { type: 'object', additionalProperties: true },
           },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'shower_latch',
+      description:
+        'ShowerLatch: place a tray at y=0.125 spanning 1 and a head at y=2.25, and set playable.rinsed. NOT a shower prefab + head + spray.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63 so the far tray corner stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
         },
       },
     },
