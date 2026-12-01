@@ -1073,6 +1073,7 @@ export class Game {
         'agent_toilet_latch',
         'agent_shower_latch',
         'agent_washer_latch',
+        'agent_whey_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
