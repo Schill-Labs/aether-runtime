@@ -3867,6 +3867,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'KeyLatch: one-shot open a tagged gate, measured schema tokens — NOT lock prefab/key item/door script',
     ),
+    axis(
+      'agent_candle_latch',
+      6,
+      64,
+      66,
+      44,
+      41,
+      'tokens',
+      true,
+      'CandleLatch: stick at y=0 and a flame at y=0.375 — NOT a candle prefab + flame + wax',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
