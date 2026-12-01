@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dynamic_latch',
+      description:
+        'DynamicLatch: dynamic-entry seal → dynamic_hash. NOT UE/Unity CQB panels — agent entry without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Dynamic entry context id (e.g. d1)',
+          },
+          speed: {
+            type: 'string',
+            enum: ['rush', 'burst', 'flood'],
+            default: 'rush',
+            description: 'Entry speed',
+          },
+          cover: {
+            type: 'string',
+            enum: ['none', 'hard', 'soft'],
+            default: 'soft',
+            description: 'Cover after entry',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

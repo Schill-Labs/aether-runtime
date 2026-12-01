@@ -28,6 +28,7 @@ use crate::gen_ops::{
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::dynamic_latch::DynamicLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
@@ -151,6 +152,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    dynamic: DynamicLatch,
     gens: GenStore,
     net: NetState,
     physics: SoaStore,
@@ -216,6 +218,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            dynamic: DynamicLatch::default(),
             gens: GenStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
@@ -591,6 +594,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.dynamic.clear();
                     self.gens.clear();
                 }
                 self.physics.clear();
@@ -802,6 +806,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.dynamic.clear();
                 self.gens.clear();
                 self.scripts.clear();
                 self.patrols.clear();
@@ -1889,6 +1894,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "dynamic_latch" => self.dynamic_latch(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -3924,6 +3930,23 @@ impl ToolRuntime {
             "not": ["spark_generators", "unreal_canvas", "unity_generators"],
             "baselines": gen_literature(),
         }))
+    }
+
+    /// DynamicLatch — dynamic-entry seal. Not UE/Unity CQB panels.
+    fn dynamic_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let speed = args
+            .get("speed")
+            .and_then(|v| v.as_str())
+            .unwrap_or("rush");
+        let cover = args
+            .get("cover")
+            .and_then(|v| v.as_str())
+            .unwrap_or("soft");
+        self.dynamic.seal(id, speed, cover)
     }
 
 }
