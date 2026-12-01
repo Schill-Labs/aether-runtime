@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::flinch_latch::FlinchLatch;
 use crate::bait_latch::BaitLatch;
 use crate::rope_latch::RopeLatch;
 use crate::distract_latch::DistractLatch;
@@ -344,6 +345,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    flinch_latch: FlinchLatch,
     strafe_latch: StrafeLatch,
     vault_up_latch: VaultUpLatch,
     stance_latch: StanceLatch,
@@ -562,6 +564,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            flinch_latch: FlinchLatch::default(),
             strafe_latch: StrafeLatch::default(),
             vault_up_latch: VaultUpLatch::default(),
             stance_latch: StanceLatch::default(),
@@ -1085,6 +1088,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.flinch_latch.clear();
                     self.strafe_latch.clear();
                     self.vault_up_latch.clear();
                     self.stance_latch.clear();
@@ -1450,6 +1454,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.flinch_latch.clear();
                 self.strafe_latch.clear();
                 self.vault_up_latch.clear();
                 self.stance_latch.clear();
@@ -2817,6 +2822,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "flinch_latch" => self.flinch_latch_call(args),
             "strafe_latch" => self.strafe_latch_call(args),
             "vault_up_latch" => self.vault_up_latch_call(args),
             "stance_latch" => self.stance_latch_call(args),
@@ -5704,6 +5710,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn flinch_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let region = args
+            .get("region")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "region required".to_string())?;
+        let intensity = args
+            .get("intensity")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "intensity required".to_string())?;
+        self.flinch_latch.seal(id, region, intensity)
     }
 
     /// StrafeLatch — agent strafe seal. Not move panels.

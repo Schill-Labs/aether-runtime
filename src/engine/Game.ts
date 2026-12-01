@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_flinch_latch', // FlinchLatch — not damage panels
         'agent_strafe_latch', // StrafeLatch — not move panels
         'agent_vault_up_latch', // VaultUpLatch — not climb panels
         'agent_stance_latch', // StanceLatch — not pose panels
