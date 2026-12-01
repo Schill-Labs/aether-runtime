@@ -32,6 +32,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod input_latch;
 mod save_latch;
 mod ecs_pack;
 mod mat_latch;
@@ -113,6 +114,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use input_latch::InputLatch;
 pub use save_latch::SaveLatch;
 pub use ecs_pack::EcsPack;
 pub use mat_latch::MatLatch;
@@ -367,6 +369,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "input_latch", // InputLatch: action map bind→hash (not Unity Input System / UE Enhanced Input)
     "save_latch", // SaveLatch: save/load slot seal (not UE SaveGame / PlayerPrefs)
     "quest_latch", // QuestLatch: objective seal (not UE/Unity quest panels)
     "market_latch", // MarketLatch marketplace import seal — not Asset Store/Fab panels
@@ -977,6 +980,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn input_latch_action_map() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "input_latch",
+                json!({
+                    "map_id": "player",
+                    "actions": "move,jump,fire",
+                    "device": "gamepad"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "input_latch");
+        assert_eq!(out["not"], "unity_input_system_enhanced_input_panels");
+        assert!(out["input_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_input_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn save_latch_seal_and_load() {
         let mut rt = ToolRuntime::new();
