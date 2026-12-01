@@ -403,7 +403,8 @@
     "desk_latch",
     "couch_latch",
     "worktop_latch",
-    "cabinet_latch"
+    "cabinet_latch",
+    "sink_latch"
   ],
-  "tool_count": 390
+  "tool_count": 391
 }

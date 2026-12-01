@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod sink_latch;
 mod cabinet_latch;
 mod worktop_latch;
 mod couch_latch;
@@ -827,6 +828,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "sink_latch", // SinkLatch: rim y=1 and bowl y=0.75
     "cabinet_latch", // CabinetLatch: shelves at y=0, y=1, y=2
     "worktop_latch", // WorktopLatch: L counter at y=1 (counter_latch is the riposte seal)
     "couch_latch", // CouchLatch: two seats and a back behind the middle
@@ -9072,6 +9074,25 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cabinet_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sink_latch_places_basin() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("sink_latch", json!({"id": "q", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let rim = rt.call("inspect_entity", json!({"id": out["rim"]})).unwrap();
+        let bowl = rt.call("inspect_entity", json!({"id": out["bowl"]})).unwrap();
+        assert_eq!(rim["position"]["y"].as_f64(), Some(1.0));
+        assert_eq!(bowl["position"]["y"].as_f64(), Some(0.75));
+        assert_eq!(rim["position"]["x"].as_f64(), Some(2.0));
+        assert!(rim["tags"].as_array().unwrap().iter().any(|t| t == "sink"));
+        let bb = rt.call("bb_get", json!({"key": "playable.sinked"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_sink_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
