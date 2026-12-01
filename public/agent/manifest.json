@@ -217,6 +217,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "ladle_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -431,5 +432,5 @@
     "window_latch",
     "towel_latch"
   ],
-  "tool_count": 416
+  "tool_count": 417
 }

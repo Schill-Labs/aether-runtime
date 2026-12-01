@@ -439,6 +439,7 @@ const result = {
     agent_fireplace_latch: 'wins_at',
     agent_clock_latch: 'wins_at',
     agent_painting_latch: 'wins_at',
+    agent_ladle_latch: 'wins_at',
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease + RuneLatch measured. No Lumen/DLSS claims.',
