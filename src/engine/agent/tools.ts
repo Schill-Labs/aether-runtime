@@ -5270,6 +5270,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pillow_latch',
+      description:
+        'PillowLatch: place a pad at y=0.375 spanning 0.5, and set playable.fluffed. NOT a pillow prefab + case + fluff.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.5 so the far end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
