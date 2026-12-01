@@ -471,6 +471,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — SmokeLatch smoke (not smoke panels); closes-parity + beats_all
     "agent_smoke_latch",
     // Append-only — plan_play: one schema for scene → possess → win
+    // Append-only — CloakLatch stealth-cloak (not cloak panels); closes-parity + beats_all
+    "agent_cloak_latch",
     "agent_plan_play",
 ];
 

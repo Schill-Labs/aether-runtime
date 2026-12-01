@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod cloak_latch;
 mod medevac_latch;
 mod flashbang_latch;
 mod rappel_latch;
@@ -246,6 +247,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use cloak_latch::CloakLatch;
 pub use intercept_latch::InterceptLatch;
 pub use evac_latch::EvacLatch;
 pub use escort_latch::EscortLatch;
@@ -658,6 +660,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cloak_latch", // CloakLatch: stealth-cloak seal (not cloak panels)
     "smoke_latch", // SmokeLatch: smoke-screen seal (not smoke panels)
     "exfil_latch", // ExfilLatch: extraction-route seal (not exfil panels)
     "medevac_latch",  // MedevacLatch casualty extract — not medevac panels
