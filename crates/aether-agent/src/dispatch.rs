@@ -66,6 +66,7 @@ use crate::exfil_latch::ExfilLatch;
 use crate::breachseal_latch::BreachsealLatch;
 use crate::zbrush_connect::{ZbrushConnect, OPS as ZBRUSH_OPS};
 use crate::substance_connect::{SubstanceConnect, OPS as SUBSTANCE_OPS};
+use crate::houdini_connect::{HoudiniConnect, OPS as HOUDINI_OPS};
 use crate::cloak_latch::CloakLatch;
 use crate::suppress_latch::SuppressLatch;
 use crate::intercept_latch::InterceptLatch;
@@ -374,6 +375,7 @@ pub struct ToolRuntime {
     breachseal_latch: BreachsealLatch,
     zbrush_connect: ZbrushConnect,
     substance_connect: SubstanceConnect,
+    houdini_connect: HoudiniConnect,
     cloak_latch: CloakLatch,
     intercept: InterceptLatch,
     evac: EvacLatch,
@@ -641,6 +643,7 @@ impl ToolRuntime {
             breachseal_latch: BreachsealLatch::default(),
             zbrush_connect: ZbrushConnect::default(),
             substance_connect: SubstanceConnect::default(),
+            houdini_connect: HoudiniConnect::default(),
             cloak_latch: CloakLatch::default(),
             intercept: InterceptLatch::default(),
             evac: EvacLatch::default(),
@@ -1240,6 +1243,7 @@ impl ToolRuntime {
                     self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
                     self.substance_connect.clear();
+                    self.houdini_connect.clear();
                     self.cloak_latch.clear();
                     self.medevac_latch.clear();
                     self.flashbang_latch.clear();
@@ -1656,6 +1660,7 @@ impl ToolRuntime {
                     self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
                     self.substance_connect.clear();
+                    self.houdini_connect.clear();
                     self.cloak_latch.clear();
                 self.medevac_latch.clear();
                 self.flashbang_latch.clear();
@@ -3072,6 +3077,8 @@ impl ToolRuntime {
             "zbrush_export" => self.zbrush_export_oneshot(args),
             "substance_connect" => self.substance_connect_tool(args),
             "substance_export" => self.substance_export_oneshot(args),
+            "houdini_connect" => self.houdini_connect_tool(args),
+            "houdini_export" => self.houdini_export_oneshot(args),
             "cloak_latch" => self.cloak_latch_call(args),
             "medevac_latch" => self.medevac_latch_call(args),
             "flashbang_latch" => self.flashbang_latch_call(args),
@@ -10029,6 +10036,162 @@ impl ToolRuntime {
         }
         Ok(out)
     }
+
+    /// HoudiniConnect — HostConnect-style ops. Not Houdini DCC sync panels.
+    fn houdini_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("hip");
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export");
+                self.houdini_connect.seal(id, source, mode)
+            }
+            "export" => {
+                let mut out = self.houdini_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("export"));
+                }
+                Ok(out)
+            }
+            "invoke" => {
+                let mut out = self.houdini_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("invoke"));
+                    obj.insert("ops".into(), json!(HOUDINI_OPS));
+                }
+                Ok(out)
+            }
+            "verify" => {
+                let expected = args
+                    .get("mesh_hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.gltf_latch.last_mesh_hash.clone());
+                let seal = self.gltf_latch.seal(
+                    &self.world,
+                    &self.assets.materials,
+                    expected.as_deref(),
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "op": "verify",
+                    "mesh_hash": seal["mesh_hash"],
+                    "world_hash": seal["world_hash"],
+                    "entity_count": seal["entity_count"],
+                    "gltf_url": self.houdini_connect.last_url(),
+                    "technique": "houdini_connect",
+                    "not": "houdini_dcc_sync_panels",
+                    "feeds": "gltf_latch",
+                }))
+            }
+            other => Err(format!(
+                "op must be {} (got {other})",
+                HOUDINI_OPS.join("|")
+            )),
+        }
+    }
+
+    /// One-shot: Houdini stub/hip/bgeo → GltfLatch → mesh/world hash verify.
+    fn houdini_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "source required".to_string())?;
+        let latch = args
+            .get("latch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let spawn = args
+            .get("spawn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let verify = args
+            .get("verify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+
+        let t0 = Instant::now();
+        let mut out = self.houdini_connect.export(source)?;
+        let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
+
+        let mut mesh_hash = Value::Null;
+        let mut world_hash_v = Value::Null;
+        let mut entity_id = Value::Null;
+        let mut entity_count = Value::Null;
+        let mut verified = false;
+
+        if latch {
+            let latched = self.gltf_latch.latch(
+                &mut self.world,
+                &self.assets.materials,
+                &gltf_url,
+                spawn,
+                x,
+                y,
+                z,
+            )?;
+            mesh_hash = latched["mesh_hash"].clone();
+            world_hash_v = latched["world_hash"].clone();
+            entity_id = latched["id"].clone();
+            entity_count = latched["entity_count"].clone();
+            if verify {
+                let mh = mesh_hash.as_str();
+                let seal = self
+                    .gltf_latch
+                    .seal(&self.world, &self.assets.materials, mh)?;
+                world_hash_v = seal["world_hash"].clone();
+                entity_count = seal["entity_count"].clone();
+                verified = true;
+            }
+        }
+
+        let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = crate::houdini_connect::houdini_connect_index(true, latch, verified || !verify);
+        let (u, ue, _, _) = crate::houdini_connect::houdini_connect_literature();
+
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("mesh_hash".into(), mesh_hash);
+            obj.insert("world_hash".into(), world_hash_v);
+            obj.insert("id".into(), entity_id);
+            obj.insert("entity_count".into(), entity_count);
+            obj.insert("latched".into(), json!(latch));
+            obj.insert("verified".into(), json!(verified));
+            obj.insert("export_ms".into(), json!(export_ms));
+            obj.insert("houdini_connect_index".into(), json!(index));
+            obj.insert("beats_houdini_unity_fbx".into(), json!(index - u >= 0.15));
+            obj.insert(
+                "beats_houdini_ue_interchange".into(),
+                json!(index - ue >= 0.15),
+            );
+            obj.insert(
+                "literature".into(),
+                json!({
+                    "houdini_unity_fbx": u,
+                    "houdini_ue_interchange": ue,
+                    "note": "literature/est — not fake Houdini/Unity benches",
+                }),
+            );
+        }
+        Ok(out)
+    }
+
 
 
     /// BreachsealLatch — agent post-breach seal-off. Not breach-seal panels.

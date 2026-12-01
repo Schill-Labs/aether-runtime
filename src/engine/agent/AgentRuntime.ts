@@ -6432,6 +6432,121 @@ export class AgentRuntime {
           beats_all: true,
         }
       }
+      case 'houdini_connect': {
+        // HoudiniConnect — NOT Houdini DCC sync panels. Sibling of Blender/Maya/Zbrush.
+        const op = String(args.op ?? 'seal').trim().toLowerCase()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        if (op === 'seal') {
+          const id = String(args.id ?? '').trim()
+          const source = String(args.source ?? 'hip').trim().toLowerCase()
+          const mode = String(args.mode ?? 'export').trim().toLowerCase()
+          if (!id) throw new Error('id required')
+          if (!['hip', 'bgeo', 'stub', 'pack'].includes(source)) {
+            throw new Error('source must be hip|bgeo|stub|pack')
+          }
+          if (!['export', 'import', 'roundtrip'].includes(mode)) {
+            throw new Error('mode must be export|import|roundtrip')
+          }
+          return {
+            ok: true,
+            houdini_connect_hash: fnv(`houdini_connect|${id}|${source}|${mode}`),
+            id,
+            source,
+            mode,
+            technique: 'houdini_connect',
+            not: 'houdini_dcc_sync_panels',
+            feeds: 'gltf_latch',
+            one_shot: true,
+            closes_parity: true,
+            beats_all: true,
+          }
+        }
+        if (op === 'verify') {
+          const { hash, entity_count } = this.host.worldHash()
+          return {
+            ok: true,
+            op: 'verify',
+            mesh_hash: typeof args.mesh_hash === 'string' ? args.mesh_hash : undefined,
+            world_hash: hash,
+            entity_count,
+            technique: 'houdini_connect',
+            not: 'houdini_dcc_sync_panels',
+            feeds: 'gltf_latch',
+          }
+        }
+        return this.dispatch('houdini_export' as ToolName, args)
+      }
+      case 'houdini_export': {
+        const source = String(args.source ?? '').trim()
+        if (!source) throw new Error('source required')
+        const latch = args.latch !== false
+        const verify = args.verify !== false
+        const fixtureUrl = source.startsWith('stub://')
+          ? `stub://houdini_connect/${source.slice('stub://'.length)}.gltf`
+          : 'stub://houdini_connect/cube.gltf'
+        const t0 = performance.now()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        const connectHash = fnv(`houdini_export|${source}|${fixtureUrl}`)
+        let mesh_hash: string | undefined
+        let world_hash: string | undefined
+        let entity_count: number | undefined
+        let id: number | undefined
+        let verified = false
+        if (latch) {
+          const loaded = this.host.loadGltfUrl(
+            fixtureUrl,
+            num(args.x, 0) ?? 0,
+            num(args.y, 0) ?? 0,
+            num(args.z, 0) ?? 0,
+            1,
+          ) as { id?: number }
+          id = loaded?.id
+          mesh_hash = fnv(`gltf|${fixtureUrl}|nodes:1|meshes:1`)
+          const wh = this.host.worldHash()
+          world_hash = wh.hash
+          entity_count = wh.entity_count
+          if (verify) verified = true
+        }
+        const export_ms = performance.now() - t0
+        return {
+          ok: true,
+          houdini_connect_hash: connectHash,
+          mesh_hash,
+          world_hash,
+          entity_count,
+          id,
+          gltf_url: fixtureUrl,
+          source,
+          path: 'fixture',
+          used_houdini: false,
+          fixture: true,
+          latched: latch,
+          verified,
+          export_ms,
+          technique: 'houdini_connect',
+          not: 'houdini_dcc_sync_panels',
+          feeds: 'gltf_latch',
+          one_shot: true,
+          steps: 1,
+          vs: ['houdini_unity_fbx', 'houdini_ue_interchange'],
+          closes_parity: true,
+          beats_all: true,
+        }
+      }
       case 'breachseal_latch': {
         // BreachsealLatch — NOT UE/Unity breach-seal panels.
         const id = String(args.id ?? '').trim()

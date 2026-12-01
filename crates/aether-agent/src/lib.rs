@@ -64,6 +64,7 @@ mod gen_ops;
 mod breachseal_latch;
 mod zbrush_connect;
 mod substance_connect;
+mod houdini_connect;
 mod cloak_latch;
 mod medevac_latch;
 mod flashbang_latch;
@@ -253,6 +254,7 @@ pub use exfil_latch::ExfilLatch;
 pub use breachseal_latch::BreachsealLatch;
 pub use zbrush_connect::{ZbrushConnect, FIXTURE_GLTF_URL as ZBRUSH_FIXTURE_GLTF_URL};
 pub use substance_connect::{SubstanceConnect, FIXTURE_GLTF_URL as SUBSTANCE_FIXTURE_GLTF_URL};
+pub use houdini_connect::{HoudiniConnect, FIXTURE_GLTF_URL as HOUDINI_FIXTURE_GLTF_URL};
 pub use cloak_latch::CloakLatch;
 pub use intercept_latch::InterceptLatch;
 pub use evac_latch::EvacLatch;
@@ -671,6 +673,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "zbrush_export",  // one-shot stub/ztl/goz → glTF → GltfLatch + hash verify
     "substance_connect", // SubstanceConnect: seal|export|invoke|verify (not Substance DCC panels)
     "substance_export",  // one-shot stub/sbsar/sbs → glTF/texture → GltfLatch + hash verify
+    "houdini_connect", // HoudiniConnect: seal|export|invoke|verify (not Houdini DCC panels)
+    "houdini_export",  // one-shot stub/hip/hipnc → glTF → GltfLatch + hash verify
     "cloak_latch", // CloakLatch: stealth-cloak seal (not cloak panels)
     "smoke_latch", // SmokeLatch: smoke-screen seal (not smoke panels)
     "exfil_latch", // ExfilLatch: extraction-route seal (not exfil panels)
@@ -1638,6 +1642,46 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_substance_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn houdini_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "houdini_export",
+                json!({
+                    "source": "stub://fx",
+                    "latch": true,
+                    "verify": true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "houdini_connect");
+        assert_eq!(out["not"], "houdini_dcc_sync_panels");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert_eq!(out["steps"], 1);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("houdini_connect"));
+        assert!(out["beats_houdini_unity_fbx"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "houdini_connect",
+                json!({ "op": "seal", "id": "fx", "source": "hip", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_houdini_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

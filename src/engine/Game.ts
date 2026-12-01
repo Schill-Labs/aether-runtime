@@ -962,6 +962,7 @@ export class Game {
         'agent_cloak_latch', // CloakLatch — not cloak panels
         'agent_zbrush_connect', // ZbrushConnect — not ZBrush DCC sync panels
         'agent_substance_connect', // SubstanceConnect — not Substance DCC sync panels
+        'agent_houdini_connect', // HoudiniConnect — not Houdini DCC sync panels
         'agent_breachseal_latch', // BreachsealLatch — not breach-seal panels
       ],
       loses_at: [],
