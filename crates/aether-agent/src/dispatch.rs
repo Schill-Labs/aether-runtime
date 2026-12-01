@@ -49,6 +49,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::stamina_latch::StaminaLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
@@ -280,6 +281,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    stamina: StaminaLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -402,6 +404,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            stamina: StaminaLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -834,6 +837,7 @@ impl ToolRuntime {
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.stamina.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -897,7 +901,11 @@ impl ToolRuntime {
                 let secs = a.seconds.clamp(0.0, 2.0);
                 self.elapsed += secs;
                 let mut driven = Value::Null;
-                if self.control_mode == "character" {
+                let trying = ["KeyW", "KeyA", "KeyS", "KeyD"]
+                    .iter()
+                    .any(|k| self.keys.contains(*k));
+                let allow = self.stamina.allows();
+                if self.control_mode == "character" && (!trying || allow) {
                     let yaw = self.world.camera.yaw;
                     let keys = self.keys.clone();
                     let possess = self.possess_id;
@@ -911,6 +919,11 @@ impl ToolRuntime {
                         self.world.camera.z = z as f32;
                     }
                 }
+                self.stamina.tick(
+                    trying && allow && self.control_mode == "character",
+                    !trying,
+                    secs,
+                );
                 let checks = self.tick_sim(secs);
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
@@ -1101,6 +1114,7 @@ impl ToolRuntime {
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                self.stamina.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2385,6 +2399,11 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "stamina_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);
+                self.stamina.seal(id, n)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

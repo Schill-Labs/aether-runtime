@@ -57,6 +57,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod stamina_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -414,6 +415,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "stamina_latch", // StaminaLatch: move-key spends a meter; empty pawn stays put
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -523,6 +525,43 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn stamina_latch_blocks_when_empty() {
+        let mut rt = ToolRuntime::new();
+        let player = rt
+            .call("spawn", json!({"kind": "orb", "tag": "player"}))
+            .unwrap();
+        rt.call("set_control_mode", json!({"mode": "character"})).unwrap();
+        let out = rt.call("stamina_latch", json!({"id": "st", "n": 3})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 5);
+        rt.call("stamina_latch", json!({"id": "st", "n": 1})).unwrap();
+        rt.call("inject_key", json!({"code": "KeyW", "down": true})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.6})).unwrap();
+        let spent = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        let far = xz(&spent);
+        assert!(far > 7.0, "moved {far}");
+        rt.call("sim_step", json!({"seconds": 0.5})).unwrap();
+        let held = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert!((xz(&held) - far).abs() < 0.05, "blocked");
+        rt.call("inject_key", json!({"code": "KeyW", "down": false})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        rt.call("inject_key", json!({"code": "KeyW", "down": true})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let again = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert!(xz(&again) > far + 2.0, "resumed {}", xz(&again));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_stamina_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    fn xz(v: &serde_json::Value) -> f64 {
+        let x = v["position"]["x"].as_f64().unwrap_or(0.0);
+        let z = v["position"]["z"].as_f64().unwrap_or(0.0);
+        (x * x + z * z).sqrt()
     }
 
     #[test]
