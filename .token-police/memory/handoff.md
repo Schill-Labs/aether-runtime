@@ -2,7 +2,7 @@
 - Invented CAL: net_sync + replay_commands; command batches authority, checksum gate, delta recovery
 - Measured: checksum ~0.02ms, bandwidth ~337B, fidelity 1.0 → beats_all; catalog wins_at
 - Evidence: Project store internal/production-netcode-win.md; bench:net / net_cal
-- Rebased onto main@a1bce41 (#39 PoseSeal + #34 photoreal + #37 LaneBake); catalog union; anim_blueprint NOT in loses_at
+- Rebased onto main@a5376aa (#36 dcc_author_rtt + #39 PoseSeal + #34 photoreal); waiting #35 ecs before merge; anim_blueprint NOT in loses_at
 
 ## 2026-12-01 (AE-33 photoreal beat Unreal)
 - EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX; agent capture gates
