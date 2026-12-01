@@ -217,6 +217,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod grid_off;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -824,6 +825,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "grid_off", // GridOff: omitted args disable the build grid
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -941,6 +943,30 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn grid_off_stops_rounding() {
+        let mut rt = ToolRuntime::new();
+        let id = rt.call("spawn", json!({ "kind": "orb" })).unwrap()["id"].as_i64().unwrap();
+        rt.call("bb_set", json!({ "key": "session.grid", "value": true })).unwrap();
+        rt.call("set_transform", json!({ "id": id, "x": 1.3 })).unwrap();
+        let on = rt.call("observe", json!({ "compact": true })).unwrap();
+        let x_on = on["objects"].as_array().unwrap().iter().find(|o| o["id"] == id).unwrap()["x"].as_f64().unwrap();
+        assert_eq!(x_on, 1.0);
+        assert_eq!(rt.call("grid_off", serde_json::Value::Null).unwrap(), true);
+        rt.call("set_transform", json!({ "id": id, "x": 1.3 })).unwrap();
+        let off = rt.call("observe", json!({ "compact": true })).unwrap();
+        let x_off = off["objects"].as_array().unwrap().iter().find(|o| o["id"] == id).unwrap()["x"].as_f64().unwrap();
+        assert!((x_off - 1.3).abs() < 0.02, "{x_off}");
+        let flag = rt.call("bb_get", json!({ "key": "session.grid" })).unwrap();
+        assert_eq!(flag["value"], false);
+        let built = rt.call("build_latch", json!({ "id": "grid", "kit": "default", "snap": "free" })).unwrap();
+        assert_eq!(built["snap"], "free");
+        assert!(rt.call("grid_off", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_grid_off"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

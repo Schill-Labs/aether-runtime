@@ -6028,6 +6028,12 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'grid_off': {
+        if (args.i != null) throw new Error('grid off takes no args')
+        this.dispatch('build_latch', { id: 'grid', kit: 'default', snap: 'free' })
+        this.dispatch('bb_set', { key: 'session.grid', value: false })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
