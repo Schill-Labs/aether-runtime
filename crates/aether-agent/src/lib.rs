@@ -338,6 +338,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod mug_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -1197,6 +1198,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "mug_latch", // MugLatch: tall body and side handle
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -1312,6 +1314,28 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn mug_latch_places_lip() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("mug_latch", json!({"id": "m", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let lip = rt.call("inspect_entity", json!({"id": out["parts"][1]})).unwrap();
+        assert_eq!(lip["position"]["y"].as_f64(), Some(0.75));
+        assert_eq!(lip["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(lip["position"]["z"].as_f64(), Some(0.0));
+        assert!(lip["tags"].as_array().unwrap().iter().any(|t| t == "mug"));
+        let bb = rt.call("bb_get", json!({"key": "playable.warmed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_mug_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
+        assert_eq!(plan + 1, wins.len());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -9839,7 +9863,7 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_coaster_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        assert_eq!(i + 1, plan);
+        assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }

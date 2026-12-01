@@ -4703,6 +4703,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set',
     ),
+    axis(
+      'agent_mug_latch',
+      6,
+      60,
+      64,
+      42,
+      38,
+      'tokens',
+      true,
+      'MugLatch: body at y=0.375, lip at y=0.75, handle at y=0.5 — NOT a mug prefab + grip + warm',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

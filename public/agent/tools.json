@@ -7356,6 +7356,34 @@
   {
     "type": "function",
     "function": {
+      "name": "mug_latch",
+      "description": "MugLatch: place a body at y=0.375, a lip at y=0.75, and a handle at y=0.5, and set playable.warmed. NOT a mug prefab + grip + warm.",
+      "x_aether_tip": "One call: id + x + z. x must sit in -64..63.625 and z in -64..64 so the handle stays in range.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "bb_set",
       "description": "Set agent blackboard key (cross-tool memory).",
       "parameters": {
