@@ -49,6 +49,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod bait_latch;
 mod prone_latch;
 mod holster_latch;
 mod ragdoll_latch;
@@ -223,6 +224,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use bait_latch::BaitLatch;
 pub use prone_latch::ProneLatch;
 pub use holster_latch::HolsterLatch;
 pub use ragdoll_latch::RagdollLatch;
@@ -552,6 +554,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bait_latch", // BaitLatch: lure seal (not AI lure panels)
     "prone_latch",  // ProneLatch prone/crawl seal — not stance panels
     "holster_latch", // HolsterLatch: holster/draw seal (not equip panels)
     "ragdoll_latch", // RagdollLatch: ragdoll seal (not puppet panels)
@@ -1256,6 +1259,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn bait_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "bait_latch",
+                json!({
+                    "id": "yard_bait",
+                    "lure": "shiny",
+                    "linger": "normal",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "bait_latch");
+        assert_eq!(out["not"], "ue_bait_unity_ai_lure_panels");
+        assert_eq!(out["lure"], "shiny");
+        assert!(out["bait_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_bait_latch"));
+    }
     #[test]
     fn ragdoll_latch_ragdoll_seal() {
         let mut rt = ToolRuntime::new();
