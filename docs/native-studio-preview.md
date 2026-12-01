@@ -54,12 +54,16 @@ The headless images, desktop capture, and receipts are under
 `evidence/aether-native-studio-full` on MikeTest.
 
 
-The package with GPU-generated sRGB mips ran under the existing MikeTest desktop
-session from a fresh extraction with spaces in the path. The launcher started
-with the temporary directory as its working directory, presented 240 DX12
-frames at 1280 x 720 on the RTX 5060 Ti, and exited with code 0.
-The archive is under `evidence/aether-native-studio-portable-static`
-on MikeTest. Its SHA-256 is
-`aab833695fee68a5c56d6e28076914ee49298e750daf787f18c89a26447c32dd`.
-The static CRT build's import table contains Windows system DLLs. The live
-module list also records graphics driver modules from the Windows DriverStore.
+The package built from `96db926` ran from a fresh extraction with spaces
+in the path and with the temporary directory as its working directory.
+The Studio and Orb Rush launchers opened their DX12 windows. The explicit
+12° finite-sun command opened Orb Rush on Vulkan. Each presented 240 frames
+at 1280 x 720 on the RTX 5060 Ti and exited with code 0. The Studio receipt
+records three authored Lantern textures bound to its indexed draw.
+
+The archive is `releases/windows/96db926/AetherStudio-Windows-x64.zip` on
+MikeTest. SHA-256
+`793f075f8ecbab5345b622d460fb371f06eb11693e7fa776f3f767947fbb50cc`.
+The static CRT build's import table contains Windows system DLLs. Its live
+module lists record Windows and installed GPU-driver DLLs. The launch and
+dependency receipts are under `evidence/aether-native-studio-materials-package`.
