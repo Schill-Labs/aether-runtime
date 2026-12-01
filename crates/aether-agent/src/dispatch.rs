@@ -75,6 +75,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::ship_latch::{ship_latch_index, ShipLatch};
 use crate::prefab_seal::PrefabSeal;
 use crate::root_seal::RootSeal;
 use crate::scripts::ScriptSystem;
@@ -191,6 +192,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    ship: ShipLatch,
     drive_latch: DriveLatch,
     cluster_latch: ClusterLatch,
     verse_latch: VerseLatch,
@@ -283,6 +285,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            ship: ShipLatch::default(),
             drive_latch: DriveLatch::default(),
             cluster_latch: ClusterLatch::default(),
             verse_latch: VerseLatch::default(),
@@ -685,6 +688,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.ship.clear();
                     self.drive_latch.clear();
                     self.cluster_latch.clear();
         self.verse_latch.clear();
@@ -923,6 +927,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.ship.clear();
                 self.drive_latch.clear();
 
                 self.cluster_latch.clear();        self.verse_latch.clear();
@@ -2164,6 +2169,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "ship_latch" => self.ship_latch(args),
             "vfx_latch" => self.vfx_latch(args),
             "soft_intent" => self.soft_intent(args),
             "wheel_latch" => self.wheel_latch(args),
@@ -4858,6 +4864,36 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ShipLatch — agent publish/cook digest. Not Hub/UBT export panels.
+    fn ship_latch(&mut self, args: Value) -> Result<Value, String> {
+        let target = args
+            .get("target")
+            .and_then(|v| v.as_str())
+            .unwrap_or("web");
+        let profile = args
+            .get("profile")
+            .and_then(|v| v.as_str())
+            .unwrap_or("dist");
+        let t0 = Instant::now();
+        let mut out = self.ship.latch(target, profile)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let tgt = out["target"].as_str().unwrap_or(target);
+        let prof = out["profile"].as_str().unwrap_or(profile);
+        let index = ship_latch_index(tgt, prof, latch_ms);
+        let (u, ue, _, _) = crate::ship_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_ship_latch".into(), json!(index));
+            obj.insert("beats_unity_hub".into(), json!(index - u >= 0.15));
+            obj.insert("beats_unreal_ubt".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT Hub/UBT panels — ShipLatch publish/cook digest + FNV ship_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// VfxLatch — agent VFX recipe + hash. Not Niagara / VFX Graph panels.

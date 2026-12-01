@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_ship_latch', // ShipLatch — not Hub/UBT panels
         'agent_vfx_latch', // VfxLatch — not Niagara / VFX Graph
         'agent_soft_intent',
         'agent_drive_latch',

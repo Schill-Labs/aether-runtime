@@ -37,6 +37,32 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ship_latch',
+      description:
+        'ShipLatch: publish/cook digest → ship_hash. NOT Hub/UBT export panels — agent cook seal, not packaging UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          target: {
+            type: 'string',
+            enum: ['web', 'native', 'wasm'],
+            default: 'web',
+            description: 'Ship target',
+          },
+          profile: {
+            type: 'string',
+            enum: ['debug', 'release', 'dist'],
+            default: 'dist',
+            description: 'Cook profile',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'vfx_latch',
       description:
         'VfxLatch: particle/VFX recipe → vfx_hash. NOT Niagara / VFX Graph — agent recipe+hash seal, not visual effect graph panels.',
