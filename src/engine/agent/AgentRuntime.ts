@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'strafe_latch': {
+        // StrafeLatch — NOT UE Strafe / Unity move panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? '').trim().toLowerCase()
+        const pace = String(args.pace ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'both'].includes(side)) {
+          throw new Error('side must be left|right|both')
+        }
+        if (!['walk', 'run', 'sprint'].includes(pace)) {
+          throw new Error('pace must be walk|run|sprint')
+        }
+        const payload = `strafe|${id}|${side}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const strafe_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _strafeHash?: string })._strafeHash = strafe_hash
+        return {
+          ok: true,
+          strafe_hash,
+          id,
+          side,
+          pace,
+          technique: 'strafe_latch',
+          not: 'ue_strafe_unity_move_panels',
+          one_shot: true,
+        }
+      }
       case 'vault_up_latch': {
         // VaultUpLatch — NOT UE Vault / Unity climb panels.
         const id = String(args.id ?? '').trim()
