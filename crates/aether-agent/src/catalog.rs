@@ -348,6 +348,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only: ParticleSeal 50k soft particles with depth collision (not Niagara/VFX Graph).
+    "agent_particle_seal",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
 ];
@@ -3048,6 +3050,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_particle_frame_ms",
+            crate::particle_seal::RECORDED_MS,
+            crate::particle_seal::BUDGET_MS,
+            crate::particle_seal::BUDGET_MS,
+            crate::particle_seal::BUDGET_MS,
+            crate::particle_seal::BUDGET_MS,
+            "ms",
+            true,
+            "ParticleSeal: 50000 soft billboards with depth-buffer collision at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.16ms over measured worst 0.1418. Baselines are 16ms frame budgets, not competitor GPU benches. Not Niagara or VFX Graph.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
