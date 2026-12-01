@@ -33,6 +33,7 @@
     "bench:pack-latch": "node scripts/bench-pack-latch.mjs",
     "bench:game-port": "node scripts/bench-game-port.mjs",
     "bench:ease": "node scripts/bench-ease.mjs",
+    "bench:token-spend": "node --experimental-strip-types scripts/bench-token-spend.mjs",
     "bench:joint-latch": "node scripts/bench-joint-latch.mjs",
     "bench:sound-latch": "cargo bench -p aether-agent --bench sound_latch",
     "bench:hud-compose": "cargo bench -p aether-agent --bench hud_compose",

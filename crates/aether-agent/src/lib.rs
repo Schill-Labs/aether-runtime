@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod token_spend;
 mod hangar_latch;
 mod narrowhall_latch;
 mod quickpeek_latch;

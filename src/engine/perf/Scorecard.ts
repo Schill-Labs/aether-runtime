@@ -1,3 +1,5 @@
+import { measureTokenSpend } from './tokenSpend'
+
 export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes' | 'steps'
 
 export type ScoreAxis = {
@@ -236,6 +238,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const skillGraph = metrics.skillGraphIndex ?? DEFAULTS.skillGraphIndex
   const worldMem = metrics.digestWorldMemory ?? DEFAULTS.digestWorldMemory
   const skillLatch = metrics.skillLatchIndex ?? DEFAULTS.skillLatchIndex
+  const tokenSpend = measureTokenSpend()
 
   const axes: ScoreAxis[] = [
     axis(
@@ -3660,6 +3663,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'tokens',
       true,
       'HangarLatch: one-shot hangar seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels',
+    ),
+    // Append-only: schema_tokens. Measured one-shot; competitor loops literature/est.
+    axis(
+      'schema_tokens',
+      tokenSpend.aether,
+      tokenSpend.unity,
+      tokenSpend.unreal,
+      tokenSpend.bevy,
+      tokenSpend.godot,
+      'tokens',
+      true,
+      'boot_playable one-shot JSON chars/4 vs Unity/UE/Bevy/Godot multi-step loops (literature/est, same estimator)',
     ),
   ]
 
