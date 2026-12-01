@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — PhotoLatch. Not Photo Mode panels. closes-parity + beats_all.
+    axis(
+      'agent_photo_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'PhotoLatch: photo-mode seal→photo_hash — NOT Photo Mode/screenshot panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — PingLatch. Not UE/Unity ping widgets.
     axis(
       'agent_ping_latch',
