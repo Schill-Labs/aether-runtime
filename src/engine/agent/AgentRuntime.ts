@@ -6987,6 +6987,38 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'roomdominate_latch': {
+        // RoomdominateLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const corners = String(args.corners ?? 'all').trim().toLowerCase()
+        const pace = String(args.pace ?? 'flow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['near', 'far', 'all'].includes(corners)) {
+          throw new Error('corners must be near|far|all')
+        }
+        if (!['slow', 'flow', 'dynamic'].includes(pace)) {
+          throw new Error('pace must be slow|flow|dynamic')
+        }
+        const payload = `roomdominate|${id}|${corners}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const roomdominate_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _roomdominateHash?: string })._roomdominateHash =
+          roomdominate_hash
+        return {
+          ok: true,
+          roomdominate_hash,
+          id,
+          corners,
+          pace,
+          technique: 'roomdominate_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

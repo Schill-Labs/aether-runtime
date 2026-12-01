@@ -980,6 +980,7 @@ export class Game {
         'agent_fbx_connect', // FbxConnect — not Unity/UE FBX import docks
         'agent_mirror_latch', // MirrorLatch — not UE/Unity mirror panels
         'agent_threshold_latch', // ThresholdLatch — not threshold panels
+        'agent_roomdominate_latch', // RoomdominateLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

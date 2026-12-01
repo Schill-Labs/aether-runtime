@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::roomdominate_latch::RoomdominateLatch;
 use crate::threshold_latch::ThresholdLatch;
 use crate::mirror_latch::MirrorLatch;
 use crate::fbx_connect::{FbxConnect, OPS as FBX_OPS};
@@ -387,6 +388,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    roomdominate: RoomdominateLatch,
     threshold_latch: ThresholdLatch,
     mirror: MirrorLatch,
     fbx_connect: FbxConnect,
@@ -670,6 +672,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            roomdominate: RoomdominateLatch::default(),
             threshold_latch: ThresholdLatch::default(),
             mirror: MirrorLatch::default(),
             fbx_connect: FbxConnect::default(),
@@ -1285,6 +1288,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.roomdominate.clear();
                     self.threshold_latch.clear();
                     self.mirror.clear();
                     self.fbx_connect.clear();
@@ -1717,6 +1721,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.roomdominate.clear();
                     self.threshold_latch.clear();
                     self.mirror.clear();
                     self.fbx_connect.clear();
@@ -3147,6 +3152,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "roomdominate_latch" => self.roomdominate_latch(args),
             "threshold_latch" => self.threshold_latch_call(args),
             "mirror_latch" => self.mirror_latch(args),
             "fbx_connect" => self.fbx_connect_tool(args),
@@ -10551,6 +10557,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "cover required".to_string())?;
         self.threshold_latch.seal(id, cross, cover)
+    }
+
+    /// RoomdominateLatch — room-dominate seal. Not UE/Unity CQB panels.
+    fn roomdominate_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let corners = args
+            .get("corners")
+            .and_then(|v| v.as_str())
+            .unwrap_or("all");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.roomdominate.seal(id, corners, pace)
     }
 
 }

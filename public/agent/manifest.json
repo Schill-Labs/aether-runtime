@@ -317,7 +317,8 @@
     "buttonhook_latch",
     "limitedpen_latch",
     "mirror_latch",
-    "threshold_latch"
+    "threshold_latch",
+    "roomdominate_latch"
   ],
-  "tool_count": 304
+  "tool_count": 305
 }

@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod roomdominate_latch;
 mod threshold_latch;
 mod mirror_latch;
 mod fbx_connect;
@@ -266,6 +267,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use roomdominate_latch::RoomdominateLatch;
 pub use threshold_latch::ThresholdLatch;
 pub use mirror_latch::MirrorLatch;
 pub use fbx_connect::{FbxConnect, FIXTURE_GLTF_URL as FBX_FIXTURE_GLTF_URL};
@@ -698,6 +700,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "roomdominate_latch", // RoomdominateLatch: room-dominate seal (not CQB panels)
     "threshold_latch", // ThresholdLatch: door-threshold seal (not threshold panels)
     "mirror_latch", // MirrorLatch: mirror-corner seal (not UE/Unity mirror panels)
     "fbx_connect", // FbxConnect: seal|export|invoke|verify (not Unity/UE FBX docks)
@@ -7050,6 +7053,26 @@ mod tests {
             .any(|v| v == "agent_threshold_latch"));
     }
 
+    #[test]
+    fn roomdominate_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "roomdominate_latch",
+                json!({ "id": "r1", "corners": "all", "pace": "flow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "roomdominate_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["roomdominate_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_roomdominate_latch"));
+    }
 }
 
 #[cfg(test)]

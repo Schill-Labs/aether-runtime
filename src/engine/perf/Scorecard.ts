@@ -3365,6 +3365,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ThresholdLatch: door-threshold recipe→threshold_hash — NOT UE/Unity threshold panels',
     ),
+    axis(
+      'agent_roomdominate_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'RoomdominateLatch: room-dominate seal→roomdominate_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
