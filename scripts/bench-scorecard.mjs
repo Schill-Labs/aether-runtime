@@ -357,6 +357,7 @@ const result = {
     agent_hangar_latch: 'wins_at',
     agent_scripting: 'wins_at',
     rune_latch: 'wins_at',
+    agent_dawn_card: 'wins_at',
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease + RuneLatch measured. No Lumen/DLSS claims.',
