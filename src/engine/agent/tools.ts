@@ -7786,6 +7786,19 @@ export const AGENT_TOOLS = [
     },
   },
 {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'mist_card',
+      description: 'MistCard: mist|n. Omit args for n=1.',
+      x_aether_tip: 'mist|n',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { n: { type: 'integer', minimum: 0, maximum: 9 } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
