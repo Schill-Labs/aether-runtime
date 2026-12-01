@@ -711,6 +711,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_rug_latch",
     // Append-only — NightstandLatch: top and one drawer
     "agent_nightstand_latch",
+    // Append-only — ButterCard: butter|n tip; plan_play stays the tip
+    "agent_butter_card",
     "agent_plan_play",
 ];
 
@@ -5785,6 +5787,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "NightstandLatch: top at y=0.625 and one drawer at y=0.375 — NOT a stand prefab + drawer + lamp",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::butter_card::literature_round_baselines();
+            axis("butter_card_round_tokens", crate::butter_card::round_tokens(), u, ue, b, g, "tokens", true, "ButterCard: butter|n tip, at most five tokens")
         },
     ];
 
@@ -18698,3 +18704,21 @@ mod tests {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
 }
+
+    #[test]
+    fn butter_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "butter_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let jet = wins.iter().position(|v| v == "agent_nightstand_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_butter_card").unwrap();
+        assert!(jet < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
