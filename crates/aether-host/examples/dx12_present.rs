@@ -24,7 +24,8 @@ mod upscale;
         feature = "nvidia-dlss",
         feature = "intel-xess",
         feature = "amd-fsr-framegen",
-        feature = "nvidia-dlss-framegen"
+        feature = "nvidia-dlss-framegen",
+        feature = "intel-xess-framegen"
     )
 ))]
 #[path = "dx12_present/display.rs"]
@@ -36,6 +37,9 @@ mod framegen;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 #[path = "dx12_present/nvidia_framegen.rs"]
 mod nvidia_framegen;
+#[cfg(all(windows, feature = "intel-xess-framegen"))]
+#[path = "dx12_present/intel_framegen.rs"]
+mod intel_framegen;
 
 #[cfg(not(windows))]
 fn main() {
@@ -107,6 +111,7 @@ mod win {
         provider: Option<(Provider, PathBuf)>,
         framegen: Option<PathBuf>,
         dlss_framegen: Option<PathBuf>,
+        xess_framegen: Option<PathBuf>,
         framegen_capture: Option<PathBuf>,
         capture: Option<PathBuf>,
         temporal_smoke: bool,
@@ -147,6 +152,12 @@ mod win {
                         }
                         options.dlss_framegen = Some(args.next().ok_or("--dlss-framegen requires a Streamline bin/x64 directory")?.into());
                     }
+                    Some("--xess-framegen") if options.xess_framegen.is_none() => {
+                        if !cfg!(feature = "intel-xess-framegen") {
+                            return Err("rebuild aether-host with --features intel-xess-framegen".into());
+                        }
+                        options.xess_framegen = Some(args.next().ok_or("--xess-framegen requires an Intel XeSS bin directory")?.into());
+                    }
                     Some("--capture-fg") if options.framegen_capture.is_none() => {
                         options.framegen_capture = Some(args.next().ok_or("--capture-fg requires an output directory")?.into());
                     }
@@ -179,6 +190,21 @@ mod win {
             }
             if options.environment_yaw.is_some() && !options.studio {
                 return Err("--environment-yaw-deg requires --studio".into());
+            }
+            if options.xess_framegen.is_some()
+                && (!options.orb_rush
+                    || options.studio
+                    || options.headless
+                    || options.ray_shadows
+                    || options.taa
+                    || options.temporal_smoke
+                    || options.provider.is_some()
+                    || options.framegen.is_some()
+                    || options.dlss_framegen.is_some()
+                    || options.capture.is_some()
+                    || options.framegen_capture.is_some())
+            {
+                return Err("--xess-framegen requires the windowed DX12 Orb Rush scene with no other temporal provider or capture mode".into());
             }
             if options.dlss_framegen.is_some()
                 && (!options.orb_rush
@@ -314,6 +340,12 @@ mod win {
             let window = Window::open(options.output(), window_title(true))?;
             let extent = window.size()?;
             return super::nvidia_framegen::windowed(&instance, &window, plugins, extent, options.frames);
+        }
+        #[cfg(feature = "intel-xess-framegen")]
+        if let Some(bin_dir) = &options.xess_framegen {
+            let window = Window::open(options.output(), window_title(true))?;
+            let extent = window.size()?;
+            return super::intel_framegen::windowed(&instance, &window, bin_dir, extent, options.frames);
         }
         #[cfg(feature = "amd-fsr-framegen")]
         if let Some(loader) = &options.framegen {
@@ -660,7 +692,7 @@ mod win {
     pub(super) struct Window(HWND, HINSTANCE);
 
     impl Window {
-        #[cfg(feature = "nvidia-dlss-framegen")]
+        #[cfg(any(feature = "nvidia-dlss-framegen", feature = "intel-xess-framegen"))]
         pub(super) fn raw(&self) -> *mut std::ffi::c_void {
             self.0.0
         }
@@ -743,7 +775,7 @@ mod win {
     }
 
     impl Window {
-        #[cfg(feature = "nvidia-dlss-framegen")]
+        #[cfg(any(feature = "nvidia-dlss-framegen", feature = "intel-xess-framegen"))]
         pub(super) fn activate(&self) {
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, SW_SHOW};
@@ -752,7 +784,7 @@ mod win {
             }
         }
 
-        #[cfg(feature = "nvidia-dlss-framegen")]
+        #[cfg(any(feature = "nvidia-dlss-framegen", feature = "intel-xess-framegen"))]
         pub(super) fn focused(&self) -> bool {
             unsafe { GetForegroundWindow() == self.0 }
         }

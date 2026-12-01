@@ -23,6 +23,8 @@ mod environment;
 mod gpu_timing;
 #[cfg(all(windows, feature = "intel-xess"))]
 pub mod intel_xess;
+#[cfg(all(windows, feature = "intel-xess-framegen"))]
+pub mod intel_framegen;
 mod knee_frame;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
 pub mod nvidia_dlss;

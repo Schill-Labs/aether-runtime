@@ -12,6 +12,7 @@ amd-fsr-framegen = ["dep:cc", "dep:windows-core"]
 nvidia-dlss = ["dep:cc", "dep:windows-core"]
 nvidia-dlss-framegen = ["dep:cc", "dep:windows-core"]
 intel-xess = ["dep:cc", "dep:windows-core"]
+intel-xess-framegen = ["dep:cc", "dep:windows-core"]
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }

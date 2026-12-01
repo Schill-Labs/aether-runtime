@@ -30,6 +30,7 @@ amd-fsr-framegen = ["aether-render/amd-fsr-framegen"]
 nvidia-dlss = ["aether-render/nvidia-dlss"]
 nvidia-dlss-framegen = ["aether-render/nvidia-dlss-framegen"]
 intel-xess = ["aether-render/intel-xess"]
+intel-xess-framegen = ["aether-render/intel-xess-framegen"]
 
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
