@@ -9961,6 +9961,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'spoon_latch',
+      description:
+        'SpoonLatch: place a bowl at y=0.125 and a rising handle to y=0.5, and set playable.stirred. NOT a spoon prefab + bowl + stir.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.25 and z in -64..64 so the handle tip stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

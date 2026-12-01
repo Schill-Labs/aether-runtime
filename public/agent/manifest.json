@@ -444,7 +444,8 @@
     "coaster_latch",
     "napkin_latch",
     "glass_latch",
-    "fork_latch"
+    "fork_latch",
+    "spoon_latch"
   ],
-  "tool_count": 431
+  "tool_count": 432
 }
