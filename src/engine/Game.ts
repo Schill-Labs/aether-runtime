@@ -1053,6 +1053,7 @@ export class Game {
         'agent_roof_latch',
         'agent_pillar_latch',
         'agent_floor_latch',
+        'agent_pot_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
