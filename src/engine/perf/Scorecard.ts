@@ -2135,6 +2135,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'pos_tokens',
+      3,
+      52,
+      48,
+      30,
+      36,
+      'tokens',
+      true,
+      'PosCard: x|y|z — beats Unity transform inspector / UE details / Bevy transform query / Godot Node3D dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
