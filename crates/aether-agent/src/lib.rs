@@ -66,6 +66,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod hud_bind;
 mod line_latch;
 mod xr_latch;
 mod ship_artifact;
@@ -136,6 +137,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use hud_bind::{hud_bind_index, HudBind};
 pub use line_latch::{line_latch_index, LineLatch};
 pub use xr_latch::{xr_latch_index, XrLatch};
 pub use ship_artifact::{ship_artifact_index, ShipArtifact};
@@ -357,6 +359,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "hud_bind",   // HudBind HUD data-bind digest — not UMG ViewModels / UI Toolkit
     "mat_latch",  // MatLatch: PBR material recipe seal (not Shader Graph / Material Editor)
     "line_latch", // LineLatch dialogue/VO bind+hash — not MetaHuman/Wave panels
     "job_latch",  // JobLatch: deferred job/schedule seal (not Unity Job / UE TaskGraph)
@@ -1651,6 +1654,39 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn hud_bind_digest_not_umg_viewmodels() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "hud_bind",
+                json!({
+                    "id": "hud_main",
+                    "bindings": [
+                        { "widget": "hp", "path": "player.health" },
+                        { "widget": "score", "path": "run.score" }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "umg_uitoolkit_viewmodels");
+        assert_eq!(out["technique"], "hud_bind");
+        assert!(out["hud_bind_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_hud_bind"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_umg_viewmodels"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("umg"));
     }
 
     #[test]

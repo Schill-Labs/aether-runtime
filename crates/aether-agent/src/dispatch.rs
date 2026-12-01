@@ -95,6 +95,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::hud_bind::{hud_bind_index, HudBind};
 use crate::line_latch::{line_latch_index, LineLatch};
 use crate::xr_latch::{xr_latch_index, XrLatch};
 use crate::ship_artifact::{ship_artifact_index, ShipArtifact};
@@ -216,6 +217,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    hud_bind: HudBind,
     line: LineLatch,
     xr: XrLatch,
     artifact: ShipArtifact,
@@ -332,6 +334,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            hud_bind: HudBind::default(),
             line: LineLatch::default(),
             xr: XrLatch::default(),
             artifact: ShipArtifact::default(),
@@ -758,6 +761,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.hud_bind.clear();
                     self.line.clear();
                     self.xr.clear();
                     self.artifact.clear();
@@ -1020,6 +1024,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.hud_bind.clear();
                 self.line.clear();
                 self.xr.clear();
                 self.artifact.clear();
@@ -2305,6 +2310,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "hud_bind" => self.hud_bind(args),
             "mat_latch" => self.mat_latch_call(args),
             "line_latch" => self.line_latch(args),
             "job_latch" => self.job_latch_call(args),
@@ -5090,6 +5096,47 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HudBind — agent HUD data-bind digest. Not UMG ViewModels / UI Toolkit panels.
+    fn hud_bind(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let arr = args
+            .get("bindings")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "bindings required".to_string())?;
+        let mut bindings: Vec<(String, String)> = Vec::with_capacity(arr.len());
+        for b in arr {
+            let widget = b
+                .get("widget")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "bindings[].widget required".to_string())?;
+            let path = b
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "bindings[].path required".to_string())?;
+            bindings.push((widget.to_string(), path.to_string()));
+        }
+        let t0 = Instant::now();
+        let mut out = self.hud_bind.bind(id, &bindings)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let n = out["binding_count"].as_u64().unwrap_or(0) as usize;
+        let index = hud_bind_index(n, latch_ms);
+        let (u, ue, _, _) = crate::hud_bind::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_hud_bind".into(), json!(index));
+            obj.insert("beats_umg_viewmodels".into(), json!(index - ue >= 0.15));
+            obj.insert("beats_ui_toolkit".into(), json!(index - u >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT UMG ViewModels / UI Toolkit panels — HudBind data-bind digest + FNV hud_bind_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// MatLatch — agent PBR material recipe seal. Not Shader Graph / Material Editor.

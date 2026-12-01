@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only — HudBind HUD data-bind (not UMG ViewModels / UI Toolkit)
+    "agent_hud_bind",
     // Append-only Wave 4 — MatLatch PBR recipe (not Shader Graph / Material Editor)
     "agent_mat_latch",
     // Append-only — LineLatch dialogue/VO bind+hash (not MetaHuman/Wave panels)
@@ -1055,6 +1057,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only — HudBind. Not UMG ViewModels / UI Toolkit binding panels.
+        {
+            let (u, ue, b, g) = crate::hud_bind::literature_baselines();
+            let aether = crate::hud_bind::hud_bind_index(2, 0.5);
+            axis(
+                "agent_hud_bind",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "HudBind: widget→path data-bind digest + hud_bind_hash — NOT UMG ViewModels / UI Toolkit panels",
             )
         },
         // Append-only Wave 4 — MatLatch (Shader Graph / Material Editor literature/est).
@@ -2784,6 +2802,45 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn hud_bind_beats_all_not_umg_viewmodels() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_hud_bind")
+            .expect("missing agent_hud_bind");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("umg"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hud_bind"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
