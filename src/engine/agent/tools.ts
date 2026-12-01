@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mark_latch',
+      description:
+        'MarkLatch: mark/tag recipe → mark_hash. NOT UE Mark / Unity tag panels — id+target_key+style seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key', 'style'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Mark context id',
+          },
+          target_key: {
+            type: 'string',
+            description: 'Target entity/key to mark',
+          },
+          style: {
+            type: 'string',
+            enum: ['enemy', 'ally', 'loot', 'quest'],
+            description: 'Mark style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'heal_latch',
       description:
         'HealLatch: heal/revive seal → heal_hash. NOT UE Heal / Unity health panels — agent id+target_key+kind seal.',

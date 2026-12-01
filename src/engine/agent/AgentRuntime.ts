@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mark_latch': {
+        // MarkLatch — NOT UE Mark / Unity tag panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const style = String(args.style ?? '').trim().toLowerCase()
+        if (!id || !target_key) throw new Error('id and target_key required')
+        if (!['enemy', 'ally', 'loot', 'quest'].includes(style)) {
+          throw new Error('style must be enemy|ally|loot|quest')
+        }
+        const payload = `mark|${id}|${target_key}|${style}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mark_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _markHash?: string })._markHash = mark_hash
+        return {
+          ok: true,
+          mark_hash,
+          id,
+          target_key,
+          style,
+          technique: 'mark_latch',
+          not: 'ue_mark_unity_tag_panels',
+          one_shot: true,
+        }
+      }
       case 'heal_latch': {
         // HealLatch — NOT UE Heal / Unity health panels.
         const id = String(args.id ?? '').trim()

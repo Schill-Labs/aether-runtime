@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — MarkLatch. Not mark/tag panels.
+    axis(
+      'agent_mark_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'MarkLatch: mark recipe→mark_hash — NOT UE Mark / Unity tag panels',
+    ),
     // Append-only Wave 4 — HealLatch. Not heal/health panels.
     axis(
       'agent_heal_latch',

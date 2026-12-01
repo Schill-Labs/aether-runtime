@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_mark_latch', // MarkLatch — not mark/tag panels
         'agent_heal_latch', // HealLatch — not heal/health panels
         'agent_reload_latch', // ReloadLatch — not reload/ammo panels
         'agent_lock_latch', // LockLatch — not lock-on panels
