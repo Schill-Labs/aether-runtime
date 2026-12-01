@@ -603,6 +603,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_build_round",
     // Append-only — play_loop: evidence loop, receipt tokens
     "agent_play_loop",
+    // ship_act request schema. Tip stays agent_plan_play.
+    "agent_ship_schema",
     "agent_plan_play",
 ];
 
@@ -4866,6 +4868,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "play_loop schema {g:win} plus {w} receipt vs Godot/Unity/Unreal/Bevy play-session panels (same estimator). Loop ≤12",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ship_act::dump_literature();
+            axis(
+                "ship_act_schema_tokens",
+                crate::ship_act::schema_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ship_act request {g:aaa} vs the same pack+inspect dumps. The observe card stays ship_act_card_tokens.",
             )
         },
     ];
@@ -14314,6 +14330,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_ship_schema");
+        let req = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "ship_act_schema_tokens").unwrap();
+        assert_eq!(req["beats_all"], true);
+        assert_eq!(req["aether"], 3.0);
+        let best = [req["unity"].as_f64().unwrap(), req["unreal"].as_f64().unwrap(), req["bevy"].as_f64().unwrap(), req["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 3.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
