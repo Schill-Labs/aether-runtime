@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod zone_latch;
 mod quest_latch;
 mod genre_pack;
 mod query_latch;
@@ -107,6 +108,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use zone_latch::ZoneLatch;
 pub use quest_latch::QuestLatch;
 pub use genre_pack::GenrePack;
 pub use query_latch::QueryLatch;
@@ -376,6 +378,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "zone_latch",  // ZoneLatch: streaming zone seal (not World Partition/Addressables)
     "cut_latch",  // CutLatch cutscene seal — not Sequencer/Timeline director panels
     "inv_latch",  // InvLatch: inventory/loadout seal (not UE/Unity inventory panels)
     "cam_latch",  // CamLatch: cinematic camera seal (not Sequencer/Cinemachine)
@@ -1717,6 +1720,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_cam_latch"));
+    }
+
+    #[test]
+    fn zone_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "zone_latch",
+                json!({ "id": "yard_a", "neighbors": "yard_b,alley", "lod": 1 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "zone_latch");
+        assert_eq!(out["not"], "world_partition_addressables_panels");
+        assert!(out["zone_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_zone_latch"));
     }
 
     #[test]

@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — ZoneLatch. Not World Partition / Addressables (dual-tag).
+    axis(
+      'agent_zone_latch',
+      1.06,
+      0.38,
+      0.42,
+      0.18,
+      0.24,
+      'index',
+      false,
+      'ZoneLatch: streaming zone seal→zone_hash — NOT World Partition / Addressables panels (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — CutLatch. Not Sequencer / Timeline director panels.
     axis(
       'agent_cut_latch',
