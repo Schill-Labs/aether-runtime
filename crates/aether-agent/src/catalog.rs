@@ -567,6 +567,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_token_spend",
     // Append-only — JetwayLatch (1-step schema tokens, not spline panels)
     "agent_jetway_latch",
+    // Append-only — DewCard: dew|n tip; plan_play stays the tip
+    "agent_dew_card",
     "agent_plan_play",
 ];
 
@@ -4559,6 +4561,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::dew_card::literature_round_baselines();
+            axis("dew_card_round_tokens", crate::dew_card::round_tokens(), u, ue, b, g, "tokens", true, "DewCard: dew|n tip, at most five tokens")
         },
     ];
 
@@ -15911,6 +15917,24 @@ mod tests {
         assert!(rune_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn dew_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "dew_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let jet = wins.iter().position(|v| v == "agent_jetway_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_dew_card").unwrap();
+        assert!(jet < i && i < plan);
         assert_eq!(plan + 1, wins.len());
     }
 }
