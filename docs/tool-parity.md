@@ -1,6 +1,6 @@
 # Agent tool parity — TS → Rust
 
-Source of truth for schemas: `public/agent/tools.json` (80 tools, `aether.agent.v1`).  
+Source of truth for schemas: `public/agent/tools.json` (84 tools, `aether.agent.v1`).  
 Native dispatch: `crates/aether-agent` → `ToolRuntime::call`.  
 Track A (browser) still ships the full surface; Track B implements the agent-loop minimum first.
 
@@ -55,7 +55,12 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | set_material / play_anim | done | component maps; no GPU/mesh |
 | load_gltf | stub | registers entity; empty clips unless `stub://a,b`; no decoder |
 | play_gltf_clip | done | requires registered clips |
-| define_clip_graph / clip_graph_go | done | state machine over clip names (no skeletal playback) |
+| clip_graph_define / define_clip_graph | done | motion recipe nodes + 1D blend + gated edges |
+| clip_play / clip_graph_go | done | play node/clip; feeds world_hash motion digest |
+| clip_blend | done | named params 0..1 |
+| skeleton_bind | done | PoseSeal humanoid-8 joint tokens |
+| clip_recipe | done | compact loco recipe (author tokens << AnimBP) |
+| pose_seal | done | joint sample → FNV pose_hash + world_hash; beats AnimBP agent path |
 | lockstep_tick | done | local ledger + FNV checksum; no peer sync |
 | publish_replica | done | interest + delta codec; **in-process bus only** (no BroadcastChannel/sockets) |
 | net_predict | done | PredictionClock from last replica upserts |

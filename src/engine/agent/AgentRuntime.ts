@@ -80,10 +80,47 @@ export type AgentHost = {
   buildNavmesh: () => { polys: number }
   defineClipGraph: (
     id: number,
-    nodes: Array<{ name: string; clip: string; loop?: boolean; speed?: number }>,
-    edges?: Array<{ from: string; to: string; fade?: number }>,
+    nodes: Array<{
+      name: string
+      clip?: string
+      loop?: boolean
+      speed?: number
+      blend?: { a: string; b: string; param: string }
+    }>,
+    edges?: Array<{
+      from: string
+      to: string
+      fade?: number
+      when_param?: string
+      when_gte?: number
+      when_lte?: number
+    }>,
   ) => { ok: boolean; state?: unknown }
   clipGraphGo: (id: number, node: string, force?: boolean) => { ok: boolean; state?: unknown }
+  clipPlay: (
+    id: number,
+    opts: { node?: string; clip?: string; force?: boolean; fade?: number; blend?: number },
+  ) => { ok: boolean; state?: unknown }
+  clipBlend: (
+    id: number,
+    opts: { param?: string; value?: number; params?: Record<string, number> },
+  ) => { ok: boolean; state?: unknown }
+  skeletonBind: (id: number, joints?: string[]) => { ok: boolean; joints?: number }
+  clipRecipe: (
+    id: number,
+    opts?: { recipe?: string; idle?: string; walk?: string; run?: string; param?: string },
+  ) => { ok: boolean; author_tokens?: number; state?: unknown; technique?: string }
+  poseSeal: (
+    id: number,
+    t?: number,
+  ) => {
+    ok: boolean
+    pose_hash?: string
+    seal_us?: number
+    pose_seal_index?: number
+    beats_unreal_095?: boolean
+    world_hash?: string
+  }
   editorSelect: (id: number | null) => { selected: number | null }
   editorPick: (nx: number, ny: number) => { selected: number | null }
   editorTranslate: (dx: number, dy: number, dz: number) => boolean
@@ -747,26 +784,84 @@ export class AgentRuntime {
         )
       case 'build_navmesh':
         return this.host.buildNavmesh()
+      case 'clip_graph_define':
       case 'define_clip_graph': {
         const id = num(args.id)
         if (id == null) throw new Error('id required')
-        const nodes = Array.isArray(args.nodes)
-          ? (args.nodes as Array<{ name: string; clip: string; loop?: boolean; speed?: number }>)
-          : []
-        const edges = Array.isArray(args.edges)
-          ? (args.edges as Array<{ from: string; to: string; fade?: number }>)
-          : []
+        const nodes = Array.isArray(args.nodes) ? (args.nodes as never[]) : []
+        const edges = Array.isArray(args.edges) ? (args.edges as never[]) : []
         if (!nodes.length) throw new Error('nodes required')
         const result = this.host.defineClipGraph(id, nodes, edges)
-        if (!result.ok) throw new Error('define_clip_graph failed (need glTF clips)')
+        if (!result.ok) throw new Error('clip_graph_define failed (need glTF clips)')
+        return result
+      }
+      case 'clip_play': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const node = args.node != null ? String(args.node) : undefined
+        const clip = args.clip != null ? String(args.clip) : undefined
+        if (!node && !clip) throw new Error('clip_play requires node or clip')
+        const result = this.host.clipPlay(id, {
+          node,
+          clip,
+          force: Boolean(args.force),
+          fade: num(args.fade) ?? undefined,
+          blend: num(args.blend) ?? undefined,
+        })
+        if (!result.ok) throw new Error('clip_play failed')
         return result
       }
       case 'clip_graph_go': {
         const id = num(args.id)
         const node = String(args.node ?? '')
         if (id == null || !node) throw new Error('id and node required')
-        const result = this.host.clipGraphGo(id, node, Boolean(args.force))
-        if (!result.ok) throw new Error('clip_graph_go failed')
+        const result = this.host.clipPlay(id, { node, force: Boolean(args.force) })
+        if (!result.ok) throw new Error('clip_play failed')
+        return result
+      }
+      case 'clip_blend': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const params =
+          args.params && typeof args.params === 'object'
+            ? (args.params as Record<string, number>)
+            : undefined
+        const result = this.host.clipBlend(id, {
+          param: args.param != null ? String(args.param) : undefined,
+          value: num(args.value) ?? undefined,
+          params,
+        })
+        if (!result.ok) throw new Error('clip_blend failed (no graph)')
+        return result
+      }
+      case 'skeleton_bind': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const joints = Array.isArray(args.joints)
+          ? (args.joints as unknown[]).map(String)
+          : undefined
+        const result = this.host.skeletonBind(id, joints)
+        if (!result.ok) throw new Error('skeleton_bind failed')
+        return result
+      }
+      case 'clip_recipe': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const result = this.host.clipRecipe(id, {
+          recipe: args.recipe != null ? String(args.recipe) : undefined,
+          idle: args.idle != null ? String(args.idle) : undefined,
+          walk: args.walk != null ? String(args.walk) : undefined,
+          run: args.run != null ? String(args.run) : undefined,
+          param: args.param != null ? String(args.param) : undefined,
+        })
+        if (!result.ok) throw new Error('clip_recipe failed')
+        return result
+      }
+      case 'pose_seal': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const result = this.host.poseSeal(id, num(args.t) ?? 0)
+        if (!result.ok) throw new Error('pose_seal failed')
         return result
       }
       case 'editor_enable':

@@ -92,6 +92,17 @@ pub fn world_hash_into(
     materials: &BTreeMap<i32, String>,
     scratch: &mut HashScratch,
 ) -> (String, usize) {
+    world_hash_into_motion(world, materials, scratch, "")
+}
+
+/// Same as `world_hash_into`, plus optional motion digest (empty → no contribution).
+pub fn world_hash_into_motion(
+    world: &World,
+    materials: &BTreeMap<i32, String>,
+    scratch: &mut HashScratch,
+    motion: &str,
+) -> (String, usize) {
+
     scratch.clear();
     let n = world.size();
     scratch.reserve(n);
@@ -133,7 +144,17 @@ pub fn world_hash_into(
             materials.get(&e.id).map(|s| s.as_str()).unwrap_or("-"),
         );
     }
+    if !motion.is_empty() {
+        h = feed_str(h, motion);
+    }
     (format!("{h:08x}"), ents.len())
+}
+
+/// FNV-1a over a prebuilt digest string (PoseSeal joint tokens).
+pub fn fnv_digest(s: &str) -> String {
+    let mut h: u32 = 2166136261;
+    h = feed_str(h, s);
+    format!("{h:08x}")
 }
 
 #[cfg(test)]
@@ -180,6 +201,17 @@ mod tests {
         let mut mats = BTreeMap::new();
         mats.insert(1, "ice".into());
         let (h1, _) = world_hash(&w, &mats);
+        assert_ne!(h0, h1);
+    }
+
+    #[test]
+    fn motion_digest_changes_hash() {
+        let mut w = World::new();
+        w.spawn("orb", None::<String>, 0.0, 1.0, 0.0, 0.0, 1.0);
+        let mut scratch = HashScratch::default();
+        let mats = BTreeMap::new();
+        let (h0, _) = world_hash_into_motion(&w, &mats, &mut scratch, "");
+        let (h1, _) = world_hash_into_motion(&w, &mats, &mut scratch, "1:Idle:walk");
         assert_ne!(h0, h1);
     }
 }

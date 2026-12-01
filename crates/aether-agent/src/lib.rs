@@ -12,20 +12,22 @@ mod observe;
 mod patrol;
 mod plan;
 mod play;
+mod pose_seal;
 mod probe;
 mod scripts;
 mod stability;
 mod undo;
 mod world;
 
-pub use assets::{AssetStore, AudioBus, ClipGraph};
+pub use assets::{AssetStore, AudioBus, ClipBlend, ClipEdge, ClipGraph, ClipNode};
 pub use catalog::{
     agent_scorecard, export_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
 };
 pub use ecs_catalog::{ecs_catalog, ecs_catalog_summary, COMPONENTS as ECS_COMPONENTS, SKILLS as ECS_SKILLS};
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
-pub use hash::{world_hash, world_hash_into, HashScratch, quant_centi};
+pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
+pub use pose_seal::{pose_seal_index, PoseSkeleton};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
@@ -219,6 +221,12 @@ pub const NATIVE_DONE: &[&str] = &[
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
+    "clip_graph_define",
+    "clip_play",
+    "clip_blend",
+    "skeleton_bind",
+    "clip_recipe",
+    "pose_seal",
     "lockstep_tick",
     "publish_replica", // in-process bus; no BroadcastChannel
     "net_predict",
@@ -617,43 +625,112 @@ mod tests {
 
         let graph = rt
             .call(
-                "define_clip_graph",
+                "clip_graph_define",
                 json!({
                     "id": sid,
                     "nodes": [
                         { "name": "Idle", "clip": "idle" },
-                        { "name": "Walk", "clip": "walk" }
+                        { "name": "Walk", "clip": "walk" },
+                        {
+                            "name": "Locomotion",
+                            "blend": { "a": "idle", "b": "walk", "param": "speed" }
+                        }
                     ],
-                    "edges": [{ "from": "Idle", "to": "Walk", "fade": 0.2 }]
+                    "edges": [
+                        { "from": "Idle", "to": "Walk", "fade": 0.2 },
+                        {
+                            "from": "Idle",
+                            "to": "Locomotion",
+                            "fade": 0.15,
+                            "when_param": "speed",
+                            "when_gte": 0.3
+                        }
+                    ]
                 }),
             )
             .unwrap();
         assert_eq!(graph["ok"], true);
         assert_eq!(graph["state"]["current"], "Idle");
 
+        let h0 = rt.call("world_hash", json!({})) .unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let go = rt
-            .call(
-                "clip_graph_go",
-                json!({ "id": sid, "node": "Walk" }),
-            )
+            .call("clip_play", json!({ "id": sid, "node": "Walk" }))
             .unwrap();
         assert_eq!(go["state"]["current"], "Walk");
+        let h1 = rt.call("world_hash", json!({})) .unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(h0, h1, "clip_play must change world_hash");
 
-        // Edge required unless force.
         assert!(rt
-            .call(
-                "clip_graph_go",
-                json!({ "id": sid, "node": "Idle" }),
-            )
+            .call("clip_play", json!({ "id": sid, "node": "Idle" }))
             .unwrap_err()
-            .contains("clip_graph_go failed"));
-        let forced = rt
+            .contains("clip_play failed"));
+        rt.call(
+            "clip_play",
+            json!({ "id": sid, "node": "Idle", "force": true }),
+        )
+        .unwrap();
+
+        assert!(rt
+            .call("clip_play", json!({ "id": sid, "node": "Locomotion" }))
+            .unwrap_err()
+            .contains("clip_play failed"));
+        rt.call(
+            "clip_blend",
+            json!({ "id": sid, "param": "speed", "value": 0.5 }),
+        )
+        .unwrap();
+        let loco = rt
             .call(
-                "clip_graph_go",
-                json!({ "id": sid, "node": "Idle", "force": true }),
+                "clip_play",
+                json!({ "id": sid, "node": "Locomotion", "blend": 0.6 }),
             )
             .unwrap();
-        assert_eq!(forced["state"]["current"], "Idle");
+        assert_eq!(loco["state"]["current"], "Locomotion");
+
+        // PoseSeal: compact recipe + joint seal beats AnimBP agent path.
+        let stub2 = rt
+            .call("load_gltf", json!({ "url": "stub://idle,walk,run" }))
+            .unwrap();
+        let pid = stub2["id"].as_i64().unwrap();
+        let recipe = rt
+            .call(
+                "clip_recipe",
+                json!({
+                    "id": pid,
+                    "recipe": "loco",
+                    "idle": "idle",
+                    "walk": "walk",
+                    "run": "run",
+                    "param": "speed"
+                }),
+            )
+            .unwrap();
+        assert_eq!(recipe["technique"], "pose_seal");
+        assert!(recipe["author_tokens"].as_u64().unwrap() < 500);
+        rt.call(
+            "clip_blend",
+            json!({ "id": pid, "param": "speed", "value": 0.7 }),
+        )
+        .unwrap();
+        rt.call(
+            "clip_play",
+            json!({ "id": pid, "node": "Locomotion", "force": true }),
+        )
+        .unwrap();
+        let seal = rt
+            .call("pose_seal", json!({ "id": pid, "t": 0.33 }))
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        assert!(seal["seal_us"].as_f64().unwrap() < 5_000.0);
+        assert_eq!(seal["beats_unreal_095"], true);
+        assert!(seal["pose_seal_index"].as_f64().unwrap() >= 0.96);
+        assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
     #[test]
