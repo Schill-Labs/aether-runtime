@@ -59,6 +59,7 @@ mod spark_path;
 mod gltf_latch;
 mod blender_connect;
 mod gen_ops;
+mod decoy_latch;
 mod breachcharge_latch;
 mod hackdoor_latch;
 mod drone_latch;
@@ -275,6 +276,7 @@ pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use blender_connect::{BlenderConnect, FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use decoy_latch::DecoyLatch;
 pub use breachcharge_latch::BreachchargeLatch;
 pub use hackdoor_latch::HackdoorLatch;
 pub use drone_latch::DroneLatch;
@@ -640,6 +642,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "decoy_latch", // DecoyLatch: decoy/dummy seal (not decoy panels)
     "breachcharge_latch", // BreachchargeLatch: breaching charge seal (not demo panels)
     "intercept_latch", // InterceptLatch: intercept/cut-off seal (not intercept panels)
     "hackdoor_latch", // HackdoorLatch: door-hack seal (not hack panels)
@@ -1386,6 +1389,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn decoy_latch_decoy_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "decoy_latch",
+                json!({
+                    "id": "d1",
+                    "kind": "hologram",
+                    "lifespan": "brief"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "decoy_latch");
+        assert_eq!(out["not"], "ue_unity_decoy_panels");
+        assert!(out["decoy_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_decoy_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn breachcharge_latch_seal() {
         let mut rt = ToolRuntime::new();

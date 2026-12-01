@@ -1568,6 +1568,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'decoy_latch': {
+        // DecoyLatch — NOT UE/Unity decoy panels.
+        const id = String(args.id ?? '').trim()
+        const kind = String(args.kind ?? '')
+          .trim()
+          .toLowerCase()
+        const lifespan = String(args.lifespan ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['hologram', 'dummy', 'audio'].includes(kind)) {
+          throw new Error('kind must be hologram|dummy|audio')
+        }
+        if (!['brief', 'medium', 'long'].includes(lifespan)) {
+          throw new Error('lifespan must be brief|medium|long')
+        }
+        const payload = `decoy|${id}|${kind}|${lifespan}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const decoy_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _decoyHash?: string })._decoyHash = decoy_hash
+        return {
+          ok: true,
+          decoy_hash,
+          id,
+          kind,
+          lifespan,
+          technique: 'decoy_latch',
+          not: 'ue_unity_decoy_panels',
+          one_shot: true,
+        }
+      }
       case 'intercept_latch': {
         // InterceptLatch — NOT UE/Unity intercept panels.
         const id = String(args.id ?? '').trim()

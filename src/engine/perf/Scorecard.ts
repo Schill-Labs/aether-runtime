@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — DecoyLatch. Not decoy panels.
+    axis(
+      'agent_decoy_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'DecoyLatch: decoy/dummy seal→decoy_hash — NOT UE/Unity decoy panels (agent kind+lifespan seal)',
+    ),
     // Append-only — BreachchargeLatch. Not demo panels. closes-parity + beats_all.
     axis(
       'agent_breachcharge_latch',
