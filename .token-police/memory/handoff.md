@@ -1,3 +1,9 @@
+## 2026-12-01 (P2 wgpu render)
+- MSRV 1.87 via rust-toolchain.toml; docs/msrv.md; pin ordered-float 5.1.0 (5.5 wants 1.90)
+- aether-render: real wgpu offscreen clear+RGBA readback; Stub fallback; MIT/Apache (wgpu+bytemuck+pollster)
+- Bench: cargo bench -p aether-render --bench frame_smoke (lavapipe OK with VK_ICD_FILENAMES)
+- Not PBR/Lumen/Nanite — clear path only
+
 ## 2026-12-01
 - Free-stack research → PR `cursor/free-stack-research-b892`: glam+serde/schemars only; custom SoA; wgpu deferred (MSRV)
 - Report: Project store docs/free-stack-research.md

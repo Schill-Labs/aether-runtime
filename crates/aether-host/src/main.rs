@@ -1,13 +1,14 @@
-//! Smoke host: SoA step + native tool dispatch + render stub.
+//! Smoke host: SoA step + native tool dispatch + wgpu/stub render.
 
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
-use aether_render::RenderStub;
+use aether_render::{ClearColor, Renderer};
 use glam::Vec3;
 use serde_json::json;
 
 fn main() {
     println!("protocol={PROTOCOL}");
+    println!("msrv_hint=rustc>=1.87 (wgpu)");
 
     let mut store = SoaStore::new();
     for i in 0..64 {
@@ -43,6 +44,22 @@ fn main() {
     let schema = observe_schema_json();
     println!("observe_schema_bytes={}", schema.len());
 
-    let mut render = RenderStub::new(1280, 720);
-    println!("render_gpu={}", render.frame());
+    let mut render = pollster::block_on(Renderer::open(1280, 720, false));
+    render.set_clear(ClearColor::NEON);
+    let stats = render.frame_stats();
+    println!(
+        "render backend={:?} gpu={} size={}x{}",
+        stats.backend, stats.gpu, stats.width, stats.height
+    );
+    if stats.gpu {
+        let px = pollster::block_on(render.capture_rgba()).expect("capture");
+        println!(
+            "render capture_bytes={} px0=[{},{},{},{}]",
+            px.len(),
+            px[0],
+            px[1],
+            px[2],
+            px[3]
+        );
+    }
 }

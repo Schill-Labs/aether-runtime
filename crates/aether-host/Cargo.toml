@@ -16,3 +16,4 @@ aether-agent.workspace = true
 aether-render.workspace = true
 glam.workspace = true
 serde_json.workspace = true
+pollster.workspace = true
