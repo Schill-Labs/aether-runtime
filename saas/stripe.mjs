@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 /**
- * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID
+ * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID, STRIPE_PORTAL_RETURN_URL
  * When unset → mock mode (local/dev without Stripe).
  */
 
@@ -9,8 +9,9 @@ export function stripeConfig() {
   const secretKey = process.env.STRIPE_SECRET_KEY || ''
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || ''
   const priceId = process.env.STRIPE_PRICE_ID || ''
+  const portalReturnUrl = process.env.STRIPE_PORTAL_RETURN_URL || ''
   const mock = !secretKey || !priceId
-  return { secretKey, webhookSecret, priceId, mock }
+  return { secretKey, webhookSecret, priceId, portalReturnUrl, mock }
 }
 
 /** @param {Record<string, string>} fields */
@@ -53,6 +54,28 @@ export async function createCheckoutSession(opts) {
   if (opts.customerEmail) fields.customer_email = opts.customerEmail
   const session = await stripeForm(cfg.secretKey, 'checkout/sessions', fields)
   return { url: session.url, id: session.id }
+}
+
+/**
+ * Stripe Customer Portal for cancel / payment method / plan changes.
+ * @param {{ customerId: string, returnUrl: string }} opts
+ */
+export async function createPortalSession(opts) {
+  const cfg = stripeConfig()
+  if (!opts.customerId) throw new Error('customerId required')
+  if (cfg.mock || String(opts.customerId).startsWith('cus_mock_')) {
+    const url = new URL(opts.returnUrl)
+    url.searchParams.set('portal', 'mock')
+    url.searchParams.set('customer_id', opts.customerId)
+    return { url: url.toString(), mock: true }
+  }
+  const returnUrl = cfg.portalReturnUrl || opts.returnUrl
+  if (!returnUrl) throw new Error('STRIPE_PORTAL_RETURN_URL or request origin required')
+  const session = await stripeForm(cfg.secretKey, 'billing_portal/sessions', {
+    customer: opts.customerId,
+    return_url: returnUrl,
+  })
+  return { url: session.url, mock: false }
 }
 
 export async function retrieveCheckoutSession(sessionId) {

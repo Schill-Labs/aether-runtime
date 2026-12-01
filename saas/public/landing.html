@@ -19,20 +19,28 @@
   <body>
     <main class="hero">
       <div class="hero-visual" aria-hidden="true"></div>
+      <p class="mode" id="mode" hidden></p>
       <h1 class="brand">Aether<span>.</span></h1>
       <p class="headline">The 3D runtime built for coding agents.</p>
       <p class="lede">
         Zero-install workspace. Call tools. Ship worlds — subscription access for your team.
       </p>
-      <div class="cta-row">
-        <button type="button" class="btn btn-primary" id="subscribe">Start subscription</button>
-        <a class="btn btn-ghost" href="/workspace">I have a key</a>
+      <div class="cta-row" role="group" aria-label="Billing actions">
+        <button type="button" class="btn btn-primary" id="subscribe">Subscribe</button>
+        <button type="button" class="btn btn-ghost" id="portal">Manage billing</button>
+        <a class="btn btn-workspace" id="workspace" href="/workspace" aria-disabled="true" tabindex="-1"
+          >Workspace</a
+        >
       </div>
       <p class="note" id="status" hidden></p>
     </main>
     <script type="module">
       const status = document.getElementById('status')
       const btn = document.getElementById('subscribe')
+      const portalBtn = document.getElementById('portal')
+      const workspace = document.getElementById('workspace')
+      const mode = document.getElementById('mode')
+      const params = new URLSearchParams(location.search)
 
       function show(msg, state) {
         status.hidden = false
@@ -40,8 +48,50 @@
         status.dataset.state = state || ''
       }
 
-      if (new URLSearchParams(location.search).has('canceled')) {
-        show('Checkout canceled — no charge.', 'ok')
+      function setWorkspace(enabled) {
+        if (enabled) {
+          workspace.removeAttribute('aria-disabled')
+          workspace.removeAttribute('tabindex')
+          workspace.classList.add('is-active')
+        } else {
+          workspace.setAttribute('aria-disabled', 'true')
+          workspace.tabIndex = -1
+          workspace.classList.remove('is-active')
+        }
+      }
+
+      workspace.addEventListener('click', (e) => {
+        if (workspace.getAttribute('aria-disabled') === 'true') {
+          e.preventDefault()
+          show('Workspace unlocks after an active subscription.', 'ok')
+        }
+      })
+
+      if (params.has('canceled')) show('Checkout canceled — no charge.', 'ok')
+      if (params.get('portal') === 'mock') {
+        show('Mock Customer Portal — Stripe env unset; billing unchanged.', 'ok')
+      }
+
+      async function refreshEntitlement() {
+        try {
+          const health = await fetch('/health').then((r) => r.json())
+          if (health.mock) {
+            mode.hidden = false
+            mode.textContent = 'Mock billing'
+          }
+          const res = await fetch('/api/entitlement')
+          if (!res.ok) {
+            setWorkspace(false)
+            return
+          }
+          const data = await res.json()
+          setWorkspace(Boolean(data.entitled))
+          if (data.entitled) {
+            show(`Active · ${data.plan || 'plan'} · ${data.apiKeyPrefix}…`, 'ok')
+          }
+        } catch {
+          setWorkspace(false)
+        }
       }
 
       btn.addEventListener('click', async () => {
@@ -61,6 +111,22 @@
           btn.disabled = false
         }
       })
+
+      portalBtn.addEventListener('click', async () => {
+        portalBtn.disabled = true
+        show('Opening Customer Portal…')
+        try {
+          const res = await fetch('/api/portal', { method: 'POST' })
+          const data = await res.json()
+          if (!res.ok || !data.url) throw new Error(data.message || data.error || 'portal failed')
+          location.href = data.url
+        } catch (err) {
+          show(String(err.message || err), 'error')
+          portalBtn.disabled = false
+        }
+      })
+
+      await refreshEntitlement()
     </script>
   </body>
 </html>

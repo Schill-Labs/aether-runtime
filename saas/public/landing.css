@@ -191,6 +191,35 @@ a {
   border-color: rgba(238, 245, 242, 0.35);
 }
 
+.btn-workspace {
+  background: rgba(238, 245, 242, 0.06);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  opacity: 0.42;
+  pointer-events: auto;
+  cursor: not-allowed;
+}
+
+.btn-workspace.is-active {
+  opacity: 1;
+  cursor: pointer;
+  border-color: rgba(47, 224, 192, 0.45);
+}
+
+.btn-workspace.is-active:hover {
+  border-color: var(--brand);
+  background: rgba(47, 224, 192, 0.1);
+}
+
+.mode {
+  margin: 0 0 0.75rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  animation: rise 0.9s ease-out both;
+}
+
 .note {
   margin-top: 1rem;
   font-size: 0.85rem;

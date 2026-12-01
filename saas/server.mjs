@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Aether SaaS gate — Stripe Checkout → entitlement → Bearer-gated runtime proxy.
- * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID (mock when unset)
+ * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID, STRIPE_PORTAL_RETURN_URL
  * Optional: PORT (8787), AETHER_RUNTIME_ORIGIN (http://127.0.0.1:3847), AETHER_ENTITLEMENTS_PATH
  */
 import { createServer } from 'node:http'
@@ -18,6 +18,7 @@ import {
 import {
   stripeConfig,
   createCheckoutSession,
+  createPortalSession,
   retrieveCheckoutSession,
   constructEvent,
   mapSubStatus,
@@ -234,6 +235,23 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/webhook') {
       return handleWebhook(req, res)
+    }
+
+    if (req.method === 'POST' && pathname === '/api/portal') {
+      const key = bearer(req)
+      const ent = await lookupByApiKey(key)
+      if (!ent?.customerId) {
+        return json(res, 401, {
+          error: 'subscription_required',
+          message: 'Active key required to open Customer Portal. Subscribe first or paste your aeth_ key.',
+        })
+      }
+      const origin = `${url.protocol}//${url.host}`
+      const session = await createPortalSession({
+        customerId: ent.customerId,
+        returnUrl: `${origin}/`,
+      })
+      return json(res, 200, { url: session.url, mock: Boolean(session.mock) })
     }
 
     if (req.method === 'POST' && pathname === '/api/session/claim') {
