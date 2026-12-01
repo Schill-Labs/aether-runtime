@@ -2550,6 +2550,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'cover_tokens',
+      2,
+      62,
+      56,
+      34,
+      40,
+      'tokens',
+      true,
+      'CoverCard: cover|ok — beats Unity cover volume / UE cover details / Bevy cover query / Godot area dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
