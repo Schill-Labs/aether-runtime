@@ -743,6 +743,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_candle_latch",
     // Append-only — BookLatch: a closed book
     "agent_book_latch",
+    // Recorded path label. Tip stays agent_plan_play.
+    "agent_path_via",
     "agent_plan_play",
 ];
 
@@ -6057,6 +6059,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "BookLatch: closed book at y=1 spanning 0.25 — NOT a book prefab + pages + read",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::path_via::literature();
+            axis(
+                "path_via_tokens",
+                crate::path_via::path_via_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "nav path_via navmesh as {v} vs steps_literature × one editor_play payload. Not the hop count. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15505,6 +15521,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_path_via");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "path_via_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
