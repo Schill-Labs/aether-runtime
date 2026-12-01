@@ -3,6 +3,13 @@
 [build]
 rustflags = ["-C", "target-cpu=native"]
 
+# Keep the Rust target defaults for iPhone/iPad and Apple silicon simulators.
+[target.aarch64-apple-ios]
+rustflags = ["-C", "target-cpu=apple-a7"]
+
+[target.aarch64-apple-ios-sim]
+rustflags = ["-C", "target-cpu=apple-a12"]
+
 [alias]
 # CI-friendly agent-loop benches (JSON + exit code)
 bench-agent = ["bench", "-p", "aether-agent", "--bench", "tool_dispatch"]
