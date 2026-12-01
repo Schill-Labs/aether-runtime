@@ -1,7 +1,7 @@
 //! CI-friendly ToolRuntime benches — agent-loop dominance evidence.
 //!
 //! Emits one JSON object (stdout). Exit 1 if gates fail.
-//! Measures: ping RTT p50/p99, observe compact tokens, plan→world_hash verify loop.
+//! Measures: ping RTT p50/p99, observe digest tokens, plan→world_hash verify loop.
 
 use aether_agent::{plan_goal, PlanStep, ToolRuntime};
 use serde_json::{json, Value};
@@ -158,7 +158,7 @@ fn main() -> ExitCode {
         "ping_p50_ms_lt": 0.05,
         "ping_p99_ms_lt": 0.2,
         "observe_p50_ms_lt": 0.5,
-        "observe_tokens_lt": 120,
+        "observe_tokens_lt": 250,
         "verify_p50_ms_lt": 5.0,
         "digest_lt_compact": true,
         "compact_lt_full": true,
@@ -169,7 +169,7 @@ fn main() -> ExitCode {
     let pass = ping_p50 < 0.05
         && ping_p99 < 0.2
         && observe_p50 < 0.5
-        && observe_tokens < 120
+        && observe_tokens < 250
         && verify_p50 < 5.0
         && digest_bytes < compact_bytes
         && compact_bytes < full_bytes

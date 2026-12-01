@@ -296,7 +296,7 @@ mod tests {
         let p = plan_goal("");
         assert_eq!(p["steps"].as_array().unwrap().len(), 1);
         assert_eq!(p["steps"][0]["tool"], "observe");
-        assert_eq!(p["steps"][0]["args"]["compact"], true);
+        assert_eq!(p["steps"][0]["args"]["digest"], true);
     }
 
     #[test]
@@ -311,7 +311,7 @@ mod tests {
         assert!(tools.contains(&"undo_checkpoint"));
         assert!(tools.contains(&"world_hash"));
         assert!(p["steps"].as_array().unwrap().iter().all(|s| {
-            s["tool"] != "observe" || s["args"]["compact"].as_bool() == Some(true)
+            s["tool"] != "observe" || s["args"]["digest"].as_bool() == Some(true)
         }));
     }
 
