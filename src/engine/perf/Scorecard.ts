@@ -3224,6 +3224,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'OverwatchfireLatch: overwatch-fire seal→overwatchfire_hash — NOT UE/Unity overwatch-fire panels (agent arc+discipline seal)',
     ),
+    // Append-only — EmpLatch. Not EMP panels. closes-parity + beats_all.
+    axis(
+      'agent_emp_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'EmpLatch: EMP pulse seal→emp_hash — NOT EMP panels (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

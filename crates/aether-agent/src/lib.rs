@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod emp_latch;
 mod overwatchfire_latch;
 mod breachhold_latch;
 mod stun_latch;
@@ -254,6 +255,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use emp_latch::EmpLatch;
 pub use overwatchfire_latch::OverwatchfireLatch;
 pub use breachhold_latch::BreachholdLatch;
 pub use stun_latch::StunLatch;
@@ -674,6 +676,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "emp_latch", // EmpLatch: EMP pulse seal (not EMP panels)
     "overwatchfire_latch", // OverwatchfireLatch: overwatch-fire seal (not overwatch-fire panels)
     "breachhold_latch", // BreachholdLatch: breach-and-hold seal (not breach-hold panels)
     "stun_latch", // StunLatch: stun/disable seal (not stun panels)
@@ -6729,6 +6732,31 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_ease"));
+    }
+    #[test]
+    fn emp_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "emp_latch",
+                json!({
+                    "id": "e1",
+                    "yield": "standard",
+                    "radius": "mid",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "emp_latch");
+        assert_eq!(out["not"], "ue_unity_emp_panels");
+        assert_eq!(out["yield"], "standard");
+        assert!(out["emp_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_emp_latch"));
     }
 }
 
