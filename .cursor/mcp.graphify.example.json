@@ -1,0 +1,8 @@
+{
+  "_comment": "Optional Graphify hosted MCP. Copy entries into .cursor/mcp.json after Mike signs in at https://api.graphify.com/mcp (OAuth). Offline CLI (graphify query/path/explain) needs no OAuth.",
+  "mcpServers": {
+    "graphify": {
+      "url": "https://api.graphify.com/mcp"
+    }
+  }
+}
