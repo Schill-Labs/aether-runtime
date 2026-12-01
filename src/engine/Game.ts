@@ -1033,6 +1033,7 @@ export class Game {
         'agent_grow_latch',
         'agent_hook_latch',
         'agent_mine_latch',
+        'agent_hail_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
