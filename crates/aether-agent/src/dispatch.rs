@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::score_latch::ScoreLatch;
 use crate::life_latch::LifeLatch;
 use crate::collect_latch::CollectLatch;
 use crate::jetway_latch::JetwayLatch;
@@ -423,6 +424,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    score: ScoreLatch,
     life: LifeLatch,
     collect: CollectLatch,
     jetway: JetwayLatch,
@@ -735,6 +737,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            score: ScoreLatch::default(),
             life: LifeLatch::default(),
             collect: CollectLatch::default(),
             jetway: JetwayLatch::default(),
@@ -1372,6 +1375,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.score.clear();
                     self.life.clear();
                     self.collect.clear();
                     self.jetway.clear();
@@ -1839,6 +1843,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.score.clear();
                     self.life.clear();
                     self.collect.clear();
                     self.jetway.clear();
@@ -3305,6 +3310,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "score_latch" => self.score_latch_call(args),
             "life_latch" => self.life_latch_call(args),
             "collect_latch" => self.collect_latch_call(args),
             "jetway_latch" => self.jetway_latch_call(args),
@@ -11561,6 +11567,17 @@ impl ToolRuntime {
             .and_then(|v| v.as_i64())
             .ok_or_else(|| "hp required".to_string())? as i32;
         self.life.seal(&mut self.world, id, hp, hurt)
+    }
+
+    fn score_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let goal = args.get("goal").and_then(|v| v.as_u64()).ok_or_else(|| "goal required".to_string())? as u32;
+        let add = args.get("add").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let out = self.score.seal(id, goal, add)?;
+        if out["won"].as_bool() == Some(true) {
+            self.blackboard.insert("playable.won".into(), json!(true));
+        }
+        Ok(out)
     }
 
 }

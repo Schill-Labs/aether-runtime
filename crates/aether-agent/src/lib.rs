@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod score_latch;
 mod life_latch;
 mod collect_latch;
 mod jetway_latch;
@@ -303,6 +304,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use score_latch::ScoreLatch;
 pub use life_latch::LifeLatch;
 pub use collect_latch::CollectLatch;
 pub use jetway_latch::JetwayLatch;
@@ -757,6 +759,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "score_latch", // ScoreLatch: add points, win at goal (not score manager/HUD)
     "life_latch", // LifeLatch: hp + hazard overlap fail (not health component/UI)
     "collect_latch", // CollectLatch: spawn pickups + overlap win (not trigger/score/UI)
     "jetway_latch", // JetwayLatch: one-shot jet-bridge seal (not spline panels)
@@ -7749,6 +7752,26 @@ mod tests {
         assert_eq!(lost["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_life_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn score_latch_reaches_goal() {
+        let mut rt = ToolRuntime::new();
+        let first = rt
+            .call("score_latch", json!({"id": "s1", "goal": 2, "add": 1}))
+            .unwrap();
+        assert_eq!(first["won"], false);
+        assert_eq!(first["steps"], 1);
+        let second = rt
+            .call("score_latch", json!({"id": "s1", "goal": 2, "add": 1}))
+            .unwrap();
+        assert_eq!(second["won"], true);
+        assert_eq!(second["points"], 2);
+        let won = rt.call("bb_get", json!({"key": "playable.won"})).unwrap();
+        assert_eq!(won["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_score_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

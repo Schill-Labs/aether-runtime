@@ -1012,6 +1012,7 @@ export class Game {
         'agent_jetway_latch',
         'agent_collect_latch',
         'agent_life_latch',
+        'agent_score_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

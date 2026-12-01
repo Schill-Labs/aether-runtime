@@ -3710,6 +3710,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LifeLatch: one-shot hp + hazard fail, measured schema tokens — NOT health component/damage UI',
     ),
+    axis(
+      'agent_score_latch',
+      8,
+      75,
+      78,
+      59,
+      53,
+      'tokens',
+      true,
+      'ScoreLatch: one-shot points + win threshold, measured schema tokens — NOT score manager/event/HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
