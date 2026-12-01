@@ -593,6 +593,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_arena_latch",
     // Append-only — CheckpointLatch: place the player in one call
     "agent_checkpoint_latch",
+    // Raw CullCompose schema tokens. Tip stays agent_plan_play.
+    "agent_cull_tokens",
     "agent_plan_play",
 ];
 
@@ -4774,6 +4776,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore",
             )
         },
+        axis(
+            "cull_schema_tokens",
+            crate::cull_compose::schema_tokens() as f64,
+            f64::from(crate::cull_compose::UNITY.schema_tokens),
+            f64::from(crate::cull_compose::UNREAL.schema_tokens),
+            f64::from(crate::cull_compose::BEVY.schema_tokens),
+            f64::from(crate::cull_compose::GODOT.schema_tokens),
+            "tokens",
+            true,
+            "CullCompose SCHEMA chars/4 vs the literature LOD schema sizes on LitLoop — not Nanite. Index stays agent_cull_compose.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14220,6 +14233,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_cull_tokens");
+        let cull = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "cull_schema_tokens").unwrap();
+        assert_eq!(cull["beats_all"], true);
+        let aether = cull["aether"].as_f64().unwrap();
+        let godot = cull["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot} vs {aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
