@@ -129,12 +129,6 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
       name: 'rappel_latch',
       description:
         'RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.',
@@ -152,6 +146,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'flashbang_latch',
       description:
         'FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.',
@@ -177,6 +174,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'medevac_latch',
       description:
         'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
@@ -5243,6 +5243,25 @@ export const AGENT_TOOLS = [
             type: 'array',
             items: { type: 'object', additionalProperties: true },
           },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'oven_latch',
+      description:
+        'OvenLatch: place a box at y=0.5 and a vent at y=1.5 on the same x,z, and set playable.heated. NOT an oven prefab + rack + heat.',
+      x_aether_tip: 'One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
         },
       },
     },

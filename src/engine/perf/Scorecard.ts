@@ -3128,6 +3128,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RappelLatch: rappel seal→rappel_hash — NOT rappel panels (closes-parity + beats_all)',
     ),
+    axis(
+      'agent_oven_latch',
+      6,
+      62,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'OvenLatch: box at y=0.5 and vent at y=1.5 — NOT an oven prefab + rack + heat',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
