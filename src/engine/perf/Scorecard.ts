@@ -1032,6 +1032,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only — DialogueLatch. Measured call tokens; literature = editor steps × one tree-open payload.
+    axis(
+      'agent_dialogue_latch',
+      6,
+      154,
+      176,
+      132,
+      110,
+      'tokens',
+      true,
+      'DialogueLatch: {"line":"hi","pick":1} JSON chars/4 (≤15) vs Unity/UE/Bevy/Godot dialogue-tree editor steps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -1005,6 +1005,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dialogue_latch',
+      description:
+        'DialogueLatch: seal one spoken line and a branch pick → dialogue_hash. Not dialogue-tree editors.',
+      x_aether_tip: 'One call {"line":"hi","pick":1} — schema_tokens ≤15.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['line'],
+        properties: {
+          line: { type: 'string', minLength: 1, maxLength: 80 },
+          pick: { type: 'integer', minimum: 0, maximum: 8, default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'shade_seal',
       description:
         'ShadeSeal: bake contact AO recipe → shade_hash. NOT GTAO/VSM — agent AO/contact seal, not screen-space AO or variance shadow maps.',

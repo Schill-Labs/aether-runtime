@@ -10,6 +10,7 @@ mod ease;
 mod game_port;
 mod ecs_catalog;
 mod beat_track;
+mod dialogue_latch;
 mod hash;
 mod host_seal;
 mod height_intent;
@@ -88,6 +89,7 @@ pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use ability_seal::AbilitySeal;
 pub use beat_track::BeatTrack;
+pub use dialogue_latch::DialogueLatch;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
@@ -300,6 +302,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "shader_intent", // sandboxed text→WGSL + hash (not Shader Graph)
     "ik_intent",  // IkIntent: bone goal+seal (not Control Rig)
     "beat_track", // BeatTrack: agent timeline/sequencer seal (not Timeline/Sequencer panels)
+    "dialogue_latch", // DialogueLatch: one-shot line+branch seal (not dialogue-tree editors)
     "post_latch", // PostLatch post recipe+hash — not URP/UE PP volumes
     "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
     "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
@@ -1373,6 +1376,27 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn dialogue_latch_branch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("dialogue_latch", json!({ "line": "hi", "pick": 1 }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "dialogue_latch");
+        assert_eq!(out["not"], "dialogue_tree_editor");
+        assert_eq!(out["steps"], 1);
+        assert!(out["schema_tokens"].as_u64().unwrap() <= 15);
+        assert!(out["dialogue_hash"].as_str().unwrap().len() >= 8);
+        assert!(rt.call("dialogue_latch", json!({ "line": "" })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_dialogue_latch"));
     }
 
     #[test]
