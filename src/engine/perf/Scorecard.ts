@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — ReplayLatch. Not DemoNet/Recorder. closes-parity + beats_all.
+    axis(
+      'agent_replay_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'ReplayLatch: demo/replay seal→replay_hash — NOT DemoNet/Recorder panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — CoverLatch. Not UE/Unity cover panels.
     axis(
       'agent_cover_latch',

@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::replay_latch::ReplayLatch;
 use crate::craft_latch::CraftLatch;
 use crate::inv_latch::InvLatch;
 use crate::save_latch::SaveLatch;
@@ -249,6 +250,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    replay_latch: ReplayLatch,
     cover_latch: CoverLatch,
     weather: WeatherLatch,
     craft_latch: CraftLatch,
@@ -381,6 +383,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            replay_latch: ReplayLatch::default(),
             cover_latch: CoverLatch::default(),
             weather: WeatherLatch::default(),
             craft_latch: CraftLatch::default(),
@@ -823,6 +826,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.replay_latch.clear();
                     self.cover_latch.clear();
                     self.weather.clear();
                     self.craft_latch.clear();
@@ -1102,6 +1106,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.replay_latch.clear();
                 self.cover_latch.clear();
                 self.weather.clear();
                 self.craft_latch.clear();
@@ -2387,6 +2392,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "replay_latch" => self.replay_latch_call(args),
             "cover_latch" => self.cover_latch_call(args),
             "weather_latch" => self.weather_latch(args),
             "trade_latch" => self.trade_latch_call(args),
@@ -5188,6 +5194,27 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ReplayLatch — agent demo/replay seal. Not UE DemoNet / Unity Recorder panels.
+    fn replay_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let tick_start = args
+            .get("tick_start")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "tick_start required".to_string())?;
+        let tick_end = args
+            .get("tick_end")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "tick_end required".to_string())?;
+        let checksum = args
+            .get("checksum")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "checksum required".to_string())?;
+        self.replay_latch.seal(id, tick_start, tick_end, checksum)
     }
 
     /// CoverLatch — agent cover stance seal. Not UE/Unity cover panels.
