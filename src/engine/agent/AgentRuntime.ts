@@ -1364,6 +1364,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'crossdeck_latch': {
+        // CrossdeckLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const span = String(args.span ?? 'mid').trim().toLowerCase()
+        const pace = String(args.pace ?? 'flow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['short', 'mid', 'long'].includes(span)) {
+          throw new Error('span must be short|mid|long')
+        }
+        if (!['slow', 'flow', 'rush'].includes(pace)) {
+          throw new Error('pace must be slow|flow|rush')
+        }
+        const payload = `crossdeck|${id}|${span}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const crossdeck_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _crossdeckHash?: string })._crossdeckHash = crossdeck_hash
+        return {
+          ok: true,
+          crossdeck_hash,
+          id,
+          span,
+          pace,
+          technique: 'crossdeck_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

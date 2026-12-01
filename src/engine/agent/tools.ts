@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'crossdeck_latch',
+      description:
+        'CrossdeckLatch: cross-deck seal → crossdeck_hash. NOT UE/Unity CQB panels — agent deck cross without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Cross-deck context id (e.g. x1)',
+          },
+          span: {
+            type: 'string',
+            enum: ['short', 'mid', 'long'],
+            default: 'mid',
+            description: 'Deck span',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'rush'],
+            default: 'flow',
+            description: 'Cross pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
