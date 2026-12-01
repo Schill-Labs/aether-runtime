@@ -3789,6 +3789,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ArenaLatch: one-shot out-of-bounds fail, measured schema tokens — NOT bounds volume/kill HUD',
     ),
+    axis(
+      'agent_checkpoint_latch',
+      6,
+      65,
+      69,
+      47,
+      41,
+      'tokens',
+      true,
+      'CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

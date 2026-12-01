@@ -354,7 +354,8 @@
     "fold_schema",
     "loop_latch",
     "respawn_latch",
-    "arena_latch"
+    "arena_latch",
+    "checkpoint_latch"
   ],
-  "tool_count": 341
+  "tool_count": 342
 }

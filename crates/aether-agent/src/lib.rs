@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod checkpoint_latch;
 mod arena_latch;
 mod respawn_latch;
 mod cull_compose;
@@ -776,6 +777,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "checkpoint_latch", // CheckpointLatch: place the player (not prefab+trigger+restore)
     "arena_latch", // ArenaLatch: leave the radius and fail (not bounds volume/HUD)
     "respawn_latch", // RespawnLatch: lives + return to spawn (not spawn-point UI)
     "cull_compose", // CullCompose: LOD bands + cull distance (not Nanite / LOD Group)
@@ -7919,6 +7921,23 @@ mod tests {
         assert_eq!(lost["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_arena_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn checkpoint_latch_places_player() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "player", "x": 9.0, "z": 9.0})).unwrap();
+        let out = rt
+            .call("checkpoint_latch", json!({"id": "k1", "x": 0, "z": 4}))
+            .unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["z"], 4);
+        assert_eq!(out["spawned"], false);
+        assert_eq!(out["not"], "checkpoint_prefab_trigger_restore");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_checkpoint_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

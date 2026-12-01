@@ -8434,6 +8434,47 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, radius: r }).length / 4),
         }
       }
+      case 'checkpoint_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = num(args.x)
+        const z = num(args.z)
+        if (!id) throw new Error('id required')
+        if (x == null || z == null || x < -64 || x > 64 || z < -64 || z > 64) {
+          throw new Error('x and z must be -64..=64')
+        }
+        const xi = Math.trunc(x)
+        const zi = Math.trunc(z)
+        const existing = this.host.world.tagged('player')[0]
+        const spawned = !existing
+        const placed = existing
+          ? existing
+          : (this.dispatch('spawn', { kind: 'orb', tag: 'player', x: xi, y: 0, z: zi, spin: false }) as { id: number })
+        if (existing) {
+          existing.object.position.x = xi
+          existing.object.position.y = 0
+          existing.object.position.z = zi
+        }
+        const payload = `checkpoint|${id}|${xi}|${zi}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          checkpoint_hash: h.toString(16).padStart(8, '0'),
+          id,
+          player_id: existing ? existing.id : placed.id,
+          x: xi,
+          z: zi,
+          spawned,
+          technique: 'checkpoint_latch',
+          not: 'checkpoint_prefab_trigger_restore',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x: xi, z: zi }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

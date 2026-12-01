@@ -3357,6 +3357,12 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "checkpoint_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let x = args.get("x").and_then(|v| v.as_i64()).ok_or_else(|| "x required".to_string())? as i32;
+                let z = args.get("z").and_then(|v| v.as_i64()).ok_or_else(|| "z required".to_string())? as i32;
+                crate::checkpoint_latch::place(&mut self.world, id, x, z)
+            }
             "arena_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let radius = args.get("radius").and_then(|v| v.as_u64()).ok_or_else(|| "radius required".to_string())? as u32;
