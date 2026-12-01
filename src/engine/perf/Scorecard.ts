@@ -3365,6 +3365,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ThresholdLatch: door-threshold recipe→threshold_hash — NOT UE/Unity threshold panels',
     ),
+    axis(
+      'agent_washer_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

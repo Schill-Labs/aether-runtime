@@ -2793,6 +2793,34 @@
   {
     "type": "function",
     "function": {
+      "name": "washer_latch",
+      "description": "WasherLatch: place a body at y=0.375 and a porthole half a unit forward at y=0.625, and set playable.washed. NOT a washer prefab + drum + spin.",
+      "x_aether_tip": "One call: id + x + z. z must sit in -64..63.5 so the porthole stays in range.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "bb_set",
       "description": "Set agent blackboard key (cross-tool memory).",
       "parameters": {
