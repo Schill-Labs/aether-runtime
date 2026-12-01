@@ -57,6 +57,19 @@ To score a pair of matching opaque SDR captures, install `scripts/bench-photorea
 
 For scene-linear captures, add `--linear-rec709`. The inputs can be single-part RGB EXRs or top-down, tightly packed little-endian RGBA16F. Supply `--hdr-extent WIDTH HEIGHT` for raw buffers. Use the same scene units, radiometric scale, exposure and Rec.709 primaries. This mode measures linear RGB and log-luminance error before tone mapping, including highlights above 1.0. [OpenEXR Python image format](https://openexr.com/en/latest/python.html)
 
+### Photoreal Studio resolution baseline
+
+Select **Photoreal studio** in the app or open `?scene=photoreal_studio`. The baseline scene uses the Lantern's authored base color, normal, metalness, roughness and emission maps with a studio HDR environment. Run `npm run bench:browser -- OUTPUT_DIR DIST_DIR --studio` against its production build. The harness loads the scene through the agent API and verifies that canvas and compositing dimensions match the requested resolution.
+
+MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each row contains 120 valid GPU samples after 30 warmup frames. These are the initial HDR environment lighting results for one static asset, before the floor contact-shadow change. Browser callback intervals include time outside the measured WebGL render function.
+
+| Authored studio resolution | GPU p50 / p95 / p99 (ms) | Frame interval p50 / p95 / p99 (ms) |
+| --- | ---: | ---: |
+| 1280×720 | 0.145 / 0.233 / 0.441 | 16.7 / 18.5 / 19.1 |
+| 1920×1080 | 0.298 / 0.327 / 0.331 | 16.7 / 18.0 / 19.4 |
+| 2560×1440 | 0.570 / 0.593 / 0.601 | 16.7 / 20.5 / 20.8 |
+| 3840×2160 | 1.277 / 1.290 / 1.304 | 21.4 / 24.7 / 28.5 |
+
 ### Hardware ray-traced sun shadows
 
 `cargo run --locked --release -p aether-host --example vulkan_ray_shadows -- OUTPUT_DIR` captures the same 640Ã—360 Orb Rush scene with raster lighting and with a hardware visibility query per lit fragment. The PBR pass uses the authored mesh vertex and index buffers for its bottom-level acceleration structures. The top-level structure follows the live object transforms. This path traces opaque directional shadows. [Khronos ray-query shadow method](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html)

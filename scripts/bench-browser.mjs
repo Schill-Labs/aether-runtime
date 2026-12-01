@@ -7,12 +7,22 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
-const [outputDir, buildDir = 'dist'] = process.argv.slice(2)
-assert(outputDir, 'Usage: npm run bench:browser -- <output directory> [built Vite directory]')
+const args = process.argv.slice(2)
+const studio = args.at(-1) === '--studio'
+if (studio) args.pop()
+const [outputDir, buildDir = 'dist'] = args
+assert(args.length <= 2, 'Unexpected benchmark arguments')
+assert(outputDir, 'Usage: npm run bench:browser -- <output directory> [built Vite directory] [--studio]')
 const frames = 120
 const warmup = 30
-const viewport = { width: 1280, height: 720 }
-const deviceScaleFactor = 2
+const defaultViewport = { width: 1280, height: 720 }
+const cases = studio
+  ? [720, 1080, 1440, 2160].map(height => ({
+      scene: 'photoreal_studio', viewport: { width: height * 16 / 9, height }, deviceScaleFactor: 1, tiers: ['authored'],
+    }))
+  : ['atrium', 'orb-rush'].map(scene => ({
+      scene, viewport: defaultViewport, deviceScaleFactor: 2, tiers: ['balanced', 'ultra'],
+    }))
 const output = resolve(outputDir)
 await mkdir(output, { recursive: true })
 const server = await preview({
@@ -26,20 +36,20 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: !headed })
   const report = {
     harness_revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    harness_sha256: createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
     build_dir: resolve(buildDir),
     build_index_sha256: createHash('sha256').update(await readFile(resolve(buildDir, 'index.html'))).digest('hex'),
     os: `${platform()} ${release()}`,
     browser: browser.version(),
     headed,
-    viewport,
-    device_scale_factor: deviceScaleFactor,
+    ...(!studio && { viewport: defaultViewport, device_scale_factor: 2 }),
     warmup_frames: warmup,
     measured_frames: frames,
     scenarios: [],
   }
 
-  for (const scene of ['atrium', 'orb-rush']) {
-    for (const tier of ['balanced', 'ultra']) {
+  for (const { scene, viewport, deviceScaleFactor, tiers } of cases) {
+    for (const tier of tiers) {
       const context = await browser.newContext({ viewport, deviceScaleFactor })
       try {
         await context.route('**/*', (route) => {
@@ -73,13 +83,17 @@ try {
           }
 
           const startup = window.aetherBenchStartup
-          const loaded = scene === 'atrium'
-            ? await call('load_scene', { name: 'atrium' })
-            : await call('boot_playable', { goal: 'orb rush' })
+          const loaded = scene === 'orb-rush'
+            ? await call('boot_playable', { goal: 'orb rush' })
+            : await call('load_scene', { name: scene })
           const observed = await call('observe', {})
-          const expectedScene = scene === 'atrium' ? 'atrium' : 'agent_demo'
+          const expectedScene = scene === 'orb-rush' ? 'agent_demo' : scene
           if (observed.data.scene !== expectedScene) throw new Error(`Expected scene ${expectedScene}`)
-          await call('set_quality', { tier })
+          if (tier === 'authored') {
+            if (!game.scene.environment || !game.world.tagged('gltf').length) throw new Error('Missing studio model or HDR environment')
+          } else {
+            await call('set_quality', { tier })
+          }
           const renderer = game.renderer
           const webgl = renderer.renderer.getContext()
           const adapter = webgl.getExtension('WEBGL_debug_renderer_info')
@@ -154,7 +168,11 @@ try {
         }, { scene, tier, frames, warmup })
         assert.deepEqual(errors, [], `${scene}/${tier} had runtime errors`)
         assert(result.draw_calls > 0, `${scene}/${tier} produced no draw calls`)
-        const capture = `${scene}-${tier}.png`
+        if (studio) {
+          assert.deepEqual(result.canvas_px, [viewport.width, viewport.height], 'Studio canvas was resized')
+          assert.deepEqual(result.composer_px, result.canvas_px, 'Studio did not render at the requested resolution')
+        }
+        const capture = studio ? `${scene}-${viewport.height}p.png` : `${scene}-${tier}.png`
         await page.locator('#viewport').screenshot({
           path: resolve(output, capture),
           style: '.overlay { visibility: hidden !important }',
@@ -172,11 +190,12 @@ try {
         assert.deepEqual(errors, [], `${scene}/${tier} had capture errors`)
         const { frameMs, renderCpuMs, observeMs, gpuMs, ...metadata } = result
         report.scenarios.push({
-          ...metadata,
+          ...metadata, viewport, device_scale_factor: deviceScaleFactor,
           capture,
           frame_interval_ms: timings(frameMs),
           render_cpu_ms: timings(renderCpuMs),
           render_gpu_ms: gpuMs.length ? timings(gpuMs) : null,
+          gpu_samples: gpuMs.length,
           agent_observe_ms: timings(observeMs),
           agent_gameplay: agentWin,
         })
