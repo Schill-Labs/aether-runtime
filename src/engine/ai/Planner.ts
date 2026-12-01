@@ -1,0 +1,145 @@
+import type { AgentEnvelope } from '../agent/tools'
+import { DEMO_SCENES } from '../world/SceneDoc'
+
+export type Plan = {
+  goal: string
+  rationale: string[]
+  steps: AgentEnvelope[]
+  efficiency_notes: string[]
+}
+
+const HOT_SCENES = ['arena', 'vault'] as const
+
+/** Offline planner — turns goals into ordered tool batches (smarter than freeform spam). */
+export function planGoal(goal: string): Plan {
+  const g = goal.trim().toLowerCase()
+  const rationale: string[] = []
+  const steps: AgentEnvelope[] = []
+  const efficiency_notes: string[] = []
+
+  if (!g) {
+    return {
+      goal,
+      rationale: ['Empty goal — observe only.'],
+      steps: [{ tool: 'observe', args: { limit: 16 } }],
+      efficiency_notes: ['Always observe before mutating.'],
+    }
+  }
+
+  steps.push({ tool: 'observe', args: { limit: 16 } })
+  rationale.push('Sense world before acting.')
+
+  const builtinHit = Object.keys(DEMO_SCENES).find(
+    (s) => g.includes(s.replace('_', ' ')) || g.includes(s),
+  )
+  const hotHit = HOT_SCENES.find((s) => g.includes(s))
+
+  if (
+    builtinHit ||
+    hotHit ||
+    /atrium|neon yard|ember field|showcase|demo scene|arena|vault/.test(g)
+  ) {
+    const name =
+      hotHit ??
+      builtinHit ??
+      (/neon/.test(g)
+        ? 'neon_yard'
+        : /ember/.test(g)
+          ? 'ember_field'
+          : /vault/.test(g)
+            ? 'vault'
+            : /arena/.test(g)
+              ? 'arena'
+              : 'atrium')
+    if (hotHit || name === 'arena' || name === 'vault') {
+      steps.push({ tool: 'list_scenes', args: {} })
+    }
+    steps.push({ tool: 'load_scene', args: { name } })
+    rationale.push(`Packaged scene "${name}" is cheaper than compose-from-scratch.`)
+    efficiency_notes.push('Prefer load_scene /scenes JSON over N× spawn.')
+  } else if (/clear|reset|empty|wipe/.test(g)) {
+    steps.push({ tool: 'save_world', args: {} })
+    steps.push({ tool: 'clear', args: { all: true } })
+    rationale.push('Snapshot before destructive clear.')
+  } else if (/crowd|army|swarm|thousand|field of|many units|\b\d{3,5}\b/.test(g)) {
+    const m = g.match(/\b(\d{3,5})\b/)
+    const count = Math.min(20000, Math.max(200, m ? Number(m[1]) : 2000))
+    if (/neon|cyber/.test(g)) steps.push({ tool: 'set_mood', args: { mood: 'neon' } })
+    else if (/ember|fire|lava/.test(g)) steps.push({ tool: 'set_mood', args: { mood: 'ember' } })
+    else if (/storm|rain/.test(g)) steps.push({ tool: 'set_mood', args: { mood: 'storm' } })
+    steps.push({ tool: 'burst_spawn', args: { count, radius: 22 } })
+    rationale.push(`Crowd scale → burst_spawn(${count}) single draw call.`)
+    efficiency_notes.push('Never spawn() in a loop for crowds.')
+  } else if (/benchmark|perf|profile|speed test/.test(g)) {
+    steps.push({ tool: 'set_quality', args: { tier: 'fast' } })
+    steps.push({ tool: 'benchmark', args: { instances: 5000 } })
+    steps.push({ tool: 'optimize', args: {} })
+    steps.push({ tool: 'scorecard', args: {} })
+    rationale.push('Perf path: drop quality, microbench, optimize, scorecard.')
+  } else if (/flow field|flow_build|herd|swarm to|rally/.test(g)) {
+    steps.push({ tool: 'rebuild_nav', args: {} })
+    steps.push({ tool: 'flow_build', args: { x: 0, z: -8 } })
+    steps.push({ tool: 'query', args: { tag: 'drone', limit: 16 } })
+    rationale.push('Bake flow toward a rally point; bind flow_follow ids from query.')
+    efficiency_notes.push('Flow fields beat N× pathfind for crowds.')
+  } else if (/patrol|guard route|walk between/.test(g)) {
+    steps.push({ tool: 'rebuild_nav', args: {} })
+    steps.push({ tool: 'query', args: { tag: 'drone', limit: 4 } })
+    rationale.push('Query mobiles then attach_patrol with two waypoints (agent fills id).')
+    efficiency_notes.push('BT patrol + path_follow > per-frame pathfind spam.')
+  } else if (/navmesh|bake nav|rebuild nav/.test(g)) {
+    steps.push({ tool: 'rebuild_nav', args: {} })
+    steps.push({ tool: 'navmesh_path', args: { fx: -10, fz: -10, tx: 10, tz: 10 } })
+    rationale.push('Heightfield bake then verify portal path corner-to-corner.')
+  } else if (/path|navigate|walk to|route/.test(g)) {
+    steps.push({ tool: 'rebuild_nav', args: {} })
+    steps.push({ tool: 'pathfind', args: { fx: 0, fz: 10, tx: 0, tz: -8 } })
+    rationale.push('Rebuild nav then pathfind; prefers navmesh when available.')
+  } else if (/editor|select|export scene|gizmo/.test(g)) {
+    steps.push({ tool: 'editor_enable', args: { enabled: true } })
+    steps.push({ tool: 'query', args: { tag: 'prop', limit: 8 } })
+    steps.push({ tool: 'editor_export', args: { name: 'agent_export' } })
+    rationale.push('Enable editor, list props, export SceneDoc for hot reload.')
+  } else if (/replica|multiplayer|network|delta/.test(g)) {
+    steps.push({ tool: 'publish_replica', args: { radius: 40 } })
+    steps.push({ tool: 'lockstep_tick', args: { actions: { kind: 'heartbeat' } } })
+    rationale.push('Interest-filtered delta + lockstep checksum tick.')
+  } else if (/physics|knock|kick|impulse|fall/.test(g)) {
+    steps.push({ tool: 'query', args: { tag: 'prop', limit: 5 } })
+    rationale.push('Query targets, then enable_physics + impulse on chosen ids.')
+    efficiency_notes.push('Plan returns query first — bind impulse ids from query results.')
+  } else if (/scorecard|compare|vs unreal|vs bevy/.test(g)) {
+    steps.push({ tool: 'benchmark', args: { instances: 2000 } })
+    steps.push({ tool: 'scorecard', args: {} })
+    steps.push({ tool: 'list_catalog', args: {} })
+    rationale.push('Evidence path: measure then scorecard + catalog honesty.')
+  } else {
+    if (/neon|storm|ember|crystal|dusk/.test(g)) {
+      const mood = /neon/.test(g)
+        ? 'neon'
+        : /storm/.test(g)
+          ? 'storm'
+          : /ember|fire/.test(g)
+            ? 'ember'
+            : /crystal|ice/.test(g)
+              ? 'crystal'
+              : 'dusk'
+      steps.push({ tool: 'set_mood', args: { mood } })
+      rationale.push(`Mood cue → set_mood(${mood}).`)
+    }
+    steps.push({ tool: 'compose', args: { prompt: goal.slice(0, 240) } })
+    rationale.push('Fuzzy authoring → single compose call.')
+    efficiency_notes.push('One compose per intent; refine with set_transform/set_material.')
+  }
+
+  if (/cinematic|look|camera|view/.test(g)) {
+    steps.push({ tool: 'set_camera', args: { x: 0, y: 7, z: 16, yaw: 0.1, pitch: -0.28 } })
+    rationale.push('Camera framing pass.')
+  }
+
+  steps.push({ tool: 'observe', args: { limit: 16 } })
+  rationale.push('Re-observe to verify.')
+  efficiency_notes.push('Unreal/Bevy win native sim; Aether wins agent tool-loop latency + zero-install.')
+
+  return { goal, rationale, steps, efficiency_notes }
+}
