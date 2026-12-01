@@ -62,6 +62,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod xr_latch;
 mod ship_artifact;
 mod host_pack;
 mod ship_latch;
@@ -127,6 +128,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use xr_latch::{xr_latch_index, XrLatch};
 pub use ship_artifact::{ship_artifact_index, ShipArtifact};
 pub use host_pack::{host_pack_index, HostPack};
 pub use listener_latch::ListenerLatch;
@@ -346,6 +348,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "xr_latch",   // XrLatch XR session/bind seal — not OpenXR/XR Toolkit panels
     "mobile_host", // MobileHost: mobile package seal (not Unity/UE mobile packaging UI)
     "ship_artifact", // ShipArtifact publish digest beyond stub — not Hub/UBT
     "content_weave", // ContentWeave: one-shot art/audio/VFX/UI bind (not per-panel GenOps)
@@ -1582,6 +1585,37 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn xr_latch_bind_not_openxr_panels() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "xr_latch",
+                json!({
+                    "form_factor": "headset",
+                    "tracking": "6dof",
+                    "version": "0.1.0"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "openxr_toolkit_panels");
+        assert_eq!(out["technique"], "xr_latch");
+        assert!(out["xr_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_xr_latch"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_unity_xr_toolkit"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("openxr"));
     }
 
     #[test]

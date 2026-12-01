@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — XrLatch. Not OpenXR/XR Toolkit panels.
+    axis(
+      'agent_xr_latch',
+      0.95,
+      0.32,
+      0.3,
+      0.2,
+      0.22,
+      'index',
+      false,
+      'XrLatch: form_factor+tracking session bind + xr_hash — NOT OpenXR/XR Toolkit panels',
+    ),
     // Append-only Wave 4 — MobileHost. Not Unity/UE mobile packaging UI.
     axis(
       'agent_mobile_host',

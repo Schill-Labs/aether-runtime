@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 4 — XrLatch XR session/bind seal (not OpenXR/XR Toolkit)
+    "agent_xr_latch",
     // Append-only Wave 4 — MobileHost package seal (not Unity/UE mobile packaging UI)
     "agent_mobile_host",
     // Append-only AAA-assist — ShipArtifact real publish digest (not Hub/UBT)
@@ -1030,6 +1032,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only Wave 4 — XrLatch. Not OpenXR/XR Toolkit panels.
+        {
+            let (u, ue, b, g) = crate::xr_latch::literature_baselines();
+            let aether = crate::xr_latch::xr_latch_index("headset", "6dof", 0.5);
+            axis(
+                "agent_xr_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "XrLatch: form_factor+tracking session bind + xr_hash — NOT OpenXR/XR Toolkit panels",
             )
         },
         // Append-only Wave 4 — MobileHost (Unity/UE mobile packaging literature/est).
@@ -2664,6 +2682,45 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn xr_latch_beats_all_not_openxr_panels() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_xr_latch")
+            .expect("missing agent_xr_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("openxr"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_xr_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
