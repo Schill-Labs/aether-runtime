@@ -625,6 +625,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_ride_latch",
     // Append-only — TossLatch: throw the toss prop to one xz point
     "agent_toss_latch",
+    // Append-only: SharpSeal full-res 5-tap unsharp (not a sharpen panel). Measure pending.
+    "agent_sharp_seal",
     "agent_plan_play",
 ];
 
@@ -5055,6 +5057,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "TossLatch: throw the toss prop to one xz point, measured schema tokens — NOT a throw script + aim + arc",
             )
         },
+        axis(
+            "agent_sharp_frame_ms",
+            crate::sharp_seal::RECORDED_MS,
+            crate::sharp_seal::BUDGET_MS,
+            crate::sharp_seal::BUDGET_MS,
+            crate::sharp_seal::BUDGET_MS,
+            crate::sharp_seal::BUDGET_MS,
+            "ms",
+            true,
+            "SharpSeal: 5-tap unsharp at 1280x720. Ceiling 1.30ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a sharpen panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14501,6 +14514,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let sharp = wins.iter().position(|v| v == "agent_sharp_seal").unwrap();
+        assert!(sharp + 1 == i);
+    }
+
+    #[test]
+    fn sharp_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_sharp_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 1.30);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
