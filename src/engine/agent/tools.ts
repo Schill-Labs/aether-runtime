@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'spot_latch',
+      description:
+        'SpotLatch: spot/callout seal → spot_hash. NOT UE Spot / Unity ping panels — agent spot without ping UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Spot context id (e.g. yard_spot)',
+          },
+          target_key: {
+            type: 'string',
+            description: 'Target key (e.g. enemy.a)',
+          },
+          urgency: {
+            type: 'string',
+            enum: ['soft', 'normal', 'urgent'],
+            default: 'normal',
+            description: 'Callout urgency',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'burst_latch',
       description:
         'BurstLatch: burst-fire seal (id+count+cadence → burst_hash). NOT UE Burst / Unity firemode panels.',
