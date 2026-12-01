@@ -40,10 +40,14 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | inject_look | done | accumulates dx/dy; updates World.camera yaw/pitch |
 | capture_frame | stub | no GPU/canvas — `{ok:false}` + note; prefer observe/world_hash |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
+| sound / play_at | done | cue accepted; `audible:false` (no DAC) |
+| set_bus_gain | done | in-process gain snapshot |
+| set_material / play_anim | done | component maps; no GPU/mesh |
+| load_gltf | stub | registers entity; empty clips unless `stub://a,b`; no decoder |
+| play_gltf_clip | done | requires registered clips |
+| define_clip_graph / clip_graph_go | done | state machine over clip names (no skeletal playback) |
 | enable_physics / impulse / sim_stats | missing | couple to `aether-core` SoaStore |
 | pathfind / path_follow / flow_* / navmesh_* / rebuild_nav | missing | nav P2 |
-| sound / play_at / set_bus_gain | missing | audio |
-| load_gltf / set_material / play_anim / play_gltf_clip / define_clip_graph / clip_graph_go | missing | assets |
 | inspect_entity / query | missing | |
 | set_control_mode / set_ssr / set_exposure | missing | |
 | lockstep_tick / publish_replica / net_* | missing | net P2 |
@@ -51,8 +55,8 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_* | missing | editor surface |
 | enable_worker_physics | missing | |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `plan` branches that emit nav/editor/net/physics/query still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw.
+**Honest gaps:** `plan` branches that emit nav/editor/net/physics/query still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only).
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`

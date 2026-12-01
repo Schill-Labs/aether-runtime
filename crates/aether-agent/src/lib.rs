@@ -1,5 +1,6 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
+mod assets;
 mod catalog;
 mod compose;
 mod dispatch;
@@ -8,6 +9,7 @@ mod plan;
 mod undo;
 mod world;
 
+pub use assets::{AssetStore, AudioBus, ClipGraph};
 pub use catalog::{agent_scorecard, list_catalog, list_scene_names, BenchMetrics, SceneDoc};
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
@@ -177,6 +179,15 @@ pub const NATIVE_DONE: &[&str] = &[
     "inject_key",
     "inject_look",
     "run_plan", // explicit steps, or plan(goal) then execute
+    "sound",
+    "play_at",
+    "set_bus_gain",
+    "set_material",
+    "play_anim",
+    "load_gltf", // stub: entity + optional stub:// clips; no decoder
+    "play_gltf_clip",
+    "define_clip_graph",
+    "clip_graph_go",
 ];
 
 #[cfg(test)]
@@ -414,5 +425,117 @@ mod tests {
         assert_eq!(cap["ok"], false);
         assert_eq!(cap["max_width"], 320);
         assert!(cap["note"].as_str().unwrap().contains("observe"));
+    }
+
+    #[test]
+    fn audio_and_asset_tools() {
+        let mut rt = ToolRuntime::new();
+        let snd = rt.call("sound", json!({ "name": "blip" })).unwrap();
+        assert_eq!(snd["played"], "blip");
+        assert_eq!(snd["audible"], false);
+
+        let bus = rt
+            .call("set_bus_gain", json!({ "channel": "sfx", "value": 0.4 }))
+            .unwrap();
+        assert!((bus["sfx"].as_f64().unwrap() - 0.4).abs() < 1e-6);
+
+        let at = rt
+            .call(
+                "play_at",
+                json!({ "name": "chime", "x": 1.0, "y": 2.0, "z": 3.0 }),
+            )
+            .unwrap();
+        assert_eq!(at["played"], "chime");
+
+        let sp = rt
+            .call("spawn", json!({ "kind": "orb", "x": 0.0 }))
+            .unwrap();
+        let id = sp["id"].as_i64().unwrap();
+        let mat = rt
+            .call(
+                "set_material",
+                json!({ "id": id, "material": "gold_emit" }),
+            )
+            .unwrap();
+        assert_eq!(mat["material"], "gold_emit");
+        let anim = rt
+            .call(
+                "play_anim",
+                json!({ "id": id, "clip": "spin", "speed": 1.5 }),
+            )
+            .unwrap();
+        assert_eq!(anim["clip"], "spin");
+
+        // Real URL: entity only, no clips.
+        let gltf = rt
+            .call(
+                "load_gltf",
+                json!({ "url": "/models/hero.glb", "y": 1.0 }),
+            )
+            .unwrap();
+        assert_eq!(gltf["decoded"], false);
+        assert!(gltf["clips"].as_array().unwrap().is_empty());
+        assert!(rt
+            .call(
+                "play_gltf_clip",
+                json!({ "id": gltf["id"], "clip": "idle" }),
+            )
+            .unwrap_err()
+            .contains("no gltf clips"));
+
+        // stub:// registers placeholder clips for graph authoring.
+        let stub = rt
+            .call(
+                "load_gltf",
+                json!({ "url": "stub://idle,walk" }),
+            )
+            .unwrap();
+        let sid = stub["id"].as_i64().unwrap();
+        assert_eq!(stub["clips"], json!(["idle", "walk"]));
+        rt.call(
+            "play_gltf_clip",
+            json!({ "id": sid, "clip": "idle" }),
+        )
+        .unwrap();
+
+        let graph = rt
+            .call(
+                "define_clip_graph",
+                json!({
+                    "id": sid,
+                    "nodes": [
+                        { "name": "Idle", "clip": "idle" },
+                        { "name": "Walk", "clip": "walk" }
+                    ],
+                    "edges": [{ "from": "Idle", "to": "Walk", "fade": 0.2 }]
+                }),
+            )
+            .unwrap();
+        assert_eq!(graph["ok"], true);
+        assert_eq!(graph["state"]["current"], "Idle");
+
+        let go = rt
+            .call(
+                "clip_graph_go",
+                json!({ "id": sid, "node": "Walk" }),
+            )
+            .unwrap();
+        assert_eq!(go["state"]["current"], "Walk");
+
+        // Edge required unless force.
+        assert!(rt
+            .call(
+                "clip_graph_go",
+                json!({ "id": sid, "node": "Idle" }),
+            )
+            .unwrap_err()
+            .contains("clip_graph_go failed"));
+        let forced = rt
+            .call(
+                "clip_graph_go",
+                json!({ "id": sid, "node": "Idle", "force": true }),
+            )
+            .unwrap();
+        assert_eq!(forced["state"]["current"], "Idle");
     }
 }

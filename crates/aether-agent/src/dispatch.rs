@@ -1,5 +1,9 @@
 //! In-process `aether.agent.v1` tool dispatch (native host path).
 
+use crate::assets::{
+    clips_for_url, known_anim_clip, known_material, known_sound, valid_gltf_url, AnimState,
+    AssetStore, ClipEdge, ClipGraph, ClipNode,
+};
 use crate::catalog::{
     agent_scorecard, apply_scene, get_scene, list_catalog, list_scene_names, BenchMetrics, MOODS,
 };
@@ -35,7 +39,7 @@ fn kind_name(k: &SpawnKind) -> &'static str {
     }
 }
 
-/// Native agent runtime: world + clock + undo. Sub-ms in-process dispatch.
+/// Native agent runtime: world + clock + undo + audio/assets. Sub-ms in-process dispatch.
 #[derive(Debug)]
 pub struct ToolRuntime {
     pub world: World,
@@ -49,6 +53,7 @@ pub struct ToolRuntime {
     keys: BTreeSet<String>,
     look_dx: f32,
     look_dy: f32,
+    assets: AssetStore,
 }
 
 impl Default for ToolRuntime {
@@ -71,6 +76,7 @@ impl ToolRuntime {
             keys: BTreeSet::new(),
             look_dx: 0.0,
             look_dy: 0.0,
+            assets: AssetStore::default(),
         }
     }
 
@@ -212,14 +218,16 @@ impl ToolRuntime {
                     if !ok {
                         return Err(format!("entity {id} not found"));
                     }
+                    self.assets.scrub_id(id);
                     return Ok(json!({ "removed": 1, "id": id }));
                 }
                 if let Some(tag) = tag {
                     let ids: Vec<i32> = self.world.tagged(&tag).map(|e| e.id).collect();
                     let n = ids.len();
-                    for id in ids {
-                        self.world.remove(id);
+                    for id in &ids {
+                        self.world.remove(*id);
                     }
+                    self.assets.scrub_ids(&ids);
                     return Ok(json!({ "removed": n, "tag": tag }));
                 }
                 Err("id or tag required".into())
@@ -229,6 +237,19 @@ impl ToolRuntime {
                     .get("all")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+                let ids: Vec<i32> = if all {
+                    self.world
+                        .values()
+                        .filter(|e| e.tags.contains("prop"))
+                        .map(|e| e.id)
+                        .collect()
+                } else {
+                    self.world
+                        .values()
+                        .filter(|e| e.tags.contains("ai"))
+                        .map(|e| e.id)
+                        .collect()
+                };
                 let removed = if all {
                     let n = self.world.clear_props();
                     self.world.instances = 0; // TS: burstSpawn(0, 1)
@@ -236,6 +257,7 @@ impl ToolRuntime {
                 } else {
                     self.world.clear_ai()
                 };
+                self.assets.scrub_ids(&ids);
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
@@ -319,6 +341,7 @@ impl ToolRuntime {
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "name required".to_string())?;
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
+                self.assets.clear_all();
                 let n = apply_scene(&mut self.world, doc);
                 self.blackboard
                     .insert("scene".into(), json!(doc.name.clone()));
@@ -354,6 +377,7 @@ impl ToolRuntime {
                 // Honest: no GPU InstancedField on native — time entity registry fill.
                 let t0 = Instant::now();
                 self.world.clear_all();
+                self.assets.clear_all();
                 for i in 0..instances {
                     let a = (i as f32) * 0.01;
                     self.world.spawn(
@@ -554,6 +578,8 @@ impl ToolRuntime {
             "load_world" => {
                 match self.last_save.clone() {
                     Some(snap) => {
+                        // Asset side-maps not in WorldSnap yet — clear to avoid stale ids.
+                        self.assets.clear_all();
                         self.elapsed = self.world.restore(snap);
                         Ok(json!({
                             "loaded": true,
@@ -669,6 +695,255 @@ impl ToolRuntime {
                     "executed": results.len(),
                     "results": results,
                 }))
+            }
+            "sound" => {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "name required".to_string())?;
+                if !known_sound(name) {
+                    return Err(format!("unknown sound: {name}"));
+                }
+                // Honest: no DAC on native — cue accepted into bus log only.
+                Ok(json!({ "played": name, "audible": false }))
+            }
+            "play_at" => {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("blip");
+                if !known_sound(name) {
+                    return Err("play_at failed".into());
+                }
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                Ok(json!({
+                    "played": name,
+                    "x": round3(x),
+                    "y": round3(y),
+                    "z": round3(z),
+                    "audible": false,
+                }))
+            }
+            "set_bus_gain" => {
+                let channel = args
+                    .get("channel")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("master");
+                let value = args
+                    .get("value")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32;
+                self.assets.audio.set_gain(channel, value)?;
+                Ok(self.assets.audio.snapshot())
+            }
+            "set_material" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let material = args
+                    .get("material")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "material required".to_string())?;
+                if self.world.get(id).is_none() {
+                    return Err(format!("failed material on {id}"));
+                }
+                if !known_material(material) {
+                    return Err(format!("failed material on {id}"));
+                }
+                self.assets.materials.insert(id, material.to_string());
+                Ok(json!({ "id": id, "material": material }))
+            }
+            "play_anim" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let clip = args
+                    .get("clip")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "clip required".to_string())?;
+                let speed = args
+                    .get("speed")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32;
+                if self.world.get(id).is_none() || !known_anim_clip(clip) {
+                    return Err("bad clip/entity".into());
+                }
+                self.assets.anims.insert(
+                    id,
+                    AnimState {
+                        clip: clip.to_string(),
+                        speed: speed.clamp(0.1, 5.0),
+                    },
+                );
+                Ok(json!({ "id": id, "clip": clip }))
+            }
+            "load_gltf" => {
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "url required".to_string())?;
+                if !valid_gltf_url(url) {
+                    return Err("gltf url must be http(s), site-relative, or stub://".into());
+                }
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let scale = args
+                    .get("scale")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32;
+                let scale = scale.clamp(0.01, 100.0);
+                let clips = clips_for_url(url);
+                let id = self.world.spawn(
+                    "gltf",
+                    ["gltf".into()],
+                    x,
+                    y,
+                    z,
+                    0.0,
+                    scale,
+                );
+                self.assets.gltf_urls.insert(id, url.to_string());
+                self.assets.gltf_clips.insert(id, clips.clone());
+                self.assets
+                    .materials
+                    .insert(id, "metal_dark".into());
+                Ok(json!({
+                    "id": id,
+                    "url": url,
+                    "clips": clips,
+                    "decoded": false,
+                    "note": "no glTF decoder on native — entity registered; use stub://clipA,clipB for placeholder clips",
+                }))
+            }
+            "play_gltf_clip" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let clip = args
+                    .get("clip")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "clip required".to_string())?;
+                let clips = self
+                    .assets
+                    .gltf_clips
+                    .get(&id)
+                    .ok_or_else(|| "no gltf clips on entity".to_string())?;
+                if clips.is_empty() || !clips.iter().any(|c| c == clip) {
+                    return Err("no gltf clips on entity".into());
+                }
+                self.assets.gltf_playing.insert(id, clip.to_string());
+                Ok(json!({ "id": id, "clip": clip }))
+            }
+            "define_clip_graph" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                if self.world.get(id).is_none() {
+                    return Err("define_clip_graph failed (need glTF clips)".into());
+                }
+                let available = self
+                    .assets
+                    .gltf_clips
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_default();
+                if available.is_empty() {
+                    return Err("define_clip_graph failed (need glTF clips)".into());
+                }
+                let nodes_v = args
+                    .get("nodes")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| "nodes required".to_string())?;
+                if nodes_v.is_empty() {
+                    return Err("nodes required".into());
+                }
+                let mut nodes = Vec::new();
+                for n in nodes_v {
+                    let name = n
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| "node name required".to_string())?;
+                    let clip = n
+                        .get("clip")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| "node clip required".to_string())?;
+                    nodes.push(ClipNode {
+                        name: name.to_string(),
+                        clip: clip.to_string(),
+                        loop_: n.get("loop").and_then(|v| v.as_bool()).unwrap_or(true),
+                        speed: n
+                            .get("speed")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(1.0) as f32,
+                    });
+                }
+                let edges = args
+                    .get("edges")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|e| {
+                                Some(ClipEdge {
+                                    from: e.get("from")?.as_str()?.to_string(),
+                                    to: e.get("to")?.as_str()?.to_string(),
+                                    fade: e
+                                        .get("fade")
+                                        .and_then(|v| v.as_f64())
+                                        .unwrap_or(0.25)
+                                        as f32,
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let mut graph = ClipGraph {
+                    entity_id: id,
+                    ..Default::default()
+                };
+                graph.define(nodes.clone(), edges);
+                if let Some(first) = nodes.first() {
+                    let _ = graph.start(&first.name, &available);
+                }
+                let state = graph.state();
+                self.assets.clip_graphs.insert(id, graph);
+                Ok(json!({ "ok": true, "state": state }))
+            }
+            "clip_graph_go" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let node = args
+                    .get("node")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id and node required".to_string())?;
+                let force = args
+                    .get("force")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let available = self
+                    .assets
+                    .gltf_clips
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_default();
+                let graph = self
+                    .assets
+                    .clip_graphs
+                    .get_mut(&id)
+                    .ok_or_else(|| "clip_graph_go failed".to_string())?;
+                let ok = graph.go(node, force, &available);
+                if !ok {
+                    return Err("clip_graph_go failed".into());
+                }
+                Ok(json!({ "ok": true, "state": graph.state() }))
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
