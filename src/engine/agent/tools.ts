@@ -37,6 +37,38 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'studio_latch',
+      description:
+        'StudioLatch: AAA content director → studio_hash. NOT Editor/DCC production boards — pillar digest agents execute.',
+      x_aether_tip:
+        'One-shot studio pass — title + pillars (art/audio/vfx/ui/net/levels…) + budget_tokens; verify studio_hash; keeps game_build.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'pillars'],
+        properties: {
+          title: { type: 'string', description: 'Studio pass / project title' },
+          pillars: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 16,
+            items: { type: 'string' },
+            description: 'Content pillars e.g. art, audio, vfx, ui, net, levels',
+          },
+          budget_tokens: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000000,
+            default: 50000,
+            description: 'Agent budget tokens for the pass',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'genre_pack',
       description:
         'GenrePack: AAA genre recipe kit → genre_hash. NOT Hub project templates — agent kit+hash so AAA slices are easy.',
