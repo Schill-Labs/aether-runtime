@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'bounty_latch': {
+        // BountyLatch — NOT UE Bounty / Unity contract panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const reward_key = String(args.reward_key ?? '').trim()
+        if (!id || !target_key || !reward_key) {
+          throw new Error('id, target_key, and reward_key required')
+        }
+        const payload = `bounty|${id}|${target_key}|${reward_key}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const bounty_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _bountyHash?: string })._bountyHash = bounty_hash
+        return {
+          ok: true,
+          bounty_hash,
+          id,
+          target_key,
+          reward_key,
+          technique: 'bounty_latch',
+          not: 'ue_bounty_unity_contract_panels',
+          one_shot: true,
+        }
+      }
       case 'stealth_latch': {
         // StealthLatch — NOT UE Stealth / Unity detection panels.
         const id = String(args.id ?? '').trim()

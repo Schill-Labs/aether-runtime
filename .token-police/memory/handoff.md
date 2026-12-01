@@ -119,6 +119,11 @@
 - Append-only wins_at/scorecard agent_camp_latch; tip beats_all; left Load #148 / Combo #142 alone
 - Branch cursor/camp-latch-938d; store docs/camp-latch.md
 
+## 2026-12-01 (BountyLatch)
+- Invented BountyLatch: bounty_latch id+target_key+reward_key → bounty_hash (NOT bounty/contract panels)
+- Append-only wins_at/scorecard agent_bounty_latch; tip beats_all; left Camp #153 alone
+- Branch cursor/bounty-latch-938d; store docs/bounty-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

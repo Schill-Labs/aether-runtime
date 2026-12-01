@@ -70,6 +70,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::bounty_latch::BountyLatch;
 use crate::shop_latch::ShopLatch;
 use crate::mount_latch::MountLatch;
 use crate::camp_latch::CampLatch;
@@ -282,6 +283,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    bounty_latch: BountyLatch,
     stealth_latch: StealthLatch,
     travel_latch: TravelLatch,
     shop_latch: ShopLatch,
@@ -444,6 +446,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            bounty_latch: BountyLatch::default(),
             stealth_latch: StealthLatch::default(),
             travel_latch: TravelLatch::default(),
             shop_latch: ShopLatch::default(),
@@ -916,6 +919,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.bounty_latch.clear();
                     self.stealth_latch.clear();
                     self.travel_latch.clear();
                     self.shop_latch.clear();
@@ -1225,6 +1229,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.bounty_latch.clear();
                 self.stealth_latch.clear();
                 self.travel_latch.clear();
                 self.shop_latch.clear();
@@ -2537,6 +2542,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "bounty_latch" => self.bounty_latch_call(args),
             "stealth_latch" => self.stealth_latch_call(args),
             "travel_latch" => self.travel_latch_call(args),
             "shop_latch" => self.shop_latch_call(args),
@@ -5368,6 +5374,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// BountyLatch — agent bounty/contract seal. Not UE Bounty / Unity contract panels.
+    fn bounty_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let reward_key = args
+            .get("reward_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "reward_key required".to_string())?;
+        self.bounty_latch.seal(id, target_key, reward_key)
     }
 
     /// StealthLatch — agent stealth seal. Not stealth/detection panels.
