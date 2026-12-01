@@ -56,6 +56,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::spot_latch::SpotLatch;
 use crate::jam_latch::JamLatch;
 use crate::recover_latch::RecoverLatch;
 use crate::steady_latch::SteadyLatch;
@@ -327,6 +328,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    spot: SpotLatch,
     recover: RecoverLatch,
     steady: SteadyLatch,
     peek: PeekLatch,
@@ -553,6 +555,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            spot: SpotLatch::default(),
             recover: RecoverLatch::default(),
             steady: SteadyLatch::default(),
             peek: PeekLatch::default(),
@@ -1109,6 +1112,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.spot.clear();
                     self.burst_latch.clear();
                     self.dive_latch.clear();
                     self.jam_latch.clear();
@@ -1482,6 +1486,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.spot.clear();
                 self.burst_latch.clear();
                 self.dive_latch.clear();
                 self.jam_latch.clear();
@@ -2857,6 +2862,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "spot_latch" => self.spot_latch(args),
             "burst_latch" => self.burst_latch_call(args),
             "dive_latch" => self.dive_latch_call(args),
             "jam_latch" => self.jam_latch_call(args),
@@ -5752,6 +5758,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SpotLatch — spot/callout seal. Not UE Spot / Unity ping panels.
+    fn spot_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let urgency = args
+            .get("urgency")
+            .and_then(|v| v.as_str())
+            .unwrap_or("normal");
+        self.spot.seal(id, target_key, urgency)
     }
 
     /// BurstLatch — agent burst-fire seal. Not firemode panels.

@@ -727,6 +727,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_spot_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'SpotLatch: spot/callout seal→spot_hash — NOT UE Spot / Unity ping panels (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — BurstLatch. Not firemode panels.
     axis(
       'agent_burst_latch',

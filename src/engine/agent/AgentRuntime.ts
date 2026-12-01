@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'spot_latch': {
+        // SpotLatch — NOT UE Spot / Unity ping panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const urgency = String(args.urgency ?? 'normal').trim().toLowerCase()
+        if (!id || !target_key) throw new Error('id and target_key required')
+        if (!['soft', 'normal', 'urgent'].includes(urgency)) {
+          throw new Error('urgency must be soft|normal|urgent')
+        }
+        const payload = `spot|${id}|${target_key}|${urgency}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const spot_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _spotHash?: string })._spotHash = spot_hash
+        return {
+          ok: true,
+          spot_hash,
+          id,
+          target_key,
+          urgency,
+          technique: 'spot_latch',
+          not: 'ue_spot_unity_ping_panels',
+          one_shot: true,
+        }
+      }
       case 'burst_latch': {
         // BurstLatch — NOT UE Burst / Unity firemode panels.
         const id = String(args.id ?? '').trim()
