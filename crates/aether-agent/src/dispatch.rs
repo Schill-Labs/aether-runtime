@@ -2885,6 +2885,12 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "barter_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let give = args.get("give").and_then(|v| v.as_str()).unwrap_or("");
+                let take = args.get("take").and_then(|v| v.as_str()).unwrap_or("");
+                crate::barter_latch::seal(&mut self.world, &mut self.blackboard, id, give, take)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

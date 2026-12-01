@@ -2455,6 +2455,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_barter_latch',
+      8,
+      62,
+      67,
+      43,
+      41,
+      'tokens',
+      true,
+      'BarterLatch: spend give and receive take, measured schema tokens — NOT a give script + take script + trade UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

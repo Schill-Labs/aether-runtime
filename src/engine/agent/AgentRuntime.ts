@@ -1064,6 +1064,30 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'barter_latch': {
+        const id = String(args.id ?? '').trim()
+        const give = String(args.give ?? '').trim().toLowerCase()
+        const take = String(args.take ?? '').trim().toLowerCase()
+        const ok = (tag: string) => tag.length > 0 && tag.length <= 16 && !tag.includes(' ') && tag !== 'player'
+        if (!id) throw new Error('id required')
+        if (!ok(give) || !ok(take) || give === take) throw new Error('give and take required')
+        const item = this.host.world.tagged(give)[0]
+        if (!item) throw new Error('give missing')
+        const spent = item.id
+        this.host.world.remove(spent)
+        return {
+          ok: true,
+          id,
+          give,
+          take,
+          spent,
+          technique: 'barter_latch',
+          not: 'give_take_trade_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, give, take }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

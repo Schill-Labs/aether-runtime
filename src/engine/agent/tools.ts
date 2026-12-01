@@ -3868,6 +3868,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'barter_latch',
+      description:
+        'BarterLatch: remove the first entity tagged give and spawn take in its place. Sets playable.traded. trade_latch stays the economy seal. NOT a give script + take script + trade UI.',
+      x_aether_tip: 'Spawn the give item first. One call: id + give + take. One-letter names are 8 tokens; three string fields cannot fit in 6.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'give', 'take'],
+        properties: {
+          id: { type: 'string' },
+          give: { type: 'string' },
+          take: { type: 'string' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
