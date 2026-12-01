@@ -66,7 +66,7 @@ import { ClipGraph } from './anim/ClipGraph'
 import { Editor } from './editor/Editor'
 import { loadGltf } from './assets/Gltf'
 import { registerPaidExport, type PaidPrefab } from './assets/PaidPack'
-import { planGoal } from './ai/Planner'
+import { planGoal, requestedScene } from './ai/Planner'
 import { queryEntities } from './ai/Query'
 import { agentScorecard } from './perf/Scorecard'
 import { Blackboard } from './agent/Blackboard'
@@ -454,7 +454,9 @@ export class Game {
   }
 
   prompt(text: string): void {
-    this.agent.call('compose', { prompt: text })
+    const name = requestedScene(text)
+    if (name) void this.agent.call('load_scene', { name })
+    else void this.agent.call('compose', { prompt: text })
   }
 
   burstSpawn(count: number, radius: number): { count: number; drawCalls: number; ms: number } {

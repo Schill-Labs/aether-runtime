@@ -46,6 +46,13 @@ try {
   corruptOcclusion = false
   assert((await retry()).loaded)
   assert.equal(await page.evaluate(() => aether.world.tagged('gltf').length), 1)
+  const planned = await page.evaluate(() => aether.call('plan', { goal: 'Open the photoreal studio' }))
+  assert.deepEqual(planned.data.steps, [{ tool: 'load_scene', args: { name: 'photoreal_studio' } }])
+  await page.evaluate(() => aether.loadScene('atrium'))
+  await page.locator('#prompt').fill('Open the photoreal studio')
+  await page.locator('#prompt').press('Enter')
+  await page.waitForFunction(() => aether.activeScene === 'photoreal_studio')
+  assert.equal(await page.evaluate(() => aether.world.tagged('gltf').length), 1)
   console.log('Concurrent downloads, superseded scene, failed load and retry passed')
 } finally {
   release?.()

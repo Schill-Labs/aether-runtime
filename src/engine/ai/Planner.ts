@@ -8,7 +8,16 @@ export type Plan = {
   efficiency_notes: string[]
 }
 
-const HOT_SCENES = ['arena', 'vault'] as const
+const HOT_SCENES = ['arena', 'vault', 'agent_demo', 'photoreal_studio'] as const
+
+/** An explicit scene-opening prompt keeps the packaged camera and lighting. */
+export function requestedScene(goal: string): string | undefined {
+  const command = /^(?:open|load)\s+(?:the\s+)?(?:scene\s+)?(.+?)\.?$/i.exec(goal.trim())
+  if (!command) return
+  const name = command[1]!.toLowerCase().replace(/[\s-]+/g, '_')
+  return Object.hasOwn(DEMO_SCENES, name) || HOT_SCENES.some(scene => scene === name)
+    ? name : undefined
+}
 
 /** Offline planner — turns goals into ordered tool batches (smarter than freeform spam). */
 export function planGoal(goal: string): Plan {
@@ -26,6 +35,14 @@ export function planGoal(goal: string): Plan {
         'Always observe before mutating.',
         'digest observe (schema-min + world_hash) for token-light loops.',
       ],
+    }
+  }
+
+  const scene = requestedScene(goal)
+  if (scene) {
+    return {
+      goal, rationale: ['Open the authored scene with its packaged camera and lighting.'],
+      steps: [{ tool: 'load_scene', args: { name: scene } }], efficiency_notes: [],
     }
   }
 
@@ -92,7 +109,7 @@ export function planGoal(goal: string): Plan {
   const builtinHit = Object.keys(DEMO_SCENES).find(
     (s) => g.includes(s.replace('_', ' ')) || g.includes(s),
   )
-  const hotHit = HOT_SCENES.find((s) => g.includes(s))
+  const hotHit = HOT_SCENES.find((s) => g.includes(s) || g.includes(s.replaceAll('_', ' ')))
 
   if (
     builtinHit ||

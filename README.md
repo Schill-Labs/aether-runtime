@@ -46,9 +46,9 @@ Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
 | Net foundation | lockstep + delta replica + predict/interp |
 | Editor for agents | `editor_*` select/translate/material/export + `world_hash` (not a DCC) |
 
-## Honest non-claims
+## AAA rendering target
 
-Not AAAA. Not Lumen. Not GPL Recast (LaneBake is MIT Recast-class). Not console SKUs. We optimize for **LLM tool callers** first; fidelity closes next.
+Aether targets photorealistic AAA games and AI-assisted development. Unreal is the visual quality and real-time performance benchmark. Open **Photoreal studio** in the app, type `Open the photoreal studio`, or call `load_scene` with `photoreal_studio` to inspect the textured scene. The rendering benchmarks document the hardware, matched assets, camera, timing scope and image error for each comparison. [Rendering benchmarks](docs/rendering-benchmarks.md)
 
 ## Benches
 
