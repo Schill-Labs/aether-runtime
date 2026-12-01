@@ -2,35 +2,35 @@
   "command_log": {
     "entries": [
       {
-        "ms": 0.112,
+        "ms": 0.108,
         "ok": true,
         "seq": 1,
         "t": 0.0,
         "tool": "plan"
       },
       {
-        "ms": 0.624,
+        "ms": 0.629,
         "ok": true,
         "seq": 2,
         "t": 2.3499999046325684,
         "tool": "run_plan"
       },
       {
-        "ms": 0.008,
+        "ms": 0.011,
         "ok": true,
         "seq": 3,
         "t": 2.3499999046325684,
         "tool": "query"
       },
       {
-        "ms": 0.006,
+        "ms": 0.007,
         "ok": true,
         "seq": 4,
         "t": 2.3499999046325684,
         "tool": "query"
       },
       {
-        "ms": 0.006,
+        "ms": 0.007,
         "ok": true,
         "seq": 5,
         "t": 2.3499999046325684,
@@ -52,5 +52,5 @@
   "note": "Aether-native playable proof — not a Unity editor workflow copy",
   "scene": "agent_demo",
   "won": true,
-  "world_hash": "2007858a"
+  "world_hash": "0ba4d36e"
 }

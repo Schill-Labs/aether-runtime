@@ -10,6 +10,12 @@ import {
   type AgentResult,
   type ToolName,
 } from './tools'
+import {
+  ObserveDeltaTrack,
+  packDelta,
+  packDigest,
+  type DigestRow,
+} from './ObserveDigest'
 import type { WorldSnapshot } from '../world/Snapshot'
 import type { Plan } from '../ai/Planner'
 import type { QueryArgs } from '../ai/Query'
@@ -215,10 +221,22 @@ function entitySnapshot(world: World, tag?: string, limit = 16, compact = false)
   return out
 }
 
+function digestRows(world: World, tag?: string, limit = 16): DigestRow[] {
+  const ents = tag ? world.tagged(tag) : world.values()
+  const n = Math.min(limit, ents.length)
+  const out: DigestRow[] = new Array(n)
+  for (let i = 0; i < n; i++) {
+    const e = ents[i]!
+    out[i] = [e.id, e.name, round(e.object.position.x), round(e.object.position.z)]
+  }
+  return out
+}
+
 export class AgentRuntime {
   readonly tools = AGENT_TOOLS
   readonly log: AgentResult[] = []
   private readonly host: AgentHost
+  private readonly observeTrack = new ObserveDeltaTrack()
 
   constructor(host: AgentHost) {
     this.host = host
@@ -371,7 +389,42 @@ export class AgentRuntime {
       case 'observe': {
         const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
         const tag = typeof args.tag === 'string' ? args.tag : undefined
-        const compact = Boolean(args.compact)
+        const digest = Boolean(args.digest)
+        const delta = Boolean(args.delta)
+        const compact = Boolean(args.compact) || digest
+        if (digest) {
+          const rows = digestRows(this.host.world, tag, limit)
+          const { hash } = this.host.worldHash()
+          const meta = {
+            t: round(this.host.time.elapsed),
+            fps: this.host.time.fps,
+            n: this.host.world.size,
+            scene: this.host.activeScene(),
+            mood: this.host.moodName(),
+            hash,
+          }
+          if (delta) {
+            const enc = this.observeTrack.encode(rows)
+            return packDelta({
+              seq: enc.seq,
+              t: meta.t,
+              n: meta.n,
+              hash: meta.hash,
+              upserts: enc.upserts,
+              removes: enc.removes,
+            })
+          }
+          this.observeTrack.baseline(rows)
+          return packDigest({
+            t: meta.t,
+            fps: meta.fps,
+            n: meta.n,
+            scene: meta.scene,
+            mood: meta.mood,
+            hash: meta.hash,
+            rows,
+          })
+        }
         const objects = entitySnapshot(this.host.world, tag, limit, compact)
         if (compact) {
           return {
@@ -869,9 +922,12 @@ export class AgentRuntime {
         let observeBytes = 0
         for (let i = 0; i < 50; i++) {
           const t0 = performance.now()
-          const obs = this.call('observe', { limit: 16, compact: true })
+          const obs = this.call('observe', { limit: 16, digest: true })
           observeSamples.push(performance.now() - t0)
-          if (i === 0) observeBytes = JSON.stringify(obs).length
+          if (i === 0) {
+            const data = (obs as AgentResult).data ?? obs
+            observeBytes = JSON.stringify(data).length
+          }
         }
         const pingSamples: number[] = []
         for (let i = 0; i < 50; i++) {
@@ -897,11 +953,11 @@ export class AgentRuntime {
         const observeMs = round(mean(observeSamples))
         const pingMs = round(mean(pingSamples))
         const observeTokens = Math.ceil(observeBytes / 4)
-        const fpsSample = this.call('observe', { limit: 1, compact: true }) as { fps?: number }
+        const fpsWrap = this.call('observe', { limit: 1, digest: true }) as AgentResult
+        const fpsData = (fpsWrap.data ?? fpsWrap) as { f?: number; fps?: number }
+        const fpsVal = fpsData.f ?? fpsData.fps
         const densityFps5k =
-          typeof fpsSample.fps === 'number' && Number.isFinite(fpsSample.fps)
-            ? round(fpsSample.fps)
-            : null
+          typeof fpsVal === 'number' && Number.isFinite(fpsVal) ? round(fpsVal) : null
         this.host.recordBench({
           observeMs,
           pingMs,
@@ -917,7 +973,7 @@ export class AgentRuntime {
           ping_ms_p50: 0.2,
           instanced_fill_5k_ms: 2,
           verify_loop_ms: 5,
-          observe_tokens: 500,
+          observe_tokens: 120,
         }
         return {
           observe_ms: observeMs,
@@ -936,6 +992,7 @@ export class AgentRuntime {
           density_fps_sample: densityFps5k,
           instanced_fill: fill,
           measured_via: 'call',
+          observe_mode: 'digest',
           targets,
           beats_targets: {
             observe: p50(observeSamples) <= targets.observe_ms_p50,
@@ -945,7 +1002,7 @@ export class AgentRuntime {
             observe_tokens: observeTokens <= targets.observe_tokens,
           },
           scorecard: this.host.scorecard(),
-          note: 'Full call() latency + verify loop + observe tokens. Prefer burst_spawn + plan/run_plan.',
+          note: 'Digest observe tokens (schema-min + world_hash). Prefer burst_spawn + plan/run_plan.',
         }
       }
       default:

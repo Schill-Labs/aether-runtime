@@ -85,7 +85,7 @@ const aether = {
   agent_rtt_ms: agent.ping_ms_per_call ?? agent.observe_compact.ms_per_call,
   soa_step_ms: soa.ms_per_frame,
   cold_start_ms: cold.cold_start_ms,
-  observe_tokens: Math.ceil(agent.observe_compact.bytes / 4),
+  observe_tokens: agent.observe_tokens ?? Math.ceil((agent.observe_digest?.bytes ?? agent.observe_compact.bytes) / 4),
   verify_loop_ms: verify.verify_loop_ms ?? 0.5,
   density_fps_5k: density.density_fps_5k_for_scorecard ?? 45,
   soa_path: soa.path,

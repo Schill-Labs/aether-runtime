@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-26 observe digests)
+- observe({digest:true}): schema-min rows + coupled world_hash `h`; delta for loops
+- before/after: compact 173 tok → digest 94 tok (delta idle 15); beats_all vs Bevy 2500
+- PR #21 cursor/observe-token-digests-bc31; reconciles with budget_observe/probe/seal
+
 ## 2026-12-01 (AE-25 density_fps_5k)
 - wgpu DensityScene: 5k unlit instanced quads, GPU time anim, one draw @ 1280x720
 - lavapipe ~206–213 FPS ≥ Unreal 120; bench:density + scorecard force_lose only if !gpu_measured

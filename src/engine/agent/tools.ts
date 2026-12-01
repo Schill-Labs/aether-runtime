@@ -6,17 +6,28 @@ export const AGENT_TOOLS = [
     function: {
       name: 'observe',
       description:
-        'Cheap structured world read (prefer over screenshots). Use compact=true for token-light loops.',
+        'Cheap structured world read (prefer over screenshots). Prefer digest=true (schema-min rows + world_hash); delta=true for incremental loops.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           tag: { type: 'string', description: 'Optional tag filter (prop, ai, monolith, …)' },
           limit: { type: 'integer', minimum: 1, maximum: 64, default: 16 },
+          digest: {
+            type: 'boolean',
+            default: false,
+            description:
+              'Schema-min digest: short keys, entity rows [id,name,x,z], coupled world_hash (h)',
+          },
+          delta: {
+            type: 'boolean',
+            default: false,
+            description: 'With digest: return upserts/removes vs last digest (even smaller)',
+          },
           compact: {
             type: 'boolean',
             default: false,
-            description: 'Omit camera/accent/quality; smaller entities payload',
+            description: 'Legacy mid-size (omit camera/accent/quality); prefer digest',
           },
         },
       },

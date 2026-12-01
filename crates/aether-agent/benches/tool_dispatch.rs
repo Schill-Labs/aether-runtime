@@ -1,7 +1,7 @@
 //! CI-friendly ToolRuntime benches — agent-loop dominance evidence.
 //!
 //! Emits one JSON object (stdout). Exit 1 if gates fail.
-//! Measures: ping RTT p50/p99, observe compact tokens, plan→world_hash verify loop.
+//! Measures: ping RTT p50/p99, observe digest tokens, plan→world_hash verify loop.
 //! Verify path uses pooled undo + compact FNV (SoA centi pack) in ToolRuntime.
 
 use aether_agent::{plan_goal, PlanStep, ToolRuntime};
@@ -59,7 +59,7 @@ fn main() -> ExitCode {
     // Warmup (not measured).
     for _ in 0..2_000 {
         let _ = rt.call("ping", json!({}));
-        let _ = rt.call("observe", json!({ "compact": true, "limit": 16 }));
+        let _ = rt.call("observe", json!({ "digest": true, "limit": 16 }));
     }
 
     let samples = 5_000usize;
@@ -72,7 +72,7 @@ fn main() -> ExitCode {
     let mut observe = sample_rtt_ms(
         &mut rt,
         "observe",
-        json!({ "compact": true, "limit": 16 }),
+        json!({ "digest": true, "limit": 16 }),
         samples,
     );
     let observe_p50 = percentile(&mut observe.clone(), 0.50);
@@ -82,18 +82,22 @@ fn main() -> ExitCode {
     let compact = rt
         .call("observe", json!({ "compact": true, "limit": 16 }))
         .unwrap();
+    let digest = rt
+        .call("observe", json!({ "digest": true, "limit": 16 }))
+        .unwrap();
     let full = rt
         .call("observe", json!({ "compact": false, "limit": 16 }))
         .unwrap();
     let compact_bytes = serde_json::to_string(&compact).unwrap().len();
+    let digest_bytes = serde_json::to_string(&digest).unwrap().len();
     let full_bytes = serde_json::to_string(&full).unwrap().len();
-    let observe_tokens = estimate_tokens(&compact);
+    let observe_tokens = estimate_tokens(&digest);
 
     // plan → world_hash verify loop: compile plan, then checkpoint/mutate/hash/undo/hash.
     let plan = plan_goal("closed loop verify world hash");
     let plan_steps = plan["steps"].as_array().cloned().unwrap_or_default();
-    let plan_uses_compact = plan_steps.iter().all(|s| {
-        s["tool"] != "observe" || s["args"]["compact"].as_bool() == Some(true)
+    let plan_uses_digest = plan_steps.iter().all(|s| {
+        s["tool"] != "observe" || s["args"]["digest"].as_bool() == Some(true)
     });
     let plan_has_verify = plan_steps.iter().any(|s| s["tool"] == "world_hash")
         && plan_steps.iter().any(|s| s["tool"] == "undo_checkpoint");
@@ -177,25 +181,27 @@ fn main() -> ExitCode {
         "ping_p50_ms_lt": 0.05,
         "ping_p99_ms_lt": 0.2,
         "observe_p50_ms_lt": 0.5,
-        "observe_tokens_lt": 500,
+        "observe_tokens_lt": 250,
         "verify_p50_ms_lt": 5.0,
+        "digest_lt_compact": true,
         "beats_all_verify": true,
         "instanced_fill_5k_ms_lt": 2.0,
         "compact_lt_full": true,
         "plan_verify_tools": true,
-        "plan_observe_compact": true,
+        "plan_observe_digest": true,
     });
 
     let pass = ping_p50 < 0.05
         && ping_p99 < 0.2
         && observe_p50 < 0.5
-        && observe_tokens < 500
+        && observe_tokens < 250
         && verify_p50 < 5.0
+        && digest_bytes < compact_bytes
         && beats_all_verify
         && beats_fill
         && compact_bytes < full_bytes
         && plan_has_verify
-        && plan_uses_compact;
+        && plan_uses_digest;
 
     let result = json!({
         "bench": "aether-agent/tool_dispatch",
@@ -207,12 +213,13 @@ fn main() -> ExitCode {
             "p50": round6(ping_p50),
             "p99": round6(ping_p99),
         },
-        "observe_compact_ms": {
+        "observe_digest_ms": {
             "mean": round6(observe_mean),
             "p50": round6(observe_p50),
             "p99": round6(observe_p99),
         },
         "observe_tokens": observe_tokens,
+        "observe_digest_bytes": digest_bytes,
         "observe_compact_bytes": compact_bytes,
         "observe_full_bytes": full_bytes,
         "verify_loop_ms": {
@@ -233,11 +240,11 @@ fn main() -> ExitCode {
         "plan_run_steps_ms": round6(plan_run_ms),
         "plan_tools": steps.iter().map(|s| s.tool.clone()).collect::<Vec<_>>(),
         "plan_has_verify": plan_has_verify,
-        "plan_observe_compact": plan_uses_compact,
+        "plan_observe_digest": plan_uses_digest,
         "baselines": baselines,
         "gates": gates,
         "pass": pass,
-        "note": "Measured in-process ToolRuntime (compact FNV + SoA + pool). Competitor numbers are literature/est — not fake Unity benches.",
+        "note": "Measured in-process ToolRuntime digest observe + compact FNV verify. Competitors literature/est.",
     });
 
     println!("{}", serde_json::to_string_pretty(&result).unwrap());

@@ -19,7 +19,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `agent_rtt_ms` | `bench:agent` / native `tool_dispatch` | yes |
 | `soa_step_ms` | `bench:soa:native` / `bench:scorecard` (prefers native) | yes |
 | `cold_start_ms` | `bench:cold` | yes |
-| `observe_tokens` | `bench:agent` (chars/4) | yes |
+| `observe_tokens` | `bench:agent` digest chars/4 (+ delta idle) | yes |
 | `verify_loop_ms` | `bench:verify` / native `tool_dispatch` (compact FNV + SoA + pool) | yes |
 | `density_fps_5k` | `bench:density` (wgpu 5k quads) / browser `benchmark` | no (↑) |
 | `instanced_fill_5k_ms` | `bench:fill` / native `instance_fill` + `burst_spawn` | yes |

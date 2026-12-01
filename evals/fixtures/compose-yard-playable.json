@@ -8,7 +8,7 @@
     "min_spawned_or_entities": 8,
     "world_hash_changes_on_mutate": true,
     "world_hash_restores_after_undo": true,
-    "observe_compact": true
+    "observe_digest": true
   },
   "required_tools": [
     "plan",

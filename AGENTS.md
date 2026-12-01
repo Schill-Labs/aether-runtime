@@ -8,6 +8,8 @@ Protocol: `aether.agent.v1`
 Entry: `await aether.call(tool, args)` (some tools async)  
 Schemas: `/agent/tools.json`
 
+Prefer `observe({ digest: true })` (schema-min rows + coupled `h` world_hash); use `delta: true` on subsequent loops.
+
 ---
 
 ## Default autonomy path (use this)
@@ -20,7 +22,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 
 1. Wait for `aether:ready`
 2. `list_catalog` — includes `ecs` summary (SoA components + skill ids)
-3. `ecs_catalog` for schemas/recipes, or `run_plan` / `load_scene` + `observe`
+3. `ecs_catalog` for schemas/recipes, or `run_plan` / `load_scene` + `observe({ digest: true })`
 
 ECS wedge (not Bevy parity): `await aether.call('ecs_catalog', { section: 'skills', id: 'knockable', compact: false })` then feed `steps` to `run_plan`. Status: `shipping_not_winning`.
 

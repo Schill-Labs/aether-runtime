@@ -109,7 +109,7 @@ export class Game {
     agentRttMs: 0.15,
     soaStepMs: 0.05,
     coldStartMs: 2500,
-    observeTokens: 180,
+    observeTokens: 95,
     // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
     verifyLoopMs: 0.05,
     densityFps5k: null as number | null,

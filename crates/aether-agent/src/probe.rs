@@ -19,23 +19,8 @@ fn round3(n: f32) -> f32 {
     (n * 1000.0).round() / 1000.0
 }
 
-fn compact_ent(e: &Entity) -> Value {
-    json!({
-        "id": e.id,
-        "name": e.name,
-        "x": round3(e.x),
-        "z": round3(e.z),
-    })
-}
-
-fn cam_json(world: &World) -> Value {
-    json!({
-        "x": round3(world.camera.x),
-        "y": round3(world.camera.y),
-        "z": round3(world.camera.z),
-        "yaw": round3(world.camera.yaw),
-        "pitch": round3(world.camera.pitch),
-    })
+fn digest_row(e: &Entity) -> Value {
+    json!([e.id, e.name, round3(e.x), round3(e.z)])
 }
 
 fn dist2(e: &Entity, world: &World) -> f32 {
@@ -44,7 +29,8 @@ fn dist2(e: &Entity, world: &World) -> f32 {
     dx * dx + dz * dz
 }
 
-/// Auto-prune world digest to fit an LLM token budget (near-camera first).
+/// Auto-prune schema-min digest to fit an LLM token budget (near-camera first).
+/// Shape aligns with `observe({digest:true})`: short keys + packed rows + coupled `h`.
 pub fn budget_observe(
     world: &World,
     elapsed: f32,
@@ -70,37 +56,38 @@ pub fn budget_observe(
     let mut lo = 0usize;
     let mut hi = ents.len();
     let mut best = json!({
+        "v": 1,
         "t": round3(elapsed),
-        "fps": fps,
+        "f": fps,
         "n": world.size(),
-        "scene": world.scene,
-        "mood": world.mood,
-        "hash": hash,
+        "s": world.scene,
+        "m": world.mood,
+        "h": hash,
         "budget": budget,
         "tokens_est": 0,
         "kept": 0,
         "pruned": ents.len(),
         "truncated": true,
-        "objects": [],
+        "e": [],
     });
 
     while lo <= hi {
         let mid = (lo + hi) / 2;
-        let objects: Vec<Value> = ents.iter().take(mid).map(|e| compact_ent(e)).collect();
+        let rows: Vec<Value> = ents.iter().take(mid).map(|e| digest_row(e)).collect();
         let mut candidate = json!({
+            "v": 1,
             "t": round3(elapsed),
-            "fps": fps,
+            "f": fps,
             "n": world.size(),
-            "scene": world.scene,
-            "mood": world.mood,
-            "hash": hash,
+            "s": world.scene,
+            "m": world.mood,
+            "h": hash,
             "budget": budget,
             "tokens_est": 0,
             "kept": mid,
             "pruned": ents.len().saturating_sub(mid),
             "truncated": mid < ents.len(),
-            "camera": cam_json(world),
-            "objects": objects,
+            "e": rows,
         });
         let tokens = estimate_tokens(&candidate);
         candidate["tokens_est"] = json!(tokens);
@@ -109,16 +96,17 @@ pub fn budget_observe(
             lo = mid + 1;
         } else if mid == 0 {
             let mut skeleton = json!({
+                "v": 1,
                 "t": round3(elapsed),
                 "n": world.size(),
-                "scene": world.scene,
-                "hash": hash,
+                "s": world.scene,
+                "h": hash,
                 "budget": budget,
                 "tokens_est": 0,
                 "kept": 0,
                 "pruned": ents.len(),
                 "truncated": true,
-                "objects": [],
+                "e": [],
             });
             let tokens = estimate_tokens(&skeleton);
             skeleton["tokens_est"] = json!(tokens);

@@ -8,6 +8,7 @@ mod ecs_catalog;
 mod hash;
 mod jobs;
 mod net;
+mod observe;
 mod patrol;
 mod plan;
 mod play;
@@ -41,6 +42,12 @@ pub struct ObserveArgs {
     pub tag: Option<String>,
     #[serde(default = "default_limit")]
     pub limit: u32,
+    /// Schema-min digest: short keys + entity rows + coupled world_hash.
+    #[serde(default)]
+    pub digest: bool,
+    /// With digest: upserts/removes vs last digest.
+    #[serde(default)]
+    pub delta: bool,
     #[serde(default)]
     pub compact: bool,
 }
@@ -249,11 +256,14 @@ mod tests {
         let a = ObserveArgs {
             tag: Some("prop".into()),
             limit: 8,
+            digest: true,
+            delta: false,
             compact: true,
         };
         let v = serde_json::to_value(&a).unwrap();
         let b: ObserveArgs = serde_json::from_value(v).unwrap();
         assert!(b.compact);
+        assert!(b.digest);
         assert_eq!(b.limit, 8);
     }
 
@@ -280,7 +290,25 @@ mod tests {
         assert_eq!(obs["n"], 1);
         assert_eq!(obs["objects"][0]["name"], "monolith");
 
+        let dig = rt
+            .call("observe", json!({ "digest": true, "limit": 8 }))
+            .unwrap();
+        assert_eq!(dig["v"], 1);
+        assert_eq!(dig["n"], 1);
+        assert!(dig["h"].as_str().unwrap().len() >= 8);
+        assert_eq!(dig["e"][0][1], "monolith");
+        let h_from_digest = dig["h"].clone();
+
+        let delta = rt
+            .call("observe", json!({ "digest": true, "delta": true, "limit": 8 }))
+            .unwrap();
+        assert_eq!(delta["d"], 2);
+        assert_eq!(delta["h"], h_from_digest);
+        assert!(delta["u"].as_array().unwrap().is_empty());
+        assert!(delta["r"].as_array().unwrap().is_empty());
+
         let h1 = rt.call("world_hash", json!({})).unwrap();
+        assert_eq!(h1["hash"], h_from_digest);
         rt.call("undo_checkpoint", json!({ "label": "pre" })).unwrap();
         rt.call(
             "set_transform",
@@ -289,6 +317,11 @@ mod tests {
         .unwrap();
         let h2 = rt.call("world_hash", json!({})).unwrap();
         assert_ne!(h1["hash"], h2["hash"]);
+        let dig2 = rt
+            .call("observe", json!({ "digest": true, "delta": true, "limit": 8 }))
+            .unwrap();
+        assert_eq!(dig2["h"], h2["hash"]);
+        assert_eq!(dig2["u"].as_array().unwrap().len(), 1);
         rt.call("undo", json!({})).unwrap();
         let h3 = rt.call("world_hash", json!({})).unwrap();
         assert_eq!(h1["hash"], h3["hash"]);
@@ -862,7 +895,9 @@ mod tests {
             .unwrap();
         assert!(dig["tokens_est"].as_u64().unwrap() <= 160);
         assert!(dig["pruned"].as_u64().unwrap() > 0);
-        assert!(dig.get("hash").is_some());
+        assert_eq!(dig["v"], 1);
+        assert!(dig["h"].as_str().unwrap().len() >= 8);
+        assert!(dig["e"].as_array().is_some());
 
         let base_n = rt.world.size();
         let probed = rt
@@ -992,5 +1027,43 @@ mod tests {
         rt.call("set_control_mode", json!({ "mode": "fly" })).unwrap();
         let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
         assert!(log["size"].as_u64().unwrap() >= 1);
+    }
+}
+
+#[cfg(test)]
+mod observe_digest_sizes {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn digest_beats_compact_and_delta_idle_is_tiny() {
+        let mut rt = ToolRuntime::new();
+        for i in 0..16i32 {
+            let _ = rt.call(
+                "spawn",
+                json!({ "kind": "orb", "x": (i as f32) * 0.1, "z": -(i as f32) * 0.05 }),
+            );
+        }
+        let compact = rt
+            .call("observe", json!({ "compact": true, "limit": 16 }))
+            .unwrap();
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        let delta = rt
+            .call(
+                "observe",
+                json!({ "digest": true, "delta": true, "limit": 16 }),
+            )
+            .unwrap();
+        let cb = compact.to_string().len();
+        let db = digest.to_string().len();
+        let xb = delta.to_string().len();
+        assert!(db < cb, "digest {db} should be < compact {cb}");
+        assert!(xb < db, "delta idle {xb} should be < digest {db}");
+        assert_eq!(digest["h"], delta["h"]);
+        assert!(delta["u"].as_array().unwrap().is_empty());
+        let digest_tokens = (db as f64 / 4.0).ceil();
+        assert!(digest_tokens <= 2500.0, "beats bevy literature baseline");
     }
 }
