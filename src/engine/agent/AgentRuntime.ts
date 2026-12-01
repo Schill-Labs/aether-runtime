@@ -635,6 +635,70 @@ export class AgentRuntime {
           objects,
         }
       }
+      case 'compose_pack': {
+        const pack = String(args.pack ?? '')
+          .trim()
+          .toLowerCase()
+        const prompt =
+          pack === 'yard'
+            ? '12 golden monoliths'
+            : pack === 'arena'
+              ? '8 orbs'
+              : pack === 'vault'
+                ? '6 crystals'
+                : ''
+        if (!prompt) throw new Error('pack must be yard|arena|vault')
+        const result = this.dispatch('compose', { prompt })
+        return { ...result, pack, steps: 1, schema_tokens: 4, one_shot: true, technique: 'compose_pack' }
+      }
+      case 'observe_seal': {
+        const { hash } = this.host.worldHash()
+        return { h: hash, n: this.host.world.size, s: this.host.activeScene() }
+      }
+      case 'publish_latch': {
+        const scene = String(args.scene ?? '')
+          .trim()
+          .toLowerCase()
+        const goal =
+          scene === 'ember' || scene === 'ember_field'
+            ? 'ember field'
+            : scene === 'vault'
+              ? 'vault'
+              : scene === 'arena'
+                ? 'arena'
+                : scene === 'atrium'
+                  ? 'atrium'
+                  : scene === 'demo' || scene === 'agent_demo'
+                    ? 'agent demo'
+                    : scene === 'neon' || scene === 'neon_yard'
+                      ? 'neon yard'
+                      : ''
+        if (!goal) throw new Error('scene must be neon|ember|vault|arena|atrium|demo')
+        const steps = bootPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          (results) => {
+            const world = this.host.worldHash()
+            return {
+              ok: true,
+              scene,
+              steps: 1,
+              schema_tokens: 4,
+              one_shot: true,
+              executed: results.length,
+              world_hash: world,
+              playable: true,
+              package: {
+                format: 'aether.scene.v1',
+                name: scene,
+                world_hash: world.hash,
+                publishable: true,
+              },
+              technique: 'publish_latch',
+              not: 'unity_spark',
+            }
+          },
+        )
+      }
       case 'compose': {
         const prompt = String(args.prompt ?? '').trim()
         if (!prompt) throw new Error('prompt required')

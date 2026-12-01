@@ -12,6 +12,7 @@ mod hash;
 mod host_seal;
 mod height_intent;
 mod jobs;
+mod loop_cost;
 mod net;
 mod observe;
 mod paid_pack;
@@ -246,6 +247,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "benchmark", // helper for scorecard metrics; fill = InstanceSoa
     "plan",      // offline regex compile (TS planGoal)
     "compose",   // offline intent parser
+    "compose_pack", // pack key → compose (≤15 schema tokens, not N spawns)
+    "observe_seal", // hash+count+scene, not entity rows
+    "publish_latch", // boot+package one-shot
     "burst_spawn", // lean InstanceSoa fill; no GPU InstancedField
     "set_mood",
     "set_camera",
@@ -1782,6 +1786,58 @@ mod tests {
         rt.call("set_control_mode", json!({ "mode": "fly" })).unwrap();
         let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
         assert!(log["size"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn loop_cost_pack_seal_publish() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let packed = rt.call("compose_pack", json!({ "pack": "yard" })).unwrap();
+        assert_eq!(packed["spawned"], 12);
+        assert_eq!(packed["steps"], 1);
+        assert_eq!(packed["schema_tokens"], 4);
+        assert!(rt.call("compose_pack", json!({ "pack": "nope" })).is_err());
+
+        for i in 0..8 {
+            rt.call(
+                "spawn",
+                json!({ "kind": "orb", "x": i as f32, "z": 1.0 }),
+            )
+            .unwrap();
+        }
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        let seal = rt.call("observe_seal", json!({ "seal": 1 })).unwrap();
+        let digest_tokens = estimate_tokens(&digest) as f64;
+        let seal_tokens = estimate_tokens(&seal) as f64;
+        assert!(seal_tokens * 2.0 < digest_tokens, "{seal_tokens} vs {digest_tokens}");
+        assert_eq!(seal["h"], digest["h"]);
+        assert!(seal.get("e").is_none());
+
+        let published = rt.call("publish_latch", json!({ "scene": "neon" })).unwrap();
+        assert_eq!(published["steps"], 1);
+        assert_eq!(published["schema_tokens"], 4);
+        assert_eq!(published["package"]["publishable"], true);
+        assert_eq!(rt.world.scene, "neon_yard");
+        assert!(rt.call("publish_latch", json!({ "scene": "hangar" })).is_err());
+
+        let plan = rt.call("plan", json!({ "goal": "pack yard" })).unwrap();
+        assert_eq!(plan["steps"][0]["tool"], "compose_pack");
+        let plan_obs = rt.call("plan", json!({ "goal": "observe seal" })).unwrap();
+        assert_eq!(plan_obs["steps"][0]["tool"], "observe_seal");
+        let plan_pub = rt.call("plan", json!({ "goal": "publish neon" })).unwrap();
+        assert_eq!(plan_pub["steps"][0]["tool"], "publish_latch");
+        assert_eq!(plan_pub["steps"][0]["args"]["scene"], "neon");
+
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        for key in ["agent_compose_pack", "agent_observe_seal", "agent_publish_latch"] {
+            assert!(
+                cat["wins_at"].as_array().unwrap().iter().any(|v| v == key),
+                "missing {key}"
+            );
+        }
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
 

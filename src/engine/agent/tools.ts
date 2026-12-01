@@ -123,6 +123,53 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'compose_pack',
+      description:
+        'Compose a named pack (yard|arena|vault) in one call. Schema ≤15 tokens. Not an N-spawn loop.',
+      x_aether_tip: 'Prefer over compose prose or N× spawn. Read spawned and schema_tokens.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['pack'],
+        properties: {
+          pack: { type: 'string', enum: ['yard', 'arena', 'vault'] },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'observe_seal',
+      description: 'Compressed observe: world hash, entity count, scene. No entity rows.',
+      x_aether_tip: 'Use after a mutate when you only need h/n/s. Digest still exists for rows.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { seal: { type: 'number', default: 1 } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'publish_latch',
+      description:
+        'Boot a scene and return a publishable package in one call. Schema ≤15 tokens. Not Unity Spark.',
+      x_aether_tip: 'scene key only. Inner load/camera/observe stay in-process.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['scene'],
+        properties: {
+          scene: { type: 'string', enum: ['neon', 'ember', 'vault', 'arena', 'atrium', 'demo'] },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'spawn',
       description: 'Spawn a typed prefab at a world position.',
       x_aether_tip: 'Prefer burst_spawn for crowds; tag entities you will query later.',

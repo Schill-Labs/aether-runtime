@@ -29,6 +29,43 @@ export function planGoal(goal: string): Plan {
     }
   }
 
+  if (g.startsWith('pack ') || g.startsWith('compose pack')) {
+    const pack = g.includes('arena') ? 'arena' : g.includes('vault') ? 'vault' : 'yard'
+    return {
+      goal,
+      rationale: ['compose_pack one-shot — pack key, not N spawns.'],
+      steps: [{ tool: 'compose_pack', args: { pack } }],
+      efficiency_notes: ['schema is {pack} (≤15 tokens).'],
+    }
+  }
+  if (g.includes('observe seal') || g === 'seal observe') {
+    return {
+      goal,
+      rationale: ['observe_seal — hash, count, scene. Not entity rows.'],
+      steps: [{ tool: 'observe_seal', args: { seal: 1 } }],
+      efficiency_notes: ['Response is h/n/s.'],
+    }
+  }
+  if (g.startsWith('publish ') || g.includes('publish one')) {
+    const scene = g.includes('ember')
+      ? 'ember'
+      : g.includes('vault')
+        ? 'vault'
+        : g.includes('arena')
+          ? 'arena'
+          : g.includes('atrium')
+            ? 'atrium'
+            : g.includes('demo')
+              ? 'demo'
+              : 'neon'
+    return {
+      goal,
+      rationale: ['publish_latch — boot + package in one call.'],
+      steps: [{ tool: 'publish_latch', args: { scene } }],
+      efficiency_notes: ['One outer step to a publishable package.'],
+    }
+  }
+
   steps.push({ tool: 'observe', args: { limit: 16, digest: true } })
   rationale.push('Sense world before acting (digest).')
 

@@ -25,6 +25,32 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if let Some(pack) = crate::loop_cost::pack_from_goal(&g) {
+        return json!({
+            "goal": goal,
+            "rationale": ["compose_pack one-shot — pack key, not N spawns."],
+            "steps": [{ "tool": "compose_pack", "args": { "pack": pack } }],
+            "efficiency_notes": ["schema is {\"pack\"} (≤15 tokens)."],
+        });
+    }
+    if g.contains("observe seal") || g == "seal observe" {
+        return json!({
+            "goal": goal,
+            "rationale": ["observe_seal — hash, count, scene. Not entity rows."],
+            "steps": [{ "tool": "observe_seal", "args": { "seal": 1 } }],
+            "efficiency_notes": ["Response is h/n/s."],
+        });
+    }
+    if g.starts_with("publish ") || g.contains("publish one") {
+        let scene = crate::loop_cost::scene_key_for_goal(goal);
+        return json!({
+            "goal": goal,
+            "rationale": ["publish_latch — boot + package in one call."],
+            "steps": [{ "tool": "publish_latch", "args": { "scene": scene } }],
+            "efficiency_notes": ["One outer step to a publishable package."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

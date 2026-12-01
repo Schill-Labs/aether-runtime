@@ -102,6 +102,10 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only — playable-loop cost: pack / observe seal / publish
+    "agent_compose_pack",
+    "agent_observe_seal",
+    "agent_publish_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1230,6 +1234,48 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::loop_cost::compose_literature();
+            axis(
+                "compose_pack_tokens",
+                crate::loop_cost::compose_pack_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "compose_pack {\"pack\":\"yard\"} JSON chars/4 vs N spawn calls (same estimator, literature step counts)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::loop_cost::observe_literature();
+            axis(
+                "observe_seal_tokens",
+                crate::loop_cost::observe_seal_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "observe_seal body h/n/s vs an 8-entity editor dump (same estimator, not a live editor bench)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::loop_cost::publish_literature();
+            axis(
+                "publish_latch_tokens",
+                crate::loop_cost::publish_latch_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "publish_latch {\"scene\":\"neon\"} JSON chars/4 vs Spark-class publish steps (same estimator)",
             )
         },
     ];
@@ -2474,5 +2520,54 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn loop_cost_tokens_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for (name, max_tokens) in [
+            ("compose_pack_tokens", 15.0),
+            ("observe_seal_tokens", 15.0),
+            ("publish_latch_tokens", 15.0),
+        ] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            assert_eq!(axis["lower_is_better"], true, "{name}");
+            let aether = axis["aether"].as_f64().unwrap();
+            assert!(aether <= max_tokens, "{name} {aether}");
+            let best = [
+                axis["unity"].as_f64().unwrap(),
+                axis["unreal"].as_f64().unwrap(),
+                axis["bevy"].as_f64().unwrap(),
+                axis["godot"].as_f64().unwrap(),
+            ]
+            .into_iter()
+            .fold(f64::MAX, f64::min);
+            assert!(best / aether >= 2.0, "{name} {best}/{aether}");
+        }
+        for tip in ["steps_to_playable", "observe_tokens", "agent_game_build"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip}");
+        }
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_publish_latch").unwrap();
+        let wire = wins.iter().position(|v| v == "agent_wire_latch").unwrap();
+        assert!(wire < i);
+        assert_eq!(i, wins.len() - 1);
+        assert!(list_catalog(&["ping"])["loses_at"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 }

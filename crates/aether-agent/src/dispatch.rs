@@ -58,7 +58,8 @@ use crate::ease::{
     skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
 };
 use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
-use crate::probe::{budget_observe, ProbeArgs, SealArgs};
+use crate::probe::{budget_observe, estimate_tokens, ProbeArgs, SealArgs};
+use crate::loop_cost::{pack_prompt, scene_goal};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::host_seal::HostSeal;
@@ -547,6 +548,8 @@ impl ToolRuntime {
                 self.world.accent = accent;
                 Ok(result)
             }
+            "compose_pack" => self.compose_pack_call(args),
+            "observe_seal" => self.observe_seal_call(args),
             "spawn" => {
                 let a: SpawnArgs = serde_json::from_value(args)
                     .map_err(|e| format!("spawn args: {e}"))?;
@@ -2505,6 +2508,7 @@ self.wire_latch.clear();
                     "invention": "boot_playable",
                 }))
             }
+            "publish_latch" => self.publish_latch_call(args),
             "repair_from_error" => {
                 let error = args
                     .get("error")
@@ -4582,6 +4586,73 @@ self.wire_latch.clear();
             "technique": "hud_compose",
             "invention": "HudCompose",
             "not": ["unreal_umg", "unity_ugui", "godot_control"],
+        }))
+    }
+
+    fn compose_pack_call(&mut self, args: Value) -> Result<Value, String> {
+        let pack = args
+            .get("pack")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pack required".to_string())?;
+        let prompt = pack_prompt(pack)?;
+        let pack_key = pack.trim().to_ascii_lowercase();
+        let mut accent = self.world.accent.clone();
+        let mut result = compose(prompt, &mut self.world, &mut accent)?;
+        self.world.accent = accent;
+        result["pack"] = json!(pack_key);
+        result["steps"] = json!(1);
+        result["schema_tokens"] = json!(estimate_tokens(&json!({"pack": pack_key})));
+        result["one_shot"] = json!(true);
+        result["technique"] = json!("compose_pack");
+        result["not"] = json!("n_spawn_loop");
+        Ok(result)
+    }
+
+    fn observe_seal_call(&mut self, _args: Value) -> Result<Value, String> {
+        let (hash, _) = world_hash(&self.world, &self.assets.materials);
+        let body = json!({
+            "h": hash,
+            "n": self.world.size(),
+            "s": self.world.scene,
+        });
+        Ok(body)
+    }
+
+    fn publish_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let scene = args
+            .get("scene")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "scene required".to_string())?;
+        let goal = scene_goal(scene)?;
+        let scene_key = scene.trim().to_ascii_lowercase();
+        let steps = boot_playable_steps(goal);
+        let mut results = Vec::with_capacity(steps.len());
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+            results.push(json!({ "tool": tool, "ok": true }));
+        }
+        let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+        let schema_tokens = estimate_tokens(&json!({"scene": scene_key}));
+        Ok(json!({
+            "ok": true,
+            "scene": scene_key,
+            "steps": 1,
+            "schema_tokens": schema_tokens,
+            "one_shot": true,
+            "executed": results.len(),
+            "world_hash": hash,
+            "entity_count": entity_count,
+            "playable": true,
+            "package": {
+                "format": "aether.scene.v1",
+                "name": scene_key,
+                "world_hash": hash,
+                "publishable": true,
+            },
+            "technique": "publish_latch",
+            "not": "unity_spark",
         }))
     }
 
