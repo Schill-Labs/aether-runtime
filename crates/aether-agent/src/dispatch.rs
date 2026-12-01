@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::roll_latch::RollLatch;
 use crate::slide_latch::SlideLatch;
 use crate::grapple_latch::GrappleLatch;
 use crate::melee_latch::MeleeLatch;
@@ -311,6 +312,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    roll_latch: RollLatch,
     brace_latch: BraceLatch,
     lean_latch: LeanLatch,
     slide_latch: SlideLatch,
@@ -501,6 +503,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            roll_latch: RollLatch::default(),
             brace_latch: BraceLatch::default(),
             lean_latch: LeanLatch::default(),
             slide_latch: SlideLatch::default(),
@@ -1000,6 +1003,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.roll_latch.clear();
                     self.brace_latch.clear();
                     self.hack.clear();
                     self.lean_latch.clear();
@@ -1337,6 +1341,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.roll_latch.clear();
                 self.brace_latch.clear();
                 self.hack.clear();
                 self.lean_latch.clear();
@@ -2677,6 +2682,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "roll_latch" => self.roll_latch_call(args),
             "brace_latch" => self.brace_latch_call(args),
             "hack_latch" => self.hack_latch(args),
             "lean_latch" => self.lean_latch_call(args),
@@ -5536,6 +5542,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn roll_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let direction = args
+            .get("direction")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "direction required".to_string())?;
+        let recover = args
+            .get("recover")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "recover required".to_string())?;
+        self.roll_latch.seal(id, direction, recover)
     }
 
     /// BraceLatch — agent brace/ADS stability seal. Not brace/stability panels.
