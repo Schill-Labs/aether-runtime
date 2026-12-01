@@ -8023,6 +8023,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'basement_latch',
+      description:
+        'BasementLatch: basement seal → basement_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'BasementLatch id (e.g. b1)' },
+          layout: {
+            type: 'string',
+            enum: ['open', 'rooms', 'tunnel'],
+            default: 'rooms',
+            description: 'layout',
+          },
+          threat: {
+            type: 'string',
+            enum: ['clear', 'hold', 'hostile'],
+            default: 'clear',
+            description: 'threat',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

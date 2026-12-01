@@ -335,7 +335,8 @@
     "narrowhall_latch",
     "stairwell_latch",
     "vehicleclear_latch",
-    "rooftop_latch"
+    "rooftop_latch",
+    "basement_latch"
 ],
-  "tool_count": 322
+  "tool_count": 323
 }

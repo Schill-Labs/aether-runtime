@@ -7898,6 +7898,33 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'basement_latch': {
+        // BasementLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const layout = String(args.layout ?? 'rooms').trim().toLowerCase()
+        if (!['open', 'rooms', 'tunnel'].includes(layout)) throw new Error('layout must be open|rooms|tunnel')
+        const threat = String(args.threat ?? 'clear').trim().toLowerCase()
+        if (!['clear', 'hold', 'hostile'].includes(threat)) throw new Error('threat must be clear|hold|hostile')
+        const payload = `basement|${id}|${layout}|${threat}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const basement_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _basementHash?: string })._basementHash = basement_hash
+        return {
+          ok: true,
+          basement_hash,
+          id,
+          layout,
+          threat,
+          technique: 'basement_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -63,6 +63,7 @@ mod maya_connect;
 mod stairwell_latch;
 mod vehicleclear_latch;
 mod rooftop_latch;
+mod basement_latch;
 mod gen_ops;
 mod narrowhall_latch;
 mod quickpeek_latch;
@@ -289,6 +290,7 @@ pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use stairwell_latch::StairwellLatch;
 pub use vehicleclear_latch::VehicleclearLatch;
 pub use rooftop_latch::RooftopLatch;
+pub use basement_latch::BasementLatch;
 pub use exfil_latch::ExfilLatch;
 pub use narrowhall_latch::NarrowhallLatch;
 pub use quickpeek_latch::QuickpeekLatch;
@@ -740,6 +742,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "basement_latch", // BasementLatch: basement seal (not UE/Unity CQB panels)
     "rooftop_latch", // RooftopLatch: rooftop seal (not UE/Unity CQB panels)
     "vehicleclear_latch", // VehicleclearLatch: vehicle-clear seal (not UE/Unity CQB panels)
     "stairwell_latch", // StairwellLatch: stairwell seal (not UE/Unity CQB panels)
@@ -7048,6 +7051,18 @@ mod tests {
         assert!(out["rooftop_hash"].as_str().unwrap().len() >= 8);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rooftop_latch"));
+    }
+
+    #[test]
+    fn basement_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("basement_latch", json!({ "id": "b1", "layout": "rooms", "threat": "clear" })).unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "basement_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["basement_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_basement_latch"));
     }
     fn crisscross_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
