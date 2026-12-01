@@ -3104,6 +3104,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'MayaConnect: one-shot stub/ma/mb→glTF→GltfLatch+hash — NOT Maya DCC sync panels (closes-parity + beats_all)',
     ),
+    // Append-only — FlashbangLatch. Not stun panels.
+    axis(
+      'agent_flashbang_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'FlashbangLatch: flashbang seal→flashbang_hash — NOT stun panels (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -464,6 +464,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only — FlashbangLatch flashbang (not stun panels); closes-parity + beats_all
+    "agent_flashbang_latch",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
 ];

@@ -128,6 +128,7 @@ use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
 use crate::medevac_latch::MedevacLatch;
+use crate::flashbang_latch::FlashbangLatch;
 use crate::decoy_latch::DecoyLatch;
 use crate::hackdoor_latch::HackdoorLatch;
 use crate::drone_latch::DroneLatch;
@@ -400,6 +401,7 @@ pub struct ToolRuntime {
     maya_connect: MayaConnect,
     gens: GenStore,
     medevac_latch: MedevacLatch,
+    flashbang_latch: FlashbangLatch,
     suppress_latch: SuppressLatch,
     decoy_latch: DecoyLatch,
     breachcharge_latch: BreachchargeLatch,
@@ -660,6 +662,7 @@ impl ToolRuntime {
             maya_connect: MayaConnect::default(),
             gens: GenStore::default(),
             medevac_latch: MedevacLatch::default(),
+            flashbang_latch: FlashbangLatch::default(),
             suppress_latch: SuppressLatch::default(),
             decoy_latch: DecoyLatch::default(),
             breachcharge_latch: BreachchargeLatch::default(),
@@ -1217,6 +1220,7 @@ impl ToolRuntime {
                     self.gens.clear();
                     self.exfil.clear();
                     self.medevac_latch.clear();
+                    self.flashbang_latch.clear();
                     self.suppress_latch.clear();
                     self.decoy_latch.clear();
                     self.breachcharge_latch.clear();
@@ -1624,6 +1628,7 @@ impl ToolRuntime {
                 self.gens.clear();
                 self.exfil.clear();
                 self.medevac_latch.clear();
+                self.flashbang_latch.clear();
                 self.suppress_latch.clear();
                 self.decoy_latch.clear();
                 self.breachcharge_latch.clear();
@@ -3031,6 +3036,7 @@ impl ToolRuntime {
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
             "medevac_latch" => self.medevac_latch_call(args),
+            "flashbang_latch" => self.flashbang_latch_call(args),
             "suppress_latch" => self.suppress_latch_call(args),
             "decoy_latch" => self.decoy_latch_call(args),
             "breachcharge_latch" => self.breachcharge_latch_call(args),
@@ -5977,6 +5983,24 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("none");
         self.exfil.seal(id, route, cover)
+    }
+
+
+    /// FlashbangLatch — agent flashbang seal. Not stun panels.
+    fn flashbang_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let power = args
+            .get("power")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "power required".to_string())?;
+        let fuse = args
+            .get("fuse")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "fuse required".to_string())?;
+        self.flashbang_latch.seal(id, power, fuse)
     }
 
     /// MedevacLatch — agent casualty extract seal. Not medevac panels.

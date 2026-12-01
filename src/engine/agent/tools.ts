@@ -129,6 +129,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'flashbang_latch',
+      description:
+        'FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.',
+      x_aether_tip:
+        'One-shot flashbang_hash seal — beats UE/Unity stun panels (agent_flashbang_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'power', 'fuse'],
+        properties: {
+          id: { type: 'string', description: 'Flashbang action id' },
+          power: {
+            type: 'string',
+            enum: ['low', 'standard', 'high'],
+            description: 'Power low|standard|high',
+          },
+          fuse: {
+            type: 'string',
+            enum: ['short', 'medium', 'long'],
+            description: 'Fuse short|medium|long',
+          },
+        },
+      },
+    },
+  },
       name: 'medevac_latch',
       description:
         'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
