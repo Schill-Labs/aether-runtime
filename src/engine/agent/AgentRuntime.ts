@@ -1451,6 +1451,47 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'ambush_latch': {
+        // AmbushLatch — NOT UE/Unity ambush AI panels.
+        const id = String(args.id ?? '').trim()
+        const setupRaw = String(args.setup ?? '').trim()
+        const setup =
+          setupRaw.toLowerCase() === 'linear'
+            ? 'linear'
+            : setupRaw.toUpperCase() === 'L' || setupRaw.toUpperCase() === 'V'
+              ? setupRaw.toUpperCase()
+              : setupRaw.toLowerCase()
+        const trigger = String(args.trigger ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['L', 'V', 'linear'].includes(setup)) {
+          throw new Error('setup must be L|V|linear')
+        }
+        if (!['contact', 'timer', 'signal'].includes(trigger)) {
+          throw new Error('trigger must be contact|timer|signal')
+        }
+        const payload = `ambush|${id}|${setup}|${trigger}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const ambush_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _ambushHash?: string })._ambushHash = ambush_hash
+        return {
+          ok: true,
+          ambush_hash,
+          id,
+          setup,
+          trigger,
+          technique: 'ambush_latch',
+          not: 'ue_unity_ambush_ai_panels',
+          one_shot: true,
+        }
+      }
       case 'resupply_latch': {
         // ResupplyLatch — NOT UE/Unity resupply panels.
         const id = String(args.id ?? '').trim()

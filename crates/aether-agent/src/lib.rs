@@ -55,6 +55,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod ambush_latch;
 mod resupply_latch;
 mod rally_latch;
 mod extract_latch;
@@ -255,6 +256,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use ambush_latch::AmbushLatch;
 pub use resupply_latch::ResupplyLatch;
 pub use rally_latch::RallyLatch;
 pub use extract_latch::ExtractLatch;
@@ -604,6 +606,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ambush_latch", // AmbushLatch: ambush setup seal (not ambush AI panels)
     "resupply_latch", // ResupplyLatch: kit resupply seal (not resupply panels)
     "rally_latch",  // RallyLatch squad rally seal — not rally panels
     "extract_latch", // ExtractLatch: exfil seal (not extraction panels)
@@ -1334,6 +1337,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn ambush_latch_ambush_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "ambush_latch",
+                json!({
+                    "id": "choke_1",
+                    "setup": "L",
+                    "trigger": "contact"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "ambush_latch");
+        assert_eq!(out["not"], "ue_unity_ambush_ai_panels");
+        assert!(out["ambush_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ambush_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn extract_latch_seal() {
         let mut rt = ToolRuntime::new();
