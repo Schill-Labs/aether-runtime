@@ -7356,6 +7356,34 @@
   {
     "type": "function",
     "function": {
+      "name": "jug_latch",
+      "description": "JugLatch: place a base at y=0.25, a shoulder at y=1, and a side handle at y=0.625, and set playable.corked. NOT a jug prefab + shoulder + store.",
+      "x_aether_tip": "One call: id + x + z. x must sit in -64..63.5 and z in -64..64 so the side handle stays in range.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "bb_set",
       "description": "Set agent blackboard key (cross-tool memory).",
       "parameters": {
