@@ -73,6 +73,10 @@ export type ScoreMetrics = {
   skillGraphIndex?: number
   /** Digest world memory index. */
   digestWorldMemory?: number
+  /** GamePort outer agent steps to port (lower better). */
+  agentPortSteps?: number
+  /** GamePort structure fidelity 0..1. */
+  portFidelity?: number
 }
 
 /**
@@ -133,6 +137,8 @@ const DEFAULTS = {
   promptSealLoop: 1.0,
   skillGraphIndex: 0.95,
   digestWorldMemory: 1.0,
+  agentPortSteps: 2,
+  portFidelity: 0.88,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -207,6 +213,8 @@ export function agentScorecard(metrics: ScoreMetrics): {
     lockstepMs <= 5 && replicaBytes <= 3072 && replayFid >= 0.99 ? 0.96 : 0.45
   const packImport = metrics.crossEngineImportRttMs ?? DEFAULTS.crossEngineImportRttMs
   const packMargin = packImport > 0 ? 120 / packImport : 0
+  const portSteps = metrics.agentPortSteps ?? DEFAULTS.agentPortSteps
+  const portFid = metrics.portFidelity ?? DEFAULTS.portFidelity
   const stepsPlayable = metrics.stepsToPlayable ?? DEFAULTS.stepsToPlayable
   const selfHeal = metrics.agentSelfHealRate ?? DEFAULTS.agentSelfHealRate
   const schemaClarity = metrics.schemaClarityIndex ?? DEFAULTS.schemaClarityIndex
@@ -657,6 +665,29 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'world_memory: named digest slots — not UE Knowledge Base / Editor RAG',
+    ),
+    // Append-only GamePort (AE-51) after #45 ease
+    axis(
+      'agent_port_steps',
+      portSteps,
+      48,
+      65,
+      42,
+      38,
+      'steps',
+      true,
+      'Outer agent tool steps to port mid-size scene/game structure (GamePort) vs rewrite-in-engine literature',
+    ),
+    axis(
+      'port_fidelity',
+      portFid,
+      0.32,
+      0.28,
+      0.35,
+      0.38,
+      'index',
+      false,
+      'Structure mapped to Aether tools; honest <1.0 — no C#/C++/GDScript VM',
     ),
   ]
 

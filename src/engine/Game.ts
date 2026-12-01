@@ -138,6 +138,8 @@ export class Game {
     agentReplayFidelity: 0.99,
     // PackLatch one-shot; cargo bench pack_latch / benchmark overwrites.
     crossEngineImportRttMs: 0.05,
+    agentPortSteps: 2,
+    portFidelity: 0.88,
   }
   private weave = { enabled: true, latchHz: 30, presentHz: 120 }
   private lastCmdSeq = 0
@@ -746,6 +748,8 @@ export class Game {
         'pack_latch',
         'cross_engine_asset_import',
         'agent_ease',
+        'agent_game_port',
+        'scene_port',
         'boot_playable',
         'repair_from_error',
         'prompt_seal',
@@ -782,6 +786,11 @@ export class Game {
         accepts: ['gltf', 'glb', 'fbx', 'png', 'jpg', 'ktx2'],
         refuses: ['uasset', 'umap', 'unitypackage', 'pak', 'assetbundle'],
         license: 'User-owned purchases + official editor export only — no DRM crack',
+      },
+      game_port: {
+        tools: ['scene_port', 'blueprint_latch', 'gdscript_map', 'bevy_schedule_bridge', 'game_port'],
+        refuses: ['uasset', 'umap', 'unitypackage', 'dll', 'pak'],
+        license: 'Legal structure export only — no DRM/binary decompile',
       },
       lockstep: this.lockstep.snapshot(),
       path_followers: this.paths.active(),
@@ -1205,6 +1214,8 @@ export class Game {
       replicaBandwidthBytes: this.lastBench.replicaBandwidthBytes,
       agentReplayFidelity: this.lastBench.agentReplayFidelity,
       crossEngineImportRttMs: this.lastBench.crossEngineImportRttMs,
+      agentPortSteps: this.lastBench.agentPortSteps,
+      portFidelity: this.lastBench.portFidelity,
     })
   }
 

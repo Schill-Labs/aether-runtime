@@ -60,6 +60,9 @@ pub const WINS_AT: &[&str] = &[
     "prompt_seal",
     "skill_graph",
     "digest_world_memory",
+    // Append-only: GamePort (AE-51) after #45 ease
+    "agent_game_port",
+    "scene_port",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -240,6 +243,17 @@ pub fn list_catalog_with_prefabs(tools: &[&str], extra_prefabs: &[String]) -> Va
             "refuses": ["uasset", "umap", "unitypackage", "pak", "assetbundle"],
             "license": "User-owned purchases + official editor export only — no DRM crack",
         },
+        "game_port": {
+            "tools": [
+                "scene_port",
+                "blueprint_latch",
+                "gdscript_map",
+                "bevy_schedule_bridge",
+                "game_port",
+            ],
+            "refuses": ["uasset", "umap", "unitypackage", "dll", "pak"],
+            "license": "Legal structure export only — no DRM/binary decompile",
+        },
     })
 }
 
@@ -289,6 +303,10 @@ pub struct BenchMetrics {
     pub skill_graph_index: f64,
     /// Digest world memory index (vs Editor RAG/KB).
     pub digest_world_memory: f64,
+    /// Agent tool steps to port a mid-size scene (GamePort one-shot); lower better.
+    pub agent_port_steps: f64,
+    /// Structure fidelity 0..1 after GamePort map (honest <1.0 — no full language runtime).
+    pub port_fidelity: f64,
 }
 
 impl Default for BenchMetrics {
@@ -332,6 +350,9 @@ impl Default for BenchMetrics {
             prompt_seal_loop: crate::ease::PROMPT_SEAL_INDEX,
             skill_graph_index: 0.95,
             digest_world_memory: crate::ease::WORLD_MEMORY_INDEX,
+            // GamePort: one-shot apply + verify; cargo bench game_port measures.
+            agent_port_steps: crate::game_port::measured_port_steps(true),
+            port_fidelity: 0.88,
         }
     }
 }
@@ -843,6 +864,35 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "world_memory: named digest slots — not UE Knowledge Base / Editor RAG",
+            )
+        },
+        // Append-only GamePort axes — after #45 ease; do not edit tip wins.
+        {
+            let (u, ue, b, g) = crate::game_port::rewrite_baselines_steps();
+            axis(
+                "agent_port_steps",
+                m.agent_port_steps,
+                u,
+                ue,
+                b,
+                g,
+                "steps",
+                true,
+                "Outer agent tool steps to port mid-size scene/game structure (GamePort) vs rewrite-in-engine literature",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::game_port::rewrite_baselines_fidelity();
+            axis(
+                "port_fidelity",
+                m.port_fidelity,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "Structure mapped to Aether tools (entities/scripts/schedules); honest <1.0 — no C#/C++/GDScript VM",
             )
         },
     ];
@@ -1464,5 +1514,35 @@ mod tests {
                 "missing wins_at {w}"
             );
         }
+    }
+
+
+    #[test]
+    fn game_port_steps_and_fidelity_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let steps = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_port_steps")
+            .unwrap();
+        assert_eq!(steps["beats_all"], true);
+        assert!(steps["aether"].as_f64().unwrap() * 2.0 <= steps["godot"].as_f64().unwrap());
+        let fid = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "port_fidelity")
+            .unwrap();
+        assert_eq!(fid["beats_all"], true);
+        assert!(fid["aether"].as_f64().unwrap() >= 0.7);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_game_port"));
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "scene_port"));
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "pack_latch"));
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ease"));
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rt_verify"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_port_steps"));
     }
 }

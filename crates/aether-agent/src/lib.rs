@@ -5,6 +5,7 @@ mod catalog;
 mod compose;
 mod dispatch;
 mod ease;
+mod game_port;
 mod ecs_catalog;
 mod hash;
 mod jobs;
@@ -291,6 +292,12 @@ pub const NATIVE_DONE: &[&str] = &[
     "prompt_seal",
     "skill_graph",
     "world_memory",
+    // GamePort — structure port (scenes/Blueprints/GDScript/Bevy) not assets alone
+    "scene_port",
+    "blueprint_latch",
+    "gdscript_map",
+    "bevy_schedule_bridge",
+    "game_port",
 ];
 
 #[cfg(test)]

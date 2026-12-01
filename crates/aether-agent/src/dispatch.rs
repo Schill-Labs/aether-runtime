@@ -8,6 +8,7 @@ use crate::catalog::{
     agent_scorecard, apply_scene, export_scene, get_scene, list_catalog_with_prefabs,
     list_scene_names, BenchMetrics, MOODS,
 };
+use crate::game_port;
 use crate::paid_pack::{register_paid_export, PaidPackRegistry};
 use crate::compose::compose;
 use crate::ecs_catalog::{
@@ -964,6 +965,8 @@ impl ToolRuntime {
                     prompt_seal_loop: self.last_bench.prompt_seal_loop,
                     skill_graph_index: self.last_bench.skill_graph_index,
                     digest_world_memory: self.last_bench.digest_world_memory,
+                    agent_port_steps: self.last_bench.agent_port_steps,
+                    port_fidelity: self.last_bench.port_fidelity,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -2481,7 +2484,82 @@ impl ToolRuntime {
                     }
                 }
             }
+
+            "scene_port" => self.game_port_call("scene_port", args),
+            "blueprint_latch" => self.game_port_call("blueprint_latch", args),
+            "gdscript_map" => self.game_port_call("gdscript_map", args),
+            "bevy_schedule_bridge" => self.game_port_call("bevy_schedule_bridge", args),
+            "game_port" => {
+                let engine = args
+                    .get("engine")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unity")
+                    .to_string();
+                let kind = match engine.as_str() {
+                    "unreal" => "blueprint_latch",
+                    "godot" => "gdscript_map",
+                    "bevy" => "bevy_schedule_bridge",
+                    _ => "scene_port",
+                };
+                let kind = args
+                    .get("technique")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(kind)
+                    .to_string();
+                self.game_port_call(&kind, args)
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
+        }
+    }
+
+
+    /// GamePort map (+ optional apply with `$last` bind). DRM refuse is Ok(json) for agents.
+    fn game_port_call(&mut self, kind: &str, args: Value) -> Result<Value, String> {
+        match game_port::build_port(kind, &args) {
+            Err(refuse) => Ok(refuse),
+            Ok(mut out) => {
+                let apply = args.get("apply").and_then(|v| v.as_bool()).unwrap_or(false);
+                if apply {
+                    let steps = out
+                        .get("steps")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut results = Vec::new();
+                    let mut last_id: Option<u64> = None;
+                    for step in &steps {
+                        let tool = step
+                            .get("tool")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        if tool.is_empty() {
+                            continue;
+                        }
+                        let raw = step.get("args").cloned().unwrap_or_else(|| json!({}));
+                        let bound = bind_last(&raw, last_id);
+                        match self.call(tool, bound) {
+                            Ok(r) => {
+                                if let Some(id) = r.get("id").and_then(|v| v.as_u64()) {
+                                    last_id = Some(id);
+                                }
+                                results.push(json!({ "tool": tool, "ok": true, "result": r }));
+                            }
+                            Err(e) => {
+                                results.push(json!({ "tool": tool, "ok": false, "error": e }));
+                            }
+                        }
+                    }
+                    out["applied"] = json!(true);
+                    out["apply_results"] = json!(results);
+                    out["last_id"] = json!(last_id);
+                    let fid = out["port_fidelity"].as_f64().unwrap_or(0.88);
+                    let steps_n = out["agent_port_steps"].as_f64().unwrap_or(2.0);
+                    self.last_bench.port_fidelity = fid;
+                    self.last_bench.agent_port_steps = steps_n;
+                }
+                out["technique"] = json!(kind);
+                Ok(out)
+            }
         }
     }
 

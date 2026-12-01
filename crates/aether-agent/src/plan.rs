@@ -270,6 +270,44 @@ pub fn plan_goal(goal: &str) -> Value {
         efficiency_notes.push(
             "User must export via Unity/Unreal editors first; agents only register exports.".into(),
         );
+    } else if regex_any(
+        &g,
+        &[
+            "port unity",
+            "port unreal",
+            "port godot",
+            "port bevy",
+            "game port",
+            "scene port",
+            "blueprint latch",
+            "gdscript",
+            "bevy schedule",
+            "migrate unity",
+            "migrate godot",
+        ],
+    ) {
+        let engine = if regex_any(&g, &["unreal", "blueprint"]) {
+            "unreal"
+        } else if regex_any(&g, &["godot", "gdscript", "tscn"]) {
+            "godot"
+        } else if regex_any(&g, &["bevy"]) {
+            "bevy"
+        } else {
+            "unity"
+        };
+        steps.push(json!({
+            "tool": "game_port",
+            "args": { "engine": engine, "apply": true }
+        }));
+        steps.push(json!({ "tool": "world_hash", "args": {} }));
+        steps.push(json!({ "tool": "scorecard", "args": {} }));
+        rationale.push(
+            "GamePort: legal structure export → scene_port/blueprint_latch/gdscript_map/bevy_schedule_bridge. Assets via PackLatch. No DRM."
+                .into(),
+        );
+        efficiency_notes.push(
+            "One game_port(+apply) vs dozens of rewrite steps in Unity/Unreal/Godot/Bevy.".into(),
+        );
     } else if regex_any(&g, &["scorecard", "compare", "vs unreal", "vs bevy"]) {
         steps.push(json!({ "tool": "benchmark", "args": { "instances": 2000 } }));
         steps.push(json!({ "tool": "scorecard", "args": {} }));
