@@ -10209,6 +10209,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'glide_on': {
+        if (args.i != null) throw new Error('glide on takes no args')
+        this.dispatch('glide_latch', { id: 'player', wing_key: 'wing.main', lift: 'soar' })
+        this.dispatch('bb_set', { key: 'session.glide', value: 'soar' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
