@@ -3676,6 +3676,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'boot_playable one-shot JSON chars/4 vs Unity/UE/Bevy/Godot multi-step loops (literature/est, same estimator)',
     ),
+    axis(
+      'agent_clock_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'ClockLatch: face at y=1.75 and a pendulum at y=1.25 — NOT a clock prefab + hands + chime',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
