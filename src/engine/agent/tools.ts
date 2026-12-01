@@ -37,6 +37,41 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'post_latch',
+      description:
+        'PostLatch: compose bloom+vignette+exposure recipe → post_hash. NOT URP/UE PP volumes — agent post seal, not post-process volume panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          bloom: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0.3,
+            description: 'Bloom amount 0..1',
+          },
+          vignette: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0.2,
+            description: 'Vignette amount 0..1',
+          },
+          exposure: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0.55,
+            description: 'Exposure amount 0..1',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'prefab_seal',
       description:
         'PrefabSeal: bind prefab instance id+pos → prefab_hash. NOT Unity Prefab panels — extends pack_seal.',

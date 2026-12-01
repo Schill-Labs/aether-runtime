@@ -31,6 +31,7 @@ mod patrol;
 mod plan;
 mod play;
 mod pose_seal;
+mod post_latch;
 mod prefab_seal;
 mod probe;
 mod root_seal;
@@ -76,6 +77,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
@@ -283,6 +285,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "post_latch", // PostLatch post recipe+hash — not URP/UE PP volumes
     "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
     "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
@@ -1086,6 +1089,33 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn post_latch_recipe_hash_not_pp_volume() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "post_latch",
+                json!({ "bloom": 0.3, "vignette": 0.2, "exposure": 0.55 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "pp_volume");
+        assert_eq!(out["technique"], "post_latch");
+        assert!(out["post_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_post_latch"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_urp_pp"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("pp"));
     }
 
     #[test]

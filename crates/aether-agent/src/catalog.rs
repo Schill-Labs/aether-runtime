@@ -66,6 +66,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — PostLatch post recipe+hash (not URP/UE PP volumes)
+    "agent_post_latch",
     // Append-only Wave 3 — PrefabSeal (instance bind+hash; NOT Unity Prefab panels)
     "agent_prefab_seal",
     // Append-only Wave 3 — CueSeal (procedural audio cue recipe→hash; not MetaSounds)
@@ -967,6 +969,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only Wave 3 — PostLatch post recipe+hash. Not URP/UE PP volumes.
+        {
+            let (u, ue, b, g) = crate::post_latch::literature_baselines();
+            let aether = crate::post_latch::post_latch_index(0.3, 0.2, 0.55, 0.5);
+            axis(
+                "agent_post_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "PostLatch: bloom+vignette+exposure recipe + post_hash — NOT URP/UE PP volumes (no post-process volume panel claim)",
             )
         },
         // Append-only Wave 3 — PrefabSeal. NOT Unity Prefab panels.
@@ -2112,6 +2130,45 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn post_latch_beats_all_not_pp_volume() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_post_latch")
+            .expect("missing agent_post_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("pp"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_post_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

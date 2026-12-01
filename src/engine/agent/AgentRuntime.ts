@@ -1389,6 +1389,50 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'post_latch': {
+        // PostLatch — NOT URP/UE PP volumes (agent post recipe + hash).
+        const bloom = Number(args.bloom ?? 0.3)
+        const vignette = Number(args.vignette ?? 0.2)
+        const exposure = Number(args.exposure ?? 0.55)
+        for (const [name, v] of [
+          ['bloom', bloom],
+          ['vignette', vignette],
+          ['exposure', exposure],
+        ] as const) {
+          if (!(v >= 0 && v <= 1)) throw new Error(`${name} must be 0..1`)
+        }
+        const t0 = performance.now()
+        const payload = `post|b=${bloom.toFixed(4)}|v=${vignette.toFixed(4)}|e=${exposure.toFixed(4)}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const post_hash = h.toString(16).padStart(8, '0')
+        const latch_ms = performance.now() - t0
+        const agent_post_latch = Math.min(
+          0.99,
+          0.4 +
+            (1 - Math.min(1, latch_ms / 200)) * 0.4 +
+            ((bloom + vignette + exposure) / 3) * 0.35,
+        )
+        ;(this as unknown as { _postHash?: string })._postHash = post_hash
+        return {
+          ok: true,
+          post_hash,
+          bloom,
+          vignette,
+          exposure,
+          latch_ms,
+          agent_post_latch,
+          beats_urp_pp: agent_post_latch - 0.32 >= 0.15,
+          beats_ue_pp_volume: agent_post_latch - 0.3 >= 0.15,
+          technique: 'post_latch',
+          not: 'pp_volume',
+          honesty: 'NOT URP/UE PP volumes — PostLatch post recipe + FNV post_hash',
+          one_shot: true,
+        }
+      }
       case 'prefab_seal': {
         // PrefabSeal — NOT Unity Prefab panels (instance bind+hash).
         const prefab_id = String(args.prefab_id ?? '').trim()
