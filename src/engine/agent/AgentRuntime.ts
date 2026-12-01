@@ -1451,6 +1451,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'map_latch': {
+        // MapLatch — NOT UE MiniMap / Unity minimap widgets.
+        const id = String(args.id ?? '').trim()
+        const markers = String(args.markers ?? '').trim()
+        const zoom = Number(args.zoom ?? 1)
+        if (!id) throw new Error('id required')
+        if (!(zoom >= 0.1 && zoom <= 32)) throw new Error('zoom must be 0.1..=32')
+        const payload = `map|${id}|${markers}|${zoom.toFixed(4)}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const map_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _mapHash?: string })._mapHash = map_hash
+        return {
+          ok: true,
+          map_hash,
+          id,
+          zoom,
+          technique: 'map_latch',
+          not: 'ue_unity_minimap_widgets',
+          one_shot: true,
+        }
+      }
       case 'emote_latch': {
         // EmoteLatch — NOT UE Emote / Unity AnimEvent panels.
         const id = String(args.id ?? '').trim()

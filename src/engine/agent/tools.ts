@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'map_latch',
+      description:
+        'MapLatch: minimap/marker seal → map_hash. NOT UE MiniMap / Unity minimap widgets — agent markers without minimap UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Map view id (e.g. world)',
+          },
+          markers: {
+            type: 'string',
+            default: '',
+            description: 'CSV marker ids',
+          },
+          zoom: {
+            type: 'number',
+            minimum: 0.1,
+            maximum: 32,
+            default: 1,
+            description: 'Zoom 0.1..=32',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'emote_latch',
       description:
         'EmoteLatch: gesture/emote seal (id+clip+looping → emote_hash). NOT UE Emote / Unity AnimEvent panels.',
