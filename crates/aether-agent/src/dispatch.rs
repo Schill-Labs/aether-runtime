@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::photo_latch::PhotoLatch;
 use crate::build_latch::BuildLatch;
 use crate::replay_latch::ReplayLatch;
 use crate::craft_latch::CraftLatch;
@@ -261,6 +262,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    photo_latch: PhotoLatch,
     ping_latch: PingLatch,
     party_latch: PartyLatch,
     map: MapLatch,
@@ -403,6 +405,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            photo_latch: PhotoLatch::default(),
             ping_latch: PingLatch::default(),
             party_latch: PartyLatch::default(),
             map: MapLatch::default(),
@@ -855,6 +858,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.photo_latch.clear();
                     self.ping_latch.clear();
                     self.party_latch.clear();
                     self.map.clear();
@@ -1144,6 +1148,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.photo_latch.clear();
                 self.ping_latch.clear();
                 self.party_latch.clear();
                 self.map.clear();
@@ -2437,6 +2442,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "photo_latch" => self.photo_latch_call(args),
             "ping_latch" => self.ping_latch_call(args),
             "party_latch" => self.party_latch_call(args),
             "map_latch" => self.map_latch(args),
@@ -5248,6 +5254,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PhotoLatch — agent photo-mode capture seal. Not Photo Mode/screenshot panels.
+    fn photo_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let cam_hash = args
+            .get("cam_hash")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cam_hash required".to_string())?;
+        let grade = args
+            .get("grade")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "grade required".to_string())?;
+        self.photo_latch.seal(id, cam_hash, grade)
     }
 
     /// PingLatch — agent world ping seal. Not UE/Unity ping widgets.
