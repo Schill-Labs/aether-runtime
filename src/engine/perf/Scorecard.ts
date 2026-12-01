@@ -3104,6 +3104,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'MayaConnect: one-shot stub/ma/mb→glTF→GltfLatch+hash — NOT Maya DCC sync panels (closes-parity + beats_all)',
     ),
+    axis(
+      'agent_sink_latch',
+      6,
+      62,
+      66,
+      43,
+      39,
+      'tokens',
+      true,
+      'SinkLatch: rim at y=1 and bowl at y=0.75 — NOT a sink prefab + tap + plumbing',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
