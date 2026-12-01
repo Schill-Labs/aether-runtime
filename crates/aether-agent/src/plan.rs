@@ -49,6 +49,25 @@ pub fn plan_goal(goal: &str) -> Value {
         return json!({ "goal": goal, "rationale": rationale, "steps": steps, "efficiency_notes": efficiency_notes });
     }
 
+    if regex_any(
+        &g,
+        &[
+            "ship_playable",
+            "ship playable",
+            "aaa slice",
+            "aaa-slice",
+            "play publish",
+        ],
+    ) {
+        steps.clear();
+        steps.push(json!({ "tool": "ship_playable", "args": { "goal": goal } }));
+        rationale.push("ship_playable one-shot — boot, play, publish.".into());
+        efficiency_notes.push(
+            "Outer steps_to_playable=1 for the full loop; schema_tokens is this payload.".into(),
+        );
+        return json!({ "goal": goal, "rationale": rationale, "steps": steps, "efficiency_notes": efficiency_notes });
+    }
+
     // Aether-native playable loop (not an editor workflow): scene → possess → drive → check_goal.
     if regex_any(
         &g,

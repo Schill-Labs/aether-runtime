@@ -105,9 +105,13 @@ assert.match(catalogSrc, /agent_game_build:\s*1\.0/)
 assert.match(catalogSrc, /"agent_game_build"/)
 assert.doesNotMatch(catalogSrc, /"agent_game_build_complete"/)
 assert.match(catalogSrc, /WINS_AT[\s\S]*"agent_game_build"/)
+assert.match(catalogSrc, /"schema_tokens"/)
+assert.match(catalogSrc, /"ship_playable"/)
 const scorecardSrc = readFileSync(join(root, 'src/engine/perf/Scorecard.ts'), 'utf8')
 assert.match(scorecardSrc, /AGENT_GAME_BUILD_MEASURED\s*=\s*1\.0/)
 assert.match(scorecardSrc, /agentGameBuild:\s*AGENT_GAME_BUILD_MEASURED/)
+assert.match(scorecardSrc, /schema_tokens/)
+assert.equal(results.some((r) => r.id === 'aaa-slice-ship'), true)
 
 const measuredWin =
   rustPass && hardRecordingOk && enrichRecordingOk && results.every((r) => r.tools_present)
@@ -116,13 +120,13 @@ const report = {
   eval: 'agent-game-build',
   protocol: 'aether.agent.v1',
   done_gate: 'market-takeover agents fully build a playable game',
-  loop: 'goal → run_plan → character drive → check_goal win → command_log (+ nav/physics enrichment)',
+  loop: 'goal → run_plan → character drive → check_goal win → command_log (+ nav/physics enrichment + aaa-slice ship_playable)',
   cases: results,
   rust_eval_pass: rustPass,
   recording_pass: hardRecordingOk,
   enrichment_recording_pass: enrichRecordingOk,
   schema_tool_count: schemaTools.size,
-  invented: ['check_goal', 'tag_driven_pawn_on_sim_step', 'command_log_recording', 'agent_first_game_build_rubric'],
+  invented: ['check_goal', 'tag_driven_pawn_on_sim_step', 'command_log_recording', 'agent_first_game_build_rubric', 'ship_playable'],
   enrichment: ['pathfind', 'path_follow', 'enable_physics', 'impulse', 'world_hash', 'inject_key'],
   scorecard: {
     agent_game_build_default: 1.0,

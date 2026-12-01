@@ -175,6 +175,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_shade_seal",
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
+    "ship_playable",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -403,8 +404,10 @@ pub struct BenchMetrics {
     pub agent_rt_verify_ms: f64,
     /// PackLatch import→list→bind RTT (ms); bench:pack-latch overwrites.
     pub cross_engine_import_rtt_ms: f64,
-    /// Outer agent calls to playable (`boot_playable` = 1).
+    /// Outer agent calls for boot→scene→play→publish (`ship_playable` list length).
     pub steps_to_playable: f64,
+    /// JSON chars/4 of the ship_playable outer payload.
+    pub schema_tokens: f64,
     /// repair_from_error fixture hit rate (0–1).
     pub agent_self_heal_rate: f64,
     /// Tip-enriched schema clarity (0–1).
@@ -469,7 +472,8 @@ impl Default for BenchMetrics {
             agent_rt_verify_ms: 0.23,
             // In-process PackLatch; cargo bench pack_latch measures.
             cross_engine_import_rtt_ms: 0.05,
-            steps_to_playable: crate::ease::STEPS_TO_PLAYABLE_MEASURED,
+            steps_to_playable: crate::ship_playable::measure_steps_to_playable(),
+            schema_tokens: crate::ship_playable::schema_tokens(),
             agent_self_heal_rate: crate::ease::measure_self_heal_rate(),
             schema_clarity_index: crate::ease::default_schema_clarity(),
             prompt_seal_loop: crate::ease::PROMPT_SEAL_INDEX,
@@ -919,7 +923,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 g,
                 "steps",
                 true,
-                "Outer agent tool calls to playable: boot_playable=1 vs Unity/Unreal MCP/PIE babysitting (literature_agent_workflow_v1)",
+                "Measured outer calls for boot→scene→play→publish (ship_playable list length = 1) vs Unity/Unreal MCP/PIE (literature_agent_workflow_v1)",
             )
         },
         {
@@ -1784,6 +1788,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ship_playable::schema_token_baselines();
+            axis(
+                "schema_tokens",
+                m.schema_tokens,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)",
             )
         },
     ];

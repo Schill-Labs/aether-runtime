@@ -1,0 +1,34 @@
+{
+  "id": "aaa-slice-ship",
+  "hard_gate": false,
+  "aaa_slice": true,
+  "description": "Vertical slice in one outer call: boot a scene, play to a win, publish a sealed replica",
+  "goal": "aaa slice",
+  "tags": ["aaa-slice", "ship", "playable", "publish"],
+  "phases": ["boot", "scene", "play", "publish"],
+  "criteria": {
+    "scene": "agent_demo",
+    "won": true,
+    "outer_steps": 1,
+    "published_min": 1,
+    "uses_ship_playable": true
+  },
+  "required_tools": [
+    "ship_playable",
+    "boot_playable",
+    "inject_key",
+    "sim_step",
+    "check_goal",
+    "publish_replica"
+  ],
+  "competitive": {
+    "beats": [
+      "unity_play_mode_plus_build",
+      "unreal_pie_plus_package",
+      "bevy_run_plus_binary",
+      "godot_play_plus_export"
+    ],
+    "axes": ["steps_to_playable", "schema_tokens", "agent_game_build"],
+    "invented": ["ship_playable"]
+  }
+}
