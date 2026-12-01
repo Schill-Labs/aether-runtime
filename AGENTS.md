@@ -2,7 +2,7 @@
 
 ## Competitive truth
 
-Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify). Invent agent-native systems; do not claim Lumen/Nanite. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` / `npm run bench:agent-loop` for the live matrix. Competitor ms/token figures are literature/est — not fake Unity benches.
+Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify, **Intent Weave** frame present). Invent agent-native systems; do not claim Lumen/Nanite/DLSS. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` / `npm run bench:weave` for the live matrix. Competitor ms/token figures are literature/est — not fake Unity benches.
 
 Protocol: `aether.agent.v1`  
 Entry: `await aether.call(tool, args)` (some tools async)  

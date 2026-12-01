@@ -93,6 +93,10 @@ pub struct ToolRuntime {
     patrols: PatrolSystem,
     jobs: JobQueue,
     observe_track: ObserveDeltaTrack,
+    /// Intent Weave cadence (agent-set; presents never mutate world_hash).
+    weave_enabled: bool,
+    weave_latch_hz: f32,
+    weave_present_hz: f32,
 }
 
 impl Default for ToolRuntime {
@@ -120,6 +124,9 @@ impl ToolRuntime {
             keys: BTreeSet::new(),
             look_dx: 0.0,
             look_dy: 0.0,
+            weave_enabled: true,
+            weave_latch_hz: 30.0,
+            weave_present_hz: 120.0,
             assets: AssetStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
@@ -744,6 +751,8 @@ impl ToolRuntime {
                     agent_game_build: self.last_bench.agent_game_build,
                     stability_soak: soak.stability_index(),
                     deterministic_sim: if soak.ok { 1.0 } else { 0.5 },
+                    intent_weave_add_latency_ms: self.last_bench.intent_weave_add_latency_ms,
+                    intent_weave_present_fps: self.last_bench.intent_weave_present_fps,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -1365,6 +1374,36 @@ impl ToolRuntime {
                     serde_json::from_value(args).map_err(|e| format!("seal args: {e}"))?;
                 self.seal_intent(a)
             }
+            "set_weave" => {
+                if let Some(en) = args.get("enabled").and_then(|v| v.as_bool()) {
+                    self.weave_enabled = en;
+                }
+                if let Some(hz) = args.get("latch_hz").and_then(|v| v.as_f64()) {
+                    self.weave_latch_hz = (hz as f32).clamp(1.0, 240.0);
+                }
+                if let Some(hz) = args.get("present_hz").and_then(|v| v.as_f64()) {
+                    self.weave_present_hz = (hz as f32).clamp(1.0, 480.0);
+                }
+                Ok(json!({
+                    "enabled": self.weave_enabled,
+                    "latch_hz": self.weave_latch_hz,
+                    "present_hz": self.weave_present_hz,
+                    "weave_ratio": self.weave_present_hz / self.weave_latch_hz.max(1e-3),
+                    "path": "intent_weave",
+                    "note": "Presents use authored intent; sim/world_hash unchanged",
+                }))
+            }
+            "weave_stats" => Ok(json!({
+                "enabled": self.weave_enabled,
+                "latch_hz": self.weave_latch_hz,
+                "present_hz": self.weave_present_hz,
+                "weave_ratio": self.weave_present_hz / self.weave_latch_hz.max(1e-3),
+                "add_latency_ms": self.last_bench.intent_weave_add_latency_ms,
+                "present_fps": self.last_bench.intent_weave_present_fps,
+                "path": "intent_weave",
+                "not": ["dlss", "fsr_fg", "xess_fg"],
+                "sim_authoritative": true,
+            })),
             "sound" => {
                 let name = args
                     .get("name")

@@ -21,6 +21,7 @@
     "bench:cold": "node scripts/bench-cold.mjs",
     "bench:density": "node scripts/bench-density.mjs",
     "bench:fill": "node scripts/bench-fill.mjs",
+    "bench:weave": "node scripts/bench-weave.mjs",
     "bench:scorecard": "node scripts/bench-scorecard.mjs",
     "bench:tool-runtime": "node scripts/bench-tool-runtime.mjs",
     "bench:stability": "node scripts/bench-stability.mjs",

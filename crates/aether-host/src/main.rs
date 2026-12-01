@@ -2,7 +2,9 @@
 
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
-use aether_render::{ClearColor, Renderer};
+use aether_render::{
+    demo_intent_grid, ClearColor, IntentWeaver, Renderer, WeaveConfig,
+};
 use glam::Vec3;
 use serde_json::json;
 
@@ -69,4 +71,30 @@ fn main() {
             px[3]
         );
     }
+
+    // Intent Weave — authored-motion presents (not DLSS/FSR FG).
+    let _ = rt.call(
+        "set_weave",
+        json!({ "enabled": true, "latch_hz": 30, "present_hz": 120 }),
+    );
+    let mut weave = IntentWeaver::new(WeaveConfig {
+        latch_w: 320,
+        latch_h: 180,
+        present_w: 640,
+        present_h: 360,
+        latch_hz: 30.0,
+        present_hz: 120.0,
+    });
+    weave.latch_synthetic_neon();
+    weave.set_intents(&demo_intent_grid(8, 5, 0.04));
+    let ws = weave.bench_presents(12);
+    println!(
+        "intent_weave add_latency_ms={:.3} present_fps={:.1} ratio={:.1} samples={} (not optical-flow FG)",
+        ws.add_latency_ms, ws.present_fps, ws.weave_ratio, ws.intent_samples
+    );
+    let weave_tool = rt.call("weave_stats", json!({})).expect("weave_stats");
+    println!(
+        "weave_stats tool latch_hz={} present_hz={}",
+        weave_tool["latch_hz"], weave_tool["present_hz"]
+    );
 }

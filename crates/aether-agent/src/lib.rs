@@ -251,6 +251,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "patrol_route",
     "schedule_job",
     "stability_soak", // invention: twin ToolRuntime world_hash lockstep soak
+    "set_weave",      // Intent Weave latch/present Hz (not DLSS/FSR FG)
+    "weave_stats",    // weave add-latency + present FPS
 ];
 
 #[cfg(test)]
