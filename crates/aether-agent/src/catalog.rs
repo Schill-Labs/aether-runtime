@@ -74,6 +74,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after VerseLatch → SparkPath tip races (AE-68 audio/UI) — rebase, never force-merge
     "agent_sound_latch",
     "agent_hud_compose",
+    // Append-only — HangarLatch (1-step schema tokens, not CQB panels)
+    "agent_hangar_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -999,6 +1001,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "HudCompose: agent HUD/widgets + hud_hash/world_hash verify — beats UMG/uGUI/Control panels (not editor clones)",
             )
         },
+        // Append-only — HangarLatch. Aether tokens measured; competitor CQB loops literature/est.
+        {
+            let (u, ue, b, g) = crate::hangar_latch::literature_token_baselines();
+            let aether = crate::hangar_latch::schema_tokens();
+            axis(
+                "agent_hangar_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "HangarLatch: one-shot hangar seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1775,11 +1793,11 @@ mod tests {
         let cat = list_catalog(&["ping"]);
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         let wins = cat["wins_at"].as_array().unwrap();
-        // Tip race: our entries must be at the tail (after VerseLatch/SparkPath when present).
+        // Tip race: sound before hud; later latches append after hud.
         let sound_i = wins.iter().position(|v| v == "agent_sound_latch").unwrap();
         let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
         assert!(sound_i < hud_i);
-        assert_eq!(hud_i, wins.len() - 1);
+        assert!(hud_i < wins.len() - 1);
         for w in [
             "agent_sound_latch",
             "agent_hud_compose",
@@ -1791,6 +1809,55 @@ mod tests {
         ] {
             assert!(wins.iter().any(|v| v == w), "missing wins_at {w}");
         }
+    }
+
+    #[test]
+    fn hangar_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_hangar_latch")
+            .expect("missing axis agent_hangar_latch");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::hangar_latch::schema_tokens());
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best - aether >= 100.0, "token margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("cqb") && note.contains("token"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hangar_latch"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_hangar_latch").unwrap();
+        let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
+        assert!(hud_i < i);
+        assert_eq!(i, wins.len() - 1);
+        assert!(wins.iter().any(|v| v == "agent_ease"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
 }

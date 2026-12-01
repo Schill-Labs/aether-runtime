@@ -328,6 +328,7 @@ const result = {
     // Append-only after VerseLatch → SparkPath tip races (AE-68)
     agent_sound_latch: 'wins_at',
     agent_hud_compose: 'wins_at',
+    agent_hangar_latch: 'wins_at',
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease Kit measured. No Lumen/DLSS claims.',

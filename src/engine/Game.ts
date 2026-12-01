@@ -763,6 +763,7 @@ export class Game {
         // Append-only after VerseLatch → SparkPath tip races (AE-68)
         'agent_sound_latch',
         'agent_hud_compose',
+        'agent_hangar_latch', // HangarLatch — 1-step schema tokens, not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -1459,6 +1459,41 @@ export class AgentRuntime {
           invention: 'HudCompose',
         }
       }
+      case 'hangar_latch': {
+        const id = String(args.id ?? '').trim()
+        const bay = String(args.bay ?? '')
+          .trim()
+          .toLowerCase()
+        const door = String(args.door ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['one', 'two', 'row'].includes(bay)) {
+          throw new Error('bay must be one|two|row')
+        }
+        if (!['shut', 'ajar', 'open'].includes(door)) {
+          throw new Error('door must be shut|ajar|open')
+        }
+        const payload = `hangar|${id}|${bay}|${door}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const schema_tokens = Math.ceil(JSON.stringify({ id, bay, door }).length / 4)
+        return {
+          ok: true,
+          hangar_hash: h.toString(16).padStart(8, '0'),
+          id,
+          bay,
+          door,
+          technique: 'hangar_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+          steps: 1,
+          schema_tokens,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

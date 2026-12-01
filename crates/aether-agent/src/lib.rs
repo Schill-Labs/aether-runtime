@@ -19,6 +19,7 @@ mod gen_ops;
 mod joint_latch;
 mod sound_latch;
 mod hud_compose;
+mod hangar_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -52,6 +53,7 @@ pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
 pub use sound_latch::{SoundStore, CUES as SOUND_CUES};
 pub use hud_compose::{HudStore, WIDGETS as HUD_WIDGETS};
+pub use hangar_latch::HangarLatch;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -255,6 +257,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "hangar_latch", // HangarLatch: one-shot hangar bay seal (not CQB panels)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -890,6 +893,35 @@ mod tests {
         assert_eq!(hud["beats_unity_ugui"], true);
         assert!(hud["hud_compose_index"].as_f64().unwrap() >= 0.90);
         assert!(hud["world_hash"].as_str().unwrap().len() >= 8);
+    }
+
+    #[test]
+    fn hangar_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "hangar_latch",
+                json!({
+                    "id": "h1",
+                    "bay": "one",
+                    "door": "ajar"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "hangar_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 10);
+        assert_eq!(out["hangar_hash"].as_str().unwrap().len(), 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hangar_latch"));
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ease"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
