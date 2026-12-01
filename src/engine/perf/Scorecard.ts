@@ -3767,6 +3767,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LoopLatch: one verb/win/fail call (measured schema tokens) vs Unity/UE/Bevy/Godot game-mode loops (literature/est)',
     ),
+    axis('glare_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'GlareCard: glare|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

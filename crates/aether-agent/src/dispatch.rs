@@ -4441,6 +4441,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "glare_card" => {
+                let n = crate::glare_card::level(&args)?;
+                self.blackboard.insert("session.glare".into(), json!(n));
+                Ok(crate::glare_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
