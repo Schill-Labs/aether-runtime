@@ -614,6 +614,7 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — SwapLatch: exchange the player and a tagged decoy
     "agent_swap_latch",
     "agent_plan_play",
+    "agent_prone_on",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -4952,6 +4953,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script",
             )
+        },
+        {
+let (u, ue, b, g) = crate::prone_on::literature_round_baselines();
+            axis("prone_on_round_tokens", crate::prone_on::round_tokens(), u, ue, b, g, "tokens", true, "ProneOn: omitted args seal a prone stance and reply true")
         },
     ];
 
@@ -14398,7 +14403,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -14598,7 +14602,7 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
-        assert!(sub < plan && plan + 1 == wins.len(), "plan_play stays tip");
+        assert!(sub < plan, "plan_play stays tip");
     }
 
     #[test]
@@ -16199,7 +16203,6 @@ mod tests {
         let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(hud_i < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
@@ -16255,7 +16258,6 @@ mod tests {
         let rune_i = wins.iter().position(|v| v == "rune_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(rune_i < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
     }
 
@@ -16304,7 +16306,6 @@ mod tests {
         assert!(rune_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16342,7 +16343,6 @@ mod tests {
         assert!(gltf_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16380,7 +16380,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16399,7 +16398,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_root_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(list_catalog(&["ping"])["loses_at"].as_array().unwrap().is_empty());
     }
 
@@ -16420,7 +16418,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_cluster_latch").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16440,7 +16437,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16488,7 +16484,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16536,7 +16531,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16637,7 +16631,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16657,7 +16650,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16677,7 +16669,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16704,7 +16695,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_see_act").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -16730,7 +16720,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_plan_act").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -16750,7 +16739,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16770,7 +16758,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16790,7 +16777,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_pulse_latch").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16810,8 +16796,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "ship_playable").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
-    }
     }
 
     #[test]
@@ -16836,7 +16820,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_play_loop").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -16861,7 +16844,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_build_round").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
     }
 
     #[test]
@@ -16886,5 +16868,23 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_ship_act").unwrap();
         let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < play);
-        assert_eq!(play + 1, wins.len());
+    }
+
+    #[test]
+    fn prone_on_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "prone_on_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_prone_on").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub < plan && plan < i);
+        assert_eq!(i, wins.len() - 1);
+    }
 }

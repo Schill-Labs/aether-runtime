@@ -8663,6 +8663,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
+      case 'prone_on': {
+        if (args.i != null) throw new Error('prone on takes no args')
+        this.dispatch('crouch_latch', { id: 'player', stance: 'prone', hold: 'toggle' })
+        this.dispatch('bb_set', { key: 'session.stance', value: 'prone' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
