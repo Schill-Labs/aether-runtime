@@ -428,7 +428,8 @@
     "hamper_latch",
     "pillow_latch",
     "blanket_latch",
-    "window_latch"
+    "window_latch",
+    "towel_latch"
   ],
-  "tool_count": 415
+  "tool_count": 416
 }

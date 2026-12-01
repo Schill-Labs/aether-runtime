@@ -4560,6 +4560,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WindowLatch: 1×1 pane with its sill at y=1 — NOT a window prefab + sill + glass',
     ),
+    axis(
+      'agent_towel_latch',
+      6,
+      61,
+      64,
+      43,
+      39,
+      'tokens',
+      true,
+      'TowelLatch: rod at y=1.5 spanning 0.5 and a hem at y=0.75 — NOT a towel prefab + hem + dry',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

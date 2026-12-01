@@ -9657,6 +9657,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'towel_latch',
+      description:
+        'TowelLatch: place a rod at y=1.5 spanning 0.5 and a hem at the midpoint y=0.75, and set playable.dried. NOT a towel prefab + hem + dry.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.5 so the far end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
