@@ -112,3 +112,9 @@
 - Tip base fbc429a (#45 Ease); invent PulseLatch procedural markers + BurstPresent
 - CI density-fps-lavapipe gates fps≥240 decent_margin_2x; LOSES_AT stays []
 - Branch cursor/density-2x-margin-b0f5
+
+## 2026-12-01 (AE-51 GamePort)
+- Invented scene_port / blueprint_latch / gdscript_map / bevy_schedule_bridge / game_port
+- Axes agent_port_steps=2 (19× vs Godot rewrite) + port_fidelity~0.76–0.88 beats_all; LOSES_AT=[]
+- Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
+- Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md

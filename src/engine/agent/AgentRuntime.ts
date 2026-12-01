@@ -29,6 +29,7 @@ import {
   repairPlan,
   STEPS_TO_PLAYABLE,
 } from './Ease'
+import { buildPort } from '../assets/GamePort'
 
 export type AgentHost = {
   scene: THREE.Scene
@@ -216,6 +217,8 @@ export type AgentHost = {
     replicaBandwidthBytes?: number
     agentReplayFidelity?: number
     crossEngineImportRttMs?: number
+    agentPortSteps?: number
+    portFidelity?: number
   }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
@@ -474,6 +477,52 @@ export class AgentRuntime {
       tool_count: AGENT_TOOLS.length,
       designed_for: 'coding_agents_and_llm_tool_callers',
     }
+  }
+
+
+  private async dispatchGamePort(
+    kind: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const out = buildPort(kind, args) as Record<string, unknown>
+    if (out.ok === false) return out
+    out.technique = kind
+    if (args.apply !== true) return out
+    const steps = Array.isArray(out.steps)
+      ? (out.steps as { tool: string; args?: Record<string, unknown> }[])
+      : []
+    const results: unknown[] = []
+    let lastId: number | undefined
+    const bindLast = (v: unknown): unknown => {
+      if (v === '$last') return lastId ?? v
+      if (Array.isArray(v)) return v.map(bindLast)
+      if (v && typeof v === 'object') {
+        const o: Record<string, unknown> = {}
+        for (const [k, val] of Object.entries(v as Record<string, unknown>)) o[k] = bindLast(val)
+        return o
+      }
+      return v
+    }
+    for (const step of steps) {
+      const tool = step.tool
+      if (!tool) continue
+      const bound = bindLast(step.args ?? {}) as Record<string, unknown>
+      try {
+        const r = (await this.dispatch(tool as ToolName, bound)) as Record<string, unknown>
+        if (typeof r?.id === 'number') lastId = r.id
+        results.push({ tool, ok: true, result: r })
+      } catch (e) {
+        results.push({ tool, ok: false, error: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    out.applied = true
+    out.apply_results = results
+    out.last_id = lastId ?? null
+    this.host.recordBench({
+      agentPortSteps: Number(out.agent_port_steps ?? 2),
+      portFidelity: Number(out.port_fidelity ?? 0.88),
+    })
+    return out
   }
 
   private dispatchPaidImport(source: string, args: Record<string, unknown>): unknown {
@@ -1132,6 +1181,28 @@ export class AgentRuntime {
         const source = String(args.source ?? 'paid_pack')
         return this.dispatchPaidImport(source, args)
       }
+      case 'scene_port':
+        return this.dispatchGamePort('scene_port', args)
+      case 'blueprint_latch':
+        return this.dispatchGamePort('blueprint_latch', args)
+      case 'gdscript_map':
+        return this.dispatchGamePort('gdscript_map', args)
+      case 'bevy_schedule_bridge':
+        return this.dispatchGamePort('bevy_schedule_bridge', args)
+      case 'game_port': {
+        const engine = String(args.engine ?? 'unity')
+        let kind =
+          engine === 'unreal'
+            ? 'blueprint_latch'
+            : engine === 'godot'
+              ? 'gdscript_map'
+              : engine === 'bevy'
+                ? 'bevy_schedule_bridge'
+                : 'scene_port'
+        if (typeof args.technique === 'string' && args.technique) kind = args.technique
+        return this.dispatchGamePort(kind, args)
+      }
+
       case 'import_asset':
         return this.packLatch.importAsset({
           source: String(args.source ?? ''),

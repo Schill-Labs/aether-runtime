@@ -36,3 +36,7 @@ harness = false
 [[bench]]
 name = "pack_latch"
 harness = false
+
+[[bench]]
+name = "game_port"
+harness = false

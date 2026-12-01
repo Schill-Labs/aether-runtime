@@ -96,6 +96,11 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | convert_unity_pack | done | Legal Unity Asset Store export → prefab catalog; refuses .unitypackage/AssetBundle |
 | convert_unreal_export | done | Legal Unreal Marketplace export → catalog; refuses .uasset/.umap/.pak |
 | import_paid_pack | done | Generic paid-store register (+ optional spawn); DRM → official export recipe |
+| scene_port | done | **GamePort** Unity/Godot structure → spawn/script plan |
+| blueprint_latch | done | Unreal Blueprint/level JSON → plan steps; DRM refuse |
+| gdscript_map | done | Godot .tscn/GDScript map → attach_* |
+| bevy_schedule_bridge | done | Bevy schedule → ecs_compose / physics / nav |
+| game_port | done | One-shot GamePort router (+ optional apply) |
 | set_ssr / set_exposure | missing | |
 | enable_worker_physics | missing | browser worker only |
 
@@ -123,6 +128,6 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
 
-Bench: `cargo bench -p aether-agent --bench tool_dispatch` · DCC authoring RTT: `cargo bench -p aether-agent --bench dcc_author` / `npm run bench:dcc` (measured `dcc_author_rtt_ms` beats_all; catalog `dcc_editor` stays `wins_at`). PackLatch: `npm run bench:pack-latch` / `cargo bench-pack-latch` — measured `cross_engine_import_rtt_ms` + `cross_engine_import_margin` (see [`docs/pack-latch.md`](./pack-latch.md)).
+Bench: `cargo bench -p aether-agent --bench tool_dispatch` · DCC authoring RTT: `cargo bench -p aether-agent --bench dcc_author` / `npm run bench:dcc` (measured `dcc_author_rtt_ms` beats_all; catalog `dcc_editor` stays `wins_at`). PackLatch: `npm run bench:pack-latch` / `cargo bench-pack-latch` — measured `cross_engine_import_rtt_ms` + `cross_engine_import_margin` (see [`docs/pack-latch.md`](./pack-latch.md)). GamePort: `npm run bench:game-port` / `cargo bench-game-port` — `agent_port_steps` + `port_fidelity` (see [`docs/game-porting.md`](./game-porting.md)).
 
 License: ports are in-tree Aether (MIT OR Apache-2.0); no Rapier/Recast GPL. **LaneBake** wins `recast_full` / `agent_nav_follow` (`bench:nav`) — dirty-AABB heightfield + funnel + follow contracts vs Recast/Detour literature.

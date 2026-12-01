@@ -1869,6 +1869,98 @@ export const AGENT_TOOLS = [
       },
     },
   },
+
+  {
+    type: 'function' as const,
+    function: {
+      name: 'scene_port',
+      description:
+        'Port Unity/Godot scene or prefab structure export → Aether spawn/script plan. Legal JSON/.tscn text only — refuses .unitypackage/.dll.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          engine: { type: 'string', description: 'unity | godot | generic' },
+          source: { type: 'string' },
+          content: {},
+          apply: { type: 'boolean', default: false },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'blueprint_latch',
+      description:
+        'Latch Unreal Blueprint/level JSON export → run_plan steps. Refuses .umap/.uasset/.pak — official export only.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          engine: { type: 'string', default: 'unreal' },
+          source: { type: 'string' },
+          content: {},
+          apply: { type: 'boolean', default: false },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'gdscript_map',
+      description:
+        'Map Godot .tscn / GDScript stubs → Aether attach_script/patrol tools. No GDScript VM.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          engine: { type: 'string', default: 'godot' },
+          source: { type: 'string' },
+          content: {},
+          apply: { type: 'boolean', default: false },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'bevy_schedule_bridge',
+      description:
+        'Bridge Bevy schedule/system export → ecs_compose / rebuild_nav / enable_physics. Not Bevy plugin parity.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          engine: { type: 'string', default: 'bevy' },
+          source: { type: 'string' },
+          content: {},
+          apply: { type: 'boolean', default: false },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'game_port',
+      description:
+        'One-shot GamePort: detect engine → scene_port / blueprint_latch / gdscript_map / bevy_schedule_bridge. Optional apply:true. Assets still via PackLatch.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          engine: { type: 'string', description: 'unity | unreal | godot | bevy' },
+          technique: { type: 'string' },
+          source: { type: 'string' },
+          content: {},
+          apply: { type: 'boolean', default: false },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
