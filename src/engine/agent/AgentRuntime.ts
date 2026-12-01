@@ -548,6 +548,32 @@ export class AgentRuntime {
     return out
   }
 
+  private tickCollect() {
+    const rule = (
+      this as unknown as { _collect?: { tag: string; need: number; taken: number; won: boolean } }
+    )._collect
+    if (!rule || rule.won) return
+    const p = this.host.world.tagged('player')[0]
+    if (!p) return
+    const px = p.object.position.x
+    const py = p.object.position.y
+    const pz = p.object.position.z
+    for (const e of [...this.host.world.tagged(rule.tag)]) {
+      if (e.id === p.id || rule.taken >= rule.need) continue
+      const dx = e.object.position.x - px
+      const dy = e.object.position.y - py
+      const dz = e.object.position.z - pz
+      if (dx * dx + dy * dy + dz * dz <= 2.25) {
+        this.host.world.remove(e.id)
+        rule.taken += 1
+      }
+    }
+    if (rule.taken >= rule.need) {
+      rule.won = true
+      this.host.blackboard.set('playable.won', true)
+    }
+  }
+
   private dispatch(tool: ToolName, args: Record<string, unknown>): unknown {
     switch (tool) {
       case 'ping':
@@ -1057,8 +1083,52 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+        this.tickCollect()
+        return step
+      }
+      case 'collect_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        const need = num(args.need)
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ')) throw new Error('tag required')
+        if (need == null || need < 1 || need > 8) throw new Error('need must be 1..=8')
+        const n = Math.floor(need)
+        for (let i = 0; i < n; i++) {
+          const ang = (i / n) * Math.PI * 2
+          this.dispatch('spawn', {
+            kind: 'orb',
+            tag,
+            x: Math.cos(ang) * 4,
+            y: 0,
+            z: Math.sin(ang) * 4,
+            spin: false,
+          })
+        }
+        const payload = `collect|${id}|${tag}|${n}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        ;(this as unknown as { _collect?: { tag: string; need: number; taken: number; won: boolean } })._collect =
+          { tag, need: n, taken: 0, won: false }
+        return {
+          ok: true,
+          collect_hash: h.toString(16).padStart(8, '0'),
+          id,
+          tag,
+          need: n,
+          spawned: n,
+          technique: 'collect_latch',
+          not: 'unity_trigger_score_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag, need: n }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

@@ -22,6 +22,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod collect_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -60,6 +61,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use collect_latch::CollectLatch;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -265,6 +267,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "collect_latch", // CollectLatch: spawn pickups + overlap win (not trigger/score/UI)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -366,6 +369,32 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn collect_latch_overlap_sets_won() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "collect_latch",
+                json!({"id": "c1", "tag": "orb", "need": 1}),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 8);
+        assert_eq!(out["not"], "unity_trigger_score_ui");
+        rt.call(
+            "spawn",
+            json!({"kind": "monolith", "tag": "player", "x": 4.0, "y": 0.0, "z": 0.0}),
+        )
+        .unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let won = rt.call("bb_get", json!({"key": "playable.won"})).unwrap();
+        assert_eq!(won["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_collect_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

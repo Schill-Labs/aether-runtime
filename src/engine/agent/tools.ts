@@ -893,6 +893,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'collect_latch',
+      description:
+        'CollectLatch: one-shot pickup win. Spawns `need` tagged pickups and sets playable.won when the player overlaps them. NOT a Unity trigger + score script + UI loop.',
+      x_aether_tip: 'One call: id + tag + need (1..8). Walk the player into a pickup via sim_step.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag', 'need'],
+        properties: {
+          id: { type: 'string', description: 'Rule id (e.g. c1)' },
+          tag: { type: 'string', description: 'Pickup tag (e.g. orb)' },
+          need: { type: 'integer', minimum: 1, maximum: 8, description: 'How many to collect' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

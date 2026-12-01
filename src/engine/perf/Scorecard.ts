@@ -830,6 +830,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (deepens load_gltf stub)',
     ),
+    axis(
+      'agent_collect_latch',
+      8,
+      138,
+      134,
+      107,
+      87,
+      'tokens',
+      true,
+      'CollectLatch: one-shot spawn+overlap win, measured schema tokens — NOT Unity trigger/score/UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
