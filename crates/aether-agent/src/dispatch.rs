@@ -62,6 +62,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::stairwell_latch::StairwellLatch;
 use crate::exfil_latch::ExfilLatch;
 use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
@@ -404,6 +405,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    stairwell_latch: StairwellLatch,
     exfil: ExfilLatch,
     narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
@@ -705,6 +707,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            stairwell_latch: StairwellLatch::default(),
             exfil: ExfilLatch::default(),
             narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
@@ -1339,6 +1342,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.stairwell_latch.clear();
                     self.narrowhall.clear();
                     self.quickpeek_latch.clear();
                     self.crossdeck.clear();
@@ -1789,6 +1793,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                self.stairwell_latch.clear();
                     self.narrowhall.clear();
                     self.quickpeek_latch.clear();
                     self.crossdeck.clear();
@@ -3236,6 +3241,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "stairwell_latch" => self.stairwell_latch(args),
             "exfil_latch" => self.exfil_latch(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
@@ -11384,6 +11390,14 @@ impl ToolRuntime {
 
 }
 
+
+    /// StairwellLatch — stairwell seal. Not UE/Unity CQB panels.
+    fn stairwell_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
+        let direction = args.get("direction").and_then(|v| v.as_str()).unwrap_or("up");
+        let cover = args.get("cover").and_then(|v| v.as_str()).unwrap_or("rail");
+        self.stairwell_latch.seal(id, direction, cover)
+    }
 struct FoundPath {
     path: Option<Vec<NavPoint>>,
     via: &'static str,

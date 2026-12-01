@@ -7817,6 +7817,33 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'stairwell_latch': {
+        // StairwellLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const direction = String(args.direction ?? 'up').trim().toLowerCase()
+        if (!['up', 'down', 'both'].includes(direction)) throw new Error('direction must be up|down|both')
+        const cover = String(args.cover ?? 'rail').trim().toLowerCase()
+        if (!['open', 'rail', 'solid'].includes(cover)) throw new Error('cover must be open|rail|solid')
+        const payload = `stairwell|${id}|${direction}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const stairwell_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _stairwellHash?: string })._stairwellHash = stairwell_hash
+        return {
+          ok: true,
+          stairwell_hash,
+          id,
+          direction,
+          cover,
+          technique: 'stairwell_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

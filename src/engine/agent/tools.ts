@@ -7939,6 +7939,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'stairwell_latch',
+      description:
+        'StairwellLatch: stairwell seal → stairwell_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'StairwellLatch id (e.g. s1)' },
+          direction: {
+            type: 'string',
+            enum: ['up', 'down', 'both'],
+            default: 'up',
+            description: 'direction',
+          },
+          cover: {
+            type: 'string',
+            enum: ['open', 'rail', 'solid'],
+            default: 'rail',
+            description: 'cover',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

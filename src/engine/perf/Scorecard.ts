@@ -3572,6 +3572,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'NarrowhallLatch: narrow-hall seal→narrowhall_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_stairwell_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'StairwellLatch: stairwell seal→stairwell_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

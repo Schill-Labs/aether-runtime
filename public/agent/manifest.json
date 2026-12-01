@@ -332,7 +332,8 @@
     "highlow_latch",
     "crossdeck_latch",
     "quickpeek_latch",
-    "narrowhall_latch"
-  ],
-  "tool_count": 319
+    "narrowhall_latch",
+    "stairwell_latch"
+],
+  "tool_count": 320
 }

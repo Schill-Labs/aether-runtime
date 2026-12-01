@@ -1000,6 +1000,7 @@ export class Game {
         'agent_crossdeck_latch', // CrossdeckLatch — not UE/Unity CQB panels
         'agent_quickpeek_latch', // QuickpeekLatch — not CQB panels
         'agent_narrowhall_latch', // NarrowhallLatch — not CQB panels
+        'agent_stairwell_latch', // StairwellLatch — not UE/Unity CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

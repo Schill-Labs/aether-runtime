@@ -11561,5 +11561,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "stairwell_latch",
+      "description": "StairwellLatch: stairwell seal \u2192 stairwell_hash. NOT UE/Unity CQB panels.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "StairwellLatch id (e.g. s1)"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "both"
+            ],
+            "default": "up",
+            "description": "direction"
+          },
+          "cover": {
+            "type": "string",
+            "enum": [
+              "open",
+              "rail",
+              "solid"
+            ],
+            "default": "rail",
+            "description": "cover"
+          }
+        }
+      }
+    }
   }
 ]
