@@ -2691,6 +2691,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'combo_tokens',
+      2,
+      60,
+      52,
+      36,
+      42,
+      'tokens',
+      true,
+      'ComboCard: hits|n — beats Unity combo inspector / UE combo widget / Bevy hit query / Godot counter dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

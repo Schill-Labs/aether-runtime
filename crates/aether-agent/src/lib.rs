@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod combo_card;
 mod assets;
 mod assist_latch;
 mod bounce_field;
@@ -365,6 +366,7 @@ pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
+pub use combo_card::ComboCard;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -737,6 +739,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "combo_card", // ComboCard: hits|n (≤5 tokens, not a combo inspector)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -5005,6 +5008,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn combo_card_chain() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("combo_card", json!({ "hits": 3, "n": 5 })).unwrap();
+        assert_eq!(out["technique"], "combo_card");
+        assert_eq!(out["line"], "3|5");
+        assert_eq!(out["combo_tokens"], 2);
+        assert!(out["combo_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]
