@@ -180,6 +180,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only: BudgetSeal one-shot frame budget (not stat-unit / Nanite / RTXGI).
+    "agent_budget_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1836,6 +1838,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)",
             )
         },
+        axis(
+            "agent_budget_seal",
+            crate::budget_seal::agent_index(),
+            crate::budget_seal::lit_index(0),
+            crate::budget_seal::lit_index(1),
+            crate::budget_seal::lit_index(2),
+            crate::budget_seal::lit_index(3),
+            "index",
+            false,
+            "BudgetSeal: 1 call sets target_ms+tier. GPU frame 0.12ms ceiling is PulseLatch 5k@720p on RX 7900 XTX (measured 0.1068). Not a full-game frame, Nanite, or RTXGI.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -1952,6 +1965,16 @@ mod tests {
         assert!(!losing.iter().any(|v| v == "instanced_fill_5k_ms"));
         assert_eq!(sc["completion"]["done"], true);
         assert!(sc["verdict"].as_str().unwrap().contains("Completion bar met"));
+        let budget = axes
+            .iter()
+            .find(|a| a["axis"] == "agent_budget_seal")
+            .unwrap();
+        assert_eq!(budget["beats_all"], true);
+        let best = ["unity", "unreal", "bevy", "godot"]
+            .into_iter()
+            .map(|k| budget[k].as_f64().unwrap())
+            .fold(0.0, f64::max);
+        assert!(budget["aether"].as_f64().unwrap() - best >= 0.15);
 
         // ZERO-LOSE stability: measured default must beats_all vs Unreal (+ Unity/Bevy/Godot).
         let soak = axes
