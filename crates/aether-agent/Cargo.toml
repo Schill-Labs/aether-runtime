@@ -32,3 +32,7 @@ harness = false
 [[bench]]
 name = "net_cal"
 harness = false
+
+[[bench]]
+name = "pack_latch"
+harness = false

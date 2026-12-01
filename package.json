@@ -30,8 +30,9 @@
     "bench:tool-runtime": "node scripts/bench-tool-runtime.mjs",
     "bench:stability": "node scripts/bench-stability.mjs",
     "bench:dcc": "node scripts/bench-dcc-author.mjs",
+    "bench:pack-latch": "node scripts/bench-pack-latch.mjs",
     "bench:native": "cargo bench-agent",
-    "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime && npm run bench:stability && npm run bench:dcc",
+    "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime && npm run bench:stability && npm run bench:dcc && npm run bench:pack-latch",
     "eval:game-build": "node scripts/eval-agent-game-build.mjs",
     "ci:eval-game-build": "bash scripts/ci-eval-game-build.sh"
   },

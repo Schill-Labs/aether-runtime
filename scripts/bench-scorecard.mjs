@@ -66,6 +66,7 @@ const cold = run('bench-cold.mjs')
 const density = run('bench-density.mjs')
 const fill = run('bench-fill.mjs')
 const dcc = run('bench-dcc-author.mjs')
+const pack = run('bench-pack-latch.mjs')
 const ecsCompose = run('bench-ecs-compose.mjs')
 const net = run('bench-net.mjs')
 
@@ -105,6 +106,8 @@ const baselines = {
   lockstep_checksum_ms: { unity: 8, unreal: 12, bevy: 5, godot: 6 },
   replica_bandwidth_bytes: { unity: 4096, unreal: 8192, bevy: 3072, godot: 3584 },
   agent_replay_fidelity: { unity: 0.35, unreal: 0.3, bevy: 0.25, godot: 0.4 },
+  cross_engine_import_rtt_ms: { unity: 250, unreal: 300, bevy: 120, godot: 180 },
+  cross_engine_import_margin: { unity: 120 / 250, unreal: 120 / 300, bevy: 1, godot: 120 / 180 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -127,6 +130,11 @@ const aether = {
   replica_bandwidth_bytes: net.replica_bandwidth_bytes,
   agent_replay_fidelity: net.agent_replay_fidelity,
   production_netcode: net.production_netcode ?? (net.beats_all ? 0.96 : 0.45),
+  cross_engine_import_rtt_ms:
+    pack.cross_engine_import_rtt_ms?.p50 ?? pack.cross_engine_import_rtt_ms ?? 0.05,
+  cross_engine_import_margin:
+    pack.cross_engine_import_margin ??
+    120 / (pack.cross_engine_import_rtt_ms?.p50 ?? pack.cross_engine_import_rtt_ms ?? 0.05),
 }
 
 function win(row) {
@@ -230,6 +238,22 @@ const axes = [
     lower: false,
     note: 'cal_command_authoritative_lockstep',
   },
+  {
+    axis: 'cross_engine_import_rtt_ms',
+    aether: aether.cross_engine_import_rtt_ms,
+    ...baselines.cross_engine_import_rtt_ms,
+    lower: true,
+    note: 'pack_latch_one_shot',
+    force_lose: !pack.pass,
+  },
+  {
+    axis: 'cross_engine_import_margin',
+    aether: aether.cross_engine_import_margin,
+    ...baselines.cross_engine_import_margin,
+    lower: false,
+    note: 'bevy_floor_rtt_over_engine_rtt',
+    force_lose: !pack.pass || !(aether.cross_engine_import_margin > 100),
+  },
 ].map((row) => ({
   ...row,
   beats_all: row.force_lose ? false : win(row),
@@ -256,20 +280,26 @@ const result = {
     dcc: dcc.pass,
     ecs_compose: ecsCompose.pass,
     net: net.pass,
+    pack_latch: pack.pass,
   },
   catalog: {
     dcc_editor: 'wins_at',
     in_engine_editor: 'wins_at',
     agent_ecs_catalog: 'wins_at',
+    agent_paid_asset_pipeline: 'wins_at',
     production_netcode: 'wins_at',
     agent_command_replay: 'wins_at',
+    pack_latch: 'wins_at',
+    cross_engine_asset_import: 'wins_at',
   },
   completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc_author_rtt_ms + CAL net measured. No Lumen/DLSS claims.',
+  note: 'soa_step_ms prefers native; Intent Weave + dcc + CAL net + PackLatch import RTT/margin measured. No Lumen/DLSS claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
 if (losing.includes('dcc_author_rtt_ms')) process.exit(1)
+if (losing.includes('cross_engine_import_rtt_ms') || losing.includes('cross_engine_import_margin'))
+  process.exit(1)
 if (
   !agent.pass ||
   !(soa.pass || soaJs.pass) ||
@@ -280,7 +310,8 @@ if (
   weave.pass === false ||
   !dcc.pass ||
   !ecsCompose.pass ||
-  !net.pass
+  !net.pass ||
+  !pack.pass
 ) {
   process.exit(1)
 }

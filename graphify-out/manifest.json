@@ -31,21 +31,21 @@
     "semantic_hash": "04e21ea9e74ea32ba55921260a90097a"
   },
   "package.json": {
-    "mtime": 1796090276.2147245,
-    "seen": 1796090494.4040728,
-    "ast_hash": "e2b39edf3ec2fcc08dc37946a9cfe967",
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.6119654,
+    "ast_hash": "3672a5cbbb10bfbac6069d711632b8f0",
     "semantic_hash": ""
   },
   "public/agent/manifest.json": {
-    "mtime": 1796090488.9241014,
-    "seen": 1796090494.4040737,
-    "ast_hash": "86852598a38d91f3f3d59b133dc4b1a9",
+    "mtime": 1796090916.979245,
+    "seen": 1796091010.6119664,
+    "ast_hash": "b679d52e2381d52d2a3925ba18054342",
     "semantic_hash": ""
   },
   "public/agent/tools.json": {
-    "mtime": 1796090488.9201012,
-    "seen": 1796090494.404075,
-    "ast_hash": "c7358e3b8d252c01a62403bb19b4e1eb",
+    "mtime": 1796090916.979245,
+    "seen": 1796091010.6119676,
+    "ast_hash": "25db2c45dcff33799583946d2dbf93ca",
     "semantic_hash": ""
   },
   "public/scenes/arena.json": {
@@ -130,15 +130,15 @@
     "ast_empty": true
   },
   "src/engine/Game.ts": {
-    "mtime": 1796090365.1192985,
-    "seen": 1796090494.4041045,
-    "ast_hash": "db88b04b7c75fcec55cb14ef92b0e405",
+    "mtime": 1796090886.9739773,
+    "seen": 1796091010.612,
+    "ast_hash": "8fb2c6c6af04ac7925d8af27f8f33243",
     "semantic_hash": ""
   },
   "src/engine/agent/AgentRuntime.ts": {
-    "mtime": 1796090421.7796657,
-    "seen": 1796090494.4041054,
-    "ast_hash": "d8be1a386fee24fd96bfdd28621c8485",
+    "mtime": 1796090906.1707883,
+    "seen": 1796091010.6120007,
+    "ast_hash": "28ed189ce72191bb4b6fbccb8f65e8f9",
     "semantic_hash": ""
   },
   "src/engine/agent/Blackboard.ts": {
@@ -166,9 +166,9 @@
     "semantic_hash": ""
   },
   "src/engine/agent/tools.ts": {
-    "mtime": 1796090386.8994396,
-    "seen": 1796090494.4041126,
-    "ast_hash": "8aa8d05a88aaf1ca006dc2438ddc13ed",
+    "mtime": 1796090856.9407086,
+    "seen": 1796091010.6120079,
+    "ast_hash": "97f1e0f74c135a36da6b0f04c031dc8c",
     "semantic_hash": ""
   },
   "src/engine/ai/BehaviorTree.ts": {
@@ -184,8 +184,8 @@
     "semantic_hash": "c12eb4cb016678bbf849459c81149c32"
   },
   "src/engine/ai/Planner.ts": {
-    "mtime": 1796090446.8398283,
-    "seen": 1796090494.404116,
+    "mtime": 1796090856.9087071,
+    "seen": 1796091010.612011,
     "ast_hash": "c3ef21f390e4494b420ba6255c78557f",
     "semantic_hash": ""
   },
@@ -202,8 +202,8 @@
     "semantic_hash": "c9dc185c90e7678358fcdffa70e97d2c"
   },
   "src/engine/anim/ClipGraph.ts": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4041188,
+    "mtime": 1796090022.4762557,
+    "seen": 1796091010.6120138,
     "ast_hash": "7fe4e520103308b0cafc0e9cedeeb255",
     "semantic_hash": ""
   },
@@ -214,8 +214,8 @@
     "semantic_hash": "e552103525a56ba450c38ead781095f8"
   },
   "src/engine/anim/GltfAnimator.ts": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.404121,
+    "mtime": 1796090022.4762557,
+    "seen": 1796091010.6120157,
     "ast_hash": "033c278f931c96970970c802ae118cd3",
     "semantic_hash": ""
   },
@@ -346,8 +346,8 @@
     "semantic_hash": "73b1049e3db727546f3c012dd2819589"
   },
   "src/engine/nav/PathFollower.ts": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4041462,
+    "mtime": 1796090022.4762557,
+    "seen": 1796091010.6120417,
     "ast_hash": "782beb32120c8ea18212cc4cf3c3a59d",
     "semantic_hash": ""
   },
@@ -400,9 +400,9 @@
     "semantic_hash": "6d72bb856a181f99896ae9af1a3b657d"
   },
   "src/engine/perf/Scorecard.ts": {
-    "mtime": 1796090390.06746,
-    "seen": 1796090494.4041545,
-    "ast_hash": "3bfa7ce31fc5ea0e934383ccf08603dc",
+    "mtime": 1796090893.0662346,
+    "seen": 1796091010.6120512,
+    "ast_hash": "5fe68680c9b6bf5cb55567f0164da9f9",
     "semantic_hash": ""
   },
   "src/engine/physics/SimplePhysics.ts": {
@@ -490,8 +490,8 @@
     "semantic_hash": ""
   },
   "src/engine/world/WorldHash.ts": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4041693,
+    "mtime": 1796090022.4762557,
+    "seen": 1796091010.6120672,
     "ast_hash": "4b2b82636beda7f90bb7510146399e0e",
     "semantic_hash": ""
   },
@@ -533,9 +533,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/agent-benches.yml": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.404001,
-    "ast_hash": "8c4d8b55bfec26b392a10d731315ce51",
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6118672,
+    "ast_hash": "142a7dad8c4613414c2cda6baaaa197c",
     "semantic_hash": ""
   },
   "Cargo.toml": {
@@ -545,14 +545,14 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/Cargo.toml": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.404015,
-    "ast_hash": "34a57cd32f8c0da26814aab2985e9533",
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.6118853,
+    "ast_hash": "5ff76d32a4993d5031fa25cf52d5d4fd",
     "semantic_hash": ""
   },
   "crates/aether-agent/benches/dcc_author.rs": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.4040165,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6118872,
     "ast_hash": "c80f7a811d116111669185db345ea837",
     "semantic_hash": ""
   },
@@ -569,8 +569,8 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/benches/tool_dispatch.rs": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.4040194,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6118934,
     "ast_hash": "efcdb454a400409a62bcee0d3969c3d5",
     "semantic_hash": ""
   },
@@ -581,8 +581,8 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/examples/ecs_compose_bench.rs": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.4040213,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.6118963,
     "ast_hash": "7efe1523bbd113547623ec059c35b9d3",
     "semantic_hash": ""
   },
@@ -593,15 +593,15 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/src/assets.rs": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.404023,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6118984,
     "ast_hash": "6e571d98f55860c56452fa96489844a0",
     "semantic_hash": ""
   },
   "crates/aether-agent/src/catalog.rs": {
-    "mtime": 1796090435.0317516,
-    "seen": 1796090494.404024,
-    "ast_hash": "8953ac8643703070c20f5805927b3328",
+    "mtime": 1796090919.4833508,
+    "seen": 1796091010.6118996,
+    "ast_hash": "bf7f583ed3f73749275c504540c71499",
     "semantic_hash": ""
   },
   "crates/aether-agent/src/compose.rs": {
@@ -611,20 +611,20 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/src/dispatch.rs": {
-    "mtime": 1796090299.4388735,
-    "seen": 1796090494.4040258,
-    "ast_hash": "2e61f46e318fc788bbb96f1a9f7e7daf",
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.6119022,
+    "ast_hash": "36f3c107cfec3e9264dd55774b7e39a8",
     "semantic_hash": ""
   },
   "crates/aether-agent/src/ecs_catalog.rs": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.404027,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.6119032,
     "ast_hash": "52868434468f50293c0b8a104d4baf0b",
     "semantic_hash": ""
   },
   "crates/aether-agent/src/hash.rs": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.404028,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119046,
     "ast_hash": "625a1a463072399940eb365181c2f8e0",
     "semantic_hash": ""
   },
@@ -635,9 +635,9 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/src/lib.rs": {
-    "mtime": 1796090488.880101,
-    "seen": 1796090494.4040296,
-    "ast_hash": "601213d396c5f9eaede466a6b58a0d63",
+    "mtime": 1796090885.5099154,
+    "seen": 1796091010.611907,
+    "ast_hash": "30cd21b8a6aea7bcfd6996a1276c497f",
     "semantic_hash": ""
   },
   "crates/aether-agent/src/net.rs": {
@@ -653,9 +653,9 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/src/paid_pack.rs": {
-    "mtime": 1796090276.2387247,
-    "seen": 1796090494.4040325,
-    "ast_hash": "3e5e2972e7a80a55e9708a7bdb94fe92",
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6119127,
+    "ast_hash": "fd063b553a206eea62cb133b54239441",
     "semantic_hash": ""
   },
   "crates/aether-agent/src/patrol.rs": {
@@ -665,8 +665,8 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/src/plan.rs": {
-    "mtime": 1796090465.7279508,
-    "seen": 1796090494.4040346,
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6119158,
     "ast_hash": "ce1935663abda57c6f2366f0a9c9ec04",
     "semantic_hash": ""
   },
@@ -677,8 +677,8 @@
     "semantic_hash": ""
   },
   "crates/aether-agent/src/pose_seal.rs": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.4040363,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.611918,
     "ast_hash": "396397f71f8aa5b58095ef4bd758440f",
     "semantic_hash": ""
   },
@@ -719,8 +719,8 @@
     "semantic_hash": ""
   },
   "crates/aether-core/Cargo.toml": {
-    "mtime": 1796090067.473858,
-    "seen": 1796090494.4040427,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119263,
     "ast_hash": "7e30a609e3a4e6c7ee2472deb3831032",
     "semantic_hash": ""
   },
@@ -731,8 +731,8 @@
     "semantic_hash": ""
   },
   "crates/aether-core/benches/lane_bake.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040446,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.611928,
     "ast_hash": "9f8b963e87402b498ee7a18d39edfd92",
     "semantic_hash": ""
   },
@@ -743,14 +743,14 @@
     "semantic_hash": ""
   },
   "crates/aether-core/src/lib.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040463,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119306,
     "ast_hash": "d3fa52b695a0bd3cf7feb65574b2160e",
     "semantic_hash": ""
   },
   "crates/aether-core/src/nav/bake.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.404047,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119318,
     "ast_hash": "4eade249e7c606b2f0ab3b664756cc2f",
     "semantic_hash": ""
   },
@@ -761,8 +761,8 @@
     "semantic_hash": ""
   },
   "crates/aether-core/src/nav/follower.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.404049,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119342,
     "ast_hash": "7910d81d9b8be01bafe86bbada9e65ef",
     "semantic_hash": ""
   },
@@ -779,8 +779,8 @@
     "semantic_hash": ""
   },
   "crates/aether-core/src/nav/mod.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040518,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119375,
     "ast_hash": "3f5397c080122677dd91b5e1bf95bda2",
     "semantic_hash": ""
   },
@@ -797,8 +797,8 @@
     "semantic_hash": ""
   },
   "crates/aether-render/Cargo.toml": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040546,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119409,
     "ast_hash": "79e97823b43c07d30d29a9379c483f6f",
     "semantic_hash": ""
   },
@@ -821,44 +821,44 @@
     "semantic_hash": ""
   },
   "crates/aether-render/benches/pbr_instances.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040582,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119452,
     "ast_hash": "d5eabdef8da9ce288a7ecf72c9c71340",
     "semantic_hash": ""
   },
   "crates/aether-render/benches/photoreal_measure.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040596,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119466,
     "ast_hash": "5940b7ce499c99e9f91aa298e355aa66",
     "semantic_hash": ""
   },
   "crates/aether-render/src/density.rs": {
-    "mtime": 1796089508.9261746,
-    "seen": 1796090494.4040604,
-    "ast_hash": "17acaeb0256220f2f27a581357961580",
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6119504,
+    "ast_hash": "a7f48ffece06852dd33b3adbc6e2e2cc",
     "semantic_hash": ""
   },
   "crates/aether-render/src/lib.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040616,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119516,
     "ast_hash": "48bde0c9741eb088e8c83af5e9a98547",
     "semantic_hash": ""
   },
   "crates/aether-render/src/pbr.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040625,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119525,
     "ast_hash": "6df53d972c1158517b55de5130cc8346",
     "semantic_hash": ""
   },
   "crates/aether-render/src/post.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040632,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.611954,
     "ast_hash": "b02ccd885fd9e71b82de86f122c36eec",
     "semantic_hash": ""
   },
   "crates/aether-render/src/quality.rs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040642,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.611955,
     "ast_hash": "0965a24473645458a1c0091dfc298879",
     "semantic_hash": ""
   },
@@ -923,20 +923,20 @@
     "semantic_hash": ""
   },
   "scripts/bench-dcc-author.mjs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040854,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6119785,
     "ast_hash": "98748293cb27bc68f0a4a8df1277a156",
     "semantic_hash": ""
   },
   "scripts/bench-density.mjs": {
-    "mtime": 1796089508.9261746,
-    "seen": 1796090494.4040868,
-    "ast_hash": "0cbc28b8e5a5f94854891625d2d7f408",
+    "mtime": 1796090856.904707,
+    "seen": 1796091010.6119797,
+    "ast_hash": "391f62df673febafec0322019c7b499d",
     "semantic_hash": ""
   },
   "scripts/bench-ecs-compose.mjs": {
-    "mtime": 1796090276.2147245,
-    "seen": 1796090494.4040875,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.611981,
     "ast_hash": "fe798781e5f58471cb5b32bab9acc265",
     "semantic_hash": ""
   },
@@ -947,15 +947,15 @@
     "semantic_hash": ""
   },
   "scripts/bench-nav.mjs": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4040895,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.611983,
     "ast_hash": "833fd4ea404755476f6c5bae0361bc79",
     "semantic_hash": ""
   },
   "scripts/bench-scorecard.mjs": {
-    "mtime": 1796090276.2147245,
-    "seen": 1796090494.4040928,
-    "ast_hash": "b04107ceaec25aea21cca477d5fdc78d",
+    "mtime": 1796090937.0840943,
+    "seen": 1796091010.6119878,
+    "ast_hash": "bc8e1e546435665ec75409edd723e5a7",
     "semantic_hash": ""
   },
   "scripts/bench-stability.mjs": {
@@ -971,9 +971,9 @@
     "semantic_hash": ""
   },
   "scripts/bench-weave.mjs": {
-    "mtime": 1796089508.9261746,
-    "seen": 1796090494.404099,
-    "ast_hash": "df89a8ba405a600e812d0f7f316d257d",
+    "mtime": 1796090856.9087071,
+    "seen": 1796091010.6119943,
+    "ast_hash": "24f82eeae4b7d76237b605ad49d6f098",
     "semantic_hash": ""
   },
   "scripts/ci-eval-game-build.sh": {
@@ -1001,26 +1001,26 @@
     "semantic_hash": ""
   },
   "src/engine/assets/PaidPack.ts": {
-    "mtime": 1796090343.2271566,
-    "seen": 1796090494.4041226,
+    "mtime": 1796090856.9087071,
+    "seen": 1796091010.612019,
     "ast_hash": "61aa8bccf9f85fb45b2fa7840446caa7",
     "semantic_hash": ""
   },
   "src/engine/ecs/EcsCatalog.ts": {
-    "mtime": 1796090276.2147245,
-    "seen": 1796090494.4041321,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.6120284,
     "ast_hash": "06b1951fbf14e965fb0d5151e7ef8f7f",
     "semantic_hash": ""
   },
   "src/engine/nav/LaneBake.ts": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4041438,
+    "mtime": 1796090022.4762557,
+    "seen": 1796091010.6120396,
     "ast_hash": "7c1d25e81fd9b7c394551c71c3bd51ce",
     "semantic_hash": ""
   },
   ".agents/skills/aether-ecs/SKILL.md": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.404175,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.6120734,
     "ast_hash": "edaf1d54c507b88fac3ab7b50c4b31b6",
     "semantic_hash": ""
   },
@@ -1061,26 +1061,26 @@
     "semantic_hash": ""
   },
   ".token-police/memory/handoff.md": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.4041848,
-    "ast_hash": "480a4d600dd5d1c74f63fba44c09ca26",
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6120806,
+    "ast_hash": "0361e5e842a3b0a698253aa07ac1abf9",
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.4041858,
-    "ast_hash": "cfdef3125435253363b1d4f4998f49e3",
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6120813,
+    "ast_hash": "7f6827c92b4c23edc15d6df37f6f903b",
     "semantic_hash": ""
   },
   "COMPETITIVE.md": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.4041867,
-    "ast_hash": "d4979d62b0c26afa8ed5ebf86c8fc221",
+    "mtime": 1796090950.2206492,
+    "seen": 1796091010.6120825,
+    "ast_hash": "e4c049017f35133f2bce839adf7820f1",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796090276.2107246,
-    "seen": 1796090494.4041877,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.6120832,
     "ast_hash": "46e0b8dd80356b5a4055f984f96ad9d4",
     "semantic_hash": ""
   },
@@ -1091,8 +1091,8 @@
     "semantic_hash": ""
   },
   "docs/evals/agent-game-build.md": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4041893,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.612085,
     "ast_hash": "6848d3b2c60015598e8f622914b2e077",
     "semantic_hash": ""
   },
@@ -1103,20 +1103,20 @@
     "semantic_hash": ""
   },
   "docs/msrv.md": {
-    "mtime": 1796089508.9261746,
-    "seen": 1796090494.404191,
-    "ast_hash": "ab4ad11c4607b6fe09e6e8a22efdfc38",
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6120868,
+    "ast_hash": "97491ee12d761798b680b407261cef45",
     "semantic_hash": ""
   },
   "docs/paid-store-assets.md": {
-    "mtime": 1796090477.7520287,
-    "seen": 1796090494.404192,
+    "mtime": 1796090856.9007068,
+    "seen": 1796091010.6120887,
     "ast_hash": "bbdced76fe628e53fd792ef530c762ee",
     "semantic_hash": ""
   },
   "docs/pbr.md": {
-    "mtime": 1796090067.4778583,
-    "seen": 1796090494.4041927,
+    "mtime": 1796090022.4722562,
+    "seen": 1796091010.6120894,
     "ast_hash": "d0180ff6f126763d074e010cae96e761",
     "semantic_hash": ""
   },
@@ -1127,9 +1127,9 @@
     "semantic_hash": ""
   },
   "docs/tool-parity.md": {
-    "mtime": 1796090479.9920433,
-    "seen": 1796090494.4041946,
-    "ast_hash": "6726db559d94b81eba5d5d4d004210ee",
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.6120913,
+    "ast_hash": "e4c4720f6656fdca8a8878a32d042840",
     "semantic_hash": ""
   },
   "index.html": {
@@ -1139,8 +1139,8 @@
     "semantic_hash": ""
   },
   "public/AGENTS.md": {
-    "mtime": 1796090276.2147245,
-    "seen": 1796090494.4041963,
+    "mtime": 1796090302.513845,
+    "seen": 1796091010.6120932,
     "ast_hash": "49639ef838621c87f8e60f1e5a069f85",
     "semantic_hash": ""
   },
@@ -1160,6 +1160,36 @@
     "mtime": 1796089508.922174,
     "seen": 1796090494.4041991,
     "ast_hash": "3b4fcfcf393eca4d264dca4a4663bc37",
+    "semantic_hash": ""
+  },
+  "crates/aether-agent/benches/pack_latch.rs": {
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.6118886,
+    "ast_hash": "4021a8756adafcb63819b3f015d2a32d",
+    "semantic_hash": ""
+  },
+  "crates/aether-agent/src/pack_latch.rs": {
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.611911,
+    "ast_hash": "0242a0e480da31b5566c3c3c9aa22932",
+    "semantic_hash": ""
+  },
+  "scripts/bench-pack-latch.mjs": {
+    "mtime": 1796090856.9367085,
+    "seen": 1796091010.6119852,
+    "ast_hash": "c490a0f8dc5a37d1ad0eb555a2667f70",
+    "semantic_hash": ""
+  },
+  "src/engine/assets/PackLatch.ts": {
+    "mtime": 1796090856.9407086,
+    "seen": 1796091010.6120174,
+    "ast_hash": "c6e8d87f48bc1a0cef73479e8d5e0f04",
+    "semantic_hash": ""
+  },
+  "docs/pack-latch.md": {
+    "mtime": 1796090939.7922087,
+    "seen": 1796091010.6120875,
+    "ast_hash": "6972194b7f71798f725ee97eacdc8d46",
     "semantic_hash": ""
   },
   "package-lock.json": {

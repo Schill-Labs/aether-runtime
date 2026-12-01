@@ -1,6 +1,6 @@
 # Agent tool parity — TS → Rust
 
-Source of truth for schemas: `public/agent/tools.json` (84 tools, `aether.agent.v1`).  
+Source of truth for schemas: `public/agent/tools.json` (`aether.agent.v1`).  
 Native dispatch: `crates/aether-agent` → `ToolRuntime::call`.  
 Track A (browser) still ships the full surface; Track B implements the agent-loop minimum first.
 
@@ -55,6 +55,8 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | set_bus_gain | done | in-process gain snapshot |
 | set_material / play_anim | done | component maps; no GPU/mesh |
 | load_gltf | stub | registers entity; empty clips unless `stub://a,b`; no decoder |
+| import_asset / list_imported / bind_prefab | done | **PackLatch** — cross-engine latch; `.uasset`/`.unitypackage` → needs_export recipes |
+| pack_latch | done | **PackLatch** one-shot import+bind (adoption bar vs AssetDB+MCP) |
 | play_gltf_clip | done | requires registered clips |
 | clip_graph_define / define_clip_graph | done | motion recipe nodes + 1D blend + gated edges |
 | clip_play / clip_graph_go | done | play node/clip; feeds world_hash motion digest |
@@ -121,6 +123,6 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
 
-Bench: `cargo bench -p aether-agent --bench tool_dispatch` · DCC authoring RTT: `cargo bench -p aether-agent --bench dcc_author` / `npm run bench:dcc` (measured `dcc_author_rtt_ms` beats_all; catalog `dcc_editor` stays `wins_at`).
+Bench: `cargo bench -p aether-agent --bench tool_dispatch` · DCC authoring RTT: `cargo bench -p aether-agent --bench dcc_author` / `npm run bench:dcc` (measured `dcc_author_rtt_ms` beats_all; catalog `dcc_editor` stays `wins_at`). PackLatch: `npm run bench:pack-latch` / `cargo bench-pack-latch` — measured `cross_engine_import_rtt_ms` + `cross_engine_import_margin` (see [`docs/pack-latch.md`](./pack-latch.md)).
 
 License: ports are in-tree Aether (MIT OR Apache-2.0); no Rapier/Recast GPL. **LaneBake** wins `recast_full` / `agent_nav_follow` (`bench:nav`) — dirty-AABB heightfield + funnel + follow contracts vs Recast/Detour literature.

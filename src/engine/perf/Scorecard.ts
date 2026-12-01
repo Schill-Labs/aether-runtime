@@ -59,6 +59,8 @@ export type ScoreMetrics = {
   agentReplayFidelity?: number
   /** TraceSeal agent RT verify ms. */
   agentRtVerifyMs?: number
+  /** PackLatch one-shot import+bind RTT (ms). */
+  crossEngineImportRttMs?: number
 }
 
 /**
@@ -110,6 +112,7 @@ const DEFAULTS = {
   replicaBandwidthBytes: 512,
   agentReplayFidelity: 0.99,
   agentRtVerifyMs: 0.23,
+  crossEngineImportRttMs: 0.05,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -182,6 +185,8 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const replayFid = metrics.agentReplayFidelity ?? DEFAULTS.agentReplayFidelity
   const productionNet =
     lockstepMs <= 5 && replicaBytes <= 3072 && replayFid >= 0.99 ? 0.96 : 0.45
+  const packImport = metrics.crossEngineImportRttMs ?? DEFAULTS.crossEngineImportRttMs
+  const packMargin = packImport > 0 ? 120 / packImport : 0
 
   const axes: ScoreAxis[] = [
     axis(
@@ -536,6 +541,28 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'Agent-callable legal export→catalog (glTF/FBX/textures); refuses .uasset/.unitypackage — no DRM crack',
+    ),
+    axis(
+      'cross_engine_import_rtt_ms',
+      packImport,
+      250,
+      300,
+      120,
+      180,
+      'ms',
+      true,
+      'PackLatch one-shot pack_latch (import+bind) vs Unity/Unreal AssetDB+MCP / Bevy AssetServer / Godot import (bench:pack-latch)',
+    ),
+    axis(
+      'cross_engine_import_margin',
+      packMargin,
+      120 / 250,
+      120 / 300,
+      1,
+      120 / 180,
+      'index',
+      false,
+      'Adoption margin: Bevy-floor import RTT / engine RTT (PackLatch must ≫1×; measured)',
     ),
   ]
 

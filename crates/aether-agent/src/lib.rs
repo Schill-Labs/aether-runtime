@@ -10,6 +10,7 @@ mod jobs;
 mod net;
 mod observe;
 mod paid_pack;
+mod pack_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -32,6 +33,7 @@ pub use ecs_catalog::{
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
+pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -224,6 +226,10 @@ pub const NATIVE_DONE: &[&str] = &[
     "set_material",
     "play_anim",
     "load_gltf", // stub: entity + optional stub:// clips; no decoder
+    "import_asset",  // PackLatch: cross-engine latch (glTF/FBX/export recipes)
+    "list_imported",
+    "bind_prefab",
+    "pack_latch", // one-shot import+bind (adoption bar vs AssetDB+MCP)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",

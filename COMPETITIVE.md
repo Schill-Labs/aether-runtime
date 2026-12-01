@@ -35,6 +35,10 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `replica_bandwidth_bytes` | `bench:net` / native `net_cal` | yes |
 | `agent_command_replay` | `bench:net` (replay fidelity) | no (↑) |
 | `production_netcode` | CAL aggregate (`bench:net`) | no (↑) |
+| `cross_engine_import_rtt_ms` | `bench:pack-latch` / one-shot `pack_latch` | yes |
+| `cross_engine_import_margin` | same bench (Bevy-floor / Aether RTT) | no (↑) |
+
+**PackLatch** (not AssetDatabase): one-shot agent import+bind — see [`docs/pack-latch.md`](./docs/pack-latch.md). Complements paid-store convert recipes ([`docs/paid-store-assets.md`](./docs/paid-store-assets.md)).
 
 **Intent Weave** (not DLSS/FSR FG): authored-motion temporal presents — see [`docs/intent-weave.md`](./docs/intent-weave.md).
 
