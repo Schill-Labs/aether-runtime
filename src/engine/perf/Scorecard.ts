@@ -3800,6 +3800,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore',
     ),
+    axis('jog_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'JogOn: omitted args seal a jog gait and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

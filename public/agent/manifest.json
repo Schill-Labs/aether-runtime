@@ -355,7 +355,8 @@
     "loop_latch",
     "respawn_latch",
     "arena_latch",
-    "checkpoint_latch"
+    "checkpoint_latch",
+    "jog_on"
   ],
-  "tool_count": 342
+  "tool_count": 343
 }
