@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'market_latch',
+      description:
+        'MarketLatch: marketplace pack import seal (source+sku+version → market_hash). NOT Asset Store/Fab panels — keeps pack_latch.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['sku'],
+        properties: {
+          source: {
+            type: 'string',
+            enum: ['unity', 'unreal', 'godot', 'bevy', 'synty', 'generic'],
+            default: 'generic',
+            description: 'Marketplace source',
+          },
+          sku: { type: 'string', description: 'Pack SKU / product id' },
+          version: {
+            type: 'string',
+            default: '1.0.0',
+            description: 'Pack version',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ecs_pack',
       description:
         'EcsPack: ECS composition pack seal → ecs_pack_hash. NOT DOTS/Mass panels — agent id+components recipe.',
