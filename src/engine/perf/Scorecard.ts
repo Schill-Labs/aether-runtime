@@ -4043,6 +4043,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SleepLatch: rest n seconds then playable.rested, measured schema tokens — NOT a bed + sleep script + fade',
     ),
+    axis('eddy_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'EddyCard: eddy|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
