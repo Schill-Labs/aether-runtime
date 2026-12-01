@@ -48,7 +48,8 @@
     "test:saas": "node saas/self-check.mjs",
     "bench:volume-intent": "cargo bench -p aether-agent --bench volume_intent",
     "bench:ik-intent": "cargo bench -p aether-agent --bench ik_intent",
-    "bench:soft-intent": "cargo bench -p aether-agent --bench soft_intent"
+    "bench:soft-intent": "cargo bench -p aether-agent --bench soft_intent",
+    "eval:aaa-slice": "node scripts/eval-aaa-slice.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"
