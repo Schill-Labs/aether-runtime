@@ -313,7 +313,8 @@
     "slice_latch",
     "doorwedge_latch",
     "hallclear_latch",
-    "crisscross_latch"
+    "crisscross_latch",
+    "buttonhook_latch"
   ],
-  "tool_count": 300
+  "tool_count": 301
 }

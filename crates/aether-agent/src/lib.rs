@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod buttonhook_latch;
 mod crisscross_latch;
 mod hallclear_latch;
 mod doorwedge_latch;
@@ -261,6 +262,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use buttonhook_latch::ButtonhookLatch;
 pub use crisscross_latch::CrisscrossLatch;
 pub use hallclear_latch::HallclearLatch;
 pub use doorwedge_latch::DoorwedgeLatch;
@@ -688,6 +690,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "buttonhook_latch",  // ButtonhookLatch entry seal — not CQB panels
     "crisscross_latch", // CrisscrossLatch: crisscross entry seal (not CQB panels)
     "hallclear_latch", // HallclearLatch: hallway-clear seal (not CQB panels)
     "doorwedge_latch",  // DoorwedgeLatch door-wedge seal — not door panels
@@ -6910,6 +6913,24 @@ mod tests {
             .iter()
             .any(|v| v == "agent_crisscross_latch"));
     }
+    #[test]
+    fn buttonhook_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "buttonhook_latch",
+                json!({ "id": "b1", "hand": "left", "pace": "flow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["technique"], "buttonhook_latch");
+        assert!(out["buttonhook_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_buttonhook_latch"));
+    }
+
 }
 
 #[cfg(test)]

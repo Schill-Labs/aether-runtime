@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::buttonhook_latch::ButtonhookLatch;
 use crate::crisscross_latch::CrisscrossLatch;
 use crate::hallclear_latch::HallclearLatch;
 use crate::doorwedge_latch::DoorwedgeLatch;
@@ -382,6 +383,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    buttonhook_latch: ButtonhookLatch,
     crisscross: CrisscrossLatch,
     hallclear: HallclearLatch,
     doorwedge_latch: DoorwedgeLatch,
@@ -660,6 +662,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            buttonhook_latch: ButtonhookLatch::default(),
             crisscross: CrisscrossLatch::default(),
             hallclear: HallclearLatch::default(),
             doorwedge_latch: DoorwedgeLatch::default(),
@@ -1270,6 +1273,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.buttonhook_latch.clear();
                     self.crisscross.clear();
                     self.hallclear.clear();
                     self.doorwedge_latch.clear();
@@ -1697,6 +1701,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.buttonhook_latch.clear();
                     self.crisscross.clear();
                     self.hallclear.clear();
                     self.doorwedge_latch.clear();
@@ -3122,6 +3127,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "buttonhook_latch" => self.buttonhook_latch_call(args),
             "crisscross_latch" => self.crisscross_latch(args),
             "hallclear_latch" => self.hallclear_latch(args),
             "doorwedge_latch" => self.doorwedge_latch_call(args),
@@ -10298,6 +10304,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.crisscross.seal(id, lead, pace)
+    }
+
+    /// ButtonhookLatch — agent buttonhook entry seal. Not CQB panels.
+    fn buttonhook_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let hand = args
+            .get("hand")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hand required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.buttonhook_latch.seal(id, hand, pace)
     }
 
 }

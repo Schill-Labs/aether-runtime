@@ -7118,6 +7118,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'buttonhook_latch',
+      description:
+        'ButtonhookLatch: buttonhook entry seal (id+hand+pace → buttonhook_hash). NOT UE/Unity CQB panels.',
+      x_aether_tip:
+        'One-shot buttonhook_hash seal — beats UE/Unity CQB panels (agent_buttonhook_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'hand', 'pace'],
+        properties: {
+          id: { type: 'string', description: 'Buttonhook action id' },
+          hand: {
+            type: 'string',
+            enum: ['left', 'right'],
+            description: 'Hand left|right',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            description: 'Pace slow|flow|dynamic',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

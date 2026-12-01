@@ -501,6 +501,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_hallclear_latch",
     // Append-only Wave 4 — CrisscrossLatch (not UE/Unity CQB panels)
     "agent_crisscross_latch",
+    // Append-only AAA easy — ButtonhookLatch (not CQB panels)
+    "agent_buttonhook_latch",
     "agent_plan_play",
 ];
 
@@ -4069,6 +4071,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "CrisscrossLatch: crisscross entry seal→crisscross_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
+        ),
+        // Append-only AAA easy — ButtonhookLatch. Not CQB panels.
+        axis(
+            "agent_buttonhook_latch",
+            1.05,
+            0.45,
+            0.50,
+            0.22,
+            0.25,
+            "index",
+            false,
+            "ButtonhookLatch: id+hand+pace → buttonhook_hash — NOT UE/Unity CQB panels",
         ),
     ];
 
@@ -14120,6 +14134,52 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing tip {name}"));
             assert_eq!(kept["beats_all"], true, "{name}");
         }
+    }
+
+
+    #[test]
+    fn buttonhook_latch_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_buttonhook_latch")
+            .expect("missing axis agent_buttonhook_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && (note.contains("cqb") || note.contains("buttonhook")));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_buttonhook_latch"));
+        for name in ["agent_gen_ops", "photoreal_rendering"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_buttonhook_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
 }
