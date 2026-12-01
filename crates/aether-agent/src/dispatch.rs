@@ -52,6 +52,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::fracture_latch::FractureLatch;
 use crate::locale_latch::LocaleLatch;
 use crate::pose_latch_plus::PoseLatchPlus;
 use crate::query_latch::QueryLatch;
@@ -209,6 +210,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    fracture: FractureLatch,
     listener_latch: ListenerLatch,
     locale: LocaleLatch,
     pose_latch_plus: PoseLatchPlus,
@@ -311,6 +313,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            fracture: FractureLatch::default(),
             listener_latch: ListenerLatch::default(),
             locale: LocaleLatch::default(),
             pose_latch_plus: PoseLatchPlus::default(),
@@ -723,6 +726,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.fracture.clear();
                     self.listener_latch.clear();
                     self.locale.clear();
                     self.pose_latch_plus.clear();
@@ -971,6 +975,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.fracture.clear();
                 self.listener_latch.clear();
                 self.locale.clear();
                 self.pose_latch_plus.clear();
@@ -2232,6 +2237,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "fracture_latch" => self.fracture_latch(args),
             "host_pack" => self.host_pack(args),
             "locale_latch" => self.locale_latch(args),
             "pose_latch_plus" => self.pose_latch_plus(args),
@@ -4957,6 +4963,20 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FractureLatch — agent fracture/destruct seal. Not Chaos Destruction panels.
+    fn fracture_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let pieces = args
+            .get("pieces")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "pieces required".to_string())? as u32;
+        let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(0);
+        self.fracture.break_apart(id, pieces, seed)
     }
 
     /// HostPack — agent native desktop host package seal. Not UE packaged / Unity Hub.

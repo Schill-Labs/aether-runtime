@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_fracture_latch', // FractureLatch — not Chaos Destruction
         'agent_host_pack', // HostPack — not UE packaged / Unity Hub; keeps cold_start
         'agent_listener_latch', // ListenerLatch — not AudioSource atten panels
         'agent_locale_latch', // LocaleLatch — not TextMeshPro localization panels

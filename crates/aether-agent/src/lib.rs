@@ -28,6 +28,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod fracture_latch;
 mod locale_latch;
 mod music_latch;
 mod morph_latch;
@@ -90,6 +91,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use fracture_latch::FractureLatch;
 pub use locale_latch::LocaleLatch;
 pub use pose_latch_plus::PoseLatchPlus;
 pub use music_latch::MusicLatch;
@@ -328,6 +330,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "fracture_latch", // FractureLatch: fracture/destruct seal (not Chaos Destruction)
     "host_pack",  // HostPack desktop host package seal — not UE packaged / Unity Hub
     "locale_latch", // LocaleLatch: string table bind+hash (not TextMeshPro panels)
     "pose_latch_plus", // PoseLatch++ extended joints beyond humanoid-8 (not Mecanim)
@@ -1248,6 +1251,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "digest_world_memory"));
+    }
+
+    #[test]
+    fn fracture_latch_recipe_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "fracture_latch",
+                json!({ "id": "crate", "pieces": 8, "seed": 42 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "fracture_latch");
+        assert_eq!(out["not"], "chaos_destruction");
+        assert!(out["fracture_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fracture_latch"));
     }
 
     #[test]

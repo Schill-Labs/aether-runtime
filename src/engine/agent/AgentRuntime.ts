@@ -1450,6 +1450,32 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'fracture_latch': {
+        // FractureLatch — NOT Chaos Destruction (agent fracture recipe + hash).
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const pieces = Math.floor(Number(args.pieces))
+        if (!(pieces >= 2 && pieces <= 256)) throw new Error('pieces must be 2..256')
+        const seed = Math.floor(Number(args.seed ?? 0))
+        const payload = `fracture|${id}|${pieces}|${seed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const fracture_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _fractureHash?: string })._fractureHash = fracture_hash
+        return {
+          ok: true,
+          fracture_hash,
+          id,
+          pieces,
+          seed,
+          technique: 'fracture_latch',
+          not: 'chaos_destruction',
+          one_shot: true,
+        }
+      }
       case 'host_pack': {
         // HostPack — NOT UE packaged / Unity Hub (agent native host package seal).
         const target = String(args.target ?? 'linux').trim().toLowerCase()

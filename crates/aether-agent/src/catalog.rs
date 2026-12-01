@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — FractureLatch fracture/destruct seal (not Chaos Destruction)
+    "agent_fracture_latch",
     // Append-only Wave 4 precursor — HostPack desktop host package seal
     "agent_host_pack",
     // Append-only Wave 3 — ListenerLatch (3D listener/attenuation; NOT AudioSource panels)
@@ -1014,6 +1016,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — FractureLatch (Chaos Destruction literature/est).
+        axis(
+            "agent_fracture_latch",
+            1.05,
+            0.22,
+            0.45,
+            0.12,
+            0.18,
+            "index",
+            false,
+            "FractureLatch: fracture/destruct recipe→fracture_hash — NOT Chaos Destruction panels (agent recipe+hash)",
+        ),
         // Append-only Wave 4 precursor — HostPack. Not UE packaged / Unity Hub. Keeps cold_start.
         {
             let (u, ue, b, g) = crate::host_pack::literature_baselines();
@@ -2529,6 +2543,60 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn fracture_latch_beats_all_keep_soa_world_hash() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_fracture_latch")
+            .expect("missing axis agent_fracture_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("chaos"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fracture_latch"));
+        // Keep tip margins: soa_step + verify_loop (world_hash).
+        for name in ["soa_step_ms", "verify_loop_ms"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fracture_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
