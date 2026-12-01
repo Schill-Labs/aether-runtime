@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod collect_latch;
 mod jetway_latch;
 mod token_spend;
 mod hangar_latch;
@@ -301,6 +302,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use collect_latch::CollectLatch;
 pub use jetway_latch::JetwayLatch;
 pub use hangar_latch::HangarLatch;
 pub use narrowhall_latch::NarrowhallLatch;
@@ -753,6 +755,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "collect_latch", // CollectLatch: spawn pickups + overlap win (not trigger/score/UI)
     "jetway_latch", // JetwayLatch: one-shot jet-bridge seal (not spline panels)
     "hangar_latch", // HangarLatch: one-shot hangar bay seal (not CQB panels)
     "alley_latch", // AlleyLatch: alley seal (not UE/Unity CQB panels)
@@ -7694,6 +7697,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_jetway_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn collect_latch_overlap_sets_won() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "collect_latch",
+                json!({"id": "c1", "tag": "orb", "need": 1}),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 8);
+        assert_eq!(out["not"], "unity_trigger_score_ui");
+        rt.call(
+            "spawn",
+            json!({"kind": "monolith", "tag": "player", "x": 4.0, "y": 0.0, "z": 0.0}),
+        )
+        .unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let won = rt.call("bb_get", json!({"key": "playable.won"})).unwrap();
+        assert_eq!(won["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_collect_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

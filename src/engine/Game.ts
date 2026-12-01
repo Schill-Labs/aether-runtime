@@ -1010,6 +1010,7 @@ export class Game {
         'agent_hangar_latch', // HangarLatch — 1-step schema tokens, not CQB panels
         'agent_token_spend',
         'agent_jetway_latch',
+        'agent_collect_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

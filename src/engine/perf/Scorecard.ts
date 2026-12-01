@@ -3688,6 +3688,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels',
     ),
+    axis(
+      'agent_collect_latch',
+      8,
+      138,
+      134,
+      107,
+      87,
+      'tokens',
+      true,
+      'CollectLatch: one-shot spawn+overlap win, measured schema tokens — NOT Unity trigger/score/UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
