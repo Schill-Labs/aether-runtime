@@ -4560,6 +4560,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WindowLatch: 1×1 pane with its sill at y=1 — NOT a window prefab + sill + glass',
     ),
+    axis(
+      'mood_win_tokens',
+      8,
+      18,
+      21,
+      16,
+      17,
+      'tokens',
+      true,
+      'mood_win schema {g:win} plus {o,w} receipt vs light rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

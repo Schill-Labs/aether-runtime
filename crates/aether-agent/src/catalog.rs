@@ -735,6 +735,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_blanket_latch",
     // Append-only — WindowLatch: a glazed pane
     "agent_window_latch",
+    // Append-only — mood_win: world mood at the win. plan_play stays the tip.
+    "agent_mood_win",
     "agent_plan_play",
 ];
 
@@ -5989,6 +5991,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "WindowLatch: 1×1 pane with its sill at y=1 — NOT a window prefab + sill + glass",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::mood_win::light_literature();
+            axis(
+                "mood_win_tokens",
+                crate::mood_win::mood_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "mood_win schema {g:win} plus {o,w} receipt vs Godot/Unity/Unreal/Bevy light rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

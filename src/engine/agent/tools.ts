@@ -37,6 +37,20 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mood_win',
+      description:
+        'Play to a win and return {o,w} only. o is the world mood. mood_win_tokens is schema plus receipt (≤12).',
+      x_aether_tip: 'g is win. The light row stays inside.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default win' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'maya_connect',
       description:
         'MayaConnect: Maya→glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.',

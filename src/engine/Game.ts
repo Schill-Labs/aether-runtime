@@ -1089,6 +1089,7 @@ export class Game {
         'agent_pillow_latch',
         'agent_blanket_latch',
         'agent_window_latch',
+        'agent_mood_win',
       ],
       loses_at: [],
       shipping_not_winning: [],
