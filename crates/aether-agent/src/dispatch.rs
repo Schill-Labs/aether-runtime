@@ -48,6 +48,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::hack_latch::HackLatch;
 use crate::pierce_latch::PierceLatch;
 use crate::interact_latch::InteractLatch;
 use crate::mark_latch::MarkLatch;
@@ -289,6 +290,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    hack: HackLatch,
     trail_latch: TrailLatch,
     emote_latch: EmoteLatch,
     perk_latch: PerkLatch,
@@ -477,6 +479,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            hack: HackLatch::default(),
             trail_latch: TrailLatch::default(),
             emote_latch: EmoteLatch::default(),
             perk_latch: PerkLatch::default(),
@@ -994,6 +997,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.hack.clear();
                     self.lean_latch.clear();
                     self.slide_latch.clear();
                     self.scan_latch.clear();
@@ -1329,6 +1333,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.hack.clear();
                 self.lean_latch.clear();
                 self.slide_latch.clear();
                 self.scan_latch.clear();
@@ -2667,6 +2672,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "hack_latch" => self.hack_latch(args),
             "lean_latch" => self.lean_latch_call(args),
             "slide_latch" => self.slide_latch_call(args),
             "scan_latch" => self.scan_latch_call(args),
@@ -5524,6 +5530,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HackLatch — hack/breach seal. Not UE Hack / Unity minigame panels.
+    fn hack_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let difficulty = args
+            .get("difficulty")
+            .and_then(|v| v.as_str())
+            .unwrap_or("normal");
+        self.hack.seal(id, target_key, difficulty)
     }
 
     /// LeanLatch — agent cover lean seal. Not lean/peek panels.

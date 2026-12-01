@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_hack_latch', // HackLatch — not hack/minigame panels
         'agent_lean_latch', // LeanLatch — not lean/peek panels
         'agent_slide_latch', // SlideLatch — not slide panels
         'agent_scan_latch', // ScanLatch — not scan/reveal panels

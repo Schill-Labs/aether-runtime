@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod hack_latch;
 mod sprint_latch;
 mod aim_latch;
 mod parry_latch;
@@ -170,6 +171,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use hack_latch::HackLatch;
 pub use sprint_latch::SprintLatch;
 pub use aim_latch::AimLatch;
 pub use parry_latch::ParryLatch;
@@ -502,6 +504,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "hack_latch", // HackLatch: hack/breach seal (not minigame panels)
     "lean_latch", // LeanLatch cover lean seal — not lean/peek panels
     "slide_latch", // SlideLatch: combat slide seal (not slide panels)
     "scan_latch", // ScanLatch: scan/reveal seal (not reveal panels)
@@ -1181,6 +1184,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn hack_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "hack_latch",
+                json!({ "id": "yard_term", "target_key": "prop.term", "difficulty": "normal" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "hack_latch");
+        assert_eq!(out["not"], "ue_hack_unity_minigame_panels");
+        assert!(out["hack_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hack_latch"));
+    }
     #[test]
     fn slide_latch_seal() {
         let mut rt = ToolRuntime::new();

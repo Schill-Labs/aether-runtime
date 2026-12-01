@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'hack_latch',
+      description:
+        'HackLatch: hack/breach seal → hack_hash. NOT UE Hack / Unity minigame panels — agent breach without minigame UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Hack context id (e.g. yard_term)',
+          },
+          target_key: {
+            type: 'string',
+            description: 'Target resource key (e.g. prop.term)',
+          },
+          difficulty: {
+            type: 'string',
+            enum: ['easy', 'normal', 'hard', 'elite'],
+            default: 'normal',
+            description: 'Breach difficulty',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'lean_latch',
       description:
         'LeanLatch: cover lean seal (id+side+amount → lean_hash). NOT UE Lean / Unity peek panels.',
