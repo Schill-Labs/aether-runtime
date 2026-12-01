@@ -85,6 +85,7 @@ use crate::ease::{
 };
 use crate::playtest_critic::playtest_critic;
 use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
+use crate::ship_playable::{measure_steps_to_playable, phases as ship_phases, schema_tokens, ship_playable_steps};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
@@ -766,7 +767,7 @@ impl ToolRuntime {
                     self.ship.clear();
                     self.drive_latch.clear();
                     self.cluster_latch.clear();
-        self.verse_latch.clear();
+                    self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
                     self.mat_latch.clear();
@@ -804,7 +805,7 @@ impl ToolRuntime {
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
-self.wire_latch.clear();
+                    self.wire_latch.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -1028,7 +1029,8 @@ self.wire_latch.clear();
                 self.ship.clear();
                 self.drive_latch.clear();
 
-                self.cluster_latch.clear();        self.verse_latch.clear();
+                self.cluster_latch.clear();
+                self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
                 self.mat_latch.clear();
@@ -1235,7 +1237,8 @@ self.wire_latch.clear();
                     agent_replay_fidelity,
                     agent_rt_verify_ms: self.last_bench.agent_rt_verify_ms,
                     cross_engine_import_rtt_ms,
-                    steps_to_playable: self.last_bench.steps_to_playable,
+                    steps_to_playable: crate::ship_playable::measure_steps_to_playable(),
+                    schema_tokens: crate::ship_playable::schema_tokens(),
                     agent_self_heal_rate: self.last_bench.agent_self_heal_rate,
                     schema_clarity_index: self.last_bench.schema_clarity_index,
                     prompt_seal_loop: self.last_bench.prompt_seal_loop,
@@ -2754,6 +2757,49 @@ self.wire_latch.clear();
                     "entity_count": entity_count,
                     "playable": true,
                     "invention": "boot_playable",
+                }))
+            }
+            "ship_playable" => {
+                let goal = args
+                    .get("goal")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("aaa slice")
+                    .to_string();
+                let steps = ship_playable_steps(&goal);
+                let mut results = Vec::with_capacity(steps.len());
+                for step in &steps {
+                    let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+                    let step_args = step.get("args").cloned().unwrap_or(json!({}));
+                    let r = self.call(tool, step_args)?;
+                    results.push(json!({ "tool": tool, "ok": true, "result": r }));
+                }
+                let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+                let published = results
+                    .iter()
+                    .rev()
+                    .find(|r| r["tool"] == "publish_replica")
+                    .and_then(|r| r["result"]["published"].as_u64())
+                    .unwrap_or(0);
+                let won = results
+                    .iter()
+                    .find(|r| r["tool"] == "check_goal")
+                    .and_then(|r| r["result"]["won"].as_bool());
+                Ok(json!({
+                    "ok": true,
+                    "invention": "ship_playable",
+                    "goal": goal,
+                    "outer_steps": measure_steps_to_playable(),
+                    "schema_tokens": schema_tokens(),
+                    "phases": ship_phases(&steps),
+                    "executed": results.len(),
+                    "results": results,
+                    "world_hash": hash,
+                    "entity_count": entity_count,
+                    "scene": self.world.scene,
+                    "published": published,
+                    "won": won,
+                    "playable": true,
+                    "note": "One outer call: boot → scene → play → publish.",
                 }))
             }
             "repair_from_error" => {

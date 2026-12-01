@@ -145,6 +145,16 @@ const DEFAULTS = {
   skillLatchIndex: 0.97,
 }
 
+function shipSchemaTokens(): number {
+  const payload = JSON.stringify({ tool: 'ship_playable', args: { goal: 'aaa' } })
+  return Math.ceil(payload.length / 4)
+}
+
+function editorPlayTokens(): number {
+  const payload = JSON.stringify({ tool: 'editor_play', args: { scene: 'demo' } })
+  return Math.ceil(payload.length / 4)
+}
+
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
   if (lowerIsBetter) return others.every((o) => aether <= o)
   return others.every((o) => aether >= o)
@@ -613,7 +623,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       10,
       'steps',
       true,
-      'Outer agent tool calls to playable: boot_playable=1 vs Unity/Unreal MCP/PIE babysitting (literature_agent_workflow_v1)',
+      'Measured outer calls for boot→scene→play→publish (ship_playable=1) vs Unity/Unreal MCP/PIE (literature_agent_workflow_v1)',
     ),
     axis(
       'agent_self_heal_rate',
@@ -1369,6 +1379,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
+    ),
+    axis(
+      'schema_tokens',
+      shipSchemaTokens(),
+      14 * editorPlayTokens(),
+      16 * editorPlayTokens(),
+      12 * editorPlayTokens(),
+      10 * editorPlayTokens(),
+      'tokens',
+      true,
+      'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
   ]
 

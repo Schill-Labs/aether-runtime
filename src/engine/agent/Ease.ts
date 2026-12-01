@@ -283,3 +283,25 @@ export function easeMeasure(tipped = 27, total = 98) {
     },
   }
 }
+
+/** Inner steps for ship_playable (boot → play → publish). */
+export function shipPlayableSteps(goal: string) {
+  const g = goal.toLowerCase()
+  const win = g.includes('aaa') || g.includes('orb') || g.includes('rush') || g.includes('full game') || g.includes('win')
+  const steps: Array<{ tool: string; args: Record<string, unknown> }> = [
+    { tool: 'boot_playable', args: { goal } },
+    { tool: 'inject_key', args: { code: 'KeyW', down: true } },
+  ]
+  if (win) {
+    steps.push({ tool: 'sim_step', args: { seconds: 2 } })
+    steps.push({ tool: 'sim_step', args: { seconds: 0.35 } })
+    steps.push({
+      tool: 'check_goal',
+      args: { player_tag: 'player', goal_tag: 'goal', radius: 2.5 },
+    })
+  } else {
+    steps.push({ tool: 'sim_step', args: { seconds: 0.05 } })
+  }
+  steps.push({ tool: 'publish_replica', args: { radius: 40 } })
+  return steps
+}

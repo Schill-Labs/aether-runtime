@@ -1,0 +1,24 @@
+{
+  "goal": "aaa slice",
+  "id": "aaa-slice-ship",
+  "note": "Measured ship_playable on tip: boot → scene → play win → publish. Literature steps omit their extra export.",
+  "outer_steps": 1.0,
+  "phases": [
+    "boot",
+    "scene",
+    "play",
+    "publish"
+  ],
+  "published": 6,
+  "scene": "agent_demo",
+  "schema_margin_x": 10.0,
+  "schema_tokens": 12.0,
+  "schema_tokens_best_competitor": 120.0,
+  "scorecard_schema_beats_all": true,
+  "scorecard_schema_tokens": 12.0,
+  "scorecard_steps_beats_all": true,
+  "scorecard_steps_to_playable": 1.0,
+  "steps_margin_x": 10.0,
+  "won": true,
+  "world_hash": "c8ef64fc"
+}

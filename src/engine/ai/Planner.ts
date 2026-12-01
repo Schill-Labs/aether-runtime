@@ -41,6 +41,14 @@ export function planGoal(goal: string): Plan {
     return { goal, rationale, steps, efficiency_notes }
   }
 
+  if (/ship_playable|ship playable|aaa slice|aaa-slice|play publish/.test(g)) {
+    steps.length = 0
+    steps.push({ tool: 'ship_playable', args: { goal } })
+    rationale.push('ship_playable one-shot — boot, play, publish.')
+    efficiency_notes.push('Outer steps_to_playable=1 for the full loop.')
+    return { goal, rationale, steps, efficiency_notes }
+  }
+
   // Aether-native playable loop — tags + inject + check_goal (not editor babysitting).
   if (/orb rush|playable|reach the goal|win the game|full game|agent demo play/.test(g)) {
     steps.push({ tool: 'list_scenes', args: {} })

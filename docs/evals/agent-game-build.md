@@ -23,6 +23,7 @@ cargo test -p aether-agent --test eval_game_build
 | **Hard gate** | `evals/fixtures/orb-rush-full-game.json` | `evals/recordings/orb-rush-full-game.json` | `run_plan` → character drive → `check_goal` **won** + `command_log` |
 | **Enrichment** | `evals/fixtures/nav-physics-playable.json` | `evals/recordings/nav-physics-playable.json` | `pathfind` / `path_follow` / `enable_physics` / `impulse` → `world_hash` moves → `inject_key` |
 | Smoke | neon-arena / compose-yard | (via Rust tests) | author + undo/hash verify |
+| **AAA slice** | `evals/fixtures/aaa-slice-ship.json` | lib test `aaa_slice_boots_plays_wins_and_publishes` | one `ship_playable`: boot → scene → play win → `publish_replica` |
 
 Harness report (written each run): `evals/recordings/eval-report.json`.
 
@@ -41,6 +42,8 @@ Not editor Play Mode babysitting. Rubric weights (`AGENT_GAME_BUILD_RUBRIC` in `
 | unsupervised_harness_pass | 0.15 |
 
 **Aether measured = 1.0** when hard-gate `won: true` + enrichment `pass: true` (`eval:game-build`).
+
+`steps_to_playable` is the measured length of the `ship_playable` outer-call list (1). `schema_tokens` is that payload's JSON chars/4. Competitor token totals are `steps_literature` × the same estimator on one `editor_play` payload (their publish step is still extra).
 
 Agent-first baselines (`literature_agent_workflow_v1`): Unity 0.48 · Unreal 0.38 · Bevy 0.32 · Godot 0.42 → **`beats_all: true`** (ZERO-LOSE).
 

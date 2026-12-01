@@ -51,6 +51,7 @@ mod joint_latch;
 mod sound_latch;
 mod hud_compose;
 mod skill_latch;
+mod ship_playable;
 mod rune_latch;
 mod patrol;
 mod plan;
@@ -476,6 +477,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "script_edit",
     "script_run",
     "script_list",
+    "ship_playable",
 ];
 
 #[cfg(test)]

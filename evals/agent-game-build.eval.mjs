@@ -35,6 +35,11 @@ export const cases = [
     fixture: 'compose-yard-playable.json',
     tags: ['game-build', 'compose'],
   },
+  {
+    id: 'aaa-slice-ship',
+    fixture: 'aaa-slice-ship.json',
+    tags: ['aaa-slice', 'ship', 'playable', 'publish'],
+  },
 ]
 
 export function defineEvalShape() {
@@ -42,7 +47,7 @@ export function defineEvalShape() {
     name: 'agent-game-build',
     protocol: 'aether.agent.v1',
     toolsUrl: '/agent/tools.json',
-    loop: 'goal → plan/run_plan → check_goal hard-gate (+ nav/physics enrichment) → recordings',
+    loop: 'goal → plan/run_plan → check_goal hard-gate (+ nav/physics enrichment + aaa-slice ship_playable) → recordings',
     cases: cases.map((c) => ({
       ...c,
       ...loadFixture(c.fixture),

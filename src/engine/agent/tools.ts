@@ -3086,6 +3086,28 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ship_playable',
+      description:
+        'One call: boot a scene, play a tick, publish a sealed replica. Outer steps_to_playable = 1. Competitors split editor play and export.',
+      x_aether_tip: 'Full loop (boot→scene→play→publish). Use goal "aaa slice" to win agent_demo, or "neon yard" to cruise.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          goal: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 240,
+            description: 'aaa slice | orb rush | neon yard | arena',
+            default: 'aaa slice',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'repair_from_error',
       description:
         'Map a tool failure to recovery steps (and optionally execute). Uses last error if error omitted. Agent-native self-heal — not editor dialogs.',

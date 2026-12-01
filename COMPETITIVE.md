@@ -31,7 +31,8 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `intent_weave_present_fps` | `bench:weave` / `intent_weave` | no |
 | `agent_rt_verify_ms` | `cargo bench -p aether-render --bench trace_seal` | yes |
 | `ecs_ecosystem_maturity` ↑ | `bench:ecs-compose` / native `ecs_compose_bench` | no |
-| `steps_to_playable` | `bench:ease` / `boot_playable` outer calls | yes |
+| `steps_to_playable` | `ship_playable` outer-call list (`boot_playable` is the same count) | yes |
+| `schema_tokens` | `ship_playable` payload chars/4 vs literature steps × one editor payload | yes |
 | `agent_self_heal_rate` ↑ | `bench:ease` / `repair_from_error` fixtures | no |
 | `schema_clarity_index` ↑ | `bench:ease` / `x_aether_tip` coverage | no |
 | `skill_latch_index` ↑ | `bench:skill-latch` / Unity 7 CLI beat | no |

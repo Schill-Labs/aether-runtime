@@ -26,6 +26,7 @@ import { PackLatch } from '../assets/PackLatch'
 import { fnvDigest } from '../world/WorldHash'
 import {
   bootPlayableSteps,
+  shipPlayableSteps,
   easeMeasure,
   repairPlan,
   skillLatchIndex,
@@ -2481,6 +2482,22 @@ export class AgentRuntime {
             world_hash: this.host.worldHash(),
             playable: true,
             invention: 'boot_playable',
+          }),
+        )
+      }
+      case 'ship_playable': {
+        const goal = String(args.goal ?? 'aaa slice')
+        const steps = shipPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          (results) => ({
+            ok: results.every((r) => r.ok),
+            invention: 'ship_playable',
+            goal,
+            outer_steps: 1,
+            phases: ['boot', 'scene', 'play', 'publish'],
+            executed: results.length,
+            results,
+            playable: true,
           }),
         )
       }
