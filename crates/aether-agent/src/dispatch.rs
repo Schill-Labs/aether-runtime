@@ -75,6 +75,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::heal_latch::HealLatch;
 use crate::lock_latch::LockLatch;
 use crate::aim_latch::AimLatch;
 use crate::trophy_latch::TrophyLatch;
@@ -295,6 +296,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    heal_latch: HealLatch,
     reload_latch: ReloadLatch,
     lock_latch: LockLatch,
     aim: AimLatch,
@@ -470,6 +472,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            heal_latch: HealLatch::default(),
             reload_latch: ReloadLatch::default(),
             lock_latch: LockLatch::default(),
             aim: AimLatch::default(),
@@ -955,6 +958,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.heal_latch.clear();
                     self.reload_latch.clear();
                     self.lock_latch.clear();
                     self.aim.clear();
@@ -1277,6 +1281,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.heal_latch.clear();
                 self.reload_latch.clear();
                 self.lock_latch.clear();
                 self.aim.clear();
@@ -2602,6 +2607,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "heal_latch" => self.heal_latch_call(args),
             "reload_latch" => self.reload_latch_call(args),
             "lock_latch" => self.lock_latch_call(args),
             "aim_latch" => self.aim_latch(args),
@@ -5446,6 +5452,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HealLatch — agent heal/revive seal. Not UE Heal / Unity health panels.
+    fn heal_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let kind = args
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "kind required".to_string())?;
+        self.heal_latch.seal(id, target_key, kind)
     }
 
     /// ReloadLatch — agent reload/ammo seal. Not reload/ammo panels.

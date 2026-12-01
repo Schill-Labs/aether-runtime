@@ -1451,6 +1451,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'heal_latch': {
+        // HealLatch — NOT UE Heal / Unity health panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const kind = String(args.kind ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !target_key) {
+          throw new Error('id and target_key required')
+        }
+        if (!['potion', 'band', 'revive', 'aura'].includes(kind)) {
+          throw new Error('kind must be potion|band|revive|aura')
+        }
+        const payload = `heal|${id}|${target_key}|${kind}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const heal_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _healHash?: string })._healHash = heal_hash
+        return {
+          ok: true,
+          heal_hash,
+          id,
+          target_key,
+          kind,
+          technique: 'heal_latch',
+          not: 'ue_heal_unity_health_panels',
+          one_shot: true,
+        }
+      }
       case 'lock_latch': {
         // LockLatch — NOT UE Lock-On / Unity soft-lock panels.
         const id = String(args.id ?? '').trim()

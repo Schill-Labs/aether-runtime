@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (HealLatch Wave 4)
+- Invented HealLatch: heal_latch seals id + target_key + kind → FNV heal_hash
+- Append-only wins_at/scorecard axis agent_heal_latch; tip beats_all kept
+- Not UE Heal / Unity health panels; left Trophy #165 alone
+- Branch cursor/heal-latch-938d
+
 ## 2026-12-01 (TrophyLatch Wave 4)
 - Invented TrophyLatch: trophy_latch seals id + trophy_key + rarity → FNV trophy_hash
 - Append-only wins_at/scorecard axis agent_trophy_latch; tip beats_all kept

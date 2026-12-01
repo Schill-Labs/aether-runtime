@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — HealLatch. Not heal/health panels.
+    axis(
+      'agent_heal_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'HealLatch: heal/revive seal→heal_hash — NOT UE Heal / Unity health panels (agent target+kind seal)',
+    ),
     // Append-only — ReloadLatch. Not reload/ammo panels. closes-parity + beats_all.
     axis(
       'agent_reload_latch',
