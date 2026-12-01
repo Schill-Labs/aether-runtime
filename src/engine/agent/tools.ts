@@ -9733,6 +9733,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'cup_latch',
+      description:
+        'CupLatch: place a bowl at y=0.125 and a handle a quarter unit aside at y=0.25, and set playable.sipped. NOT a cup prefab + handle + fill.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.75 so the handle stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

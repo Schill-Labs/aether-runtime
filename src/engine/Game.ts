@@ -1093,6 +1093,7 @@ export class Game {
         'agent_basket_latch',
         'agent_candle_latch',
         'agent_book_latch',
+        'agent_cup_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod cup_latch;
 mod book_latch;
 mod candle_latch;
 mod basket_latch;
@@ -855,6 +856,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cup_latch", // CupLatch: bowl y=0.125, handle y=0.25 offset
     "book_latch", // BookLatch: closed book y=1 span 0.25
     "candle_latch", // CandleLatch: stick y=0, flame y=0.375
     "basket_latch", // BasketLatch: rim y=0.375 span 0.75, floor y=0.125
@@ -9647,6 +9649,23 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_book_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cup_latch_places_bowl() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("cup_latch", json!({"id": "u", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let handle = rt.call("inspect_entity", json!({"id": out["handle"]})).unwrap();
+        assert_eq!(handle["position"]["y"].as_f64(), Some(0.25));
+        assert_eq!(handle["position"]["x"].as_f64(), Some(2.25));
+        assert!(handle["tags"].as_array().unwrap().iter().any(|t| t == "cup"));
+        let bb = rt.call("bb_get", json!({"key": "playable.sipped"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cup_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

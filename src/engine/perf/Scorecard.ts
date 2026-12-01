@@ -4604,6 +4604,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BookLatch: closed book at y=1 spanning 0.25 — NOT a book prefab + pages + read',
     ),
+    axis(
+      'agent_cup_latch',
+      6,
+      61,
+      65,
+      43,
+      39,
+      'tokens',
+      true,
+      'CupLatch: bowl at y=0.125 and a handle a quarter unit aside at y=0.25 — NOT a cup prefab + handle + fill',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
