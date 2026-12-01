@@ -590,7 +590,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'lockstep_tick',
       description:
-        'Submit peer actions, commit a world fingerprint checksum, advance lockstep tick.',
+        'CAL lockstep: submit peer actions, compact FNV world fingerprint checksum, advance tick.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -600,6 +600,53 @@ export const AGENT_TOOLS = [
             additionalProperties: true,
             description: 'Opaque action payload for this tick',
           },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'net_sync',
+      description:
+        'CAL production sync: pack command-log batch + lockstep checksum + interest delta. Returns checksum_ms and bandwidth_bytes.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          radius: { type: 'number', minimum: 1, maximum: 200, default: 40 },
+          actions: { type: 'object', additionalProperties: true },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'replay_commands',
+      description:
+        'Replay sealed agent command steps; optional expect_hash for fidelity (CAL authority path).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['steps'],
+        properties: {
+          steps: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 256,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['tool'],
+              properties: {
+                tool: { type: 'string' },
+                args: { type: 'object', additionalProperties: true },
+              },
+            },
+          },
+          expect_hash: { type: 'string' },
+          keep: { type: 'boolean', default: false },
         },
       },
     },
@@ -1298,7 +1345,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'publish_replica',
       description:
-        'Broadcast an interest-filtered world snapshot on ReplicaBus (BroadcastChannel).',
+        'CAL recovery: interest-filtered delta (+ snapshot) on ReplicaBus. Prefer net_sync for production wire.',
       parameters: {
         type: 'object',
         additionalProperties: false,

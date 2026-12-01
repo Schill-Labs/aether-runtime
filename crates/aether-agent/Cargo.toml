@@ -28,3 +28,7 @@ harness = false
 [[bench]]
 name = "dcc_author"
 harness = false
+
+[[bench]]
+name = "net_cal"
+harness = false

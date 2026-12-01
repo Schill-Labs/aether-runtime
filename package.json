@@ -25,6 +25,7 @@
     "bench:fill": "node scripts/bench-fill.mjs",
     "bench:weave": "node scripts/bench-weave.mjs",
     "bench:ecs-compose": "node scripts/bench-ecs-compose.mjs",
+    "bench:net": "node scripts/bench-net.mjs",
     "bench:scorecard": "node scripts/bench-scorecard.mjs",
     "bench:tool-runtime": "node scripts/bench-tool-runtime.mjs",
     "bench:stability": "node scripts/bench-stability.mjs",

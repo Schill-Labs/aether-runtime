@@ -30,8 +30,14 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `intent_weave_add_latency_ms` | `bench:weave` / `intent_weave` | yes |
 | `intent_weave_present_fps` | `bench:weave` / `intent_weave` | no |
 | `ecs_ecosystem_maturity` ↑ | `bench:ecs-compose` / native `ecs_compose_bench` | no |
+| `lockstep_checksum_ms` | `bench:net` / native `net_cal` | yes |
+| `replica_bandwidth_bytes` | `bench:net` / native `net_cal` | yes |
+| `agent_command_replay` | `bench:net` (replay fidelity) | no (↑) |
+| `production_netcode` | CAL aggregate (`bench:net`) | no (↑) |
 
 **Intent Weave** (not DLSS/FSR FG): authored-motion temporal presents — see [`docs/intent-weave.md`](./docs/intent-weave.md).
+
+**CAL invention:** Command-Authoritative Lockstep — agent `command_log` batches + lockstep checksums are the wire; interest deltas are recovery only. Not Unity NGO / Unreal replication / Godot Multiplayer. Catalog: `production_netcode` + `agent_command_replay` ∈ `wins_at` (coord: leave `recast_full` to #37).
 
 Full axis list + methodology: Project store `docs/completion-bar.md`. Competitor numbers: `literature_agent_workflow_v1` until shared harness exists.
 

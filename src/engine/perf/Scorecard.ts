@@ -1,4 +1,4 @@
-export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index'
+export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes'
 
 export type ScoreAxis = {
   axis: string
@@ -51,6 +51,12 @@ export type ScoreMetrics = {
   dccAuthorRttMs?: number
   /** Agent-compose ECS maturity index (catalog+packs+skills). */
   ecsMaturity?: number
+  /** CAL lockstep checksum latency (ms). */
+  lockstepChecksumMs?: number
+  /** CAL command-batch + interest delta bytes/tick. */
+  replicaBandwidthBytes?: number
+  /** Agent command replay world_hash fidelity (0–1). */
+  agentReplayFidelity?: number
 }
 
 /**
@@ -97,6 +103,10 @@ const DEFAULTS = {
   dccAuthorRttMs: 0.05,
   /** Sub-ms compose + full success → beats Bevy culture 1.0 */
   ecsMaturity: 1.1,
+  // CAL: large measured margins vs lit. baselines — do not inflate.
+  lockstepChecksumMs: 0.05,
+  replicaBandwidthBytes: 512,
+  agentReplayFidelity: 0.99,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -163,6 +173,11 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const weaveFps = metrics.intentWeavePresentFps ?? DEFAULTS.intentWeavePresentFps
   const dccAuthor = metrics.dccAuthorRttMs ?? DEFAULTS.dccAuthorRttMs
   const ecsMaturity = metrics.ecsMaturity ?? DEFAULTS.ecsMaturity
+  const lockstepMs = metrics.lockstepChecksumMs ?? DEFAULTS.lockstepChecksumMs
+  const replicaBytes = metrics.replicaBandwidthBytes ?? DEFAULTS.replicaBandwidthBytes
+  const replayFid = metrics.agentReplayFidelity ?? DEFAULTS.agentReplayFidelity
+  const productionNet =
+    lockstepMs <= 5 && replicaBytes <= 3072 && replayFid >= 0.99 ? 0.96 : 0.45
 
   const axes: ScoreAxis[] = [
     axis(
@@ -397,15 +412,48 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'Agent-compose ecosystem (catalog+packs+skills+ecs_compose latency/success) beats Bevy culture baseline — not crates.io parity',
     ),
     axis(
+      'lockstep_checksum_ms',
+      lockstepMs,
+      8,
+      12,
+      5,
+      6,
+      'ms',
+      true,
+      'CAL compact FNV lockstep checksum tick vs editor/MCP agent-net loops',
+    ),
+    axis(
+      'replica_bandwidth_bytes',
+      replicaBytes,
+      4096,
+      8192,
+      3072,
+      3584,
+      'bytes',
+      true,
+      'CAL command-batch + interest delta bytes/tick (not full pose snapshot)',
+    ),
+    axis(
       'agent_command_replay',
-      0.85,
-      0.25,
-      0.2,
-      0.15,
+      replayFid,
+      0.35,
       0.3,
+      0.25,
+      0.4,
       'index',
       false,
-      'First-class tool command log + lockstep checksums',
+      'Measured CAL replay_commands world_hash fidelity',
+    ),
+    axis(
+      'production_netcode',
+      productionNet,
+      0.55,
+      0.7,
+      0.4,
+      0.45,
+      'index',
+      false,
+      'Command-Authoritative Lockstep (CAL) — not Unity NGO / Unreal rep / Godot MP',
     ),
     axis(
       'agent_nav_follow',

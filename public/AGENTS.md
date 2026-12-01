@@ -55,7 +55,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 **Content:** `list_scenes` `load_scene` `compose` `spawn` `burst_spawn` `load_gltf` `despawn` `clear`  
 **Refine:** `set_transform` `set_material` `play_anim` `play_gltf_clip` `clip_recipe` `pose_seal` `clip_graph_define` `clip_play` `clip_blend` `set_mood` `set_camera` `set_quality` `set_ssr` `set_exposure` `set_control_mode`  
 **Sim/Nav:** `enable_physics` `impulse` `sound` `pathfind` `path_follow` `attach_patrol` `flow_build` `flow_follow` `build_navmesh` `navmesh_path` `rebuild_nav` `lockstep_tick`  
-**Net:** `publish_replica` `net_predict` `net_interp_push` `net_interp_sample`  
+**Net (CAL):** `lockstep_tick` `net_sync` `replay_commands` `publish_replica` `net_predict` `net_interp_push` `net_interp_sample`  
 **Audio:** `sound` `play_at` `set_bus_gain`  
 **Editor:** `editor_enable` `editor_select` `editor_pick` `editor_translate` `editor_rotate` `editor_scale` `editor_material` `editor_export` (mutate returns `world_hash`; not a DCC suite)  
 **Persist:** `save_world` `load_world` `undo_checkpoint` `undo` `undo_status`
