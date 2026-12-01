@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_quickswap_latch', // QuickswapLatch — not weapon-switch panels
         'agent_cover_fire_latch', // CoverFireLatch — not cover-fire panels
         'agent_steady_latch', // SteadyLatch — not breath panels
         'agent_flinch_latch', // FlinchLatch — not damage panels

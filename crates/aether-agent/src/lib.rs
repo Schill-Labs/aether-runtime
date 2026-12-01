@@ -51,6 +51,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod quickswap_latch;
 mod cover_fire_latch;
 mod flinch_latch;
 mod strafe_latch;
@@ -233,6 +234,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use quickswap_latch::QuickswapLatch;
 pub use cover_fire_latch::CoverFireLatch;
 pub use flinch_latch::FlinchLatch;
 pub use strafe_latch::StrafeLatch;
@@ -568,6 +570,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "quickswap_latch", // QuickswapLatch: quick-swap seal (not weapon-switch panels)
     "cover_fire_latch",  // CoverFireLatch suppress seal — not cover-fire panels
     "steady_latch", // SteadyLatch: steady-aim seal (not breath panels)
     "flinch_latch", // FlinchLatch: flinch/hitreact seal (not damage panels)
@@ -1280,6 +1283,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn quickswap_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "quickswap_latch",
+                json!({
+                    "id": "yard_qs",
+                    "from_key": "w.pistol",
+                    "to_key": "w.rifle",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "quickswap_latch");
+        assert_eq!(out["not"], "ue_swap_unity_weapon_switch_panels");
+        assert_eq!(out["from_key"], "w.pistol");
+        assert!(out["quickswap_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_quickswap_latch"));
+    }
     #[test]
     fn steady_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

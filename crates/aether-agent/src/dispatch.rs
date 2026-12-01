@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::quickswap_latch::QuickswapLatch;
 use crate::flinch_latch::FlinchLatch;
 use crate::bait_latch::BaitLatch;
 use crate::rope_latch::RopeLatch;
@@ -348,6 +349,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    quickswap_latch: QuickswapLatch,
     cover_fire_latch: CoverFireLatch,
     flinch_latch: FlinchLatch,
     strafe_latch: StrafeLatch,
@@ -569,6 +571,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            quickswap_latch: QuickswapLatch::default(),
             cover_fire_latch: CoverFireLatch::default(),
             flinch_latch: FlinchLatch::default(),
             strafe_latch: StrafeLatch::default(),
@@ -1094,6 +1097,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.quickswap_latch.clear();
                     self.cover_fire_latch.clear();
                     self.steady.clear();
                     self.flinch_latch.clear();
@@ -1462,6 +1466,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.quickswap_latch.clear();
                 self.cover_fire_latch.clear();
                 self.steady.clear();
                 self.flinch_latch.clear();
@@ -2832,6 +2837,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "quickswap_latch" => self.quickswap_latch_call(args),
             "cover_fire_latch" => self.cover_fire_latch_call(args),
             "steady_latch" => self.steady_latch(args),
             "flinch_latch" => self.flinch_latch_call(args),
@@ -5722,6 +5728,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn quickswap_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let from_key = args
+            .get("from_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "from_key required".to_string())?;
+        let to_key = args
+            .get("to_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "to_key required".to_string())?;
+        self.quickswap_latch.seal(id, from_key, to_key)
     }
 
     /// CoverFireLatch — agent suppressing fire seal. Not cover-fire panels.
