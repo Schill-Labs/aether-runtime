@@ -14151,7 +14151,7 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
-        assert!(sub + 1 == plan, "substance must sit immediately before plan_play");
+        assert!(sub < plan && plan + 1 == wins.len(), "plan_play stays tip");
     }
 
     #[test]
