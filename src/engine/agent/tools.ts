@@ -714,7 +714,38 @@ export const AGENT_TOOLS = [
       },
     },
   },
-  {
+    {
+    type: 'function' as const,
+    function: {
+      name: 'cornerclear_latch',
+      description:
+        'CornerclearLatch: corner-clear seal → cornerclear_hash. NOT UE/Unity CQB panels — agent corner clear without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Cornerclear context id (e.g. c1)',
+          },
+          hand: {
+            type: 'string',
+            enum: ['left', 'right'],
+            default: 'left',
+            description: 'Corner hand',
+          },
+          depth: {
+            type: 'string',
+            enum: ['shallow', 'deep', 'blind'],
+            default: 'shallow',
+            description: 'Clear depth',
+          },
+        },
+      },
+    },
+  },
+{
     type: 'function' as const,
     function: {
       name: 'bb_set',
