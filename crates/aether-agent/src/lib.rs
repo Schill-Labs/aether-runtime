@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod clock_latch;
 mod console_host;
 mod vo_latch;
 mod painting_latch;
@@ -844,6 +845,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "clock_latch", // ClockLatch: face y=1.75, pendulum y=1.25
     "console_host", // ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
     "vo_latch", // VoLatch: recorded clip + timed visemes (not MetaHuman/Wave lip panels)
     "painting_latch", // PaintingLatch: 0.5 canvas, bottom edge y=1.5
@@ -9424,8 +9426,26 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_console_host").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        assert_eq!(i + 1, plan);
+        assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn clock_latch_places_face() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("clock_latch", json!({"id": "k", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let face = rt.call("inspect_entity", json!({"id": out["face"]})).unwrap();
+        let pendulum = rt.call("inspect_entity", json!({"id": out["pendulum"]})).unwrap();
+        assert_eq!(face["position"]["y"].as_f64(), Some(1.75));
+        assert_eq!(pendulum["position"]["y"].as_f64(), Some(1.25));
+        assert!(face["tags"].as_array().unwrap().iter().any(|t| t == "clock"));
+        let bb = rt.call("bb_get", json!({"key": "playable.chimed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_clock_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

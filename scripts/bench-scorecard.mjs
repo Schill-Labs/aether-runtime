@@ -430,6 +430,7 @@ const result = {
     agent_collect_latch: 'wins_at',
     agent_jetway_latch: 'wins_at',
     agent_token_spend: 'wins_at',
+    agent_clock_latch: 'wins_at',
     agent_painting_latch: 'wins_at',
   },
   completion_done: losing.length === 0,

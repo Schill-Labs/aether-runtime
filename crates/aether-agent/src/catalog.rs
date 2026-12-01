@@ -721,6 +721,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_vo_latch",
     // Append-only — ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
     "agent_console_host",
+    // Append-only — ClockLatch: face and pendulum
+    "agent_clock_latch",
     "agent_plan_play",
 ];
 
@@ -5870,6 +5872,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ConsoleHost: input map + safe-area + storage + cert stub in one call — NOT Unity/Unreal console SKU packaging",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::clock_latch::literature_token_baselines();
+            let aether = crate::clock_latch::schema_tokens();
+            axis(
+                "agent_clock_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ClockLatch: face at y=1.75 and a pendulum at y=1.25 — NOT a clock prefab + hands + chime",
             )
         },
     ];
@@ -17920,9 +17937,29 @@ fn console_host_beats_all_keep_tip() {
         .position(|v| v == "agent_console_host")
         .unwrap();
     let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-    assert_eq!(i + 1, plan);
+    assert!(i < plan);
     assert_eq!(plan + 1, wins.len());
 }
+    }
+
+    #[test]
+    fn clock_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_clock_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 6.0);
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_clock_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_clock_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
