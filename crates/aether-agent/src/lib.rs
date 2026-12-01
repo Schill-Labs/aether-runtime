@@ -864,7 +864,9 @@ mod tests {
             .unwrap();
         assert!(dig["tokens_est"].as_u64().unwrap() <= 160);
         assert!(dig["pruned"].as_u64().unwrap() > 0);
-        assert!(dig.get("hash").is_some());
+        assert_eq!(dig["v"], 1);
+        assert!(dig["h"].as_str().unwrap().len() >= 8);
+        assert!(dig["e"].as_array().is_some());
 
         let base_n = rt.world.size();
         let probed = rt

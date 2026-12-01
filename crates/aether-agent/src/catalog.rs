@@ -399,7 +399,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             0.05,
             "index",
             false,
-            "budget_observe auto-prunes digests to LLM token caps — not an editor viewport dump",
+            "budget_observe auto-prunes schema-min digests to LLM token caps — not an editor viewport dump",
         ),
         axis(
             "speculative_intent_probe",

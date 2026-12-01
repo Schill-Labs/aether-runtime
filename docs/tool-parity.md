@@ -56,7 +56,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | net_predict | done | PredictionClock from last replica upserts |
 | net_interp_push | done | delayed InterpBuffer push |
 | net_interp_sample | done | delayed interpolate at `elapsed - delay` |
-| budget_observe | done | **invention** — token-budget auto-prune digest (near-camera first) |
+| budget_observe | done | **invention** — token-budget auto-prune schema-min digest (`e` rows + `h`; near-camera first) |
 | probe | done | **invention** — speculative plan branches + rollback cost accounting |
 | seal | done | **invention** — intent→execute→world_hash→budget digest; optional rollback |
 | enable_physics | done | `aether-core::SoaStore` alloc |
