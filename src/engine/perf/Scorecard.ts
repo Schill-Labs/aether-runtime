@@ -2231,6 +2231,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'score_tokens',
+      2,
+      40,
+      36,
+      24,
+      28,
+      'tokens',
+      true,
+      'ScoreCard: score|goal — beats Unity scoreboard / UE widget / Bevy UI / Godot label dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
