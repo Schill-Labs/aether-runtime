@@ -217,6 +217,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "tray_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -404,5 +405,5 @@
     "couch_latch",
     "worktop_latch"
   ],
-  "tool_count": 389
+  "tool_count": 390
 }

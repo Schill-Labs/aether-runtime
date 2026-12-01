@@ -4307,6 +4307,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WorktopLatch: L-shaped counter at y=1 — NOT a counter prefab + run + snap',
     ),
+    axis(
+      'agent_tray_latch',
+      6,
+      62,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'TrayLatch: 1×0.5 serving tray at y=0.25 — NOT a tray prefab + lip + carry',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
