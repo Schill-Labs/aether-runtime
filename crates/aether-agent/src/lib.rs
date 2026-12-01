@@ -53,6 +53,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod snipe_latch;
 mod shield_latch;
 mod plant_latch;
 mod burst_latch;
@@ -243,6 +244,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use snipe_latch::SnipeLatch;
 pub use shield_latch::ShieldLatch;
 pub use plant_latch::PlantLatch;
 pub use burst_latch::BurstLatch;
@@ -584,6 +586,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "snipe_latch", // SnipeLatch: long-range aim seal (not sniper panels)
     "shield_latch", // ShieldLatch: ballistic shield seal (not block panels)
     "plant_latch", // PlantLatch: plant/deploy seal (not deploy panels)
     "spot_latch", // SpotLatch: spot/callout seal (not ping panels)
@@ -1304,6 +1307,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn snipe_latch_snipe_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "snipe_latch",
+                json!({
+                    "id": "yard_snipe",
+                    "range": "long",
+                    "hold": "brace"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "snipe_latch");
+        assert_eq!(out["not"], "ue_sniper_unity_scope_panels");
+        assert!(out["snipe_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_snipe_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn plant_latch_seal() {
         let mut rt = ToolRuntime::new();
