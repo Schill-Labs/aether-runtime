@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'clear_latch',
+      description:
+        'ClearLatch: room-clear seal → clear_hash. NOT UE/Unity CQB panels — agent room clear without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Clear context id (e.g. room_b)',
+          },
+          pattern: {
+            type: 'string',
+            enum: ['pie', 'stack', 'cross'],
+            default: 'pie',
+            description: 'Clear pattern',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'normal', 'fast'],
+            default: 'normal',
+            description: 'Clear pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'overwatch_latch',
       description:
         'OverwatchLatch: overwatch hold seal → overwatch_hash. NOT UE/Unity overwatch panels — agent id+arc+trigger seal.',

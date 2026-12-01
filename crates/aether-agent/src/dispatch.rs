@@ -58,6 +58,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::clear_latch::ClearLatch;
 use crate::takedown_latch::TakedownLatch;
 use crate::breach_latch::BreachLatch;
 use crate::shield_latch::ShieldLatch;
@@ -336,6 +337,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    clear_lt: ClearLatch,
     breach: BreachLatch,
     spot: SpotLatch,
     recover: RecoverLatch,
@@ -571,6 +573,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            clear_lt: ClearLatch::default(),
             breach: BreachLatch::default(),
             spot: SpotLatch::default(),
             recover: RecoverLatch::default(),
@@ -1136,6 +1139,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.clear_lt.clear();
                     self.overwatch_latch.clear();
                     self.flank_latch.clear();
                     self.takedown_latch.clear();
@@ -1518,6 +1522,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.clear_lt.clear();
                 self.overwatch_latch.clear();
                 self.flank_latch.clear();
                 self.takedown_latch.clear();
@@ -2902,6 +2907,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "clear_latch" => self.clear_latch(args),
             "overwatch_latch" => self.overwatch_latch_call(args),
             "flank_latch" => self.flank_latch_call(args),
             "takedown_latch" => self.takedown_latch_call(args),
@@ -5806,6 +5812,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ClearLatch — room-clear seal. Not UE/Unity CQB panels.
+    fn clear_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let pattern = args
+            .get("pattern")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pie");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("normal");
+        self.clear_lt.seal(id, pattern, pace)
     }
 
     /// OverwatchLatch — agent overwatch hold seal. Not UE/Unity overwatch panels.

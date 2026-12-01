@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_clear_latch', // ClearLatch — not CQB panels
         'agent_overwatch_latch', // OverwatchLatch — not overwatch panels
         'agent_flank_latch', // FlankLatch — not flank AI panels
         'agent_takedown_latch', // TakedownLatch — not stealth-kill panels
