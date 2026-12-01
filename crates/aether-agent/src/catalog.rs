@@ -538,6 +538,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only Wave 4 — HighlowLatch (not UE/Unity CQB panels)
     "agent_highlow_latch",
     "agent_plan_play",
+    // Append-only — DustCard: dust|n tip after plan_play
+    "agent_dust_card",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -4330,6 +4332,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
+        {
+            let (u, ue, b, g) = crate::dust_card::literature_round_baselines();
+            axis(
+                "dust_card_round_tokens",
+                crate::dust_card::round_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "DustCard: dust|n tip, at most five tokens",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -13775,7 +13791,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -15151,4 +15166,21 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn dust_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "dust_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_dust_card").unwrap();
+        assert!(plan < i);
+        assert_eq!(i, wins.len() - 1);
+    }
 }

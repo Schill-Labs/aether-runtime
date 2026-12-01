@@ -4247,6 +4247,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "dust_card" => {
+                let n = crate::dust_card::level(&args)?;
+                self.blackboard.insert("session.dust".into(), json!(n));
+                Ok(crate::dust_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
