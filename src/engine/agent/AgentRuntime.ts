@@ -1364,6 +1364,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'distract_latch': {
+        // DistractLatch — NOT UE/Unity distract panels.
+        const id = String(args.id ?? '').trim()
+        const bait = String(args.bait ?? '')
+          .trim()
+          .toLowerCase()
+        const range = String(args.range ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['noise', 'light', 'object'].includes(bait)) {
+          throw new Error('bait must be noise|light|object')
+        }
+        if (!['near', 'mid', 'far'].includes(range)) {
+          throw new Error('range must be near|mid|far')
+        }
+        const payload = `distract|${id}|${bait}|${range}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const distract_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _distractHash?: string })._distractHash = distract_hash
+        return {
+          ok: true,
+          distract_hash,
+          id,
+          bait,
+          range,
+          technique: 'distract_latch',
+          not: 'ue_unity_distract_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'distract_latch',
+      description:
+        'DistractLatch: distraction seal (id+bait+range → distract_hash). NOT UE/Unity distract panels.',
+      x_aether_tip:
+        'One-shot distract_hash seal — beats UE/Unity distract panels (agent_distract_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'bait', 'range'],
+        properties: {
+          id: { type: 'string', description: 'Distract action id' },
+          bait: {
+            type: 'string',
+            enum: ['noise', 'light', 'object'],
+            description: 'Bait noise|light|object',
+          },
+          range: {
+            type: 'string',
+            enum: ['near', 'mid', 'far'],
+            description: 'Range near|mid|far',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
