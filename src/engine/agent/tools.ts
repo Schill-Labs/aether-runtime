@@ -823,6 +823,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'wire_latch',
+      description:
+        'WireLatch: in-process socket/WebRTC stub + CAL checksum seal (not NGO/EOS panels). Keeps lockstep_checksum margins.',
+      x_aether_tip:
+        'One-shot transport latch — peers≥1 + payload; verify checksum; pair with net_sync/replay_commands for CAL authority.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['peers'],
+        properties: {
+          peers: { type: 'integer', minimum: 1, maximum: 64 },
+          payload: { type: 'string', default: '' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bounce_bake',
       description:
         'BounceField++: bake compact GI bounce probes → gi_hash + world_hash seal. NOT Lumen — agent probe GI, not hardware RT.',

@@ -768,6 +768,7 @@ export class Game {
         'agent_root_seal',
         'agent_bounce_field', // BounceField++ — NOT Lumen
         'agent_cluster_latch',
+        'agent_wire_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

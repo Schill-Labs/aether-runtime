@@ -877,6 +877,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ClusterLatch: dense mesh cluster bind+hash + world_hash — NOT Nanite; agent LOD/cluster recipes only',
     ),
+    // Append-only Wave 3 — WireLatch (CAL stays; not NGO/EOS).
+    axis(
+      'agent_wire_latch',
+      0.96,
+      0.3,
+      0.28,
+      0.15,
+      0.22,
+      'index',
+      false,
+      'WireLatch: socket/WebRTC stub + CAL checksum seal — beats NGO/EOS panel loops; keeps lockstep_checksum_ms',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

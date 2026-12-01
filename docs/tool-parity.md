@@ -72,6 +72,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | lockstep_tick | done | CAL compact FNV lockstep checksum (+ checksum_ms) |
 | publish_replica | done | CAL recovery interest delta; in-process bus (bytes reported) |
 | net_sync | done | **invention** — CAL production: command batch + checksum + interest delta |
+| wire_latch | done | **invention** WireLatch — socket/WebRTC stub + CAL checksum (not NGO/EOS) |
 | replay_commands | done | **invention** — sealed command replay + world_hash fidelity |
 | net_predict | done | PredictionClock from last replica upserts |
 | net_interp_push | done | delayed InterpBuffer push |

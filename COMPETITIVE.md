@@ -39,6 +39,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `replica_bandwidth_bytes` | `bench:net` / native `net_cal` | yes |
 | `agent_command_replay` | `bench:net` (replay fidelity) | no (↑) |
 | `production_netcode` | CAL aggregate (`bench:net`) | no (↑) |
+| `agent_wire_latch` | `bench:wire-latch` / native `wire_latch` | yes |
 | `cross_engine_import_rtt_ms` | `bench:pack-latch` / one-shot `pack_latch` | yes |
 | `cross_engine_import_margin` | same bench (Bevy-floor / Aether RTT) | no (↑) |
 

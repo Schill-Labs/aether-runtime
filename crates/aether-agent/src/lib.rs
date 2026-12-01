@@ -34,6 +34,7 @@ mod root_seal;
 mod scripts;
 mod stability;
 mod undo;
+mod wire_latch;
 mod world;
 
 pub use assets::{AssetStore, AudioBus, ClipBlend, ClipEdge, ClipGraph, ClipNode};
@@ -59,6 +60,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use wire_latch::WireLatch;
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
 pub use sound_latch::{SoundStore, CUES as SOUND_CUES};
 pub use hud_compose::{HudStore, WIDGETS as HUD_WIDGETS};
@@ -271,6 +273,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
+    "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1019,6 +1022,16 @@ mod tests {
         assert_eq!(ht["ok"], true);
         assert!(ht["field_hash"].as_str().unwrap().len() >= 8);
         assert!(ht["height_intent_index"].as_f64().unwrap() >= 0.90);
+
+        let wl = rt
+            .call("wire_latch", json!({ "peers": 2, "payload": "tick:1" }))
+            .unwrap();
+        assert_eq!(wl["technique"], "wire_latch");
+        assert_eq!(wl["ok"], true);
+        assert_eq!(wl["cal"], true);
+        assert_eq!(wl["not"], "ngo_eos_panel");
+        assert!(wl["checksum"].as_str().unwrap().len() >= 8);
+        assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
     }
 
     #[test]
