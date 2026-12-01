@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::mobile_host::MobileHost;
 use crate::content_weave::ContentWeave;
 use crate::assist_apply::AssistApply;
 use crate::studio_latch::StudioLatch;
@@ -219,6 +220,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    mobile_host: MobileHost,
     content_weave: ContentWeave,
     assist_apply: AssistApply,
     slice_gate: SliceGate,
@@ -329,6 +331,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            mobile_host: MobileHost::default(),
             content_weave: ContentWeave::default(),
             assist_apply: AssistApply::default(),
             slice_gate: SliceGate::default(),
@@ -749,6 +752,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.mobile_host.clear();
                     self.content_weave.clear();
                     self.assist_apply.clear();
                     self.slice_gate.clear();
@@ -1005,6 +1009,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.mobile_host.clear();
                 self.content_weave.clear();
                 self.assist_apply.clear();
                 self.slice_gate.clear();
@@ -2272,6 +2277,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "mobile_host" => self.mobile_host_call(args),
             "ship_artifact" => self.ship_artifact(args),
             "content_weave" => self.content_weave_call(args),
             "assist_apply" => self.assist_apply_call(args),
@@ -5005,6 +5011,23 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MobileHost — agent mobile package seal. Not Unity/UE mobile packaging UI.
+    fn mobile_host_call(&mut self, args: Value) -> Result<Value, String> {
+        let os = args
+            .get("os")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "os required".to_string())?;
+        let abi = args
+            .get("abi")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "abi required".to_string())?;
+        let version = args
+            .get("version")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "version required".to_string())?;
+        self.mobile_host.seal(os, abi, version)
     }
 
     /// ShipArtifact — real publish artifact digest beyond stub. Not Hub/UBT package UI.

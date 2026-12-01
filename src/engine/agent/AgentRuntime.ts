@@ -1450,6 +1450,35 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mobile_host': {
+        // MobileHost — NOT Unity mobile player / UE mobile packaging UI.
+        const os = String(args.os ?? '').trim().toLowerCase()
+        const abi = String(args.abi ?? '').trim().toLowerCase()
+        const version = String(args.version ?? '').trim()
+        if (!(os === 'android' || os === 'ios')) throw new Error('os must be android|ios')
+        if (!(abi === 'arm64' || abi === 'x86_64' || abi === 'universal')) {
+          throw new Error('abi must be arm64|x86_64|universal')
+        }
+        if (!version) throw new Error('version required')
+        const payload = `mobile_host|${os}|${abi}|${version}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mobile_host_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _mobileHostHash?: string })._mobileHostHash = mobile_host_hash
+        return {
+          ok: true,
+          mobile_host_hash,
+          os,
+          abi,
+          version,
+          technique: 'mobile_host',
+          not: 'unity_mobile_ue_package',
+          one_shot: true,
+        }
+      }
       case 'ship_artifact': {
         // ShipArtifact — NOT Hub/UBT package UI (real publish digest beyond stub).
         const target = String(args.target ?? 'web').trim().toLowerCase()

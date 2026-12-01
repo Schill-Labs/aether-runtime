@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — MobileHost. Not Unity/UE mobile packaging UI.
+    axis(
+      'agent_mobile_host',
+      1.05,
+      0.35,
+      0.40,
+      0.18,
+      0.20,
+      'index',
+      false,
+      'MobileHost: mobile package seal → mobile_host_hash — NOT Unity mobile player / UE mobile packaging UI',
+    ),
     // Append-only AAA-assist — ShipArtifact. Real publish digest beyond stub. Not Hub/UBT.
     axis(
       'agent_ship_artifact',
