@@ -132,4 +132,7 @@ foreach ($tag in @('720p','4k')) {
 Invoke-Python 'inspect_render' @($ref)
 Invoke-Python 'measure_convergence' @($ref)
 Invoke-Python 'inspect_viewport' @($live)
-if ($AetherLinear) { Invoke-Python 'render_common_display' @($ref, $AetherLinear) }
+if ($AetherLinear) {
+    Invoke-Python 'render_common_display' @($ref, $AetherLinear)
+    Invoke-Python 'score_studio' @($ref, $AetherLinear)
+}

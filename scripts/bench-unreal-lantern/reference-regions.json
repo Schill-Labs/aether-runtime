@@ -1,0 +1,25 @@
+{
+  "extent": [
+    1280,
+    720
+  ],
+  "full_frame": [
+    0,
+    0,
+    1280,
+    720
+  ],
+  "model_and_fittings": [
+    448,
+    20,
+    380,
+    665
+  ],
+  "ground_contact": [
+    425,
+    615,
+    410,
+    105
+  ],
+  "basis": "Fixed from the Aether baseline silhouette and plinth before viewing any Unreal reference. Coordinates are top-left XYWH; apply identically to each 1280x720 image."
+}

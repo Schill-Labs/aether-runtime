@@ -61,14 +61,14 @@ For scene-linear captures, add `--linear-rec709`. The inputs can be single-part 
 
 Select **Photoreal studio** in the app or open `?scene=photoreal_studio`. The baseline scene uses the Lantern's authored base color, normal, metalness, roughness and emission maps with a studio HDR environment. Run `npm run bench:browser -- OUTPUT_DIR DIST_DIR --studio` against its production build. The harness loads the scene through the agent API and verifies that canvas and compositing dimensions match the requested resolution. The report records asset request sizes and intervals, CPU submission of the first fully loaded frame, and GPU completion observed by one WebGL finish before warmup. These times begin at the studio scene request and exclude display scanout.
 
-MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each row contains 120 valid GPU samples after 30 warmup frames. The measurements cover one static asset, its 1,024-direction baked ground visibility, and eight draw calls. Browser callback intervals include time outside the measured WebGL render function.
+MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each row contains 120 valid GPU samples after 30 warmup frames. The measurements cover one static asset, its 1,024-direction baked ground visibility, and eight draw calls. This run used headless Chrome inside the interactive Windows desktop session. Power state and the browser scheduler affect the observed timings. Browser callback intervals include time outside the measured WebGL render function.
 
 | Authored studio resolution | GPU p50 / p95 / p99 (ms) | Browser interval p50 / p95 / p99 (ms) | First studio frame from request (ms) |
 | --- | ---: | ---: | ---: |
-| 1280×720 | 0.151 / 0.425 / 0.433 | 16.7 / 19.8 / 20.2 | 444.7 |
-| 1920×1080 | 0.307 / 0.335 / 0.345 | 16.6 / 19.8 / 20.2 | 395.9 |
-| 2560×1440 | 0.585 / 2.790 / 2.924 | 16.6 / 17.6 / 17.8 | 389.5 |
-| 3840×2160 | 1.288 / 1.302 / 1.306 | 21.6 / 23.0 / 26.2 | 397.9 |
+| 1280×720 | 3.080 / 4.558 / 4.678 | 9.6 / 10.2 / 10.7 | 454.7 |
+| 1920×1080 | 2.935 / 4.600 / 4.847 | 9.6 / 10.2 / 10.3 | 410.2 |
+| 2560×1440 | 3.069 / 4.463 / 4.851 | 9.7 / 15.0 / 16.7 | 406.7 |
+| 3840×2160 | 3.587 / 4.550 / 5.114 | 9.7 / 16.6 / 17.6 | 412.4 |
 
 ### Studio comparison against Unreal 5.8.4
 
@@ -78,11 +78,13 @@ The table uses 623,998 pixels with full opacity in every original HDR capture. S
 
 | Surface or crop | Aether SSIM | Lumen SSIM | Aether HDR RMSE | Lumen HDR RMSE |
 | --- | ---: | ---: | ---: | ---: |
-| All shared opaque surfaces | 0.97220 | 0.98438 | 0.02530 | 0.00834 |
-| Lantern and fittings | 0.95599 | 0.96817 | 0.02288 | 0.01099 |
-| Floor contact | 0.95256 | 0.98490 | 0.01664 | 0.00425 |
+| All shared opaque surfaces | 0.97693 | 0.98438 | 0.01911 | 0.00834 |
+| Lantern and fittings | 0.95492 | 0.96817 | 0.02306 | 0.01099 |
+| Floor contact | 0.95557 | 0.98490 | 0.01038 | 0.00425 |
 
-Lumen was closer to the path trace on all three regions. In Aether, moving from HDR environment lighting alone to 1,024-direction baked ground visibility reduced floor-contact HDR RMSE from 0.02439 to 0.01664. For scale, the 64-sample and 1,024-sample Unreal path traces differ by 0.00592 HDR RMSE across the full image. These results cover one static asset under one environment.
+Lumen was closer to the path trace on all three regions. Aether's capture checks that the HDR environment is its only light source and that entering and leaving the studio restores the default light rig. Removing a leaked blue fill light reduced full-image HDR RMSE from 0.02530 to 0.01911. For scale, the 64-sample and 1,024-sample Unreal path traces differ by 0.00592 HDR RMSE across the full image. These results cover one static asset under one environment.
+
+Reproduce the scene, raw captures, region scores and viewport timing with the [Unreal Lantern harness](../scripts/bench-unreal-lantern/README.md).
 
 The standalone Unreal DX12 game viewport on the same RTX used hardware Lumen, native TAA, 100% render scale and uncapped offscreen rendering. After 30 warmup frames, its median / p95 GPU frame spans were 3.661 / 4.726 ms at 1280 by 720 (3,678 measured frames) and 9.316 / 9.657 ms at 3840 by 2160 (1,465 measured frames). The Aether table above measures the WebGL renderer with SMAA and baked receiver visibility. Lumen computes additional lighting at runtime. Both timings exclude physical display scanout.
 
