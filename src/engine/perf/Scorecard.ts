@@ -949,6 +949,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'agent_respawn_latch',
+      6,
+      76,
+      79,
+      60,
+      53,
+      'tokens',
+      true,
+      'RespawnLatch: one-shot lives + spawn, measured schema tokens — NOT spawn-point/lives UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

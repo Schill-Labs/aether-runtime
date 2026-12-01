@@ -41,6 +41,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::respawn_latch::RespawnLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
@@ -196,6 +197,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    respawn: RespawnLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -277,6 +279,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            respawn: RespawnLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -668,6 +671,7 @@ self.wire_latch.clear();
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.respawn.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -746,6 +750,9 @@ self.wire_latch.clear();
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.respawn.tick(&mut self.world) {
+                    self.blackboard.insert("playable.lost".into(), json!(true));
+                }
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
                 let frames = ((secs * 60.0).round() as u32).max(1);
@@ -893,6 +900,7 @@ self.wire_latch.clear();
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                    self.respawn.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2098,6 +2106,7 @@ self.wire_latch.clear();
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "respawn_latch" => self.respawn_latch_call(args),
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),
@@ -4854,6 +4863,12 @@ self.wire_latch.clear();
             );
         }
         Ok(out)
+    }
+
+    fn respawn_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let lives = args.get("lives").and_then(|v| v.as_u64()).ok_or_else(|| "lives required".to_string())? as u32;
+        self.respawn.seal(&mut self.world, id, lives)
     }
 }
 

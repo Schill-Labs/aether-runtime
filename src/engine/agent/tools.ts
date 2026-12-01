@@ -1085,6 +1085,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'respawn_latch',
+      description:
+        'RespawnLatch: one-shot lives and a spawn at the origin. sim_step returns the player until lives run out, then sets playable.lost. NOT a spawn point + lives HUD.',
+      x_aether_tip: 'One call: id + lives (1..9).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'lives'],
+        properties: {
+          id: { type: 'string' },
+          lives: { type: 'integer', minimum: 1, maximum: 9 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
