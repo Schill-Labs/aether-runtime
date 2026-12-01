@@ -217,6 +217,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "coaster_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -415,5 +416,5 @@
     "washer_latch",
     "dryer_latch"
   ],
-  "tool_count": 400
+  "tool_count": 401
 }

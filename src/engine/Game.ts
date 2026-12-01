@@ -1075,6 +1075,7 @@ export class Game {
         'agent_washer_latch',
         'agent_bathtub_latch',
         'agent_dryer_latch',
+        'agent_coaster_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
