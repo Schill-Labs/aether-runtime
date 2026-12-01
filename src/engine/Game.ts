@@ -1063,6 +1063,7 @@ export class Game {
         'agent_table_latch',
         'agent_chair_latch',
         'agent_bed_latch',
+        'agent_dross_card',
       ],
       loses_at: [],
       shipping_not_winning: [],

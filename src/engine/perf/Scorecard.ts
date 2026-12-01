@@ -4274,6 +4274,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BedLatch: head at y=0.5 and foot at y=0.25 two units on — NOT a bed prefab + headboard + snap',
     ),
+    axis('dross_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'DrossCard: dross|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
