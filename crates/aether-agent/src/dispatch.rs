@@ -56,6 +56,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::ai_latch::AiLatch;
 use crate::loot_latch::LootLatch;
 use crate::zone_latch::ZoneLatch;
 use crate::cam_latch::CamLatch;
@@ -243,6 +244,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    ai_latch: AiLatch,
     loot_latch: LootLatch,
     zone: ZoneLatch,
     inv_latch: InvLatch,
@@ -370,6 +372,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            ai_latch: AiLatch::default(),
             loot_latch: LootLatch::default(),
             zone: ZoneLatch::default(),
             inv_latch: InvLatch::default(),
@@ -807,6 +810,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.ai_latch.clear();
                     self.loot_latch.clear();
                     self.zone.clear();
                     self.inv_latch.clear();
@@ -1081,6 +1085,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.ai_latch.clear();
                 self.loot_latch.clear();
                 self.zone.clear();
                 self.inv_latch.clear();
@@ -2362,6 +2367,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "ai_latch" => self.ai_latch_call(args),
             "loot_latch" => self.loot_latch_call(args),
             "zone_latch" => self.zone_latch(args),
             "cut_latch" => self.cut_latch_call(args),
@@ -5158,6 +5164,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// AiLatch — agent NPC habit seal. Not BT / NavMeshAgent panels.
+    fn ai_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let habit = args
+            .get("habit")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "habit required".to_string())?;
+        let target = args
+            .get("target")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target required".to_string())?;
+        self.ai_latch.seal(id, habit, target)
     }
 
     /// LootLatch — agent drop/loot table seal. Not UE/Unity loot panels.

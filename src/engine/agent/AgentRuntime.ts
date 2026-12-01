@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'ai_latch': {
+        // AiLatch — NOT UE Behavior Tree / Unity NavMeshAgent panels.
+        const id = String(args.id ?? '').trim()
+        const habit = String(args.habit ?? '').trim().toLowerCase()
+        const target = String(args.target ?? '').trim()
+        if (!id || !target) throw new Error('id and target required')
+        if (!['patrol', 'chase', 'flee', 'idle', 'guard', 'follow'].includes(habit)) {
+          throw new Error('habit must be patrol|chase|flee|idle|guard|follow')
+        }
+        const payload = `ai|${id}|${habit}|${target}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const ai_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _aiHash?: string })._aiHash = ai_hash
+        return {
+          ok: true,
+          ai_hash,
+          id,
+          habit,
+          target,
+          technique: 'ai_latch',
+          not: 'ue_behavior_tree_navmeshagent_panels',
+          one_shot: true,
+        }
+      }
       case 'loot_latch': {
         // LootLatch — NOT UE Loot tables / Unity loot drop panels.
         const id = String(args.id ?? '').trim()

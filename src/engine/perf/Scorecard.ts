@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — AiLatch. Not BT / NavMeshAgent panels.
+    axis(
+      'agent_ai_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'AiLatch: NPC habit recipe→ai_hash — NOT UE Behavior Tree / Unity NavMeshAgent panels',
+    ),
     // Append-only Wave 4 — LootLatch. Not UE/Unity loot panels.
     axis(
       'agent_loot_latch',
