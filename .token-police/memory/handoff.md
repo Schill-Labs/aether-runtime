@@ -129,3 +129,6 @@
 - Axes agent_port_steps=2 (19× vs Godot rewrite) + port_fidelity~0.76–0.88 beats_all; LOSES_AT=[]
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
+
+## AtticLatch (invent)
+- branch cursor/attic-latch-6527 from main; attic_latch seal→hash; agent_attic_latch; not UE/Unity CQB panels; no merge

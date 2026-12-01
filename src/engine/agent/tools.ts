@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'attic_latch',
+      description:
+        'AtticLatch: attic seal → attic_hash. NOT UE/Unity CQB panels — agent attic without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Attic context id (e.g. a1)',
+          },
+          access: {
+            type: 'string',
+            enum: ['hatch', 'stair', 'ladder'],
+            default: 'hatch',
+            description: 'Attic access type',
+          },
+          light: {
+            type: 'string',
+            enum: ['dark', 'dim', 'day'],
+            default: 'dark',
+            description: 'Light level',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
