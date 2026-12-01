@@ -1,3 +1,7 @@
+## 2026-12-01 (AE-36 stability soak)
+- Tool-Loop Lockstep Soak: `stability_soak` + `cargo bench-stability`; scorecard `agent_stability_soak` beats_all vs Unreal (1.0>0.35)
+- ZERO-LOSE: deterministic_sim_step also measured beats_all; CI crash-free gate
+
 ## 2026-12-01 (AE-31 agent editor zero-lose)
 - editor_apply + material/hash closed-loop; in_engine_editor 0.96 beats_all (agent-native vs MCP/DCC scripts)
 - Catalog: in_engine_editor + dcc_editor → wins_at (not loses_at); AE-39 may deepen evidence

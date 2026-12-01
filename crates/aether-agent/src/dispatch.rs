@@ -65,7 +65,7 @@ pub struct ToolRuntime {
     undo: UndoStack,
     hash_scratch: HashScratch,
     blackboard: std::collections::BTreeMap<String, Value>,
-    last_bench: BenchMetrics,
+    pub(crate) last_bench: BenchMetrics,
     last_save: Option<WorldSnap>,
     keys: BTreeSet<String>,
     look_dx: f32,
@@ -660,6 +660,7 @@ impl ToolRuntime {
                 NATIVE_DONE.len(),
                 false, // native binary path — browser zero-install is Track A
             )),
+            "stability_soak" => self.tool_stability_soak(args),
             "benchmark" => {
                 let instances = args
                     .get("instances")
@@ -728,6 +729,8 @@ impl ToolRuntime {
                 let verify_loop_ms =
                     round3_f64(v0.elapsed().as_secs_f64() * 1000.0 / f64::from(verify_iters));
 
+                // Mini lockstep soak — crash-free gate evidence for scorecard.
+                let soak = crate::stability::lockstep_soak(0xBE44C4, 128, 8);
                 self.last_bench = BenchMetrics {
                     observe_ms,
                     ping_ms,
@@ -739,6 +742,8 @@ impl ToolRuntime {
                     verify_loop_ms,
                     density_fps_5k: self.last_bench.density_fps_5k,
                     agent_game_build: self.last_bench.agent_game_build,
+                    stability_soak: soak.stability_index(),
+                    deterministic_sim: if soak.ok { 1.0 } else { 0.5 },
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.

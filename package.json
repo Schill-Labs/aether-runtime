@@ -23,8 +23,9 @@
     "bench:fill": "node scripts/bench-fill.mjs",
     "bench:scorecard": "node scripts/bench-scorecard.mjs",
     "bench:tool-runtime": "node scripts/bench-tool-runtime.mjs",
+    "bench:stability": "node scripts/bench-stability.mjs",
     "bench:native": "cargo bench-agent",
-    "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime",
+    "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime && npm run bench:stability",
     "eval:game-build": "node scripts/eval-agent-game-build.mjs",
     "ci:eval-game-build": "bash scripts/ci-eval-game-build.sh"
   },

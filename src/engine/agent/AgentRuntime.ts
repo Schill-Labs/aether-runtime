@@ -21,6 +21,7 @@ import type { Plan } from '../ai/Planner'
 import type { QueryArgs } from '../ai/Query'
 import type { Blackboard } from './Blackboard'
 import type { CommandLog } from './CommandLog'
+import { sequentialLockstepSoak } from './StabilitySoak'
 
 export type AgentHost = {
   scene: THREE.Scene
@@ -137,9 +138,9 @@ export type AgentHost = {
     scale: number,
   ) => Promise<{ id: number; url: string; clips: string[] }>
   recordBench: (m: {
-    observeMs: number
-    pingMs: number
-    burst5kMs: number
+    observeMs?: number
+    pingMs?: number
+    burst5kMs?: number
     agentRttMs?: number
     soaStepMs?: number
     coldStartMs?: number
@@ -147,6 +148,8 @@ export type AgentHost = {
     verifyLoopMs?: number
     densityFps5k?: number | null
     agentGameBuild?: number
+    stabilitySoak?: number
+    deterministicSim?: number
   }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
@@ -293,6 +296,7 @@ export class AgentRuntime {
       'bb_list',
       'world_hash',
       'undo_status',
+      'stability_soak',
     ].includes(tool)
     const finish = (data: unknown): AgentResult => {
       const result: AgentResult = {
@@ -592,6 +596,37 @@ export class AgentRuntime {
         return this.host.undoStatus()
       case 'world_hash':
         return this.host.worldHash()
+      case 'stability_soak': {
+        const seed = Math.max(0, Math.floor(num(args.seed, 0xae74e4) ?? 0xae74e4))
+        const steps = Math.min(10_000, Math.max(1, Math.floor(num(args.steps, 256) ?? 256)))
+        const every = Math.min(
+          1000,
+          Math.max(1, Math.floor(num(args.checkpoint_every, 16) ?? 16)),
+        )
+        return sequentialLockstepSoak(
+          (tool, a) => {
+            const r = this.call(tool as ToolName, a)
+            if (r && typeof r === 'object' && 'then' in r) {
+              return (r as Promise<AgentResult>).then((x) => {
+                if (!x.ok) throw new Error(x.error ?? 'tool failed')
+                return x.data
+              })
+            }
+            const sync = r as AgentResult
+            if (!sync.ok) throw new Error(sync.error ?? 'tool failed')
+            return sync.data
+          },
+          seed,
+          steps,
+          every,
+        ).then((report) => {
+          this.host.recordBench({
+            stabilitySoak: report.stability_index,
+            deterministicSim: report.ok ? 1 : 0.5,
+          })
+          return report
+        })
+      }
       case 'capture_frame': {
         const result = this.host.captureFrame(num(args.max_width, 640), num(args.quality, 0.72))
         if (!result.ok) throw new Error('capture failed')

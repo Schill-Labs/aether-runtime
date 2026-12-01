@@ -1166,6 +1166,23 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'stability_soak',
+      description:
+        'Tool-loop lockstep soak: seeded fuzz of aether.call ops; twin replay must agree on world_hash (crash-free gate). Prefer native CI bench for full twin ToolRuntime.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          seed: { type: 'integer', minimum: 0, default: 11433060 },
+          steps: { type: 'integer', minimum: 1, maximum: 10000, default: 256 },
+          checkpoint_every: { type: 'integer', minimum: 1, maximum: 1000, default: 16 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'capture_frame',
       description:
         'JPEG data URL of the viewport (token-heavy — prefer observe/world_hash). Max width caps size.',

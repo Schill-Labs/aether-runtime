@@ -14,6 +14,7 @@ mod plan;
 mod play;
 mod probe;
 mod scripts;
+mod stability;
 mod undo;
 mod world;
 
@@ -28,6 +29,7 @@ pub use hash::{world_hash, world_hash_into, HashScratch, quant_centi};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
+pub use stability::{ci_soak, lockstep_soak, SoakReport, FIXED_DT};
 pub use undo::{UndoEntry, UndoStack};
 pub use world::{Camera, Entity, World, WorldSnap};
 
@@ -248,6 +250,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "attach_patrol",
     "patrol_route",
     "schedule_job",
+    "stability_soak", // invention: twin ToolRuntime world_hash lockstep soak
 ];
 
 #[cfg(test)]

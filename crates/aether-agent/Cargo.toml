@@ -20,3 +20,7 @@ harness = false
 [[bench]]
 name = "probe_seal"
 harness = false
+
+[[bench]]
+name = "stability_soak"
+harness = false
