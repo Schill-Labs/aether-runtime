@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dive_latch',
+      description:
+        'DiveLatch: combat dive seal → dive_hash. NOT UE Dive / Unity dive panels — agent id+direction+land seal.',
+      x_aether_tip:
+        'One-shot dive — id + direction + land; verify dive_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'direction', 'land'],
+        properties: {
+          id: { type: 'string', description: 'Dive id (e.g. yard_dive)' },
+          direction: {
+            type: 'string',
+            enum: ['forward', 'left', 'right', 'back'],
+            description: 'Dive direction',
+          },
+          land: {
+            type: 'string',
+            enum: ['prone', 'kneel', 'stand'],
+            description: 'Landing pose',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'jam_latch',
       description:
         'JamLatch: weapon jam recipe → jam_hash. NOT UE Jam / Unity malfunction panels — id+severity+clear seal.',
