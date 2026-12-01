@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::path_latch::PathLatch;
 use crate::loop_latch::LoopLatch;
 use crate::fold_latch::FoldLatch;
 use crate::timer_latch::TimerLatch;
@@ -427,6 +428,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    path_latch: PathLatch,
     game_loop: LoopLatch,
     fold: FoldLatch,
     timer: TimerLatch,
@@ -743,6 +745,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            path_latch: PathLatch::default(),
             game_loop: LoopLatch::default(),
             fold: FoldLatch::default(),
             timer: TimerLatch::default(),
@@ -1384,6 +1387,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.path_latch.clear();
                     self.timer.clear();
                     self.score.clear();
                     self.life.clear();
@@ -1858,6 +1862,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.path_latch.clear();
                     self.timer.clear();
                     self.score.clear();
                     self.life.clear();
@@ -3326,6 +3331,21 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "path_latch" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let spp = args
+                    .get("spp")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| "spp required".to_string())? as u32;
+                let bounces = args
+                    .get("bounces")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| "bounces required".to_string())? as u32;
+                self.path_latch.seal(id, spp, bounces)
+            }
             "loop_latch" => self.loop_latch_call(args),
             "fold_schema" => self.fold_schema(args),
             "publish_latch" => {
