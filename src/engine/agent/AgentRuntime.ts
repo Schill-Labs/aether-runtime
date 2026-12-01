@@ -4774,6 +4774,14 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'ping_seal': {
+        if (args.i != null) throw new Error('heartbeat takes no args')
+        this.dispatch('ping', {})
+        const cur = this.dispatch('bb_get', { key: 'session.heartbeat' }) as { value?: number } | undefined
+        const n = Number(cur?.value ?? 0)
+        this.dispatch('bb_set', { key: 'session.heartbeat', value: n + 1 })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
