@@ -61,6 +61,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::evac_latch::EvacLatch;
 use crate::host_connect::{
     adapters_catalog, export_schemas, format_host_result, parse_host_call, HostConnect, HostKind,
 };
@@ -353,6 +354,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    evac: EvacLatch,
     escort: EscortLatch,
     clear_lt: ClearLatch,
     breach: BreachLatch,
@@ -603,6 +605,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            evac: EvacLatch::default(),
             escort: EscortLatch::default(),
             clear_lt: ClearLatch::default(),
             breach: BreachLatch::default(),
@@ -1183,6 +1186,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.evac.clear();
                     self.drone_latch.clear();
                     self.host_connect.clear();
                     self.signal_latch.clear();
@@ -1580,6 +1584,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.evac.clear();
                 self.drone_latch.clear();
                 self.host_connect.clear();
                 self.signal_latch.clear();
@@ -2979,6 +2984,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "evac_latch" => self.evac_latch(args),
             "drone_latch" => self.drone_latch_call(args),
             "host_connect" => self.host_connect_tool(args),
             "signal_latch" => self.signal_latch_call(args),
@@ -5898,6 +5904,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// EvacLatch — civilian-evac seal. Not UE/Unity evac panels.
+    fn evac_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let route = args
+            .get("route")
+            .and_then(|v| v.as_str())
+            .unwrap_or("main");
+        let urgency = args
+            .get("urgency")
+            .and_then(|v| v.as_str())
+            .unwrap_or("calm");
+        self.evac.seal(id, route, urgency)
     }
 
     /// DroneLatch — agent recon-drone seal. Not drone panels.

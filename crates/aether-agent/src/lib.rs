@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod evac_latch;
 mod escort_latch;
 mod clear_latch;
 mod breach_latch;
@@ -232,6 +233,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use evac_latch::EvacLatch;
 pub use escort_latch::EscortLatch;
 pub use clear_latch::ClearLatch;
 pub use breach_latch::BreachLatch;
@@ -628,6 +630,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "evac_latch", // EvacLatch: civilian-evac seal (not evac panels)
     "drone_latch",  // DroneLatch recon-drone seal — not drone panels
     "signal_latch", // SignalLatch: flare/signal seal (not signal panels)
     "lockdown_latch", // LockdownLatch: area lockdown seal (not lockdown panels)
@@ -1370,6 +1373,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn evac_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "evac_latch",
+                json!({ "id": "civ_1", "route": "alt", "urgency": "urgent" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "evac_latch");
+        assert_eq!(out["not"], "ue_unity_evac_panels");
+        assert!(out["evac_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_evac_latch"));
+    }
     #[test]
     fn signal_latch_seal() {
         let mut rt = ToolRuntime::new();
