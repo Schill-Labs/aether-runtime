@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::signal_latch::SignalLatch;
 use crate::holdout_latch::HoldoutLatch;
 use crate::extract_latch::ExtractLatch;
 use crate::cook_latch::CookLatch;
@@ -379,6 +380,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    signal_latch: SignalLatch,
     lockdown_latch: LockdownLatch,
     recon_latch: ReconLatch,
     interrogate_latch: InterrogateLatch,
@@ -626,6 +628,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            signal_latch: SignalLatch::default(),
             lockdown_latch: LockdownLatch::default(),
             recon_latch: ReconLatch::default(),
             interrogate_latch: InterrogateLatch::default(),
@@ -1172,6 +1175,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.signal_latch.clear();
                     self.lockdown_latch.clear();
                     self.recon_latch.clear();
                     self.interrogate_latch.clear();
@@ -1566,6 +1570,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.signal_latch.clear();
                 self.lockdown_latch.clear();
                 self.recon_latch.clear();
                 self.interrogate_latch.clear();
@@ -2962,6 +2967,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "signal_latch" => self.signal_latch_call(args),
             "lockdown_latch" => self.lockdown_latch_call(args),
             "recon_latch" => self.recon_latch_call(args),
             "interrogate_latch" => self.interrogate_latch_call(args),
@@ -5878,6 +5884,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn signal_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let kind = args
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "kind required".to_string())?;
+        let intent = args
+            .get("intent")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "intent required".to_string())?;
+        self.signal_latch.seal(id, kind, intent)
     }
 
     /// LockdownLatch — agent area lockdown seal. Not lockdown panels.
