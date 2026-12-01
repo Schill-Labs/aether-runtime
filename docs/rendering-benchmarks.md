@@ -196,6 +196,17 @@ Add `--gpu-timing` after the output directory in the Vulkan comparison command t
 
 For AMD FSR Frame Generation, build the host with `--features amd-fsr-framegen` and launch `dx12_present --orb-rush --fsr-framegen PATH_TO_FSR_LOADER`. The native DX12 route presents each generated image followed by its rendered endpoint. MikeTest's interactive desktop recorded 12 rendered and 11 generated presents at 1280×720 with vendor provider 3.1.6. The separate 180-frame headless replay reached the gameplay goal. API present counts measure submitted images. Display scanout, pacing and input latency require their own measurements.
 
+For NVIDIA DLSS Frame Generation, extract the signed x64 production runtime from [Streamline SDK 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16). Run the window from the repository root in the interactive Windows desktop session with hardware GPU scheduling enabled. Aether uses native-resolution SDR, Reflex, a Streamline DXGI swap chain, and the engine's per-frame depth, motion vectors, and HUD-free scene color.
+
+```powershell
+$env:AETHER_NVIDIA_STREAMLINE_SDK = 'D:/sdk/streamline-sdk-v2.14.16'
+$streamline = Join-Path $env:AETHER_NVIDIA_STREAMLINE_SDK 'bin/x64'
+cargo run --locked --release -p aether-host --features nvidia-dlss-framegen --example dx12_present -- --orb-rush --dlss-framegen $streamline --frames 120
+```
+
+MikeTest's RTX 5060 Ti with driver 596.49 rendered 120 foreground frames at 1280×720. Streamline reported 240 presents, including 120 generated frames, with zero Streamline and DXGI error statuses. A background-window control reported 120 presents and zero generated frames. These counters reflect provider-reported presentation, while independent display scanout, latency, and generated-image quality remain unmeasured. The bounded run exits with an error if it observes a nonzero status or zero generated frames. Leave out the frame count to play interactively.
+
+
 ## Native Orb Rush with Windows upscalers
 
 The Windows preview draws the authored Orb Rush geometry, including the ground, as 12 indexed mesh parts totaling 6,060 triangles. It follows the native `ToolRuntime` camera and updates the pose of each part from its entity ID. The export carries base color, metalness, roughness and emissive color from the browser materials. The native preview uses Aether's opaque PBR path and its own lighting and post-processing.

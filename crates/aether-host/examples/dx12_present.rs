@@ -23,7 +23,8 @@ mod upscale;
         feature = "amd-fsr",
         feature = "nvidia-dlss",
         feature = "intel-xess",
-        feature = "amd-fsr-framegen"
+        feature = "amd-fsr-framegen",
+        feature = "nvidia-dlss-framegen"
     )
 ))]
 #[path = "dx12_present/display.rs"]
@@ -32,6 +33,9 @@ mod display;
 #[cfg(all(windows, feature = "amd-fsr-framegen"))]
 #[path = "dx12_present/framegen.rs"]
 mod framegen;
+#[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
+#[path = "dx12_present/nvidia_framegen.rs"]
+mod nvidia_framegen;
 
 #[cfg(not(windows))]
 fn main() {
@@ -102,6 +106,7 @@ mod win {
         frames: Option<u32>,
         provider: Option<(Provider, PathBuf)>,
         framegen: Option<PathBuf>,
+        dlss_framegen: Option<PathBuf>,
         framegen_capture: Option<PathBuf>,
         capture: Option<PathBuf>,
         temporal_smoke: bool,
@@ -135,6 +140,12 @@ mod win {
                         }
                         options.framegen = Some(args.next().ok_or("--fsr-framegen requires a DLL path")?.into());
                     }
+                    Some("--dlss-framegen") if options.dlss_framegen.is_none() => {
+                        if !cfg!(feature = "nvidia-dlss-framegen") {
+                            return Err("rebuild aether-host with --features nvidia-dlss-framegen".into());
+                        }
+                        options.dlss_framegen = Some(args.next().ok_or("--dlss-framegen requires a Streamline bin/x64 directory")?.into());
+                    }
                     Some("--capture-fg") if options.framegen_capture.is_none() => {
                         options.framegen_capture = Some(args.next().ok_or("--capture-fg requires an output directory")?.into());
                     }
@@ -161,11 +172,24 @@ mod win {
                     Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
                         options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
                     }
-                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR] [--environment-yaw-deg DEGREES]] [--ray-shadows [--sun-radius-deg DEGREES]] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
+                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR] [--environment-yaw-deg DEGREES]] [--ray-shadows [--sun-radius-deg DEGREES]] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL | --dlss-framegen DIR] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
                 }
             }
             if options.environment_yaw.is_some() && !options.studio {
                 return Err("--environment-yaw-deg requires --studio".into());
+            }
+            if options.dlss_framegen.is_some()
+                && (!options.orb_rush
+                    || options.studio
+                    || options.headless
+                    || options.ray_shadows
+                    || options.temporal_smoke
+                    || options.provider.is_some()
+                    || options.framegen.is_some()
+                    || options.capture.is_some()
+                    || options.framegen_capture.is_some())
+            {
+                return Err("--dlss-framegen requires the windowed DX12 Orb Rush scene with no other temporal provider or capture mode".into());
             }
             if options.studio_assets.is_some() && !options.studio {
                 return Err("--studio-assets requires --studio".into());
@@ -273,6 +297,12 @@ mod win {
             wgpu::Backends::DX12
         };
         let instance = wgpu::Instance::new(desc);
+        #[cfg(feature = "nvidia-dlss-framegen")]
+        if let Some(plugins) = &options.dlss_framegen {
+            let window = Window::open(options.output(), window_title(true))?;
+            let extent = window.size()?;
+            return super::nvidia_framegen::windowed(&instance, &window, plugins, extent, options.frames);
+        }
         #[cfg(feature = "amd-fsr-framegen")]
         if let Some(loader) = &options.framegen {
             let mut settings = super::framegen::Settings {
@@ -580,6 +610,11 @@ mod win {
     pub(super) struct Window(HWND, HINSTANCE);
 
     impl Window {
+        #[cfg(feature = "nvidia-dlss-framegen")]
+        pub(super) fn raw(&self) -> *mut std::ffi::c_void {
+            self.0.0
+        }
+
         fn open([width, height]: [u32; 2], title: PCWSTR) -> windows::core::Result<Self> {
             unsafe {
                 let module = GetModuleHandleW(None)?;
@@ -658,6 +693,20 @@ mod win {
     }
 
     impl Window {
+        #[cfg(feature = "nvidia-dlss-framegen")]
+        pub(super) fn activate(&self) {
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, SW_SHOW};
+                let _ = ShowWindow(self.0, SW_SHOW);
+                let _ = SetForegroundWindow(self.0);
+            }
+        }
+
+        #[cfg(feature = "nvidia-dlss-framegen")]
+        pub(super) fn focused(&self) -> bool {
+            unsafe { GetForegroundWindow() == self.0 }
+        }
+
         pub(super) fn show(&self) {
             unsafe {
                 let _ = ShowWindow(self.0, SW_SHOWNOACTIVATE);

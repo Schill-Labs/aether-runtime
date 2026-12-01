@@ -102,6 +102,7 @@ fn main() {
             .include(sdk.join("include"))
             .file("native/nvidia_framegen_dx12.cpp")
             .compile("aether_nvidia_framegen_dx12");
+        println!("cargo:rustc-link-lib=dxgi");
         println!("cargo:rustc-link-lib=wintrust");
         println!("cargo:rustc-link-lib=crypt32");
     }

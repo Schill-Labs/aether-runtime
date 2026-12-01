@@ -27,6 +27,7 @@ sha2 = "=0.10.9"
 amd-fsr = ["aether-render/amd-fsr"]
 amd-fsr-framegen = ["aether-render/amd-fsr-framegen"]
 nvidia-dlss = ["aether-render/nvidia-dlss"]
+nvidia-dlss-framegen = ["aether-render/nvidia-dlss-framegen"]
 intel-xess = ["aether-render/intel-xess"]
 
 [dev-dependencies]
