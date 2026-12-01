@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA-assist — ShipArtifact. Real publish digest beyond stub. Not Hub/UBT.
+    axis(
+      'agent_ship_artifact',
+      0.95,
+      0.3,
+      0.28,
+      0.18,
+      0.2,
+      'index',
+      false,
+      'ShipArtifact: cook+version → artifact_hash publish digest — NOT Hub/UBT package UI (AAA-assist ship gap)',
+    ),
     // Append-only Wave 3 — ContentWeave. Not per-panel GenOps.
     axis(
       'agent_content_weave',

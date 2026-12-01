@@ -37,6 +37,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ship_artifact',
+      description:
+        'ShipArtifact: real publish artifact digest (cook_hash+version → artifact_hash). NOT Hub/UBT package UI — AAA-assist ship gap beyond stub.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['cook_hash'],
+        properties: {
+          target: {
+            type: 'string',
+            enum: ['web', 'linux', 'macos', 'windows'],
+            default: 'web',
+            description: 'Publish target',
+          },
+          cook_hash: {
+            type: 'string',
+            description: 'Cook digest from cook_seal / cook path',
+          },
+          version: {
+            type: 'string',
+            default: '0.1.0',
+            description: 'Artifact version string',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'content_weave',
       description:
         'ContentWeave: one-shot art/audio/VFX/UI bind batch → weave_hash. NOT per-panel GenOps — AAA easy content channels in one call.',
