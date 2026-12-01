@@ -8,6 +8,8 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **Honest limits:** do not claim Lumen / Nanite / full Recast / photoreal parity. Prefer `loses_at` and `shipping_not_winning` over fake wins.
 
+**ECS wedge (invention, not Bevy parity):** coding agents get an SoA **component catalog + skill snippets** (`ecs_catalog` / `list_catalog.ecs`) — compact schemas and ordered tool recipes (`knockable`, `patrol_mover`, …) they compose via `run_plan`. Bevy still wins plugin culture / crates / tutorials (`ecs_ecosystem_maturity` remains a lose). Catalog status: **`agent_ecs_catalog` ∈ `shipping_not_winning`** until a measured agent-compose win vs Bevy plugin hunting.
+
 **Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu GGX MR PBR mesh/GPU instancing** + offscreen readback (no IBL/SSR/Lumen/Nanite). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
 
 ## Published measurable axes (subset)

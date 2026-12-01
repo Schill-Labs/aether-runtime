@@ -32,6 +32,7 @@ import { createHashScratch, hashWorld } from './world/WorldHash'
 import { UndoStack } from './agent/UndoStack'
 import { captureCanvas } from './agent/Capture'
 import { ComponentStore } from './ecs/Components'
+import { ecsCatalog, ecsCatalogSummary } from './ecs/EcsCatalog'
 import { sampleClip, listClips, CLIPS } from './anim/Clips'
 import { applyNamedMaterial, listMaterials } from './render/Materials'
 import { listScenes, type SceneDoc } from './world/SceneDoc'
@@ -194,6 +195,8 @@ export class Game {
       loadScene: (name) => this.loadScene(name),
       listScenes: () => listSceneFiles(),
       listCatalog: () => this.listCatalog(),
+      ecsCatalog: (section?: string, id?: string, compact?: boolean) =>
+        this.ecsCatalog(section, id, compact),
       pathFollow: (id, fx, fz, tx, tz, speed) => this.pathFollow(id, fx, fz, tx, tz, speed),
       lockstepTick: (actions) => this.lockstepTick(actions),
       commandLog: this.commandLog,
@@ -600,6 +603,10 @@ export class Game {
     return { ok: true, pose: buf.sample(this.time.elapsed), ...buf.snapshot() }
   }
 
+  ecsCatalog(section?: string, id?: string, compact?: boolean) {
+    return ecsCatalog(section ?? 'all', id, compact ?? true)
+  }
+
   listCatalog() {
     return {
       scope: 'aether-runtime-v0',
@@ -624,7 +631,7 @@ export class Game {
         'density_fps_native',
         'agent_game_build_complete',
       ],
-      shipping_not_winning: ['clip_graphs', 'in_engine_editor'],
+      shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'agent_ecs_catalog'],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),
@@ -635,6 +642,7 @@ export class Game {
       moods: Object.keys(MOODS),
       tools: this.agent.tools.map((t) => t.function.name),
       default_agent_entry: 'run_plan',
+      ecs: ecsCatalogSummary(),
       lockstep: this.lockstep.snapshot(),
       path_followers: this.paths.active(),
       behaviors: this.behaviors.active(),

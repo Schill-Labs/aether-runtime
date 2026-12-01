@@ -19,8 +19,10 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 ## Boot
 
 1. Wait for `aether:ready`
-2. `list_catalog`
-3. `run_plan` or `load_scene` + `observe`
+2. `list_catalog` — includes `ecs` summary (SoA components + skill ids)
+3. `ecs_catalog` for schemas/recipes, or `run_plan` / `load_scene` + `observe`
+
+ECS wedge (not Bevy parity): `await aether.call('ecs_catalog', { section: 'skills', id: 'knockable', compact: false })` then feed `steps` to `run_plan`. Status: `shipping_not_winning`.
 
 Schemas: `/agent/tools.json`
 

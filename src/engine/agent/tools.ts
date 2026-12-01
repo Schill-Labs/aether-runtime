@@ -274,8 +274,37 @@ export const AGENT_TOOLS = [
     function: {
       name: 'list_catalog',
       description:
-        'List scenes, prefabs, materials, clips, moods, tools. Also states honest scope (not AAAA-complete).',
+        'List scenes, prefabs, materials, clips, moods, tools, ecs summary. Honest scope (not AAAA-complete).',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ecs_catalog',
+      description:
+        'Agent SoA component schemas + skill snippets (compose faster than Bevy plugin hunting). Not Bevy parity — shipping_not_winning. Prefer compact=true.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          section: {
+            type: 'string',
+            enum: ['all', 'components', 'skills', 'c', 's'],
+            default: 'all',
+            description: 'components | skills | all (c/s aliases)',
+          },
+          id: {
+            type: 'string',
+            description: 'Optional component or skill id (e.g. rigidbody, knockable)',
+          },
+          compact: {
+            type: 'boolean',
+            default: true,
+            description: 'Short keys (f/t/b/k) to save tokens',
+          },
+        },
+      },
     },
   },
   {

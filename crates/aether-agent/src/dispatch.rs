@@ -9,6 +9,7 @@ use crate::catalog::{
     BenchMetrics, MOODS,
 };
 use crate::compose::compose;
+use crate::ecs_catalog::ecs_catalog;
 use crate::hash::{world_hash_into, HashScratch};
 use crate::net::{filter_interest, EntityPose, NetState};
 use crate::plan::plan_goal;
@@ -448,6 +449,18 @@ impl ToolRuntime {
                 Ok(json!({ "keys": keys, "n": keys.len() }))
             }
             "list_catalog" => Ok(list_catalog(NATIVE_DONE)),
+            "ecs_catalog" => {
+                let section = args
+                    .get("section")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("all");
+                let id = args.get("id").and_then(|v| v.as_str());
+                let compact = args
+                    .get("compact")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                Ok(ecs_catalog(section, id, compact))
+            }
             "list_scenes" => Ok(json!({ "scenes": list_scene_names() })),
             "load_scene" => {
                 let name = args
