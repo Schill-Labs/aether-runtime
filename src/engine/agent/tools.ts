@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'fatalfunnel_latch',
+      description:
+        'FatalfunnelLatch: fatal-funnel seal → fatalfunnel_hash. NOT UE/Unity CQB panels — agent funnel seal without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Fatalfunnel context id (e.g. f1)',
+          },
+          depth: {
+            type: 'string',
+            enum: ['shallow', 'deep', 'long'],
+            default: 'deep',
+            description: 'Funnel depth',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            default: 'flow',
+            description: 'Seal pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
