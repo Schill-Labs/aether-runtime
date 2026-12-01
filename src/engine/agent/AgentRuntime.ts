@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'breath_latch': {
+        // BreathLatch — NOT UE Breath / Unity stamina panels.
+        const id = String(args.id ?? '').trim()
+        const mode = String(args.mode ?? 'hold').trim().toLowerCase()
+        const capacity = String(args.capacity ?? 'normal').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['hold', 'release', 'sip'].includes(mode)) {
+          throw new Error('mode must be hold|release|sip')
+        }
+        if (!['short', 'normal', 'deep'].includes(capacity)) {
+          throw new Error('capacity must be short|normal|deep')
+        }
+        const payload = `breath|${id}|${mode}|${capacity}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const breath_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _breathHash?: string })._breathHash = breath_hash
+        return {
+          ok: true,
+          breath_hash,
+          id,
+          mode,
+          capacity,
+          technique: 'breath_latch',
+          not: 'ue_breath_unity_stamina_panels',
+          one_shot: true,
+        }
+      }
       case 'mantle_latch': {
         // MantleLatch — NOT UE Mantle / Unity vault panels.
         const id = String(args.id ?? '').trim()
