@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::arena_latch::ArenaLatch;
 use crate::respawn_latch::RespawnLatch;
 use crate::cull_compose::CullCompose;
 use crate::frame_seal::FrameSeal;
@@ -431,6 +432,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    arena: ArenaLatch,
     respawn: RespawnLatch,
     cull_compose: CullCompose,
     frame_seal: FrameSeal,
@@ -751,6 +753,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            arena: ArenaLatch::default(),
             respawn: RespawnLatch::default(),
             cull_compose: CullCompose::default(),
             frame_seal: FrameSeal::default(),
@@ -1396,6 +1399,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.arena.clear();
                     self.respawn.clear();
                     self.cull_compose.clear();
                     self.frame_seal.clear();
@@ -1709,6 +1713,9 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.arena.tick(&self.world) {
+                    self.blackboard.insert("playable.lost".into(), json!(true));
+                }
                 if self.respawn.tick(&mut self.world) {
                     self.blackboard.insert("playable.lost".into(), json!(true));
                 }
@@ -1877,6 +1884,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.arena.clear();
                     self.respawn.clear();
                     self.cull_compose.clear();
                     self.frame_seal.clear();
@@ -3349,6 +3357,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "arena_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let radius = args.get("radius").and_then(|v| v.as_u64()).ok_or_else(|| "radius required".to_string())? as u32;
+                self.arena.seal(id, radius)
+            }
             "respawn_latch" => self.respawn_latch_call(args),
             "cull_compose" => {
                 let id = args

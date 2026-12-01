@@ -3778,6 +3778,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RespawnLatch: one-shot lives + spawn, measured schema tokens — NOT spawn-point/lives UI',
     ),
+    axis(
+      'agent_arena_latch',
+      6,
+      60,
+      68,
+      44,
+      41,
+      'tokens',
+      true,
+      'ArenaLatch: one-shot out-of-bounds fail, measured schema tokens — NOT bounds volume/kill HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

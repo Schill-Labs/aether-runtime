@@ -353,7 +353,8 @@
     "publish_latch",
     "fold_schema",
     "loop_latch",
-    "respawn_latch"
+    "respawn_latch",
+    "arena_latch"
   ],
-  "tool_count": 340
+  "tool_count": 341
 }

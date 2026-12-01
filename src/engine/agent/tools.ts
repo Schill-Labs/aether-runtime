@@ -8334,6 +8334,24 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'arena_latch',
+      description:
+        'ArenaLatch: one-shot out-of-bounds fail. sim_step sets playable.lost when the player leaves the radius from the origin. NOT a bounds volume + kill script + HUD.',
+      x_aether_tip: 'One call: id + radius (4..64).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'radius'],
+        properties: {
+          id: { type: 'string' },
+          radius: { type: 'integer', minimum: 4, maximum: 64 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod arena_latch;
 mod respawn_latch;
 mod cull_compose;
 mod frame_seal;
@@ -312,6 +313,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use arena_latch::ArenaLatch;
 pub use respawn_latch::RespawnLatch;
 pub use cull_compose::CullCompose;
 pub use frame_seal::FrameSeal;
@@ -774,6 +776,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "arena_latch", // ArenaLatch: leave the radius and fail (not bounds volume/HUD)
     "respawn_latch", // RespawnLatch: lives + return to spawn (not spawn-point UI)
     "cull_compose", // CullCompose: LOD bands + cull distance (not Nanite / LOD Group)
     "frame_seal", // FrameSeal: one-shot frame-gen recipe (not DLSS/FSR/XeSS)
@@ -7901,6 +7904,21 @@ mod tests {
         assert_eq!(lost["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_respawn_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn arena_latch_out_of_bounds() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("arena_latch", json!({"id": "a1", "radius": 12})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        rt.call("spawn", json!({"kind": "monolith", "tag": "player", "x": 20.0})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let lost = rt.call("bb_get", json!({"key": "playable.lost"})).unwrap();
+        assert_eq!(lost["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_arena_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

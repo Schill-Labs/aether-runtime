@@ -1018,6 +1018,7 @@ export class Game {
         'agent_fold_latch',
         'agent_loop_latch',
         'agent_respawn_latch',
+        'agent_arena_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
