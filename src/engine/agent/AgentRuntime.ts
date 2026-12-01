@@ -10509,6 +10509,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'cover_on': {
+        if (args.i != null) throw new Error('cover on takes no args')
+        this.dispatch('cover_latch', { id: 'player', stance: 'full', facing: 'north' })
+        this.dispatch('bb_set', { key: 'session.cover', value: 'full' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
