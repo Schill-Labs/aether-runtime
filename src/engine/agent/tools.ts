@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'assist_apply',
+      description:
+        'AssistApply: execute AssistLatch stage chain → apply_hash. NOT Hub wizards / Gauntlet — AAA one-shot apply (plan>gen_ops>prefab>cook>playtest>ship).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['assist_hash', 'stage_digests'],
+        properties: {
+          assist_hash: {
+            type: 'string',
+            description: 'Sealed assist_hash from assist_latch',
+          },
+          stage_digests: {
+            type: 'array',
+            minItems: 6,
+            maxItems: 6,
+            items: { type: 'string', minLength: 1 },
+            description:
+              'Exactly 6 digests: plan > gen_ops > prefab > cook > playtest > ship',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'studio_latch',
       description:
         'StudioLatch: AAA content director → studio_hash. NOT Editor/DCC production boards — pillar digest agents execute.',

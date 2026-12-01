@@ -30,6 +30,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod assist_apply;
 mod slice_gate;
 mod studio_latch;
 mod fracture_latch;
@@ -96,6 +97,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use assist_apply::AssistApply;
 pub use slice_gate::SliceGate;
 pub use studio_latch::StudioLatch;
 pub use assist_latch::{assist_latch_index, AssistLatch};
@@ -338,6 +340,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "assist_apply", // AssistApply: execute AssistLatch stage chain (not Hub/Gauntlet)
     "slice_gate", // SliceGate: AAA vertical-slice acceptance (not UTF/Gauntlet panels)
     "studio_latch", // StudioLatch: AAA content director (not Editor/DCC boards)
     "genre_pack",  // GenrePack: AAA genre recipe kits (not Hub templates)
@@ -1363,6 +1366,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_genre_pack"));
+    }
+
+    #[test]
+    fn assist_apply_stage_chain() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "assist_apply",
+                json!({
+                    "assist_hash": "assist_abc",
+                    "stage_digests": ["p1", "g1", "f1", "c1", "t1", "s1"],
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "assist_apply");
+        assert_eq!(out["not"], "hub_wizard_gauntlet");
+        assert_eq!(out["aaa_easy"], true);
+        assert_eq!(out["stage_count"], 6);
+        assert!(out["apply_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_assist_apply"));
     }
 
     #[test]

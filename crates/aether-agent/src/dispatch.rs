@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::assist_apply::AssistApply;
 use crate::studio_latch::StudioLatch;
 use crate::genre_pack::GenrePack;
 use crate::fracture_latch::FractureLatch;
@@ -215,6 +216,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    assist_apply: AssistApply,
     slice_gate: SliceGate,
     studio: StudioLatch,
     genre: GenrePack,
@@ -322,6 +324,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            assist_apply: AssistApply::default(),
             slice_gate: SliceGate::default(),
             studio: StudioLatch::default(),
             genre: GenrePack::default(),
@@ -739,6 +742,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.assist_apply.clear();
                     self.slice_gate.clear();
                     self.studio.clear();
                     self.genre.clear();
@@ -992,6 +996,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.assist_apply.clear();
                 self.slice_gate.clear();
                 self.studio.clear();
                 self.genre.clear();
@@ -2257,6 +2262,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "assist_apply" => self.assist_apply_call(args),
             "slice_gate" => self.slice_gate(args),
             "studio_latch" => self.studio_latch(args),
             "genre_pack" => self.genre_pack(args),
@@ -4987,6 +4993,27 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// AssistApply — execute AssistLatch stage chain. Not Hub wizards / Gauntlet.
+    fn assist_apply_call(&mut self, args: Value) -> Result<Value, String> {
+        let assist_hash = args
+            .get("assist_hash")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "assist_hash required".to_string())?;
+        let digests = args
+            .get("stage_digests")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "stage_digests required".to_string())?;
+        let digests: Vec<String> = digests
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| "stage_digests must be strings".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.assist_apply.apply(assist_hash, &digests)
     }
 
     fn slice_gate(&mut self, args: Value) -> Result<Value, String> {

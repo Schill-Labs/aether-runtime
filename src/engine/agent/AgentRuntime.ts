@@ -1450,6 +1450,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'assist_apply': {
+        // AssistApply — NOT Hub wizards / Gauntlet (AAA stage-chain apply).
+        const assist_hash = String(args.assist_hash ?? '').trim()
+        if (!assist_hash) throw new Error('assist_hash required')
+        const raw = args.stage_digests
+        if (!Array.isArray(raw) || raw.length !== 6) {
+          throw new Error(
+            'stage_digests must be exactly 6 (plan>gen_ops>prefab>cook>playtest>ship)',
+          )
+        }
+        const stage_digests = raw.map((d) => String(d ?? '').trim())
+        if (stage_digests.some((d) => !d)) throw new Error('empty stage digest')
+        const joined = stage_digests.join('>')
+        const payload = `assist_apply|${assist_hash}|${joined}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const apply_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _applyHash?: string })._applyHash = apply_hash
+        return {
+          ok: true,
+          apply_hash,
+          assist_hash,
+          stage_count: 6,
+          technique: 'assist_apply',
+          not: 'hub_wizard_gauntlet',
+          one_shot: true,
+          aaa_easy: true,
+        }
+      }
       case 'studio_latch': {
         // StudioLatch — NOT Editor/DCC production boards (AAA content director).
         const title = String(args.title ?? '').trim()

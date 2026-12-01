@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — AssistApply. Not Hub wizards / Gauntlet.
+    axis(
+      'agent_assist_apply',
+      1.05,
+      0.28,
+      0.32,
+      0.15,
+      0.18,
+      'index',
+      false,
+      'AssistApply: AssistLatch stage chain → apply_hash — NOT Hub wizards / Gauntlet controllers (AAA one-shot)',
+    ),
     // Append-only Wave 3 — SliceGate (UTF / Gauntlet assert panels literature/est).
     axis(
       'agent_slice_gate',

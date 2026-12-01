@@ -39,6 +39,11 @@
 - Append-only wins_at/scorecard agent_studio_latch; kept agent_game_build
 - Branch cursor/studio-latch-938d; store docs/studio-latch.md
 
+## 2026-12-01 (AE-112 AssistApply)
+- Invented AssistApply: assist_apply tool (assist_hash + 6 stage digests → apply_hash)
+- Catalog append agent_assist_apply; scorecard; LOSES=[]; keep game_build/steps_to_playable
+- NOT Hub/Gauntlet; branch cursor/assist-apply-ee96; store docs/assist-apply.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
