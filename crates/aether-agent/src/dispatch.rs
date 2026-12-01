@@ -75,6 +75,7 @@ use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
+use crate::tip_card::TipCard;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -212,6 +213,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    tip_card: TipCard,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -308,6 +310,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            tip_card: TipCard::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -714,6 +717,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.tip_card.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -956,6 +960,7 @@ self.wire_latch.clear();
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.tip_card.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2248,6 +2253,7 @@ self.wire_latch.clear();
             "pose_seal" => self.pose_seal(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "tip_card" => self.tip_card_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -5242,6 +5248,13 @@ self.wire_latch.clear();
         }
         Ok(out)
     }
+
+
+    fn tip_card_tool(&mut self, args: Value) -> Result<Value, String> {
+        let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("observe");
+        self.tip_card.card(name)
+    }
+
 }
 
 struct FoundPath {

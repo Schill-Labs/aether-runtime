@@ -1140,6 +1140,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'tip_tokens',
+      3,
+      220,
+      190,
+      140,
+      160,
+      'tokens',
+      true,
+      'TipCard: one-line call tip — beats Unity inspector / UE details / Bevy reflect docs / Godot hint dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
