@@ -28,6 +28,7 @@ use crate::gen_ops::{
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::serpentine_latch::SerpentineLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
@@ -151,6 +152,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    serpentine: SerpentineLatch,
     gens: GenStore,
     net: NetState,
     physics: SoaStore,
@@ -216,6 +218,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            serpentine: SerpentineLatch::default(),
             gens: GenStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
@@ -591,6 +594,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.serpentine.clear();
                     self.gens.clear();
                 }
                 self.physics.clear();
@@ -802,6 +806,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.serpentine.clear();
                 self.gens.clear();
                 self.scripts.clear();
                 self.patrols.clear();
@@ -1889,6 +1894,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "serpentine_latch" => self.serpentine_latch(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -3924,6 +3930,23 @@ impl ToolRuntime {
             "not": ["spark_generators", "unreal_canvas", "unity_generators"],
             "baselines": gen_literature(),
         }))
+    }
+
+    /// SerpentineLatch — serpentine path seal. Not UE/Unity CQB panels.
+    fn serpentine_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let turns = args
+            .get("turns")
+            .and_then(|v| v.as_str())
+            .unwrap_or("two");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.serpentine.seal(id, turns, pace)
     }
 
 }

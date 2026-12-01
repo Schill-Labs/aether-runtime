@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'serpentine_latch',
+      description:
+        'SerpentineLatch: serpentine path seal → serpentine_hash. NOT UE/Unity CQB panels — agent path without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Serpentine path context id (e.g. s1)',
+          },
+          turns: {
+            type: 'string',
+            enum: ['one', 'two', 'multi'],
+            default: 'two',
+            description: 'Turn count',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'rush'],
+            default: 'flow',
+            description: 'Path pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
