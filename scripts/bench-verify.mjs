@@ -67,7 +67,6 @@ assert.notEqual(hBefore, hMoved)
 const snap = undo.pop()
 assert.equal(snap?.label, 'a')
 const restored = snap.snap.ents
-// Recreate with new ids — hash must still match pre-move layout.
 restored[0].id = 99
 restored[1].id = 100
 const hRestored = layoutHash(restored, { scene: 'atrium', mood: 'dusk', instances: 10 })
@@ -96,26 +95,33 @@ const loopWorld = [
   { id: 2, name: 'monolith', tags: 'prop', x: 2, y: 0, z: -1, yaw: 0.1, scale: 1 },
 ]
 const iters = 2000
-const t0 = performance.now()
-let lastHash = ''
+const samples = []
 for (let i = 0; i < iters; i++) {
+  const t0 = performance.now()
   const stack = new UndoStack(4)
   const ents = structuredClone(loopWorld)
   stack.push('chk', { ents: structuredClone(ents) })
   ents[0].x = 1 + (i % 7) * 0.01
-  const hMoved = layoutHash(ents, { scene: 'atrium', mood: 'dusk', instances: 10 })
-  const snap = stack.pop()
-  const restored = snap.snap.ents
-  lastHash = layoutHash(restored, { scene: 'atrium', mood: 'dusk', instances: 10 })
-  assert.notEqual(hMoved, lastHash)
+  const hMovedLoop = layoutHash(ents, { scene: 'atrium', mood: 'dusk', instances: 10 })
+  const snapLoop = stack.pop()
+  const restoredLoop = snapLoop.snap.ents
+  const hRest = layoutHash(restoredLoop, { scene: 'atrium', mood: 'dusk', instances: 10 })
+  assert.notEqual(hMovedLoop, hRest)
+  samples.push(performance.now() - t0)
 }
-const verifyLoopMs = (performance.now() - t0) / iters
+samples.sort((a, b) => a - b)
+const pct = (p) => samples[Math.min(samples.length - 1, Math.round((samples.length - 1) * p))]
+const verifyLoopMs = samples.reduce((a, b) => a + b, 0) / iters
+const verifyP50 = pct(0.5)
+const verifyP99 = pct(0.99)
 
 const baselines = {
-  verify_loop_ms: { unity: 120, unreal: 150, bevy: 200, godot: 100 },
   source: 'literature_agent_workflow_v1',
+  kind: 'est',
+  verify_loop_ms: { unity: 120, unreal: 150, bevy: 200, godot: 100 },
 }
 
+const pass = verifyP50 < 1 && verifyP99 < 2
 console.log(
   JSON.stringify(
     {
@@ -125,17 +131,20 @@ console.log(
       hash_stable_across_id_remap: true,
       hash_name_sorted: true,
       verify_loop_ms: Math.round(verifyLoopMs * 1e6) / 1e6,
+      verify_loop_p50_ms: Math.round(verifyP50 * 1e6) / 1e6,
+      verify_loop_p99_ms: Math.round(verifyP99 * 1e6) / 1e6,
       verify_loop_iters: iters,
       baselines,
       beats_all_verify:
-        verifyLoopMs <= baselines.verify_loop_ms.unity &&
-        verifyLoopMs <= baselines.verify_loop_ms.unreal &&
-        verifyLoopMs <= baselines.verify_loop_ms.bevy &&
-        verifyLoopMs <= baselines.verify_loop_ms.godot,
-      pass: verifyLoopMs < 1,
-      note: 'Closed-loop verify: undo + name-sorted world_hash — ship with agent tools',
+        verifyP50 <= baselines.verify_loop_ms.unity &&
+        verifyP50 <= baselines.verify_loop_ms.unreal &&
+        verifyP50 <= baselines.verify_loop_ms.bevy &&
+        verifyP50 <= baselines.verify_loop_ms.godot,
+      pass,
+      note: 'Closed-loop verify p50/p99. Competitors literature/est. Native: npm run bench:tool-runtime.',
     },
     null,
     2,
   ),
 )
+if (!pass) process.exit(1)

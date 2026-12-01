@@ -1,3 +1,6 @@
+## 2026-12-01 (AE-23 agent-loop RTT benches)
+- ToolRuntime p50/p99 + observe_tokens + verify_loop; `npm run bench:agent-loop` / `cargo bench-agent`; competitors literature/est
+
 ## 2026-12-01 (AE-22 PBR first pass)
 - aether-render: GGX MR PBR + GPU mesh instancing (unit cube); set_instances/camera/light
 - Benches: frame_smoke + pbr_instances (1/256/1k/4k); lavapipe ~6ms @4k 640×360

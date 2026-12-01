@@ -1,6 +1,6 @@
 /**
  * Evidence: in-process agent tool latency (proxy for in-page aether.call).
- * Competitors typically pay editor IPC / MCP WebSocket + install tax.
+ * Reports RTT p50/p99 + observe tokens. Competitors: literature/est.
  */
 
 function entityCompact(n = 32) {
@@ -64,7 +64,7 @@ function planGoal(goal) {
       tool: 'burst_spawn',
       args: { count: Math.min(20000, Math.max(200, m ? Number(m[1]) : 2000)), radius: 22 },
     })
-  } else if (/verify|world.?hash|undo\b/.test(g)) {
+  } else if (/verify|world.?hash|undo\b|closed.?loop|checkpoint/.test(g)) {
     steps.push({ tool: 'undo_checkpoint', args: { label: 'agent_verify' } })
     steps.push({ tool: 'world_hash', args: {} })
   } else if (/neon|yard|atrium|ember/.test(g)) {
@@ -76,49 +76,77 @@ function planGoal(goal) {
   return { goal, steps }
 }
 
-function bench(fn, iters = 5000) {
-  const t0 = performance.now()
+function percentile(sorted, p) {
+  if (!sorted.length) return 0
+  const i = Math.round((sorted.length - 1) * p)
+  return sorted[Math.min(i, sorted.length - 1)]
+}
+
+function benchSamples(fn, iters = 5000) {
+  const samples = new Float64Array(iters)
   let last
-  for (let i = 0; i < iters; i++) last = fn()
-  const ms = performance.now() - t0
-  return { ms_total: ms, ms_per_call: ms / iters, bytes: JSON.stringify(last).length }
+  for (let i = 0; i < iters; i++) {
+    const t0 = performance.now()
+    last = fn()
+    samples[i] = performance.now() - t0
+  }
+  const sorted = Array.from(samples).sort((a, b) => a - b)
+  const sum = sorted.reduce((a, b) => a + b, 0)
+  return {
+    ms_total: sum,
+    ms_per_call: sum / iters,
+    p50: percentile(sorted, 0.5),
+    p99: percentile(sorted, 0.99),
+    bytes: JSON.stringify(last).length,
+    tokens_est: Math.ceil(JSON.stringify(last).length / 4),
+  }
 }
 
 function ping() {
   return { ok: true, protocol: 'aether.agent.v1', t: 0 }
 }
 
-const compact = bench(observeCompact)
-const full = bench(observeFull)
-const pingBench = bench(ping, 20000)
-const plan = bench(() => planGoal('4000 neon crowd'), 2000)
+const compact = benchSamples(observeCompact)
+const full = benchSamples(observeFull)
+const pingBench = benchSamples(ping, 20000)
+const plan = benchSamples(() => planGoal('4000 neon crowd'), 2000)
 const verifyPlan = planGoal('closed loop verify world hash')
 const compactSmaller = compact.bytes < full.bytes
 const planUsesCompact = verifyPlan.steps.every(
   (s) => s.tool !== 'observe' || s.args?.compact === true,
 )
-const observeTokens = Math.ceil(compact.bytes / 4)
+const planHasVerify =
+  verifyPlan.steps.some((s) => s.tool === 'world_hash') &&
+  verifyPlan.steps.some((s) => s.tool === 'undo_checkpoint')
+const observeTokens = compact.tokens_est
 
 const baselines = {
+  source: 'literature_agent_workflow_v1',
+  kind: 'est',
   agent_rtt_ms: { unity: 45, unreal: 55, bevy: 30, godot: 40 },
   observe_tokens: { unity: 4000, unreal: 8000, bevy: 2500, godot: 3500 },
-  source: 'literature_agent_workflow_v1',
 }
 
 const result = {
   observe_compact: compact,
   observe_full: full,
   ping_ms_per_call: pingBench.ms_per_call,
-  agent_rtt_ms: pingBench.ms_per_call,
+  ping_rtt_ms: {
+    mean: pingBench.ms_per_call,
+    p50: pingBench.p50,
+    p99: pingBench.p99,
+  },
+  agent_rtt_ms: pingBench.p50,
   observe_tokens: observeTokens,
   plan_compile: plan,
   verify_plan_tools: verifyPlan.steps.map((s) => s.tool),
+  plan_has_verify: planHasVerify,
   baselines,
   beats_all_rtt:
-    pingBench.ms_per_call <= baselines.agent_rtt_ms.unity &&
-    pingBench.ms_per_call <= baselines.agent_rtt_ms.unreal &&
-    pingBench.ms_per_call <= baselines.agent_rtt_ms.bevy &&
-    pingBench.ms_per_call <= baselines.agent_rtt_ms.godot,
+    pingBench.p50 <= baselines.agent_rtt_ms.unity &&
+    pingBench.p50 <= baselines.agent_rtt_ms.unreal &&
+    pingBench.p50 <= baselines.agent_rtt_ms.bevy &&
+    pingBench.p50 <= baselines.agent_rtt_ms.godot,
   beats_all_observe_tokens:
     observeTokens <= baselines.observe_tokens.unity &&
     observeTokens <= baselines.observe_tokens.unreal &&
@@ -129,12 +157,15 @@ const result = {
   plan_observe_compact: planUsesCompact,
   pass:
     compact.ms_per_call < 0.05 &&
+    compact.p99 < 0.1 &&
     full.ms_per_call < 0.1 &&
     compactSmaller &&
     planUsesCompact &&
+    planHasVerify &&
     plan.ms_per_call < 0.05 &&
-    pingBench.ms_per_call < 0.01,
-  note: 'In-page structured observe + RTT + token size — no MCP socket, no editor round-trip',
+    pingBench.p50 < 0.01 &&
+    pingBench.p99 < 0.05,
+  note: 'JS proxy RTT p50/p99 + tokens. Native: npm run bench:tool-runtime. Competitors literature/est.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (!result.pass) process.exit(1)
