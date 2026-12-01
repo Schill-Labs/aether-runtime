@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'quest_latch': {
+        // QuestLatch — NOT UE Quest Framework / Unity Quest System panels.
+        const id = String(args.id ?? '').trim()
+        const objectives = String(args.objectives ?? '').trim()
+        const state = String(args.state ?? 'active').trim().toLowerCase()
+        if (!id || !objectives) throw new Error('id and objectives required')
+        if (!['locked', 'active', 'complete', 'failed'].includes(state)) {
+          throw new Error('state must be locked|active|complete|failed')
+        }
+        const payload = `quest|${id}|${objectives}|${state}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const quest_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _questHash?: string })._questHash = quest_hash
+        return {
+          ok: true,
+          quest_hash,
+          id,
+          state,
+          technique: 'quest_latch',
+          not: 'ue_quest_unity_quest_panels',
+          one_shot: true,
+        }
+      }
       case 'market_latch': {
         // MarketLatch — NOT Asset Store/Fab panels (keeps pack_latch).
         const source = String(args.source ?? 'generic').trim().toLowerCase()

@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — QuestLatch. Not UE/Unity quest panels (dual-tag).
+    axis(
+      'agent_quest_latch',
+      1.06,
+      0.40,
+      0.44,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'QuestLatch: objective seal→quest_hash — NOT UE Quest Framework / Unity Quest System panels (dual-tag; AAA easy)',
+    ),
     // Append-only — MarketLatch. Not Asset Store/Fab panels. Keeps pack_latch.
     axis(
       'agent_market_latch',

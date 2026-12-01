@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'quest_latch',
+      description:
+        'QuestLatch: objective/quest seal → quest_hash. NOT UE Quest Framework / Unity Quest System panels — agent objectives without quest UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'objectives'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Quest id (e.g. neon_intro)',
+          },
+          objectives: {
+            type: 'string',
+            description: 'CSV objective ids (e.g. reach_yard,collect_orb)',
+          },
+          state: {
+            type: 'string',
+            enum: ['locked', 'active', 'complete', 'failed'],
+            default: 'active',
+            description: 'Quest state',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'market_latch',
       description:
         'MarketLatch: marketplace pack import seal (source+sku+version → market_hash). NOT Asset Store/Fab panels — keeps pack_latch.',
