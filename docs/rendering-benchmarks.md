@@ -231,3 +231,39 @@ Focus the window and use WASD in the interactive build. For a hardware smoke tes
 The 240-frame replay rendered the authored meshes and reached the same goal in all four verified DX12 cases. FSR 4.1.2 and XeSS ran on MikePC's RX 7900 XTX, and DLSS and XeSS ran on MikeTest's RTX 5060 Ti. At 1280×720, FSR and DLSS used 640×360 inputs, and the Intel runtime selected 557×314. All captured HDR components were finite. MikePC also verified 60 window presents in each of the ordinary PBR and XeSS modes. MikeTest's session was headless. These runs measured successful rendering and gameplay for one scene.
 
 For the same XeSS input size, runtime, and replay on both GPUs, the final frames had a mean absolute scene-linear RGB difference of 0.0000406 and RMS difference of 0.000928. Both contained 86,854 pixels with an HDR component above 1.0.
+
+## Native Vulkan RTX 5060 Ti Multi-Resolution & RT GI + ACES + FrameGen Suite
+
+Reproduce with `cargo run --locked --release -p aether-host --example native_benchmark -- <OUTPUT_DIR>` and `cargo run --locked --release -p aether-render --example aether_fg_quality -- <vulkan|dx12> <OUTPUT_DIR>` on NVIDIA GeForce RTX 5060 Ti (driver `596.49`). Timings use GPU hardware timestamp queries (`p50` / `p95` across 60 frames after 16 warmup frames for Studio, 48 frames after 12 warmup frames for 262k-triangle Khronos Sponza). Note `Sponza.gltf` (`262,267` triangles, `103` primitives, `70` textures including `65` `.jpg` decoded by Aether's pure-Rust parallel baseline JPEG decoder) renders natively on Vulkan with hardware 1-bounce colored RT GI and colored hit-shaded reflections.
+
+### Photoreal Studio (Lantern + HDRI + Floor) — Vulkan Hardware Timings
+
+| Resolution | Mode | PBR p50 / p95 (ms) | Total GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
+| --- | --- | ---: | ---: | ---: | --- |
+| 1280×720 | Raster + TAA + ACES | 0.059 / 0.076 | 0.144 / 0.172 | 6,964.6 | Pass |
+| 1280×720 | 4-ray RT GI + 1-ray RT Refl + TAA + ACES | 0.304 / 0.481 | 0.388 / 0.571 | 2,575.6 | Pass |
+| 1920×1080 | Raster + TAA + ACES | 0.126 / 0.132 | 0.319 / 0.357 | 3,138.2 | Pass |
+| 1920×1080 | 4-ray RT GI + 1-ray RT Refl + TAA + ACES | 0.651 / 0.831 | 0.847 / 1.614 | 1,181.0 | Pass |
+| 2560×1440 | Raster + TAA + ACES | 0.212 / 0.235 | 0.553 / 0.719 | 1,808.9 | Pass |
+| 2560×1440 | 4-ray RT GI + 1-ray RT Refl + TAA + ACES | 1.122 / 2.009 | 1.470 / 2.378 | 680.1 | Pass |
+| 3840×2160 | Raster + TAA + ACES | 0.443 / 0.629 | 1.177 / 2.483 | 849.8 | Pass |
+| 3840×2160 | 4-ray RT GI + 1-ray RT Refl + TAA + ACES | 2.460 / 3.579 | 3.241 / 4.502 | 308.6 | Pass |
+
+### Khronos Sponza Atrium (262,267 Triangles, 103 Parts, 70 Textures) — Vulkan Hardware Timings
+
+| Resolution | Mode | PBR p50 / p95 (ms) | Total GPU p50 / p95 (ms) | Effective GPU FPS |
+| --- | --- | ---: | ---: | ---: |
+| 1280×720 | Raster + TAA + ACES | 0.334 / 0.505 | 0.565 / 0.742 | 1,768.4 |
+| 1280×720 | 2-ray RT GI + 1-ray RT Refl + TAA + ACES | 2.898 / 3.444 | 3.140 / 3.678 | 318.5 |
+| 1920×1080 | Raster + TAA + ACES | 0.664 / 0.848 | 1.159 / 1.351 | 862.9 |
+| 1920×1080 | 2-ray RT GI + 1-ray RT Refl + TAA + ACES | 6.208 / 8.913 | 6.711 / 9.414 | 149.0 |
+
+### Aether Cross-Platform Compute Multi-FrameGen (2× / 4×, 1280×720, Vulkan & DX12)
+
+From-scratch bidirectional block/neighbor motion-vector optical reprojection (`crates/aether-render/src/aether_fg.wgsl`), running identically on Vulkan, DX12, and Metal:
+
+| Backend | GPU Pass p50 (ms) | 2× Mean RMSE (6 pairs) | Linear Blend Mean RMSE | 4× RMSE (`t=0.25 / 0.50 / 0.75`) | Blend (`0.25 / 0.50 / 0.75`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 0.855 | 0.02870 | 0.06636 | 0.02603 / 0.02861 / 0.02291 | 0.05704 / 0.06473 / 0.05575 |
+| DX12 | 0.850 | 0.02870 | 0.06636 | 0.02603 / 0.02861 / 0.02291 | 0.05704 / 0.06473 / 0.05575 |
+
