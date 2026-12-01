@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_post_latch', // PostLatch — not URP/UE PP volumes
         'agent_prefab_seal', // PrefabSeal — NOT Unity Prefab panels
         'agent_cue_seal',
         'agent_volume_intent',

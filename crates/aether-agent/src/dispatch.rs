@@ -47,6 +47,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::post_latch::{post_latch_index, PostLatch};
 use crate::volume_intent::VolumeIntent;
 use crate::sound_latch::{
     literature_baselines as sound_literature, literature_axis_baselines as sound_axis_baselines,
@@ -183,6 +184,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    post: PostLatch,
     prefab_seal: PrefabSeal,
     cue_seal: CueSeal,
     volume: VolumeIntent,
@@ -264,6 +266,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
             cue_seal: CueSeal::default(),
             volume: VolumeIntent::default(),
@@ -655,6 +658,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.post.clear();
                     self.prefab_seal.clear();
                     self.cue_seal.clear();
                     self.volume.clear();
@@ -882,6 +886,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.post.clear();
                 self.prefab_seal.clear();
                 self.cue_seal.clear();
                 self.volume.clear();
@@ -2089,6 +2094,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "post_latch" => self.post_latch(args),
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
@@ -4729,6 +4735,38 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PostLatch — agent post recipe + hash. Not URP/UE PP volume panels.
+    fn post_latch(&mut self, args: Value) -> Result<Value, String> {
+        let bloom = args
+            .get("bloom")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.3) as f32;
+        let vignette = args
+            .get("vignette")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.2) as f32;
+        let exposure = args
+            .get("exposure")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.55) as f32;
+        let t0 = Instant::now();
+        let mut out = self.post.latch(bloom, vignette, exposure)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = post_latch_index(bloom, vignette, exposure, latch_ms);
+        let (u, ue, _, _) = crate::post_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_post_latch".into(), json!(index));
+            obj.insert("beats_urp_pp".into(), json!(index - u >= 0.15));
+            obj.insert("beats_ue_pp_volume".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT URP/UE PP volumes — PostLatch post recipe + FNV post_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// PrefabSeal — instance bind+hash. NOT Unity Prefab panels.

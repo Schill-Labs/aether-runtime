@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — PostLatch. Not URP/UE PP volumes.
+    axis(
+      'agent_post_latch',
+      0.95,
+      0.32,
+      0.3,
+      0.2,
+      0.22,
+      'index',
+      false,
+      'PostLatch: bloom+vignette+exposure recipe + post_hash — NOT URP/UE PP volumes (no post-process volume panel claim)',
+    ),
     // Append-only Wave 3 — PrefabSeal. NOT Unity Prefab panels.
     axis(
       'agent_prefab_seal',

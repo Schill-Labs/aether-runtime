@@ -9,6 +9,11 @@
 - Catalog append: agent_scripting + rune_latch; LOSES=[]; tip 1284c50 — land later in invent stack
 - Branch cursor/agent-scripting-e054; store docs/agent-scripting.md
 
+## 2026-12-01 (AE-89 PostLatch)
+- Invented PostLatch: post_latch bloom+vignette+exposure → post_hash; NOT URP/UE PP volumes
+- wins_at agent_post_latch; scorecard axis agent_post_latch beats_all; LOSES_AT=[]
+- Branch cursor/post-latch-93ca; store docs/post-latch.md; 5 lib tests passed
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
