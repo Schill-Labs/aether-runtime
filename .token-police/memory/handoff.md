@@ -28,6 +28,11 @@
 - Catalog: recast_full + agent_nav_follow → wins_at; scorecard agent_nav_follow 0.98 beats_all
 - Evidence: Project store internal/recast-class-nav-win.md
 
+## 2026-12-01 (AE-59 commercial packaging)
+- COMMERCIAL.md EULA stub + COMPANY.md private-vs-customer map; README License dual-regime note
+- LICENSE-MIT / LICENSE-APACHE untouched (past grants irrevocable); Stripe SaaS remains separate track
+- Branch cursor/commercial-packaging-eula-fe24 @ tip ea15552
+
 ## 2026-12-01 (AE-36 stability soak)
 - Tool-Loop Lockstep Soak: `stability_soak` + `cargo bench-stability`; scorecard `agent_stability_soak` beats_all vs Unreal (1.0>0.35)
 - ZERO-LOSE: deterministic_sim_step also measured beats_all; CI crash-free gate
