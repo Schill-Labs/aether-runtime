@@ -59,6 +59,7 @@ mod spark_path;
 mod gltf_latch;
 mod blender_connect;
 mod gen_ops;
+mod breachcharge_latch;
 mod hackdoor_latch;
 mod drone_latch;
 mod host_connect;
@@ -274,6 +275,7 @@ pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use blender_connect::{BlenderConnect, FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use breachcharge_latch::BreachchargeLatch;
 pub use hackdoor_latch::HackdoorLatch;
 pub use drone_latch::DroneLatch;
 pub use host_connect::{
@@ -638,6 +640,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "breachcharge_latch", // BreachchargeLatch: breaching charge seal (not demo panels)
     "intercept_latch", // InterceptLatch: intercept/cut-off seal (not intercept panels)
     "hackdoor_latch", // HackdoorLatch: door-hack seal (not hack panels)
     "evac_latch", // EvacLatch: civilian-evac seal (not evac panels)
@@ -1383,6 +1386,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn breachcharge_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "breachcharge_latch",
+                json!({
+                    "id": "wall_a",
+                    "charge": "c4",
+                    "delay": "short",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "breachcharge_latch");
+        assert_eq!(out["not"], "ue_unity_demo_panels");
+        assert_eq!(out["charge"], "c4");
+        assert!(out["breachcharge_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_breachcharge_latch"));
+    }
     #[test]
     fn intercept_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
