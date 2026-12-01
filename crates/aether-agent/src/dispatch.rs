@@ -18,8 +18,10 @@ use crate::{
     ObserveArgs, PlanStep, PROTOCOL, SetTransformArgs, SimPauseArgs, SimStepArgs, SpawnArgs,
     SpawnKind, UndoCheckpointArgs, NATIVE_DONE,
 };
+use aether_core::{FlowField, GridNav, NavMesh, NavPoint, PathFollower, SoaStore};
+use glam::Vec3;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 const QUALITY_TIERS: &[&str] = &["ultra", "high", "balanced", "fast", "auto"];
@@ -41,7 +43,7 @@ fn kind_name(k: &SpawnKind) -> &'static str {
     }
 }
 
-/// Native agent runtime: world + clock + undo + audio/assets + local net foundation.
+/// Native agent runtime: world + clock + undo + audio/assets + SoA physics + nav + local net.
 #[derive(Debug)]
 pub struct ToolRuntime {
     pub world: World,
@@ -60,6 +62,14 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     net: NetState,
+    physics: SoaStore,
+    nav: GridNav,
+    navmesh: NavMesh,
+    flow: FlowField,
+    paths: PathFollower,
+    flow_followers: HashSet<i32>,
+    flow_speed: f32,
+    last_contact_checks: u32,
 }
 
 impl Default for ToolRuntime {
@@ -70,6 +80,8 @@ impl Default for ToolRuntime {
 
 impl ToolRuntime {
     pub fn new() -> Self {
+        let nav = GridNav::new(64, 1.0);
+        let flow = FlowField::new(&nav);
         Self {
             world: World::new(),
             elapsed: 0.0,
@@ -86,6 +98,14 @@ impl ToolRuntime {
             look_dy: 0.0,
             assets: AssetStore::default(),
             net: NetState::default(),
+            physics: SoaStore::new(),
+            nav,
+            navmesh: NavMesh::new(),
+            flow,
+            paths: PathFollower::new(),
+            flow_followers: HashSet::new(),
+            flow_speed: 4.0,
+            last_contact_checks: 0,
         }
     }
 
@@ -253,6 +273,7 @@ impl ToolRuntime {
                         return Err(format!("entity {id} not found"));
                     }
                     self.assets.scrub_id(id);
+                    self.detach_entity(id);
                     return Ok(json!({ "removed": 1, "id": id }));
                 }
                 if let Some(tag) = tag {
@@ -260,6 +281,7 @@ impl ToolRuntime {
                     let n = ids.len();
                     for id in &ids {
                         self.world.remove(*id);
+                        self.detach_entity(*id);
                     }
                     self.assets.scrub_ids(&ids);
                     return Ok(json!({ "removed": n, "tag": tag }));
@@ -292,6 +314,9 @@ impl ToolRuntime {
                     self.world.clear_ai()
                 };
                 self.assets.scrub_ids(&ids);
+                self.physics.clear();
+                self.paths.clear(None);
+                self.flow_followers.clear();
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
@@ -335,9 +360,13 @@ impl ToolRuntime {
                     serde_json::from_value(args).unwrap_or(SimStepArgs { seconds: 1.0 / 60.0 });
                 let secs = a.seconds.clamp(0.0, 2.0);
                 self.elapsed += secs;
+                let checks = self.tick_sim(secs);
                 Ok(json!({
                     "elapsed": round3(self.elapsed),
                     "stepped": round3(secs),
+                    "contact_checks": checks,
+                    "physics": self.physics.alive_count(),
+                    "path_followers": self.paths.active(),
                 }))
             }
             "bb_set" => {
@@ -777,6 +806,155 @@ impl ToolRuntime {
                     });
                 let doc = export_scene(&self.world, &name);
                 serde_json::to_value(doc).map_err(|e| format!("export serialize: {e}"))
+            }
+            "enable_physics" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .map(|i| i as i32)
+                    .ok_or_else(|| "id required".to_string())?;
+                let radius = args
+                    .get("radius")
+                    .and_then(|v| v.as_f64())
+                    .map(|r| r as f32)
+                    .unwrap_or(0.55)
+                    .clamp(0.1, 5.0);
+                if !self.enable_physics(id, radius) {
+                    return Err(format!("entity {id} not found"));
+                }
+                Ok(json!({ "id": id, "physics": true }))
+            }
+            "impulse" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .map(|i| i as i32)
+                    .ok_or_else(|| "id required".to_string())?;
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                if self.world.get(id).is_none() {
+                    return Err(format!("entity {id} not found"));
+                }
+                if self.physics.index_of(id).is_none() {
+                    self.enable_physics(id, 0.55);
+                }
+                if !self.physics.impulse(id, x, y, z) {
+                    return Err(format!("entity {id} not found"));
+                }
+                Ok(json!({ "id": id, "ok": true }))
+            }
+            "sim_stats" => Ok(json!({
+                "physics_backend": "soa_native",
+                "worker_physics": false,
+                "soa_slots": self.physics.alive_count(),
+                "scripts": 0,
+                "gtao": false,
+                "navmesh_polys": self.navmesh.poly_count(),
+                "path_followers": self.paths.active(),
+                "flow_followers": self.flow_followers.len(),
+                "contact_checks": self.last_contact_checks,
+            })),
+            "pathfind" => {
+                let fx = num_f32(&args, "fx").ok_or_else(|| "fx required".to_string())?;
+                let fz = num_f32(&args, "fz").ok_or_else(|| "fz required".to_string())?;
+                let tx = num_f32(&args, "tx").ok_or_else(|| "tx required".to_string())?;
+                let tz = num_f32(&args, "tz").ok_or_else(|| "tz required".to_string())?;
+                let found = self.find_path(fx, fz, tx, tz);
+                let Some(path) = found.path else {
+                    return Err("no path".into());
+                };
+                Ok(json!({
+                    "path": path_json(&path),
+                    "length": path.len(),
+                    "via": found.via,
+                }))
+            }
+            "path_follow" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .map(|i| i as i32)
+                    .ok_or_else(|| "id required".to_string())?;
+                let fx = num_f32(&args, "fx").unwrap_or(0.0);
+                let fz = num_f32(&args, "fz").unwrap_or(0.0);
+                let tx = num_f32(&args, "tx").unwrap_or(0.0);
+                let tz = num_f32(&args, "tz").unwrap_or(0.0);
+                let speed = num_f32(&args, "speed").unwrap_or(4.0).clamp(0.1, 40.0);
+                let found = self.find_path(fx, fz, tx, tz);
+                let Some(path) = found.path else {
+                    return Err("path_follow failed".into());
+                };
+                if self.world.get(id).is_none() {
+                    return Err("path_follow failed".into());
+                }
+                let len = path.len();
+                self.paths.follow(id, path, speed);
+                self.blackboard.insert(
+                    "path_follow".into(),
+                    json!({ "id": id, "length": len, "speed": speed }),
+                );
+                Ok(json!({ "ok": true, "length": len, "waypoints": len }))
+            }
+            "flow_build" => {
+                let x = num_f32(&args, "x").ok_or_else(|| "x required".to_string())?;
+                let z = num_f32(&args, "z").ok_or_else(|| "z required".to_string())?;
+                let ok = self.flow.build(&self.nav, NavPoint::new(x, z));
+                self.blackboard
+                    .insert("flow_goal".into(), json!({ "x": x, "z": z, "ok": ok }));
+                if !ok {
+                    return Err("flow_build failed (blocked goal)".into());
+                }
+                Ok(json!({ "ok": true, "goal": { "x": x, "z": z } }))
+            }
+            "flow_follow" => {
+                let ids = args
+                    .get("ids")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| "ids required".to_string())?;
+                let ids: Vec<i32> = ids
+                    .iter()
+                    .filter_map(|v| v.as_i64().map(|i| i as i32))
+                    .collect();
+                if ids.is_empty() {
+                    return Err("ids required".into());
+                }
+                self.flow_speed = num_f32(&args, "speed").unwrap_or(4.0).clamp(0.1, 40.0);
+                for id in ids {
+                    if self.world.get(id).is_some() {
+                        self.flow_followers.insert(id);
+                    }
+                }
+                Ok(json!({ "following": self.flow_followers.len() }))
+            }
+            "navmesh_path" => {
+                let fx = num_f32(&args, "fx").unwrap_or(0.0);
+                let fz = num_f32(&args, "fz").unwrap_or(0.0);
+                let tx = num_f32(&args, "tx").unwrap_or(0.0);
+                let tz = num_f32(&args, "tz").unwrap_or(0.0);
+                let path = self
+                    .navmesh
+                    .path(NavPoint::new(fx, fz), NavPoint::new(tx, tz));
+                Ok(json!({
+                    "path": path.as_ref().map(|p| path_json(p)),
+                    "length": path.as_ref().map(|p| p.len()).unwrap_or(0),
+                    "polys": self.navmesh.poly_count(),
+                }))
+            }
+            "build_navmesh" => {
+                let r = self.rebuild_nav();
+                Ok(json!({
+                    "polys": r.navmesh_polys,
+                    "bake": r.bake,
+                }))
+            }
+            "rebuild_nav" => {
+                let r = self.rebuild_nav();
+                Ok(json!({
+                    "blocked": r.blocked,
+                    "navmesh_polys": r.navmesh_polys,
+                    "bake": r.bake,
+                }))
             }
             "plan" => {
                 let goal = args
@@ -1267,7 +1445,7 @@ impl ToolRuntime {
                 .as_ref()
                 .map(|m| json!({ "material": m }))
                 .unwrap_or(Value::Bool(true)),
-            "rigidbody": false, // physics couple lands in #11
+            "rigidbody": self.physics.index_of(id).is_some(),
             "animate": anim.unwrap_or(Value::Null),
         })
     }
@@ -1275,7 +1453,7 @@ impl ToolRuntime {
     fn has_component(&self, id: i32, name: &str) -> bool {
         match name {
             "transform" | "renderable" => true,
-            "rigidbody" => false,
+            "rigidbody" => self.physics.index_of(id).is_some(),
             "animate" => self.assets.anims.contains_key(&id),
             "material" => self.assets.materials.contains_key(&id),
             _ => false,
@@ -1351,7 +1529,7 @@ impl ToolRuntime {
                     "components": {
                         "transform": true,
                         "renderable": true,
-                        "rigidbody": false,
+                        "rigidbody": self.physics.index_of(id).is_some(),
                         "animate": self.assets.anims.contains_key(&id),
                     },
                 }))
@@ -1399,6 +1577,165 @@ impl ToolRuntime {
             },
         })
     }
+
+    fn detach_entity(&mut self, id: i32) {
+        self.physics.free_entity(id);
+        self.paths.clear(Some(id));
+        self.flow_followers.remove(&id);
+    }
+
+    fn enable_physics(&mut self, id: i32, radius: f32) -> bool {
+        let Some(e) = self.world.get(id) else {
+            return false;
+        };
+        if self.physics.index_of(id).is_some() {
+            return true;
+        }
+        self.physics
+            .alloc(id, Vec3::new(e.x, e.y, e.z), radius, 1.0)
+            .is_ok()
+    }
+
+    fn find_path(&mut self, fx: f32, fz: f32, tx: f32, tz: f32) -> FoundPath {
+        let from = NavPoint::new(fx, fz);
+        let to = NavPoint::new(tx, tz);
+        if let Some(path) = self.navmesh.path(from, to) {
+            self.blackboard
+                .insert("last_path_len".into(), json!(path.len()));
+            self.blackboard
+                .insert("last_path_via".into(), json!("navmesh"));
+            return FoundPath {
+                path: Some(path),
+                via: "navmesh",
+            };
+        }
+        let path = self.nav.path(from, to, 4000);
+        self.blackboard.insert(
+            "last_path_len".into(),
+            json!(path.as_ref().map(|p| p.len()).unwrap_or(0)),
+        );
+        self.blackboard
+            .insert("last_path_via".into(), json!("grid"));
+        FoundPath { path, via: "grid" }
+    }
+
+    fn rebuild_nav(&mut self) -> RebuildNavResult {
+        self.nav.clear();
+        let mut blocked = 0usize;
+        for e in self.world.values() {
+            if !e.tags.contains("prop") {
+                continue;
+            }
+            if e.tags.contains("drone") || e.tags.contains("orb") {
+                continue;
+            }
+            self.nav.block_world(e.x, e.z, 1.2);
+            blocked += 1;
+        }
+        // No mesh tris on native yet — demo arena polys (honest stub vs heightfield bake).
+        let polys = self.navmesh.build_demo_arena(14.0, 4);
+        let bake = json!({
+            "mode": "demo_arena",
+            "polys": polys,
+            "tris": 0,
+            "note": "native stub: no CollectTris/heightfield; grid blocks + demo navmesh",
+        });
+        self.blackboard.insert("nav_blocked".into(), json!(blocked));
+        self.blackboard
+            .insert("navmesh_polys".into(), json!(polys));
+        self.blackboard.insert("nav_bake".into(), bake.clone());
+        RebuildNavResult {
+            blocked,
+            navmesh_polys: polys,
+            bake,
+        }
+    }
+
+    fn tick_sim(&mut self, dt: f32) -> u32 {
+        let checks = self.physics.step(dt, -18.0, 0.35, 0.12, 2.5);
+        self.last_contact_checks = checks;
+        let mut phys_pos = Vec::new();
+        self.physics
+            .for_each_alive(|id, x, y, z| phys_pos.push((id, x, y, z)));
+        for (id, x, y, z) in phys_pos {
+            if let Some(e) = self.world.get_mut(id) {
+                e.x = x;
+                e.y = y;
+                e.z = z;
+            }
+        }
+
+        let positions: HashMap<i32, (f32, f32)> = self
+            .world
+            .values()
+            .map(|e| (e.id, (e.x, e.z)))
+            .collect();
+        let path_moves = self.paths.tick(dt, &positions);
+        for (id, x, z, yaw) in path_moves {
+            if let Some(e) = self.world.get_mut(id) {
+                e.x = x;
+                e.z = z;
+                e.yaw = yaw;
+            }
+        }
+
+        if self.flow.goal.is_some() && !self.flow_followers.is_empty() {
+            let ids: Vec<i32> = self.flow_followers.iter().copied().collect();
+            let mut finished = Vec::new();
+            let mut moves = Vec::new();
+            for id in ids {
+                let Some((ex, ez)) = self.world.get(id).map(|e| (e.x, e.z)) else {
+                    finished.push(id);
+                    continue;
+                };
+                let Some((dx, dz, cost)) = self.flow.sample(&self.nav, ex, ez) else {
+                    continue;
+                };
+                if cost < 0.35 {
+                    finished.push(id);
+                    continue;
+                }
+                moves.push((
+                    id,
+                    ex + dx * self.flow_speed * dt,
+                    ez + dz * self.flow_speed * dt,
+                    dx.atan2(dz),
+                ));
+            }
+            for id in finished {
+                self.flow_followers.remove(&id);
+            }
+            for (id, x, z, yaw) in moves {
+                if let Some(e) = self.world.get_mut(id) {
+                    e.x = x;
+                    e.z = z;
+                    e.yaw = yaw;
+                }
+            }
+        }
+        checks
+    }
+}
+
+struct FoundPath {
+    path: Option<Vec<NavPoint>>,
+    via: &'static str,
+}
+
+struct RebuildNavResult {
+    blocked: usize,
+    navmesh_polys: usize,
+    bake: Value,
+}
+
+fn num_f32(args: &Value, key: &str) -> Option<f32> {
+    args.get(key).and_then(|v| v.as_f64()).map(|n| n as f32)
+}
+
+fn path_json(path: &[NavPoint]) -> Vec<Value> {
+    path.iter()
+        .map(|p| json!({ "x": round3(p.x), "z": round3(p.z) }))
+        .collect()
 }
 
 fn entity_json(e: &crate::world::Entity, compact: bool) -> Value {

@@ -80,7 +80,12 @@ fn neon_arena_playable_loop() {
         .unwrap();
 
     let sc = rt.call("scorecard", json!({})).unwrap();
-    assert!(sc["verdict"].as_str().unwrap().contains("Agent-native"));
+    let verdict = sc["verdict"].as_str().unwrap();
+    // #15 scorecard: honest "Still losing" / completion-bar verdict (not old Agent-native string).
+    assert!(
+        verdict.contains("Still losing") || verdict.contains("Completion bar met"),
+        "unexpected verdict: {verdict}"
+    );
 }
 
 #[test]
