@@ -340,6 +340,15 @@ function digestRows(world: World, tag?: string, limit = 16): DigestRow[] {
   return out
 }
 
+function connectorFixtureUrl(format: 'fbx' | 'usd' | 'obj', source: string): string {
+  if (!/^(?:stub|pack):\/\//i.test(source)) {
+    throw new Error(
+      format.toUpperCase() + ' conversion requires an external converter. Pass converted glTF or GLB to load_gltf.',
+    )
+  }
+  return 'stub://' + format + '_connect/' + source.slice(7) + '.gltf'
+}
+
 export class AgentRuntime {
   readonly tools = AGENT_TOOLS
   readonly log: AgentResult[] = []
@@ -7055,11 +7064,7 @@ export class AgentRuntime {
         if (!source) throw new Error('source required')
         const latch = args.latch !== false
         const verify = args.verify !== false
-        const fixtureUrl = source.startsWith('stub://')
-          ? `stub://fbx_connect/${source.slice('stub://'.length)}.gltf`
-          : source.startsWith('pack://')
-            ? `stub://fbx_connect/${source.slice('pack://'.length)}.gltf`
-            : 'stub://fbx_connect/cube.gltf'
+        const fixtureUrl = connectorFixtureUrl('fbx', source)
         const t0 = performance.now()
         const fnv = (s: string) => {
           let h = 2166136261 >>> 0
@@ -7487,11 +7492,7 @@ export class AgentRuntime {
         if (!source) throw new Error('source required')
         const latch = args.latch !== false
         const verify = args.verify !== false
-        const fixtureUrl = source.startsWith('stub://')
-          ? `stub://usd_connect/${source.slice('stub://'.length)}.gltf`
-          : source.startsWith('pack://')
-            ? `stub://usd_connect/${source.slice('pack://'.length)}.gltf`
-            : 'stub://usd_connect/cube.gltf'
+        const fixtureUrl = connectorFixtureUrl('usd', source)
         const t0 = performance.now()
         const fnv = (s: string) => {
           let h = 2166136261 >>> 0
@@ -7732,11 +7733,7 @@ export class AgentRuntime {
         if (!source) throw new Error('source required')
         const latch = args.latch !== false
         const verify = args.verify !== false
-        const fixtureUrl = source.startsWith('stub://')
-          ? `stub://obj_connect/${source.slice('stub://'.length)}.gltf`
-          : source.startsWith('pack://')
-            ? `stub://obj_connect/${source.slice('pack://'.length)}.gltf`
-            : 'stub://obj_connect/cube.gltf'
+        const fixtureUrl = connectorFixtureUrl('obj', source)
         const t0 = performance.now()
         const fnv = (s: string) => {
           let h = 2166136261 >>> 0

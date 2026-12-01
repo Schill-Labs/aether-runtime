@@ -10,11 +10,11 @@ use crate::hash::fnv_digest;
 use serde_json::{json, Value};
 
 pub const OPS: &[&str] = &["seal", "export", "invoke", "verify"];
+/// Stable public URL for the synthetic cube fixture.
+pub const FIXTURE_GLTF_URL: &str = "stub://usd_connect/cube.gltf";
+
 pub const SOURCES: &[&str] = &["usd", "usda", "usdc", "stub", "pack"];
 pub const MODES: &[&str] = &["export", "import", "roundtrip"];
-
-/// Stable fixture URL after stub→gltf export (feeds GltfLatch).
-pub const FIXTURE_GLTF_URL: &str = "stub://usd_connect/cube.gltf";
 
 /// Literature/est: Unity USD / UE USD Interchange / Bevy / Godot import UIs.
 pub fn usd_connect_literature() -> (f64, f64, f64, f64) {
@@ -84,30 +84,13 @@ impl UsdConnect {
         }))
     }
 
-    /// Headless stub/pack→fixture glTF (or .usd/.usda/.usdc → fixture). Feeds GltfLatch via dispatch.
+    /// Exports a synthetic stub/pack fixture for GltfLatch.
     pub fn export(&mut self, source: &str) -> Result<Value, String> {
         let source = source.trim();
         if source.is_empty() {
             return Err("source required".into());
         }
-        let lower = source.to_ascii_lowercase();
-        let fixture = lower.starts_with("stub://")
-            || lower.starts_with("pack://")
-            || lower.ends_with(".usd")
-            || lower.ends_with(".usda")
-            || lower.ends_with(".usdc")
-            || lower.ends_with(".usdz")
-            || lower.starts_with("file://");
-        let gltf = if lower.starts_with("stub://") || lower.starts_with("pack://") {
-            let rest = source
-                .trim_start_matches("stub://")
-                .trim_start_matches("pack://");
-            format!("stub://usd_connect/{}.gltf", rest.trim_matches('/'))
-        } else if fixture {
-            FIXTURE_GLTF_URL.to_string()
-        } else {
-            format!("{source}.gltf")
-        };
+        let gltf = crate::gltf_latch::connector_fixture_url("usd", source)?;
         let hash = fnv_digest(&format!("usd_export|{source}|{gltf}"));
         self.last_hash = Some(hash.clone());
         self.last_gltf = Some(gltf.clone());
@@ -116,8 +99,8 @@ impl UsdConnect {
             "usd_connect_hash": hash,
             "gltf_url": gltf,
             "source": source,
-            "fixture": fixture || gltf.contains("usd_connect"),
-            "path": if fixture { "fixture" } else { "passthrough" },
+            "fixture": true,
+            "path": "fixture",
             "used_usd_libs": false,
             "latched": false,
             "feeds": "gltf_latch",

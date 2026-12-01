@@ -1,18 +1,18 @@
-# ObjConnect — agent OBJ→glTF (not Unity/UE OBJ docks)
+# OBJ connector
 
-Sibling of BlenderConnect / FbxConnect / UsdConnect. One-shot `obj_export` / `obj_connect` feeds **GltfLatch** with mesh/world hash verify.
-Headless-first: stub/pack/file `.obj` → fixture glTF (proves seal without heavy converters).
+`obj_connect` seals connector metadata and verifies fixture digests. `obj_export` or `obj_connect` with `op: 'invoke'` accepts the synthetic `stub://` and `pack://` fixtures.
 
 ```js
-await aether.call('obj_export', { source: 'stub://prop', latch: true, verify: true })
-// → { ok, mesh_hash, world_hash, gltf_url, technique: 'obj_connect', not: 'unity_ue_obj_import_docks', steps: 1 }
-
-await aether.call('obj_connect', { op: 'seal'|'export'|'invoke'|'verify', … })
+await aether.call('obj_connect', { op: 'seal', id: 'marker', source: 'obj', mode: 'import' })
+await aether.call('obj_export', { source: 'stub://marker', latch: true, verify: true })
 ```
 
-Scorecard `agent_obj_connect` beats_all (closes-parity + beats_all). `LOSES_AT=[]`.
-Not Unity/UE OBJ import docks. Not full OBJ parity.
+Convert a real OBJ asset to glTF or GLB with an external converter. Serve the converted asset from a site-relative or HTTP(S) URL and load it through the browser tool.
 
-```bash
-cargo test -p aether-agent --lib obj
+```js
+await aether.call('load_gltf', { url: '/models/marker.glb' })
 ```
+
+For mesh-only OBJ, Three.js provides `OBJLoader` and `GLTFExporter` for conversion. Preserve referenced materials and textures in the conversion step when the source uses them.
+
+The native GltfLatch verifies its URL digest and can spawn a placeholder. Browser `load_gltf` decodes converted asset geometry.

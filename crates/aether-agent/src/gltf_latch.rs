@@ -8,6 +8,22 @@ use crate::world::World;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// Builds a synthetic URL for a connector fixture without reading asset bytes.
+pub(crate) fn connector_fixture_url(format: &str, source: &str) -> Result<String, String> {
+    if source.get(..7).is_some_and(|prefix| {
+        prefix.eq_ignore_ascii_case("stub://") || prefix.eq_ignore_ascii_case("pack://")
+    }) {
+        return Ok(format!(
+            "stub://{format}_connect/{}.gltf",
+            source[7..].trim_matches('/')
+        ));
+    }
+    Err(format!(
+        "{} conversion requires an external converter. In the browser, pass converted glTF or GLB to load_gltf.",
+        format.to_ascii_uppercase()
+    ))
+}
+
 #[derive(Debug, Default)]
 pub struct GltfLatch {
     pub last_mesh_hash: Option<String>,

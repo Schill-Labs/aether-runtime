@@ -1,18 +1,16 @@
-# FbxConnect — agent FBX→glTF (not Unity/UE FBX docks)
+# FBX connector
 
-Sibling of BlenderConnect / MayaConnect. One-shot `fbx_export` / `fbx_connect` feeds **GltfLatch** with mesh/world hash verify.
-Headless-first: stub/pack/file `.fbx` → fixture glTF (proves seal without FBX SDK).
+`fbx_connect` seals connector metadata and verifies fixture digests. `fbx_export` or `fbx_connect` with `op: 'invoke'` accepts the synthetic `stub://` and `pack://` fixtures.
 
 ```js
-await aether.call('fbx_export', { source: 'stub://hero', latch: true, verify: true })
-// → { ok, mesh_hash, world_hash, gltf_url, technique: 'fbx_connect', not: 'unity_ue_fbx_import_docks', steps: 1 }
-
-await aether.call('fbx_connect', { op: 'seal'|'export'|'invoke'|'verify', … })
+await aether.call('fbx_connect', { op: 'seal', id: 'marker', source: 'fbx', mode: 'import' })
+await aether.call('fbx_export', { source: 'stub://marker', latch: true, verify: true })
 ```
 
-Scorecard `agent_fbx_connect` beats_all (closes-parity + beats_all). `LOSES_AT=[]`.
-Not Unity/UE FBX import docks. Not full FBX parity.
+Convert a real FBX asset to glTF or GLB with an external converter. Serve the converted asset from a site-relative or HTTP(S) URL and load it through the browser tool.
 
-```bash
-cargo test -p aether-agent --lib fbx
+```js
+await aether.call('load_gltf', { url: '/models/marker.glb' })
 ```
+
+The native GltfLatch verifies its URL digest and can spawn a placeholder. Browser `load_gltf` decodes converted asset geometry.

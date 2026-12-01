@@ -1,18 +1,16 @@
-# UsdConnect — agent USD→glTF (not Unity/UE USD docks)
+# USD connector
 
-Sibling of BlenderConnect / FbxConnect. One-shot `usd_export` / `usd_connect` feeds **GltfLatch** with mesh/world hash verify.
-Headless-first: stub/pack/file `.usd`/`.usda`/`.usdc` → fixture glTF (proves seal without USD libs).
+`usd_connect` seals connector metadata and verifies fixture digests. `usd_export` or `usd_connect` with `op: 'invoke'` accepts the synthetic `stub://` and `pack://` fixtures.
 
 ```js
-await aether.call('usd_export', { source: 'stub://hero', latch: true, verify: true })
-// → { ok, mesh_hash, world_hash, gltf_url, technique: 'usd_connect', not: 'unity_ue_usd_import_docks', steps: 1 }
-
-await aether.call('usd_connect', { op: 'seal'|'export'|'invoke'|'verify', … })
+await aether.call('usd_connect', { op: 'seal', id: 'marker', source: 'usd', mode: 'import' })
+await aether.call('usd_export', { source: 'stub://marker', latch: true, verify: true })
 ```
 
-Scorecard `agent_usd_connect` beats_all (closes-parity + beats_all). `LOSES_AT=[]`.
-Not Unity/UE USD import docks. Not full USD parity.
+Convert a real USD asset to glTF or GLB with an external converter. Serve the converted asset from a site-relative or HTTP(S) URL and load it through the browser tool.
 
-```bash
-cargo test -p aether-agent --lib usd
+```js
+await aether.call('load_gltf', { url: '/models/marker.glb' })
 ```
+
+The native GltfLatch verifies its URL digest and can spawn a placeholder. Browser `load_gltf` decodes converted asset geometry.

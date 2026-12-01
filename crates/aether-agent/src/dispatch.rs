@@ -11557,7 +11557,7 @@ impl ToolRuntime {
         }
     }
 
-    /// One-shot: FBX stub/file → GltfLatch → mesh/world hash verify.
+    /// One-shot FBX fixture digest and optional GltfLatch.
     fn fbx_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
         let source = args
             .get("source")
@@ -11881,7 +11881,7 @@ impl ToolRuntime {
         }
     }
 
-    /// One-shot: USD stub/file → GltfLatch → mesh/world hash verify.
+    /// One-shot USD fixture digest and optional GltfLatch.
     fn usd_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
         let source = args
             .get("source")
@@ -12103,7 +12103,7 @@ impl ToolRuntime {
         }
     }
 
-    /// One-shot: OBJ stub/file → GltfLatch → mesh/world hash verify.
+    /// One-shot OBJ fixture digest and optional GltfLatch.
     fn obj_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
         let source = args
             .get("source")

@@ -10582,8 +10582,8 @@
     "type": "function",
     "function": {
       "name": "fbx_connect",
-      "description": "FbxConnect: FBX\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE FBX import docks. Sibling of BlenderConnect. op=seal|export|invoke|verify.",
-      "x_aether_tip": "Prefer fbx_export one-shot. Or op=invoke with source=stub://hero or file://hero.fbx.",
+      "description": "FBX metadata seal and stub/pack fixture digest. op=seal|export|invoke|verify.",
+      "x_aether_tip": "For real FBX assets, convert externally to glTF or GLB and call the browser load_gltf tool.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -10651,8 +10651,8 @@
     "type": "function",
     "function": {
       "name": "fbx_export",
-      "description": "One-shot FbxConnect: stub/fbx \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity FBX Importer / UE FBX Interchange docks.",
-      "x_aether_tip": "source=stub://hero or file://hero.fbx. Defaults latch+verify. Fixture proves seal without FBX SDK.",
+      "description": "Exports a synthetic stub/pack FBX fixture for a GltfLatch digest.",
+      "x_aether_tip": "For real FBX assets, convert externally to glTF or GLB and call the browser load_gltf tool.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11095,8 +11095,8 @@
     "type": "function",
     "function": {
       "name": "usd_connect",
-      "description": "UsdConnect: USD\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE USD import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.",
-      "x_aether_tip": "Prefer usd_export one-shot. Or op=invoke with source=stub://hero or file://hero.usd.",
+      "description": "USD metadata seal and stub/pack fixture digest. op=seal|export|invoke|verify.",
+      "x_aether_tip": "For real USD assets, convert externally to glTF or GLB and call the browser load_gltf tool.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11164,8 +11164,8 @@
     "type": "function",
     "function": {
       "name": "usd_export",
-      "description": "One-shot UsdConnect: stub/usd \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity USD / UE USD Interchange docks.",
-      "x_aether_tip": "source=stub://hero or file://hero.usd. Defaults latch+verify. Fixture proves seal without USD libs.",
+      "description": "Exports a synthetic stub/pack USD fixture for a GltfLatch digest.",
+      "x_aether_tip": "For real USD assets, convert externally to glTF or GLB and call the browser load_gltf tool.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11366,8 +11366,8 @@
     "type": "function",
     "function": {
       "name": "obj_connect",
-      "description": "ObjConnect: OBJ\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE OBJ import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.",
-      "x_aether_tip": "Prefer obj_export one-shot. Or op=invoke with source=stub://prop or file://prop.obj.",
+      "description": "OBJ metadata seal and stub/pack fixture digest. op=seal|export|invoke|verify.",
+      "x_aether_tip": "For real OBJ assets, convert externally to glTF or GLB and call the browser load_gltf tool.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -11435,8 +11435,8 @@
     "type": "function",
     "function": {
       "name": "obj_export",
-      "description": "One-shot ObjConnect: stub/obj \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Unity OBJ / UE OBJ Interchange docks.",
-      "x_aether_tip": "source=stub://prop or file://prop.obj. Defaults latch+verify. Fixture proves seal without heavy converters.",
+      "description": "Exports a synthetic stub/pack OBJ fixture for a GltfLatch digest.",
+      "x_aether_tip": "For real OBJ assets, convert externally to glTF or GLB and call the browser load_gltf tool.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
