@@ -1943,6 +1943,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_lockpick_latch',
+      4,
+      62,
+      64,
+      43,
+      39,
+      'tokens',
+      true,
+      'LockpickLatch: stay near a lock to open it, measured schema tokens — NOT a lock prefab + pick script + pin UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

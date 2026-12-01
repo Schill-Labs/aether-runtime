@@ -2955,6 +2955,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'lockpick_latch',
+      description:
+        'LockpickLatch: while the player stays within 2 units of the first entity tagged lock, sim_step fills N seconds. Leaving pauses. At N the lock gains tag open and playable.unlocked. NOT a lock prefab + pick script + pin UI.',
+      x_aether_tip: 'Spawn a lock and the player first. One call: id + n (1..9).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'n'],
+        properties: {
+          id: { type: 'string' },
+          n: { type: 'integer', minimum: 1, maximum: 9 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

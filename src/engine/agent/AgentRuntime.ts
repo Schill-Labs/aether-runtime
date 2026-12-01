@@ -1062,8 +1062,51 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const pick = (this as unknown as { _lockpick?: { id: number; need: number; have: number; done: boolean } | null })._lockpick
+        const lock = pick ? this.host.world.get(pick.id) : undefined
+        const player = this.host.world.tagged('player')[0]
+        if (pick && lock && player && !pick.done) {
+          const dx = player.object.position.x - lock.object.position.x
+          const dz = player.object.position.z - lock.object.position.z
+          if (dx * dx + dz * dz <= 4) {
+            pick.have = Math.min(pick.need, pick.have + Math.max(0, seconds))
+            if (pick.have + 1e-4 >= pick.need) {
+              pick.done = true
+              lock.tags.add('open')
+            }
+          }
+        }
+        return step
+      }
+      case 'lockpick_latch': {
+        const id = String(args.id ?? '').trim()
+        const n = Number(args.n)
+        if (!id) throw new Error('id required')
+        if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error('n must be 1..=9')
+        const lock = this.host.world.tagged('lock')[0]
+        if (!lock) throw new Error('lock missing')
+        ;(this as unknown as { _lockpick?: { id: number; need: number; have: number; done: boolean } | null })._lockpick = {
+          id: lock.id,
+          need: n,
+          have: 0,
+          done: false,
+        }
+        return {
+          ok: true,
+          id,
+          n,
+          lock_id: lock.id,
+          open: false,
+          technique: 'lockpick_latch',
+          not: 'lock_prefab_pick_pin_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, n }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
