@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — SlideLatch. Not slide panels. closes-parity + beats_all.
+    axis(
+      'agent_slide_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'SlideLatch: combat slide seal→slide_hash — NOT slide panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — ScanLatch. Not scan/reveal panels.
     axis(
       'agent_scan_latch',

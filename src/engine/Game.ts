@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_slide_latch', // SlideLatch — not slide panels
         'agent_scan_latch', // ScanLatch — not scan/reveal panels
         'agent_pierce_latch', // PierceLatch — not pierce/penetration panels
         'agent_crouch_latch', // CrouchLatch — not crouch/stance panels

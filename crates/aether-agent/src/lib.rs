@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod slide_latch;
 mod scan_latch;
 mod pierce_latch;
 mod crouch_latch;
@@ -191,6 +192,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use slide_latch::SlideLatch;
 pub use scan_latch::ScanLatch;
 pub use pierce_latch::PierceLatch;
 pub use crouch_latch::CrouchLatch;
@@ -498,6 +500,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "slide_latch", // SlideLatch: combat slide seal (not slide panels)
     "scan_latch", // ScanLatch: scan/reveal seal (not reveal panels)
     "pierce_latch", // PierceLatch: pierce ammo seal (not penetration panels)
     "crouch_latch", // CrouchLatch crouch/prone seal — not stance panels
@@ -1175,6 +1178,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn slide_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "slide_latch",
+                json!({
+                    "id": "yard_knee",
+                    "surface": "ground",
+                    "length": "med",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "slide_latch");
+        assert_eq!(out["not"], "ue_slide_unity_slide_panels");
+        assert_eq!(out["surface"], "ground");
+        assert!(out["slide_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slide_latch"));
+    }
     #[test]
     fn scan_latch_scan_seal() {
         let mut rt = ToolRuntime::new();
