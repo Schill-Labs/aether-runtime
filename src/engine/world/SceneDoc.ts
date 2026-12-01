@@ -12,6 +12,18 @@ export type SceneEntityDoc = {
   tags?: string[]
 }
 
+type StudioDoc = {
+  model: { url: string; translation: [number, number, number]; scale: number }
+  camera: { eye: [number, number, number]; target: [number, number, number]; fov: number }
+  environment: {
+    hdri: string
+    intensity: number
+    exposure: number
+    background: string
+    ground: { color: string; roughness: number; metalness: number }
+  }
+}
+
 export type SceneDoc = {
   version: 1
   name: string
@@ -19,6 +31,7 @@ export type SceneDoc = {
   camera?: { x: number; y: number; z: number; yaw: number; pitch: number }
   entities: SceneEntityDoc[]
   instances?: { count: number; radius?: number }
+  studio?: StudioDoc
 }
 
 export const DEMO_SCENES: Record<string, SceneDoc> = {

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { Input } from './core/Input'
 import { GAMEPAD_LOOK_PIXELS_PER_SECOND, pollGamepad } from './core/GamepadInput'
 import { Time } from './core/Time'
@@ -120,6 +121,8 @@ export class Game {
   readonly field: InstancedField
   private readonly canvas: HTMLCanvasElement
   private activeScene = 'sandbox'
+  private sceneLoadGeneration = 0
+  private restoreStudio?: () => void
   private readonly baseY = new Map<number, number>()
   private lastBench = {
     observeMs: 0.4,
@@ -397,6 +400,7 @@ export class Game {
     })
     this.schedule.late.push(() => {
       this.jobs.tick()
+      if (this.restoreStudio) return
       this.renderer.tickExposure(this.time.fps)
       const next = this.budget.sample(this.time.fps)
       if (next) this.applyQualitySettings()
@@ -442,6 +446,8 @@ export class Game {
     window.removeEventListener('message', this.onMessage)
     window.removeEventListener('aether:agent', this.onAgentEvent as EventListener)
     this.input.dispose()
+    this.sceneLoadGeneration++
+    this.clearStudio()
     this.renderer.dispose()
     this.envMap?.dispose()
   }
@@ -1272,13 +1278,28 @@ export class Game {
   }
 
   async loadScene(name: string): Promise<{ loaded: boolean; scene?: string; entities?: number }> {
+    const generation = ++this.sceneLoadGeneration
     const doc = await loadSceneDoc(name)
-    if (!doc) return { loaded: false }
+    if (!doc || generation !== this.sceneLoadGeneration) return { loaded: false }
+    const studio = doc.studio
+    const model = studio ? await loadGltf(studio.model.url) : undefined
+    const hdr = studio ? await new HDRLoader().loadAsync(studio.environment.hdri) : undefined
+    if (generation !== this.sceneLoadGeneration) {
+      hdr?.dispose()
+      return { loaded: false }
+    }
     this.applySceneDoc(doc)
+    let entities = doc.entities.length
+    if (studio && model && hdr) {
+      this.mountGltf(studio.model.url, ...studio.model.translation, studio.model.scale, model)
+      this.applyStudio(studio, hdr)
+      this.rebuildNav()
+      this.board.set('entity_count', ++entities)
+    }
     this.activeScene = name
     this.audio.play('chime')
     this.toast(`Scene → ${name}`)
-    return { loaded: true, scene: name, entities: doc.entities.length }
+    return { loaded: true, scene: name, entities }
   }
 
   pathFollow(
@@ -1511,7 +1532,19 @@ export class Game {
         .filter(Boolean)
       return { id: entity.id, url, clips: clipNames }
     }
-    const { root: object, clips } = await loadGltf(url)
+    const result = this.mountGltf(url, x, y, z, scale, await loadGltf(url))
+    this.audio.play('blip')
+    return result
+  }
+
+  private mountGltf(
+    url: string,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    { root: object, clips }: Awaited<ReturnType<typeof loadGltf>>,
+  ): { id: number; url: string; clips: string[] } {
     object.position.set(x, y, z)
     object.scale.setScalar(scale)
     this.scene.add(object)
@@ -1530,7 +1563,6 @@ export class Game {
     })
     this.gltfClips.set(entity.id, clips)
     const clipNames = this.animator.attach(entity.id, object, clips)
-    this.audio.play('blip')
     return { id: entity.id, url, clips: clipNames }
   }
 
@@ -1591,6 +1623,8 @@ export class Game {
   }
 
   private resetWorld(): void {
+    this.sceneLoadGeneration++
+    this.clearStudio()
     this.world.clear(() => true)
     this.physics.clear()
     this.components.clear()
@@ -2039,7 +2073,76 @@ export class Game {
     }
   }
 
+  private applyStudio(studio: NonNullable<SceneDoc['studio']>, hdr: THREE.Texture): void {
+    const { scene } = this
+    const camera = this.fly.camera
+    const renderer = this.renderer.renderer
+    const { environment, camera: view } = studio
+    const previous = {
+      fog: scene.fog,
+      environment: scene.environment,
+      intensity: scene.environmentIntensity,
+      rotation: scene.environmentRotation.clone(),
+      background: scene.background,
+      ground: this.ground.material,
+      fov: camera.fov,
+      exposure: renderer.toneMappingExposure,
+      character: this.character.enabled,
+    }
+    const hidden = [this.ambient, this.hemi, this.sun, this.grid, this.particles.points]
+    const visibility = hidden.map((object) => object.visible)
+    const ground = new THREE.MeshStandardMaterial(environment.ground)
+    this.restoreStudio = () => {
+      scene.fog = previous.fog
+      scene.environment = previous.environment
+      scene.environmentIntensity = previous.intensity
+      scene.environmentRotation.copy(previous.rotation)
+      scene.background = previous.background
+      this.ground.material = previous.ground
+      camera.fov = previous.fov
+      camera.updateProjectionMatrix()
+      renderer.toneMappingExposure = previous.exposure
+      this.character.enabled = previous.character
+      hidden.forEach((object, i) => { object.visible = visibility[i] ?? true })
+      ground.dispose()
+      hdr.dispose()
+    }
+
+    hdr.mapping = THREE.EquirectangularReflectionMapping
+    scene.environment = hdr
+    scene.environmentIntensity = environment.intensity
+    scene.environmentRotation.set(0, 0, 0)
+    scene.background = new THREE.Color(environment.background)
+    scene.fog = null
+    hidden.forEach((object) => { object.visible = false })
+    this.ground.material = ground
+    this.character.enabled = false
+    this.fly.position.set(...view.eye)
+    this.fly.yaw = Math.atan2(view.eye[0] - view.target[0], view.eye[2] - view.target[2])
+    this.fly.pitch = Math.atan2(
+      view.target[1] - view.eye[1],
+      Math.hypot(view.target[0] - view.eye[0], view.target[2] - view.eye[2]),
+    )
+    camera.position.copy(this.fly.position)
+    camera.lookAt(...view.target)
+    camera.fov = view.fov
+    camera.updateProjectionMatrix()
+    renderer.toneMappingExposure = environment.exposure
+    this.renderer.applyQuality({
+      pixelRatioCap: 1, smaa: true, bloom: false, grain: false, shadows: false, ssr: false,
+    })
+  }
+
+  private clearStudio(): void {
+    const restore = this.restoreStudio
+    if (!restore) return
+    this.restoreStudio = undefined
+    restore()
+    this.applyQualitySettings()
+  }
+
   applyMood(mood: Mood): void {
+    this.clearStudio()
     this.mood = mood
     this.accent.set(mood.accent)
     if (this.scene.fog instanceof THREE.Fog) {
@@ -2073,6 +2176,7 @@ export class Game {
   }
 
   private applyQualitySettings(): void {
+    if (this.restoreStudio) return
     const q = this.budget.settings
     this.renderer.applyQuality(q)
     this.particles.points.visible = q.particles

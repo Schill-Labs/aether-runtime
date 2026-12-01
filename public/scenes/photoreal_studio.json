@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "photoreal_studio",
+  "mood": "dusk",
+  "entities": [],
+  "studio": {
+    "model": {
+      "url": "/scenes/photoreal-studio/Lantern.glb",
+      "translation": [
+        -0.4587785052,
+        -0.02207046,
+        0
+      ],
+      "scale": 0.12
+    },
+    "camera": {
+      "eye": [
+        2.4,
+        2.16,
+        4.07
+      ],
+      "target": [
+        0.12,
+        1.52,
+        0
+      ],
+      "fov": 40
+    },
+    "environment": {
+      "hdri": "/scenes/photoreal-studio/studio_small_08_2k.hdr",
+      "intensity": 1,
+      "exposure": 1,
+      "background": "#252b35",
+      "ground": {
+        "color": "#565e69",
+        "roughness": 0.82,
+        "metalness": 0
+      }
+    }
+  }
+}

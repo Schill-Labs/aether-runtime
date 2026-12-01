@@ -6,11 +6,21 @@ const canvas = document.querySelector<HTMLCanvasElement>('#viewport')
 if (!canvas) throw new Error('Missing #viewport canvas')
 
 const bootParams = new URLSearchParams(location.search)
-const packagedGoal = !bootParams.has('first') && !bootParams.has('boot')
+const studioRequested = bootParams.get('scene') === 'photoreal_studio'
+  && !bootParams.has('first') && !bootParams.has('boot')
+const packagedGoal = !studioRequested && !bootParams.has('first') && !bootParams.has('boot')
   ? document.documentElement.dataset.aetherDefaultGoal
   : undefined
-const game = new Game(canvas, document.getElementById('touch-controls'), !packagedGoal)
+const game = new Game(canvas, document.getElementById('touch-controls'), !packagedGoal && !studioRequested)
 if (!packagedGoal) game.start()
+
+async function openStudio() {
+  const result = await game.agent.call('load_scene', { name: 'photoreal_studio' })
+  if (!result.ok && studioRequested) await game.loadScene('atrium')
+  canvas?.focus()
+}
+document.getElementById('open-studio')?.addEventListener('click', () => void openStudio())
+if (studioRequested) void openStudio()
 
 const form = document.querySelector<HTMLFormElement>('#ai-form')
 const input = document.querySelector<HTMLInputElement>('#prompt')
