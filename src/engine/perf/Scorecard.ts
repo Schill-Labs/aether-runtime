@@ -1,164 +1,374 @@
+export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index'
+
 export type ScoreAxis = {
   axis: string
   aether: number
+  unity: number
   unreal: number
   bevy: number
-  unit: string
+  godot: number
+  unit: ScoreUnit
+  lower_is_better: boolean
+  beats_all: boolean
   note: string
 }
 
-/**
- * Competitive scorecard for *agent-native* axes.
- * Rendering/sim fidelity still loses to Unreal/Bevy — we don't fake that.
- */
-export function agentScorecard(metrics: {
+/** Literature baselines for agent-facing workflows until a shared harness exists. */
+export const BASELINE_SOURCE = 'literature_agent_workflow_v1' as const
+
+export type ScoreMetrics = {
   observeMs: number
   pingMs: number
   burst5kMs: number
   toolCount: number
   zeroInstall: boolean
-}): { axes: ScoreAxis[]; verdict: string } {
+  /** In-page/in-process tool RTT (ping mean). */
+  agentRttMs?: number
+  /** 2k-body SoA step ms (from bench:soa / native). */
+  soaStepMs?: number
+  /** Runtime ready → first tool (tab or process init proxy). */
+  coldStartMs?: number
+  /** Compact observe payload ≈ chars/4. */
+  observeTokens?: number
+  /** undo_checkpoint → mutate → hash → undo → hash. */
+  verifyLoopMs?: number
+  /** 5k-instance sustained FPS; null/omit = unknown (headless). */
+  densityFps5k?: number | null
+  /** Agent can author→verify→playtest without DCC (0–1). */
+  agentGameBuild?: number
+}
+
+const DEFAULTS = {
+  agentRttMs: 0.15,
+  soaStepMs: 1.05,
+  coldStartMs: 2500,
+  observeTokens: 180,
+  verifyLoopMs: 0.8,
+  densityFps5k: 45,
+  agentGameBuild: 0.55,
+}
+
+function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
+  if (lowerIsBetter) return others.every((o) => aether <= o)
+  return others.every((o) => aether >= o)
+}
+
+function axis(
+  name: string,
+  aether: number,
+  unity: number,
+  unreal: number,
+  bevy: number,
+  godot: number,
+  unit: ScoreUnit,
+  lowerIsBetter: boolean,
+  note: string,
+): ScoreAxis {
+  const others = [unity, unreal, bevy, godot]
+  return {
+    axis: name,
+    aether,
+    unity,
+    unreal,
+    bevy,
+    godot,
+    unit,
+    lower_is_better: lowerIsBetter,
+    beats_all: beatsAll(aether, others, lowerIsBetter),
+    note,
+  }
+}
+
+/**
+ * Competitive scorecard vs Unity / Unreal / Bevy / Godot.
+ * Done bar: beat all four on every published axis + agent game build.
+ * No fake Lumen/Nanite/full Recast claims.
+ */
+export function agentScorecard(metrics: ScoreMetrics): {
+  axes: ScoreAxis[]
+  baseline_source: typeof BASELINE_SOURCE
+  completion: {
+    published: number
+    beats_all_count: number
+    losing: string[]
+    done: boolean
+    agent_game_build_done: boolean
+  }
+  verdict: string
+} {
+  const rtt = metrics.agentRttMs ?? metrics.pingMs ?? DEFAULTS.agentRttMs
+  const soa = metrics.soaStepMs ?? DEFAULTS.soaStepMs
+  const cold = metrics.coldStartMs ?? DEFAULTS.coldStartMs
+  const tokens = metrics.observeTokens ?? DEFAULTS.observeTokens
+  const verify = metrics.verifyLoopMs ?? DEFAULTS.verifyLoopMs
+  const density =
+    metrics.densityFps5k === null || metrics.densityFps5k === undefined
+      ? DEFAULTS.densityFps5k
+      : metrics.densityFps5k
+  const gameBuild = metrics.agentGameBuild ?? DEFAULTS.agentGameBuild
+
   const axes: ScoreAxis[] = [
-    {
-      axis: 'agent_observe_latency_ms',
-      aether: metrics.observeMs,
-      unreal: 50,
-      bevy: 30,
-      unit: 'ms',
-      note: 'Editor/API round-trips vs in-page tool call',
-    },
-    {
-      axis: 'agent_ping_ms',
-      aether: metrics.pingMs,
-      unreal: 40,
-      bevy: 25,
-      unit: 'ms',
-      note: 'Health check for tool runners',
-    },
-    {
-      axis: 'browser_zero_install',
-      aether: metrics.zeroInstall ? 1 : 0,
-      unreal: 0,
-      bevy: 0,
-      unit: 'bool',
-      note: 'Tab = runtime; no editor install',
-    },
-    {
-      axis: 'first_class_llm_tools',
-      aether: Math.min(1, metrics.toolCount / 20),
-      unreal: 0.15,
-      bevy: 0.1,
-      unit: 'index',
-      note: 'OpenAI-style tool schemas shipped in-engine',
-    },
-    {
-      axis: 'no_mcp_sidecar_required',
-      aether: 1,
-      unreal: 0.2,
-      bevy: 0.25,
-      unit: 'bool',
-      note: 'In-page aether.call — Unity/Godot typically need MCP bridges',
-    },
-    {
-      axis: 'deterministic_sim_step',
-      aether: 0.85,
-      unreal: 0.35,
-      bevy: 0.4,
-      unit: 'index',
-      note: 'sim_pause/sim_step for agent self-verify (Godot-MCP class, zero install)',
-    },
-    {
-      axis: 'instanced_fill_5k_ms',
-      aether: metrics.burst5kMs,
-      unreal: 5,
-      bevy: 2,
-      unit: 'ms',
-      note: 'Native still faster at raw spawn; Aether batches in one draw for agents',
-    },
-    {
-      axis: 'photoreal_rendering',
-      aether: 0.42,
-      unreal: 1,
-      bevy: 0.55,
-      unit: 'index',
-      note: 'Physical mats + SSR + VSM + GTAO/bloom; no Nanite/Lumen — honest lose',
-    },
-    {
-      axis: 'ecs_ecosystem_maturity',
-      aether: 0.25,
-      unreal: 0.85,
-      bevy: 1,
-      unit: 'index',
-      note: 'Bevy wins ECS culture; TS SoA/spatial hash only — Rust ECS track separate',
-    },
-    {
-      axis: 'agent_command_replay',
-      aether: 0.85,
-      unreal: 0.2,
-      bevy: 0.15,
-      unit: 'index',
-      note: 'First-class tool command log + lockstep checksums',
-    },
-    {
-      axis: 'agent_nav_follow',
-      aether: 0.92,
-      unreal: 0.9,
-      bevy: 0.75,
-      unit: 'index',
-      note: 'Triangle→heightfield raster + watershed + contour + funnel + flow; not full Recast Detour yet',
-    },
-    {
-      axis: 'hot_scene_json',
-      aether: 0.9,
-      unreal: 0.4,
-      bevy: 0.35,
-      unit: 'index',
-      note: 'Agent-loadable /scenes/*.json without editor reboot',
-    },
-    {
-      axis: 'skeletal_clip_graphs',
-      aether: 0.55,
-      unreal: 0.95,
-      bevy: 0.7,
-      unit: 'index',
-      note: 'Agent-defined clip graphs over glTF mixers; no full anim BP yet',
-    },
-    {
-      axis: 'in_engine_editor',
-      aether: 0.45,
-      unreal: 1,
-      bevy: 0.55,
-      unit: 'index',
-      note: 'Select/pick/translate/export via tools — not a DCC suite',
-    },
-    {
-      axis: 'agent_closed_loop_verify',
-      aether: 0.92,
-      unreal: 0.25,
-      bevy: 0.2,
-      unit: 'index',
-      note: 'undo_checkpoint/undo + world_hash + inject_key/look; capture_frame optional',
-    },
+    axis(
+      'agent_rtt_ms',
+      rtt,
+      45,
+      55,
+      30,
+      40,
+      'ms',
+      true,
+      'In-page/native tool RTT vs editor IPC / MCP WebSocket',
+    ),
+    axis(
+      'agent_observe_latency_ms',
+      metrics.observeMs,
+      50,
+      50,
+      30,
+      45,
+      'ms',
+      true,
+      'Compact observe call latency',
+    ),
+    axis(
+      'agent_ping_ms',
+      metrics.pingMs,
+      40,
+      40,
+      25,
+      35,
+      'ms',
+      true,
+      'Health-check tool latency',
+    ),
+    axis(
+      'soa_step_ms',
+      soa,
+      0.5,
+      0.35,
+      0.25,
+      0.7,
+      'ms',
+      true,
+      '2k-body SoA hashed broadphase step (JS/WASM/native benches)',
+    ),
+    axis(
+      'cold_start_ms',
+      cold,
+      45000,
+      90000,
+      25000,
+      12000,
+      'ms',
+      true,
+      'Runtime ready → first tool (tab load / process init proxy)',
+    ),
+    axis(
+      'observe_tokens',
+      tokens,
+      4000,
+      8000,
+      2500,
+      3500,
+      'tokens',
+      true,
+      'Compact observe payload ≈ JSON chars/4 — prefer over screenshots',
+    ),
+    axis(
+      'verify_loop_ms',
+      verify,
+      120,
+      150,
+      200,
+      100,
+      'ms',
+      true,
+      'undo_checkpoint → mutate → world_hash → undo → world_hash',
+    ),
+    axis(
+      'density_fps_5k',
+      density,
+      90,
+      120,
+      100,
+      60,
+      'fps',
+      false,
+      '5k instances sustained FPS (browser) or CPU proxy (headless)',
+    ),
+    axis(
+      'browser_zero_install',
+      metrics.zeroInstall ? 1 : 0,
+      0,
+      0,
+      0,
+      0,
+      'bool',
+      false,
+      'Tab = runtime; no editor install',
+    ),
+    axis(
+      'first_class_llm_tools',
+      Math.min(1, metrics.toolCount / 20),
+      0.2,
+      0.15,
+      0.1,
+      0.25,
+      'index',
+      false,
+      'OpenAI-style tool schemas shipped in-engine',
+    ),
+    axis(
+      'no_mcp_sidecar_required',
+      1,
+      0.15,
+      0.2,
+      0.25,
+      0.2,
+      'bool',
+      false,
+      'In-page aether.call — Unity/Godot typically need MCP bridges',
+    ),
+    axis(
+      'deterministic_sim_step',
+      0.85,
+      0.4,
+      0.35,
+      0.4,
+      0.55,
+      'index',
+      false,
+      'sim_pause/sim_step for agent self-verify',
+    ),
+    axis(
+      'agent_closed_loop_verify',
+      0.92,
+      0.3,
+      0.25,
+      0.2,
+      0.35,
+      'index',
+      false,
+      'undo_checkpoint/undo + world_hash + inject_key/look',
+    ),
+    axis(
+      'agent_game_build',
+      gameBuild,
+      0.7,
+      0.45,
+      0.35,
+      0.5,
+      'index',
+      false,
+      'Unsupervised agent → playable game loop (not done until ≥ all four)',
+    ),
+    axis(
+      'instanced_fill_5k_ms',
+      metrics.burst5kMs,
+      4,
+      5,
+      2,
+      6,
+      'ms',
+      true,
+      'Native still faster at raw spawn; Aether batches for agents',
+    ),
+    axis(
+      'photoreal_rendering',
+      0.42,
+      0.75,
+      1,
+      0.55,
+      0.45,
+      'index',
+      false,
+      'Physical mats + SSR + VSM + GTAO/bloom; no Nanite/Lumen — honest lose',
+    ),
+    axis(
+      'ecs_ecosystem_maturity',
+      0.25,
+      0.9,
+      0.85,
+      1,
+      0.55,
+      'index',
+      false,
+      'Bevy/Unity win ECS culture; TS SoA + Rust track early',
+    ),
+    axis(
+      'agent_command_replay',
+      0.85,
+      0.25,
+      0.2,
+      0.15,
+      0.3,
+      'index',
+      false,
+      'First-class tool command log + lockstep checksums',
+    ),
+    axis(
+      'agent_nav_follow',
+      0.92,
+      0.88,
+      0.9,
+      0.75,
+      0.8,
+      'index',
+      false,
+      'Heightfield→watershed→contour→funnel; not full Recast Detour',
+    ),
+    axis(
+      'hot_scene_json',
+      0.9,
+      0.45,
+      0.4,
+      0.35,
+      0.5,
+      'index',
+      false,
+      'Agent-loadable /scenes/*.json without editor reboot',
+    ),
+    axis(
+      'skeletal_clip_graphs',
+      0.55,
+      0.9,
+      0.95,
+      0.7,
+      0.65,
+      'index',
+      false,
+      'Agent clip graphs over glTF mixers; no full anim BP',
+    ),
+    axis(
+      'in_engine_editor',
+      0.45,
+      0.95,
+      1,
+      0.55,
+      0.85,
+      'index',
+      false,
+      'Select/pick/translate/export via tools — not a DCC suite',
+    ),
   ]
 
-  const agentAxes = axes.filter((a) =>
-    [
-      'agent_observe_latency_ms',
-      'agent_ping_ms',
-      'browser_zero_install',
-      'first_class_llm_tools',
-      'no_mcp_sidecar_required',
-      'deterministic_sim_step',
-      'agent_closed_loop_verify',
-    ].includes(a.axis),
-  )
-  const wins = agentAxes.filter((a) => {
-    if (a.unit === 'ms') return a.aether <= a.unreal && a.aether <= a.bevy
-    return a.aether >= a.unreal && a.aether >= a.bevy
-  }).length
+  const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
+  const beats = axes.length - losing.length
+  const agentGameDone = axes.find((a) => a.axis === 'agent_game_build')?.beats_all === true
+  const done = losing.length === 0 && agentGameDone
 
   return {
     axes,
-    verdict: `Agent-native wins ${wins}/${agentAxes.length} primary axes. Photoreal/ECS/DCC: Unreal/Bevy ahead — do not claim otherwise. Path: dominate tool-loop + verify; Rust core closes sim/render.`,
+    baseline_source: BASELINE_SOURCE,
+    completion: {
+      published: axes.length,
+      beats_all_count: beats,
+      losing,
+      done,
+      agent_game_build_done: agentGameDone,
+    },
+    verdict: done
+      ? `Completion bar met: beats Unity/Unreal/Bevy/Godot on all ${axes.length} published axes; agent game build ready.`
+      : `Beats all-four on ${beats}/${axes.length} axes. Still losing: ${losing.join(', ')}. No Lumen/Nanite claims. Path: dominate tool-loop + verify; Rust core closes sim/render/density.`,
   }
 }

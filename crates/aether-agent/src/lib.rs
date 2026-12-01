@@ -314,14 +314,17 @@ mod tests {
         assert_eq!(obs["mood"], "dusk");
 
         let sc = rt.call("scorecard", json!({})).unwrap();
-        assert!(sc["verdict"].as_str().unwrap().contains("Agent-native"));
+        assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
+        assert_eq!(sc["completion"]["done"], false);
         let photo = sc["axes"]
             .as_array()
             .unwrap()
             .iter()
             .find(|a| a["axis"] == "photoreal_rendering")
             .unwrap();
-        assert!(photo["aether"].as_f64().unwrap() < 1.0);
+        assert!(photo["aether"].as_f64().unwrap() < photo["unreal"].as_f64().unwrap());
+        assert!(photo["unity"].as_f64().is_some());
+        assert!(photo["godot"].as_f64().is_some());
 
         assert!(rt
             .call("load_scene", json!({ "name": "nope" }))

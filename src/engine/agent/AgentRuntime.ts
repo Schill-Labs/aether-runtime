@@ -112,7 +112,18 @@ export type AgentHost = {
     z: number,
     scale: number,
   ) => Promise<{ id: number; url: string; clips: string[] }>
-  recordBench: (m: { observeMs: number; pingMs: number; burst5kMs: number }) => void
+  recordBench: (m: {
+    observeMs: number
+    pingMs: number
+    burst5kMs: number
+    agentRttMs?: number
+    soaStepMs?: number
+    coldStartMs?: number
+    observeTokens?: number
+    verifyLoopMs?: number
+    densityFps5k?: number | null
+    agentGameBuild?: number
+  }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
   undoStatus: () => { depth: number; top: string | null }
@@ -841,10 +852,12 @@ export class AgentRuntime {
         const instances = Math.max(100, Math.min(20000, num(args.instances, 5000) ?? 5000))
         // Honest path: measure full call() including wrapper (not dispatch-only).
         const observeSamples: number[] = []
+        let observeBytes = 0
         for (let i = 0; i < 50; i++) {
           const t0 = performance.now()
-          this.call('observe', { limit: 16, compact: true })
+          const obs = this.call('observe', { limit: 16, compact: true })
           observeSamples.push(performance.now() - t0)
+          if (i === 0) observeBytes = JSON.stringify(obs).length
         }
         const pingSamples: number[] = []
         for (let i = 0; i < 50; i++) {
@@ -857,17 +870,39 @@ export class AgentRuntime {
         const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b)
         const p50 = (xs: number[]) => sorted(xs)[Math.floor(xs.length * 0.5)] ?? 0
         const p99 = (xs: number[]) => sorted(xs)[Math.floor(xs.length * 0.99)] ?? 0
+
+        // Closed-loop verify timing (agent wedge vs MCP).
+        const v0 = performance.now()
+        this.host.undoCheckpoint('bench_verify')
+        this.call('spawn', { kind: 'orb', x: 0.1, y: 1, z: 0.1 })
+        const h1 = this.host.worldHash()
+        this.host.undoLast()
+        const h2 = this.host.worldHash()
+        const verifyLoopMs = round(performance.now() - v0)
+
         const observeMs = round(mean(observeSamples))
         const pingMs = round(mean(pingSamples))
+        const observeTokens = Math.ceil(observeBytes / 4)
+        const fpsSample = this.call('observe', { limit: 1, compact: true }) as { fps?: number }
+        const densityFps5k =
+          typeof fpsSample.fps === 'number' && Number.isFinite(fpsSample.fps)
+            ? round(fpsSample.fps)
+            : null
         this.host.recordBench({
           observeMs,
           pingMs,
           burst5kMs: fill.ms * (5000 / Math.max(1, instances)),
+          agentRttMs: pingMs,
+          observeTokens,
+          verifyLoopMs,
+          densityFps5k,
         })
         const targets = {
           observe_ms_p50: 0.5,
           ping_ms_p50: 0.2,
           instanced_fill_5k_ms: 8,
+          verify_loop_ms: 5,
+          observe_tokens: 500,
         }
         return {
           observe_ms: observeMs,
@@ -876,6 +911,14 @@ export class AgentRuntime {
           ping_ms: pingMs,
           ping_ms_p50: round(p50(pingSamples)),
           ping_ms_p99: round(p99(pingSamples)),
+          agent_rtt_ms: pingMs,
+          observe_bytes: observeBytes,
+          observe_tokens: observeTokens,
+          verify_loop_ms: verifyLoopMs,
+          verify_hash_match_after_undo: h1.hash === h2.hash,
+          world_hash_before_undo: h1.hash,
+          world_hash_after_undo: h2.hash,
+          density_fps_sample: densityFps5k,
           instanced_fill: fill,
           measured_via: 'call',
           targets,
@@ -883,9 +926,11 @@ export class AgentRuntime {
             observe: p50(observeSamples) <= targets.observe_ms_p50,
             ping: p50(pingSamples) <= targets.ping_ms_p50,
             instanced_fill: fill.ms <= targets.instanced_fill_5k_ms * (instances / 5000),
+            verify_loop: verifyLoopMs <= targets.verify_loop_ms,
+            observe_tokens: observeTokens <= targets.observe_tokens,
           },
           scorecard: this.host.scorecard(),
-          note: 'Full call() latency (not dispatch-only). Prefer burst_spawn + plan/run_plan.',
+          note: 'Full call() latency + verify loop + observe tokens. Prefer burst_spawn + plan/run_plan.',
         }
       }
       default:

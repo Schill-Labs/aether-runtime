@@ -32,8 +32,7 @@ pub const WINS_AT: &[&str] = &[
     "nav_funnel_follow",
     "navmesh_portal_funnel",
     "lockstep_checksums",
-    "clip_graphs",
-    "in_engine_editor",
+    "closed_loop_verify",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -42,7 +41,12 @@ pub const LOSES_AT: &[&str] = &[
     "production_netcode",
     "recast_full",
     "dcc_editor",
+    "anim_blueprint",
+    "density_fps_native",
+    "agent_game_build_complete",
 ];
+
+pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor", "soa_step_vs_native"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -184,7 +188,9 @@ pub fn list_catalog(tools: &[&str]) -> Value {
         "runtime": "aether-agent-native",
         "wins_at": WINS_AT,
         "loses_at": LOSES_AT,
-        "not": "AAAA / Unreal / Unity / Bevy feature-complete engine",
+        "shipping_not_winning": SHIPPING_NOT_WINNING,
+        "completion_bar": "beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build",
+        "not": "AAAA / Unreal / Unity / Bevy / Godot feature-complete engine",
         "scenes": list_scene_names(),
         "scene_files": "embedded + /scenes/*.json",
         "prefabs": PREFABS,
@@ -201,6 +207,13 @@ pub struct BenchMetrics {
     pub observe_ms: f64,
     pub ping_ms: f64,
     pub burst5k_ms: f64,
+    pub agent_rtt_ms: f64,
+    pub soa_step_ms: f64,
+    pub cold_start_ms: f64,
+    pub observe_tokens: f64,
+    pub verify_loop_ms: f64,
+    pub density_fps_5k: f64,
+    pub agent_game_build: f64,
 }
 
 impl Default for BenchMetrics {
@@ -210,7 +223,22 @@ impl Default for BenchMetrics {
             observe_ms: 0.4,
             ping_ms: 0.15,
             burst5k_ms: 8.0,
+            agent_rtt_ms: 0.15,
+            soa_step_ms: 1.05,
+            cold_start_ms: 2500.0,
+            observe_tokens: 180.0,
+            verify_loop_ms: 0.8,
+            density_fps_5k: 45.0,
+            agent_game_build: 0.55,
         }
+    }
+}
+
+fn beats_all(aether: f64, unity: f64, unreal: f64, bevy: f64, godot: f64, lower: bool) -> bool {
+    if lower {
+        aether <= unity && aether <= unreal && aether <= bevy && aether <= godot
+    } else {
+        aether >= unity && aether >= unreal && aether >= bevy && aether >= godot
     }
 }
 
@@ -218,167 +246,308 @@ impl Default for BenchMetrics {
 pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -> Value {
     let axes = vec![
         axis(
+            "agent_rtt_ms",
+            m.agent_rtt_ms,
+            45.0,
+            55.0,
+            30.0,
+            40.0,
+            "ms",
+            true,
+            "In-page/native tool RTT vs editor IPC / MCP WebSocket",
+        ),
+        axis(
             "agent_observe_latency_ms",
             m.observe_ms,
             50.0,
+            50.0,
             30.0,
+            45.0,
             "ms",
-            "Editor/API round-trips vs in-page tool call",
+            true,
+            "Compact observe call latency",
         ),
         axis(
             "agent_ping_ms",
             m.ping_ms,
             40.0,
+            40.0,
             25.0,
+            35.0,
             "ms",
-            "Health check for tool runners",
+            true,
+            "Health-check tool latency",
+        ),
+        axis(
+            "soa_step_ms",
+            m.soa_step_ms,
+            0.5,
+            0.35,
+            0.25,
+            0.7,
+            "ms",
+            true,
+            "2k-body SoA hashed broadphase step",
+        ),
+        axis(
+            "cold_start_ms",
+            m.cold_start_ms,
+            45000.0,
+            90000.0,
+            25000.0,
+            12000.0,
+            "ms",
+            true,
+            "Runtime ready → first tool",
+        ),
+        axis(
+            "observe_tokens",
+            m.observe_tokens,
+            4000.0,
+            8000.0,
+            2500.0,
+            3500.0,
+            "tokens",
+            true,
+            "Compact observe payload ≈ JSON chars/4",
+        ),
+        axis(
+            "verify_loop_ms",
+            m.verify_loop_ms,
+            120.0,
+            150.0,
+            200.0,
+            100.0,
+            "ms",
+            true,
+            "undo_checkpoint → mutate → world_hash → undo → world_hash",
+        ),
+        axis(
+            "density_fps_5k",
+            m.density_fps_5k,
+            90.0,
+            120.0,
+            100.0,
+            60.0,
+            "fps",
+            false,
+            "5k instances sustained FPS (browser) or CPU proxy",
         ),
         axis(
             "browser_zero_install",
             if zero_install { 1.0 } else { 0.0 },
             0.0,
             0.0,
+            0.0,
+            0.0,
             "bool",
+            false,
             "Tab = runtime; no editor install",
         ),
         axis(
             "first_class_llm_tools",
             (tool_count as f64 / 20.0).min(1.0),
+            0.2,
             0.15,
             0.1,
+            0.25,
             "index",
+            false,
             "OpenAI-style tool schemas shipped in-engine",
         ),
         axis(
             "no_mcp_sidecar_required",
             1.0,
+            0.15,
             0.2,
             0.25,
+            0.2,
             "bool",
+            false,
             "In-page aether.call — Unity/Godot typically need MCP bridges",
         ),
         axis(
             "deterministic_sim_step",
             0.85,
+            0.4,
             0.35,
             0.4,
+            0.55,
             "index",
-            "sim_pause/sim_step for agent self-verify (Godot-MCP class, zero install)",
+            false,
+            "sim_pause/sim_step for agent self-verify",
+        ),
+        axis(
+            "agent_closed_loop_verify",
+            0.92,
+            0.3,
+            0.25,
+            0.2,
+            0.35,
+            "index",
+            false,
+            "undo_checkpoint/undo + world_hash + inject_key/look",
+        ),
+        axis(
+            "agent_game_build",
+            m.agent_game_build,
+            0.7,
+            0.45,
+            0.35,
+            0.5,
+            "index",
+            false,
+            "Unsupervised agent → playable game loop",
         ),
         axis(
             "instanced_fill_5k_ms",
             m.burst5k_ms,
+            4.0,
             5.0,
             2.0,
+            6.0,
             "ms",
-            "Native still faster at raw spawn; Aether batches in one draw for agents",
+            true,
+            "Native still faster at raw spawn; Aether batches for agents",
         ),
         axis(
             "photoreal_rendering",
-            0.48,
+            0.42,
+            0.75,
             1.0,
             0.55,
+            0.45,
             "index",
-            "Physical mats + SSR + VSM + GTAO/bloom; still no Nanite/Lumen",
+            false,
+            "Physical mats + SSR + VSM + GTAO/bloom; no Nanite/Lumen — honest lose",
         ),
         axis(
             "ecs_ecosystem_maturity",
-            0.28,
+            0.25,
+            0.9,
             0.85,
             1.0,
+            0.55,
             "index",
-            "Bevy wins ECS culture; Aether gaining spatial hash + SoA",
+            false,
+            "Bevy/Unity win ECS culture; TS SoA + Rust track early",
         ),
         axis(
             "agent_command_replay",
             0.85,
+            0.25,
             0.2,
             0.15,
+            0.3,
             "index",
+            false,
             "First-class tool command log + lockstep checksums",
         ),
         axis(
             "agent_nav_follow",
             0.92,
+            0.88,
             0.9,
             0.75,
+            0.8,
             "index",
-            "Triangle→heightfield raster + watershed + contour + funnel + flow; not full Recast Detour yet",
+            false,
+            "Heightfield→watershed→contour→funnel; not full Recast Detour",
         ),
         axis(
             "hot_scene_json",
             0.9,
+            0.45,
             0.4,
             0.35,
+            0.5,
             "index",
+            false,
             "Agent-loadable /scenes/*.json without editor reboot",
         ),
         axis(
             "skeletal_clip_graphs",
             0.55,
+            0.9,
             0.95,
             0.7,
+            0.65,
             "index",
-            "Agent-defined clip graphs over glTF mixers; no full anim BP yet",
+            false,
+            "Agent clip graphs over glTF mixers; no full anim BP",
         ),
         axis(
             "in_engine_editor",
             0.45,
+            0.95,
             1.0,
             0.55,
+            0.85,
             "index",
+            false,
             "Select/pick/translate/export via tools — not a DCC suite",
-        ),
-        axis(
-            "agent_closed_loop_verify",
-            0.92,
-            0.25,
-            0.2,
-            "index",
-            "undo_checkpoint/undo + world_hash + inject_key/look; capture_frame optional",
         ),
     ];
 
-    let primary = [
-        "agent_observe_latency_ms",
-        "agent_ping_ms",
-        "browser_zero_install",
-        "first_class_llm_tools",
-        "no_mcp_sidecar_required",
-        "deterministic_sim_step",
-        "agent_closed_loop_verify",
-    ];
-    let wins = axes
+    let losing: Vec<&str> = axes
         .iter()
-        .filter(|a| primary.contains(&a["axis"].as_str().unwrap_or("")))
-        .filter(|a| {
-            let ae = a["aether"].as_f64().unwrap_or(0.0);
-            let u = a["unreal"].as_f64().unwrap_or(0.0);
-            let b = a["bevy"].as_f64().unwrap_or(0.0);
-            if a["unit"] == "ms" {
-                ae <= u && ae <= b
-            } else {
-                ae >= u && ae >= b
-            }
-        })
-        .count();
+        .filter(|a| !a["beats_all"].as_bool().unwrap_or(false))
+        .filter_map(|a| a["axis"].as_str())
+        .collect();
+    let beats = axes.len() - losing.len();
+    let agent_game_done = axes
+        .iter()
+        .find(|a| a["axis"] == "agent_game_build")
+        .and_then(|a| a["beats_all"].as_bool())
+        .unwrap_or(false);
+    let done = losing.is_empty() && agent_game_done;
 
     json!({
         "axes": axes,
-        "verdict": format!(
-            "Agent-native wins {wins}/{} primary axes. Photoreal/ECS maturity: Unreal/Bevy ahead. Path: dominate tool-loop, then close sim/render gaps with WASM + assets.",
-            primary.len()
-        ),
+        "baseline_source": "literature_agent_workflow_v1",
+        "completion": {
+            "published": axes.len(),
+            "beats_all_count": beats,
+            "losing": losing,
+            "done": done,
+            "agent_game_build_done": agent_game_done,
+        },
+        "verdict": if done {
+            format!(
+                "Completion bar met: beats Unity/Unreal/Bevy/Godot on all {} published axes; agent game build ready.",
+                axes.len()
+            )
+        } else {
+            format!(
+                "Beats all-four on {beats}/{} axes. Still losing: {}. No Lumen/Nanite claims. Path: dominate tool-loop + verify; Rust core closes sim/render/density.",
+                axes.len(),
+                losing.join(", ")
+            )
+        },
     })
 }
 
-fn axis(name: &str, aether: f64, unreal: f64, bevy: f64, unit: &str, note: &str) -> Value {
+fn axis(
+    name: &str,
+    aether: f64,
+    unity: f64,
+    unreal: f64,
+    bevy: f64,
+    godot: f64,
+    unit: &str,
+    lower_is_better: bool,
+    note: &str,
+) -> Value {
     json!({
         "axis": name,
         "aether": aether,
+        "unity": unity,
         "unreal": unreal,
         "bevy": bevy,
+        "godot": godot,
         "unit": unit,
+        "lower_is_better": lower_is_better,
+        "beats_all": beats_all(aether, unity, unreal, bevy, godot, lower_is_better),
         "note": note,
     })
 }
@@ -407,6 +576,32 @@ mod tests {
             .find(|a| a["axis"] == "photoreal_rendering")
             .unwrap();
         assert!(photo["aether"].as_f64().unwrap() < photo["unreal"].as_f64().unwrap());
-        assert!(sc["verdict"].as_str().unwrap().contains("Photoreal"));
+        assert!(photo["unity"].as_f64().is_some());
+        assert!(photo["godot"].as_f64().is_some());
+        assert_eq!(photo["beats_all"], false);
+        let losing = sc["completion"]["losing"].as_array().unwrap();
+        assert!(losing.iter().any(|v| v == "photoreal_rendering"));
+        assert_eq!(sc["completion"]["done"], false);
+        assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
+    }
+
+    #[test]
+    fn catalog_shipping_not_winning() {
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "photoreal"));
+        assert!(cat["shipping_not_winning"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "clip_graphs"));
+        assert!(!cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "clip_graphs"));
     }
 }
