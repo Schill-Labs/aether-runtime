@@ -89,6 +89,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod trail_latch;
 mod emote_latch;
 mod perk_latch;
 mod trade_latch;
@@ -187,6 +188,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use trail_latch::TrailLatch;
 pub use emote_latch::EmoteLatch;
 pub use perk_latch::PerkLatch;
 pub use trade_latch::TradeLatch;
@@ -414,6 +416,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "trail_latch", // TrailLatch trail/breadcrumb seal — not trail renderer panels
     "hint_latch",  // HintLatch: tutorial/hint seal (not onboarding panels)
     "photo_latch", // PhotoLatch: photo-mode seal (not Photo Mode/screenshot panels)
     "ping_latch", // PingLatch: world ping seal (not UE/Unity ping widgets)
@@ -2243,6 +2246,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn trail_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "trail_latch",
+                json!({ "id": "footprints", "points": "a,b,c", "fade": 8.0 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_trail_unity_trail_renderer_panels");
+        assert_eq!(out["technique"], "trail_latch");
+        assert!(out["trail_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_trail_latch"));
     }
 
     #[test]

@@ -118,6 +118,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::trail_latch::TrailLatch;
 use crate::emote_latch::EmoteLatch;
 use crate::perk_latch::PerkLatch;
 use crate::trade_latch::TradeLatch;
@@ -245,6 +246,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    trail_latch: TrailLatch,
     emote_latch: EmoteLatch,
     perk_latch: PerkLatch,
     trade_latch: TradeLatch,
@@ -389,6 +391,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            trail_latch: TrailLatch::default(),
             emote_latch: EmoteLatch::default(),
             perk_latch: PerkLatch::default(),
             trade_latch: TradeLatch::default(),
@@ -843,6 +846,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.trail_latch.clear();
                     self.emote_latch.clear();
                     self.perk_latch.clear();
                     self.trade_latch.clear();
@@ -1133,6 +1137,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.trail_latch.clear();
                 self.emote_latch.clear();
                 self.perk_latch.clear();
                 self.trade_latch.clear();
@@ -2447,6 +2452,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "trail_latch" => self.trail_latch_call(args),
             "hint_latch" => self.hint_latch(args),
             "photo_latch" => self.photo_latch_call(args),
             "ping_latch" => self.ping_latch_call(args),
@@ -5260,6 +5266,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// TrailLatch — agent trail/breadcrumb seal. Not trail renderer panels.
+    fn trail_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let points = args
+            .get("points")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "points required".to_string())?;
+        let fade = args
+            .get("fade")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(8.0) as f32;
+        self.trail_latch.seal(id, points, fade)
     }
 
     /// HintLatch — tutorial/hint seal. Not UE Tutorial / Unity Onboarding panels.
