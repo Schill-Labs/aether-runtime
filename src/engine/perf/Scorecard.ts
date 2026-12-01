@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — PetLatch. Not pet/companion panels (dual-tag).
+    axis(
+      'agent_pet_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'PetLatch: companion/pet seal→pet_hash — NOT UE Pet / Unity companion panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — BountyLatch. Not bounty/contract panels.
     axis(
       'agent_bounty_latch',

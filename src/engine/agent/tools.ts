@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pet_latch',
+      description:
+        'PetLatch: companion/pet seal → pet_hash. NOT UE Pet / Unity companion panels — agent companions without pet UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'species_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Pet id (e.g. neon_fox)',
+          },
+          species_key: {
+            type: 'string',
+            description: 'Species recipe key (e.g. pet.fox)',
+          },
+          bond: {
+            type: 'string',
+            enum: ['wild', 'tame', 'loyal', 'bonded'],
+            default: 'tame',
+            description: 'Bond level',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bounty_latch',
       description:
         'BountyLatch: bounty/contract seal → bounty_hash. NOT UE Bounty / Unity contract panels — agent id+target_key+reward_key seal.',
