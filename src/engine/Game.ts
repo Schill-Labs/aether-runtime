@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_toast_latch', // ToastLatch — not notification/toast panels
         'agent_rank_latch', // RankLatch — not XP/progression panels
         'agent_dock_latch', // DockLatch — not hangar/garage panels
         'agent_load_latch', // LoadLatch — not loading/splash panels

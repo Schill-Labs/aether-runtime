@@ -40,6 +40,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::toast_latch::ToastLatch;
 use crate::gate_latch::GateLatch;
 use crate::radar_latch::RadarLatch;
 use crate::party_latch::PartyLatch;
@@ -275,6 +276,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    toast_latch: ToastLatch,
     rank_latch: RankLatch,
     dock: DockLatch,
     load_latch: LoadLatch,
@@ -430,6 +432,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            toast_latch: ToastLatch::default(),
             rank_latch: RankLatch::default(),
             dock: DockLatch::default(),
             load_latch: LoadLatch::default(),
@@ -895,6 +898,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.toast_latch.clear();
                     self.rank_latch.clear();
                     self.dock.clear();
                     self.load_latch.clear();
@@ -1197,6 +1201,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.toast_latch.clear();
                 self.rank_latch.clear();
                 self.dock.clear();
                 self.load_latch.clear();
@@ -2502,6 +2507,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "toast_latch" => self.toast_latch_call(args),
             "rank_latch" => self.rank_latch_call(args),
             "dock_latch" => self.dock_latch(args),
             "load_latch" => self.load_latch_call(args),
@@ -5326,6 +5332,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ToastLatch — agent toast seal. Not notification/toast panels.
+    fn toast_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let severity = args
+            .get("severity")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "severity required".to_string())?;
+        let text_key = args
+            .get("text_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "text_key required".to_string())?;
+        self.toast_latch.seal(id, severity, text_key)
     }
 
     /// RankLatch — agent rank/XP seal. Not progression panels.

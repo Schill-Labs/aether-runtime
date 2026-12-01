@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'toast_latch',
+      description:
+        'ToastLatch: toast recipe → toast_hash. NOT UE Notification / Unity toast panels — id+severity+text_key seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'severity', 'text_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Toast id',
+          },
+          severity: {
+            type: 'string',
+            enum: ['info', 'success', 'warn', 'error'],
+            description: 'Toast severity',
+          },
+          text_key: {
+            type: 'string',
+            description: 'Locale/text key for toast body',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'rank_latch',
       description:
         'RankLatch: XP/rank seal (owner+level+xp → rank_hash). NOT UE Progression / Unity XP panels.',

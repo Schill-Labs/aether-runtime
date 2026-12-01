@@ -39,6 +39,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod toast_latch;
 mod rank_latch;
 mod load_latch;
 mod farm_latch;
@@ -155,6 +156,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use toast_latch::ToastLatch;
 pub use rank_latch::RankLatch;
 pub use load_latch::LoadLatch;
 pub use farm_latch::FarmLatch;
@@ -436,6 +438,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "toast_latch", // ToastLatch: toast seal (not notification/toast panels)
     "rank_latch", // RankLatch XP/rank seal — not progression panels
     "dock_latch",  // DockLatch: vehicle dock seal (not hangar/garage panels)
     "load_latch", // LoadLatch: loading screen seal (not splash panels)
@@ -2418,6 +2421,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn toast_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "toast_latch",
+                json!({ "id": "got_orb", "severity": "success", "text_key": "ui.orb" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "toast_latch");
+        assert_eq!(out["not"], "ue_notification_unity_toast_panels");
+        assert_eq!(out["severity"], "success");
+        assert!(out["toast_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_toast_latch"));
     }
 
     #[test]
