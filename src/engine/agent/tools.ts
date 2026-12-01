@@ -8281,6 +8281,22 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'fold_schema',
+      description:
+        'FoldLatch: one schema in context boots a playable world. Inner load/camera/observe stay in-process. NOT an MCP tool catalog.',
+      x_aether_tip: 'One call: {g:"neon yard"}. Read schema_tokens (chars/4). Replaces loading a tool catalog before play.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          g: { type: 'string', description: 'Short goal, e.g. neon yard' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

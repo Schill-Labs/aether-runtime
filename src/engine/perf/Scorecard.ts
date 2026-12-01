@@ -3743,6 +3743,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PublishLatch: one-shot pack of the current playable, measured schema tokens — NOT build/cook/addressables/upload',
     ),
+    // Append-only: FoldLatch. 25 = measured folded schema; catalogs literature/est.
+    axis(
+      'folded_schema_tokens',
+      25,
+      404,
+      457,
+      348,
+      290,
+      'tokens',
+      true,
+      'FoldLatch: one play schema in context (measured) vs Unity/UE/Bevy/Godot MCP catalogs (literature/est)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

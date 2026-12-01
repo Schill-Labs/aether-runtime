@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod fold_latch;
 mod publish_latch;
 mod timer_latch;
 mod score_latch;
@@ -306,6 +307,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use fold_latch::FoldLatch;
 pub use timer_latch::TimerLatch;
 pub use score_latch::ScoreLatch;
 pub use life_latch::LifeLatch;
@@ -762,6 +764,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "fold_schema", // FoldLatch: one schema in context → playable (not an MCP tool catalog)
     "publish_latch", // PublishLatch: pack the current playable (not build/cook/upload)
     "timer_latch", // TimerLatch: countdown, playable.timeup (not timer script/HUD)
     "score_latch", // ScoreLatch: add points, win at goal (not score manager/HUD)
@@ -7808,6 +7811,31 @@ mod tests {
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_publish_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn fold_schema_one_shot_playable() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("fold_schema", json!({ "g": "neon yard" }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "fold_latch");
+        assert_eq!(out["not"], "mcp_tool_catalog");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["one_shot"], true);
+        assert_eq!(out["schema_tokens"], 25);
+        assert_eq!(out["playable"], true);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["entity_count"].as_u64().unwrap() > 0);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fold_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(rt.call("fold_schema", json!({ "g": "  " })).is_err());
     }
 
 }

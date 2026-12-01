@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::fold_latch::FoldLatch;
 use crate::timer_latch::TimerLatch;
 use crate::score_latch::ScoreLatch;
 use crate::life_latch::LifeLatch;
@@ -425,6 +426,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    fold: FoldLatch,
     timer: TimerLatch,
     score: ScoreLatch,
     life: LifeLatch,
@@ -739,6 +741,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            fold: FoldLatch::default(),
             timer: TimerLatch::default(),
             score: ScoreLatch::default(),
             life: LifeLatch::default(),
@@ -1602,7 +1605,8 @@ impl ToolRuntime {
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
-                    self.wire_latch.clear();
+                                        self.wire_latch.clear();
+                    self.fold.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -3318,6 +3322,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "fold_schema" => self.fold_schema(args),
             "publish_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -11603,6 +11608,29 @@ impl ToolRuntime {
             .ok_or_else(|| "secs required".to_string())? as u32;
         self.timer.seal(id, secs)
     }
+    /// FoldLatch — one schema in context. Inner boot is not an agent call.
+    fn fold_schema(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("playable demo");
+        let mut out = self.fold.seal(goal)?;
+        let steps = boot_playable_steps(goal);
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+        }
+        let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("world_hash".into(), json!(hash));
+            obj.insert("entity_count".into(), json!(entity_count));
+            obj.insert("playable".into(), json!(true));
+        }
+        Ok(out)
+    }
+
 }
 
 struct FoundPath {
