@@ -2747,6 +2747,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "hud_on" => self.hud_on(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4181,6 +4182,22 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    /// HudSeal — omitted args show the health panel. Reply is `true`. Not `hud_seal`.
+    fn hud_on(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("hud_on takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("hud_on takes no args".into());
+        }
+        let shown = self.hud_op(json!({ "widget": "health", "visible": true }))?;
+        if shown["visible"] != true {
+            return Err("hud did not turn on".into());
+        }
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {

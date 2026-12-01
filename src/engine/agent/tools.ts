@@ -4875,6 +4875,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'hud_on',
+      description:
+        'HudSeal: no args object. Shows the health panel and replies true. Not hud_seal (that one is the digest).',
+      x_aether_tip: 'Omit args. Success is true and the panel is visible.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
