@@ -10,7 +10,9 @@ mod undo;
 mod world;
 
 pub use assets::{AssetStore, AudioBus, ClipGraph};
-pub use catalog::{agent_scorecard, list_catalog, list_scene_names, BenchMetrics, SceneDoc};
+pub use catalog::{
+    agent_scorecard, export_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
+};
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use hash::world_hash;
@@ -178,6 +180,11 @@ pub const NATIVE_DONE: &[&str] = &[
     "capture_frame", // stub: no GPU; prefer observe/world_hash
     "inject_key",
     "inject_look",
+    "editor_select",
+    "editor_translate",
+    "editor_rotate",
+    "editor_scale",
+    "editor_export",
     "run_plan", // explicit steps, or plan(goal) then execute
     "sound",
     "play_at",
@@ -537,5 +544,57 @@ mod tests {
             )
             .unwrap();
         assert_eq!(forced["state"]["current"], "Idle");
+    }
+
+    #[test]
+    fn editor_select_transform_export() {
+        let mut rt = ToolRuntime::new();
+        let sp = rt
+            .call(
+                "spawn",
+                json!({ "kind": "monolith", "x": 1.0, "y": 0.0, "z": 2.0, "yaw": 0.1 }),
+            )
+            .unwrap();
+        let id = sp["id"].as_i64().unwrap() as i32;
+
+        assert!(rt
+            .call("editor_translate", json!({ "dx": 1.0 }))
+            .unwrap_err()
+            .contains("nothing selected"));
+
+        let sel = rt.call("editor_select", json!({ "id": id })).unwrap();
+        assert_eq!(sel["selected"], id);
+        assert!(rt.editor_enabled);
+
+        rt.call(
+            "editor_translate",
+            json!({ "dx": 1.0, "dy": 0.5, "dz": -1.0 }),
+        )
+        .unwrap();
+        rt.call("editor_rotate", json!({ "dyaw": 0.2 })).unwrap();
+        rt.call("editor_scale", json!({ "factor": 2.0 })).unwrap();
+
+        let e = rt.world.get(id).unwrap();
+        assert!((e.x - 2.0).abs() < 1e-5);
+        assert!((e.y - 0.5).abs() < 1e-5);
+        assert!((e.z - 1.0).abs() < 1e-5);
+        assert!((e.yaw - 0.3).abs() < 1e-5);
+        assert!((e.scale - 2.0).abs() < 1e-5);
+
+        let doc = rt
+            .call("editor_export", json!({ "name": "agent_export" }))
+            .unwrap();
+        assert_eq!(doc["version"], 1);
+        assert_eq!(doc["name"], "agent_export");
+        assert_eq!(doc["entities"].as_array().unwrap().len(), 1);
+        assert_eq!(doc["entities"][0]["prefab"], "monolith");
+        assert_eq!(doc["entities"][0]["position"][0], 2.0);
+
+        let cleared = rt.call("editor_select", json!({ "id": null })).unwrap();
+        assert!(cleared["selected"].is_null());
+        assert!(rt
+            .call("editor_scale", json!({ "factor": 1.1 }))
+            .unwrap_err()
+            .contains("nothing selected"));
     }
 }

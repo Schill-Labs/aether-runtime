@@ -124,6 +124,60 @@ pub fn apply_scene(world: &mut World, doc: &SceneDoc) -> usize {
     doc.entities.len()
 }
 
+fn round3(n: f32) -> f32 {
+    (n * 1000.0).round() / 1000.0
+}
+
+fn prefab_of(e: &crate::world::Entity) -> String {
+    for p in PREFABS {
+        if e.tags.contains(*p) {
+            return (*p).to_string();
+        }
+    }
+    e.name.clone()
+}
+
+/// Export world as SceneDoc JSON (TS `Editor.exportScene` / `editor_export` parity).
+/// No material/animate components on native registry yet.
+pub fn export_scene(world: &World, name: &str) -> SceneDoc {
+    let entities: Vec<SceneEntityDoc> = world
+        .values()
+        .map(|e| {
+            let prefab = prefab_of(e);
+            let tags: Vec<String> = e
+                .tags
+                .iter()
+                .filter(|t| t.as_str() != "prop" && t.as_str() != prefab.as_str())
+                .cloned()
+                .collect();
+            SceneEntityDoc {
+                name: e.name.clone(),
+                prefab,
+                material: None,
+                position: Some([round3(e.x), round3(e.y), round3(e.z)]),
+                yaw: Some(round3(e.yaw)),
+                scale: Some(round3(e.scale)),
+                tags: if tags.is_empty() { None } else { Some(tags) },
+            }
+        })
+        .collect();
+    SceneDoc {
+        version: 1,
+        name: name.to_string(),
+        mood: world.mood.clone(),
+        camera: None,
+        entities,
+        instances: if world.instances > 0 {
+            Some(SceneInstances {
+                count: world.instances,
+                radius: None,
+            })
+        } else {
+            None
+        },
+    }
+}
+
 pub fn list_catalog(tools: &[&str]) -> Value {
     json!({
         "scope": "aether-runtime-v0",
