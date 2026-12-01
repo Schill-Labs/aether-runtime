@@ -970,6 +970,7 @@ export class Game {
         'agent_emp_latch', // EmpLatch — not EMP panels
         'agent_flare_latch', // FlareLatch — not flare panels
         'agent_stackup_latch', // StackupLatch — not stack panels
+        'agent_slice_latch', // SliceLatch — not slice panels
       ],
       loses_at: [],
       shipping_not_winning: [],

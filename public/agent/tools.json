@@ -10300,5 +10300,46 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "slice_latch",
+      "description": "SliceLatch: pie-slice peek seal \u2192 slice_hash. NOT UE/Unity slice panels \u2014 agent id+angle+pace seal.",
+      "x_aether_tip": "One-shot slice peek \u2014 id + angle + pace; verify slice_hash; keeps agent_ease.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "angle",
+          "pace"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Slice id (e.g. corner)"
+          },
+          "angle": {
+            "type": "string",
+            "enum": [
+              "narrow",
+              "wide",
+              "full"
+            ],
+            "description": "Peek angle"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "normal",
+              "fast"
+            ],
+            "description": "Peek pace"
+          }
+        }
+      }
+    }
   }
 ]

@@ -493,6 +493,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_flare_latch",
     // Append-only Wave 4 — StackupLatch (not stack panels)
     "agent_stackup_latch",
+    // Append-only Wave 4 — SliceLatch (not UE/Unity slice panels)
+    "agent_slice_latch",
     "agent_plan_play",
 ];
 
@@ -4013,6 +4015,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "StackupLatch: door-stack recipe→stackup_hash — NOT UE/Unity stack panels",
+        ),
+        // Append-only Wave 4 — SliceLatch (slice panel literature/est).
+        axis(
+            "agent_slice_latch",
+            1.05,
+            0.38,
+            0.42,
+            0.22,
+            0.28,
+            "index",
+            false,
+            "SliceLatch: pie-slice peek seal→slice_hash — NOT UE/Unity slice panels (agent angle+pace seal)",
         ),
     ];
 
@@ -13890,6 +13904,56 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_stackup_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn slice_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_slice_latch")
+            .expect("missing axis agent_slice_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("slice"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slice_latch"));
+        for tip in ["agent_game_build", "steps_to_playable"] {
+            let a = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(a["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slice_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

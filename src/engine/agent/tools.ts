@@ -7000,6 +7000,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'slice_latch',
+      description:
+        'SliceLatch: pie-slice peek seal → slice_hash. NOT UE/Unity slice panels — agent id+angle+pace seal.',
+      x_aether_tip:
+        'One-shot slice peek — id + angle + pace; verify slice_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'angle', 'pace'],
+        properties: {
+          id: { type: 'string', description: 'Slice id (e.g. corner)' },
+          angle: {
+            type: 'string',
+            enum: ['narrow', 'wide', 'full'],
+            description: 'Peek angle',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'normal', 'fast'],
+            description: 'Peek pace',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
