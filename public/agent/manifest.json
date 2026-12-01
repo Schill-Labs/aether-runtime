@@ -325,7 +325,8 @@
     "pie_latch",
     "dynamic_latch",
     "centerfed_latch",
-    "squeeze_latch"
+    "squeeze_latch",
+    "bounding_latch"
   ],
-  "tool_count": 312
+  "tool_count": 313
 }

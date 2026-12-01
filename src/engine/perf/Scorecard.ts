@@ -3469,6 +3469,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'UsdConnect: one-shot stub/usd→glTF→GltfLatch+hash — NOT Unity/UE USD import docks (closes-parity + beats_all)',
     ),
+    // Append-only AAA easy — BoundingLatch. Not CQB panels.
+    axis(
+      'agent_bounding_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'BoundingLatch: id+role+distance → bounding_hash — NOT UE/Unity CQB panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

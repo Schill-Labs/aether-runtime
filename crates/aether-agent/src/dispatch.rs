@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::bounding_latch::BoundingLatch;
 use crate::usd_connect::{UsdConnect, OPS as USD_OPS};
 use crate::squeeze_latch::SqueezeLatch;
 use crate::centerfed_latch::CenterfedLatch;
@@ -396,6 +397,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    bounding_latch: BoundingLatch,
     usd_connect: UsdConnect,
     squeeze_latch: SqueezeLatch,
     centerfed_latch: CenterfedLatch,
@@ -688,6 +690,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            bounding_latch: BoundingLatch::default(),
             usd_connect: UsdConnect::default(),
             squeeze_latch: SqueezeLatch::default(),
             centerfed_latch: CenterfedLatch::default(),
@@ -1312,6 +1315,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.bounding_latch.clear();
                     self.usd_connect.clear();
                     self.squeeze_latch.clear();
                     self.centerfed_latch.clear();
@@ -1753,6 +1757,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.bounding_latch.clear();
                     self.usd_connect.clear();
                     self.squeeze_latch.clear();
                     self.centerfed_latch.clear();
@@ -3192,6 +3197,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "bounding_latch" => self.bounding_latch_call(args),
             "usd_connect" => self.usd_connect_tool(args),
             "usd_export" => self.usd_export_oneshot(args),
             "squeeze_latch" => self.squeeze_latch_call(args),
@@ -10896,6 +10902,23 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// BoundingLatch — agent bounding-overwatch seal. Not CQB panels.
+    fn bounding_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let role = args
+            .get("role")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "role required".to_string())?;
+        let distance = args
+            .get("distance")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "distance required".to_string())?;
+        self.bounding_latch.seal(id, role, distance)
     }
 
 }

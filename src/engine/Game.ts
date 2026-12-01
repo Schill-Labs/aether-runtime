@@ -990,6 +990,7 @@ export class Game {
         'agent_squeeze_latch', // SqueezeLatch — not CQB panels
         'agent_gltf_latch',
         'agent_usd_connect', // UsdConnect — not Unity/UE USD import docks
+        'agent_bounding_latch', // BoundingLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

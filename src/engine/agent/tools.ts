@@ -7600,6 +7600,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'bounding_latch',
+      description:
+        'BoundingLatch: bounding-overwatch seal (id+role+distance → bounding_hash). NOT UE/Unity CQB panels.',
+      x_aether_tip:
+        'One-shot bounding_hash seal — beats UE/Unity CQB panels (agent_bounding_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'role', 'distance'],
+        properties: {
+          id: { type: 'string', description: 'Bounding action id' },
+          role: {
+            type: 'string',
+            enum: ['bound', 'cover', 'leapfrog'],
+            description: 'Role bound|cover|leapfrog',
+          },
+          distance: {
+            type: 'string',
+            enum: ['short', 'mid', 'long'],
+            description: 'Distance short|mid|long',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

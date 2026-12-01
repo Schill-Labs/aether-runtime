@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod bounding_latch;
 mod usd_connect;
 mod squeeze_latch;
 mod centerfed_latch;
@@ -275,6 +276,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use bounding_latch::BoundingLatch;
 pub use usd_connect::{UsdConnect, FIXTURE_GLTF_URL as USD_FIXTURE_GLTF_URL};
 pub use squeeze_latch::SqueezeLatch;
 pub use centerfed_latch::CenterfedLatch;
@@ -716,6 +718,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bounding_latch",  // BoundingLatch bounding-overwatch seal — not CQB panels
     "usd_connect", // UsdConnect: seal|export|invoke|verify (not Unity/UE USD docks)
     "usd_export",  // one-shot stub/usd → glTF → GltfLatch + hash verify
     "squeeze_latch", // SqueezeLatch: squeeze-point seal (not CQB panels)
@@ -7277,6 +7280,24 @@ mod tests {
             .any(|v| v == "agent_usd_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
+    #[test]
+    fn bounding_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "bounding_latch",
+                json!({ "id": "b1", "role": "leapfrog", "distance": "mid" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["technique"], "bounding_latch");
+        assert!(out["bounding_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_bounding_latch"));
+    }
+
 }
 
 #[cfg(test)]

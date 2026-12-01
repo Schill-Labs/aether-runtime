@@ -7357,6 +7357,41 @@ export class AgentRuntime {
           beats_all: true,
         }
       }
+      case 'bounding_latch': {
+        // BoundingLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const role = String(args.role ?? '')
+          .trim()
+          .toLowerCase()
+        const distance = String(args.distance ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['bound', 'cover', 'leapfrog'].includes(role)) {
+          throw new Error('role must be bound|cover|leapfrog')
+        }
+        if (!['short', 'mid', 'long'].includes(distance)) {
+          throw new Error('distance must be short|mid|long')
+        }
+        const payload = `bounding|${id}|${role}|${distance}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const bounding_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _boundingHash?: string })._boundingHash = bounding_hash
+        return {
+          ok: true,
+          bounding_hash,
+          id,
+          role,
+          distance,
+          technique: 'bounding_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
