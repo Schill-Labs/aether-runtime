@@ -4158,6 +4158,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'focus_seal': {
+        if (args.i != null) throw new Error('focus takes no args')
+        this.dispatch('set_control_mode', { mode: 'character' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

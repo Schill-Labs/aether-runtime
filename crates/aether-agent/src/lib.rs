@@ -152,6 +152,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod focus_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -627,6 +628,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "focus_seal", // FocusSeal: omitted args aim the camera at the player
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -742,6 +744,21 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn focus_seal_omitted_args_aims_at_player() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({ "kind": "orb", "x": 3.0, "z": 4.0, "tag": "player" })).unwrap();
+        assert_eq!(rt.call("focus_seal", serde_json::Value::Null).unwrap(), true);
+        let cam = rt.call("set_camera", json!({})).unwrap();
+        assert_eq!(cam["x"], 3.0);
+        assert_eq!(cam["z"], 4.0);
+        assert_eq!(rt.call("focus_seal", json!({})).unwrap(), true);
+        assert!(rt.call("focus_seal", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_focus_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

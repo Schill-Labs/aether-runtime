@@ -5124,6 +5124,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'focus_seal',
+      description: 'FocusSeal: no args object. Aims the camera at the player and replies true.',
+      x_aether_tip: 'Omit args. Spawns a player if none is tagged.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
