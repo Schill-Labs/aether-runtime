@@ -10369,6 +10369,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'emote_on': {
+        if (args.i != null) throw new Error('emote on takes no args')
+        this.dispatch('emote_latch', { id: 'player', clip: 'wave', looping: false })
+        this.dispatch('bb_set', { key: 'session.emote', value: 'wave' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
