@@ -50,6 +50,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod flinch_latch;
 mod strafe_latch;
 mod vault_up_latch;
 mod stance_latch;
@@ -229,6 +230,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use flinch_latch::FlinchLatch;
 pub use strafe_latch::StrafeLatch;
 pub use vault_up_latch::VaultUpLatch;
 pub use stance_latch::StanceLatch;
@@ -562,6 +564,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "flinch_latch", // FlinchLatch: flinch/hitreact seal (not damage panels)
     "strafe_latch", // StrafeLatch: strafe seal (not move panels)
     "vault_up_latch",  // VaultUpLatch vault-up seal — not climb panels
     "stance_latch", // StanceLatch: combat stance seal (not pose panels)
@@ -1271,6 +1274,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn flinch_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "flinch_latch",
+                json!({
+                    "id": "yard_flinch",
+                    "region": "torso",
+                    "intensity": "medium",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "flinch_latch");
+        assert_eq!(out["not"], "ue_hitreact_unity_damage_panels");
+        assert_eq!(out["region"], "torso");
+        assert!(out["flinch_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_flinch_latch"));
+    }
     #[test]
     fn stance_latch_stance_seal() {
         let mut rt = ToolRuntime::new();
