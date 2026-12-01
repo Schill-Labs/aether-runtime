@@ -701,6 +701,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_shower_latch",
     // Append-only — WasherLatch: body and porthole
     "agent_washer_latch",
+    // Recorded scene tip. Tip stays agent_plan_play.
+    "agent_scene_tip",
     "agent_plan_play",
 ];
 
@@ -5699,6 +5701,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::scene_tip::literature();
+            axis(
+                "scene_tip_tokens",
+                crate::scene_tip::scene_tip_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush scene as {s} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15147,6 +15163,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_scene_tip");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "scene_tip_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
