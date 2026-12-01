@@ -49,6 +49,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod prone_latch;
 mod holster_latch;
 mod ragdoll_latch;
 mod rope_latch;
@@ -222,6 +223,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use prone_latch::ProneLatch;
 pub use holster_latch::HolsterLatch;
 pub use ragdoll_latch::RagdollLatch;
 pub use rope_latch::RopeLatch;
@@ -550,6 +552,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "prone_latch",  // ProneLatch prone/crawl seal — not stance panels
     "holster_latch", // HolsterLatch: holster/draw seal (not equip panels)
     "ragdoll_latch", // RagdollLatch: ragdoll seal (not puppet panels)
     "rope_latch", // RopeLatch: rope swing seal (not swing panels)
@@ -3434,6 +3437,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn prone_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "prone_latch",
+                json!({ "id": "yard_prone", "posture": "down", "crawl": "slow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_prone_unity_stance_panels");
+        assert_eq!(out["technique"], "prone_latch");
+        assert!(out["prone_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_prone_latch"));
     }
 
     #[test]

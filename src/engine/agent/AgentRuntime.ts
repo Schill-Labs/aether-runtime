@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'prone_latch': {
+        // ProneLatch — NOT UE Prone / Unity stance panels.
+        const id = String(args.id ?? '').trim()
+        const posture = String(args.posture ?? '')
+          .trim()
+          .toLowerCase()
+        const crawl = String(args.crawl ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['up', 'down', 'low'].includes(posture)) {
+          throw new Error('posture must be up|down|low')
+        }
+        if (!['still', 'slow', 'fast'].includes(crawl)) {
+          throw new Error('crawl must be still|slow|fast')
+        }
+        const payload = `prone|${id}|${posture}|${crawl}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const prone_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _proneHash?: string })._proneHash = prone_hash
+        return {
+          ok: true,
+          prone_hash,
+          id,
+          posture,
+          crawl,
+          technique: 'prone_latch',
+          not: 'ue_prone_unity_stance_panels',
+          one_shot: true,
+        }
+      }
       case 'holster_latch': {
         // HolsterLatch — NOT UE Holster / Unity equip panels.
         const id = String(args.id ?? '').trim()

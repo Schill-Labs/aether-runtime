@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_prone_latch', // ProneLatch — not stance panels
         'agent_holster_latch', // HolsterLatch — not equip panels
         'agent_ragdoll_latch', // RagdollLatch — not puppet panels
         'agent_rope_latch', // RopeLatch — not swing panels
