@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'hackdoor_latch': {
+        // HackdoorLatch — NOT UE/Unity hack panels.
+        const id = String(args.id ?? '').trim()
+        const method = String(args.method ?? '')
+          .trim()
+          .toLowerCase()
+        const noise = String(args.noise ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['spike', 'spoof', 'brute'].includes(method)) {
+          throw new Error('method must be spike|spoof|brute')
+        }
+        if (!['silent', 'low', 'loud'].includes(noise)) {
+          throw new Error('noise must be silent|low|loud')
+        }
+        const payload = `hackdoor|${id}|${method}|${noise}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const hackdoor_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _hackdoorHash?: string })._hackdoorHash = hackdoor_hash
+        return {
+          ok: true,
+          hackdoor_hash,
+          id,
+          method,
+          noise,
+          technique: 'hackdoor_latch',
+          not: 'ue_unity_hack_panels',
+          one_shot: true,
+        }
+      }
       case 'evac_latch': {
         // EvacLatch — NOT UE/Unity evac panels.
         const id = String(args.id ?? '').trim()

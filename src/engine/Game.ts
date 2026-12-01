@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_hackdoor_latch', // HackdoorLatch — not hack panels
         'agent_evac_latch', // EvacLatch — not evac panels
         'agent_drone_latch', // DroneLatch — not drone panels
         'agent_host_connect', // HostConnect — not Unity/Unreal Hub AI plugins
