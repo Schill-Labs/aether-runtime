@@ -6,7 +6,7 @@
 //! Agents can call `stability_soak` themselves.
 
 use crate::dispatch::ToolRuntime;
-use crate::hash::world_hash;
+use crate::hash::world_hash_layout;
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -215,8 +215,8 @@ pub fn lockstep_soak(seed: u64, steps: usize, checkpoint_every: usize) -> SoakRe
 
             if (i + 1) % every == 0 || i + 1 == steps {
                 checkpoints += 1;
-                let (ha, _) = world_hash(&a.world);
-                let (hb, _) = world_hash(&b.world);
+                let (ha, _) = world_hash_layout(&a.world);
+                let (hb, _) = world_hash_layout(&b.world);
                 if ha == hb {
                     agreements += 1;
                 } else {
@@ -225,8 +225,8 @@ pub fn lockstep_soak(seed: u64, steps: usize, checkpoint_every: usize) -> SoakRe
             }
         }
 
-        let (final_a, _) = world_hash(&a.world);
-        let (final_b, _) = world_hash(&b.world);
+        let (final_a, _) = world_hash_layout(&a.world);
+        let (final_b, _) = world_hash_layout(&b.world);
         (agreements, mismatches, tool_errors, checkpoints, final_a, final_b)
     }));
 
