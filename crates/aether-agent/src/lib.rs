@@ -50,6 +50,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod stance_latch;
 mod bait_latch;
 mod prone_latch;
 mod holster_latch;
@@ -226,6 +227,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use stance_latch::StanceLatch;
 pub use bait_latch::BaitLatch;
 pub use prone_latch::ProneLatch;
 pub use holster_latch::HolsterLatch;
@@ -556,6 +558,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "stance_latch", // StanceLatch: combat stance seal (not pose panels)
     "peek_latch", // PeekLatch: lean/peek seal (not peek panels)
     "bait_latch", // BaitLatch: lure seal (not AI lure panels)
     "prone_latch",  // ProneLatch prone/crawl seal — not stance panels
@@ -1262,6 +1265,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn stance_latch_stance_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "stance_latch",
+                json!({
+                    "id": "yard_stance",
+                    "pose": "aggressive",
+                    "ready": "guard"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "stance_latch");
+        assert_eq!(out["not"], "ue_stance_unity_pose_panels");
+        assert!(out["stance_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_stance_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn peek_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

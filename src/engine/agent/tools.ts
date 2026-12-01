@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'stance_latch',
+      description:
+        'StanceLatch: combat stance seal → stance_hash. NOT UE Stance / Unity pose panels — agent id+pose+ready seal.',
+      x_aether_tip:
+        'One-shot stance — id + pose + ready; verify stance_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'pose', 'ready'],
+        properties: {
+          id: { type: 'string', description: 'Stance id (e.g. yard_stance)' },
+          pose: {
+            type: 'string',
+            enum: ['neutral', 'aggressive', 'defensive'],
+            description: 'Combat pose',
+          },
+          ready: {
+            type: 'string',
+            enum: ['loose', 'guard', 'set'],
+            description: 'Ready level',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'peek_latch',
       description:
         'PeekLatch: lean/peek seal → peek_hash. NOT UE/Unity peek panels — agent peek without peek UI.',

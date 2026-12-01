@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_stance_latch', // StanceLatch — not pose panels
         'agent_peek_latch', // PeekLatch — not peek panels
         'agent_bait_latch', // BaitLatch — not AI lure panels
         'agent_prone_latch', // ProneLatch — not stance panels
