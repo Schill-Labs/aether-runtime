@@ -393,7 +393,8 @@
     "rail_latch",
     "bench_latch",
     "crate_latch",
-    "lamp_latch"
+    "lamp_latch",
+    "chest_latch"
   ],
-  "tool_count": 380
+  "tool_count": 381
 }
