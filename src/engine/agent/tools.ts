@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'gate_latch',
+      description:
+        'GateLatch: progress gate recipe → gate_hash. NOT UE Gate / Unity checkpoint panels — id+requires+state seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'state'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Gate id',
+          },
+          requires: {
+            type: 'string',
+            description: 'Comma-separated requirement tokens (optional)',
+          },
+          state: {
+            type: 'string',
+            enum: ['locked', 'open', 'passed', 'failed'],
+            description: 'Gate state',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'wave_latch',
       description:
         'WaveLatch: encounter wave seal (id+spawns+index → wave_hash). NOT UE Wave Spawner / Unity wave panels.',

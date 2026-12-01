@@ -39,6 +39,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::gate_latch::GateLatch;
 use crate::radar_latch::RadarLatch;
 use crate::party_latch::PartyLatch;
 use crate::match_latch::MatchLatch;
@@ -270,6 +271,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    gate_latch: GateLatch,
     wave_latch: WaveLatch,
     boost: BoostLatch,
     stash_latch: StashLatch,
@@ -420,6 +422,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            gate_latch: GateLatch::default(),
             wave_latch: WaveLatch::default(),
             boost: BoostLatch::default(),
             stash_latch: StashLatch::default(),
@@ -880,6 +883,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.gate_latch.clear();
                     self.wave_latch.clear();
                     self.boost.clear();
                     self.stash_latch.clear();
@@ -1177,6 +1181,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.gate_latch.clear();
                 self.wave_latch.clear();
                 self.boost.clear();
                 self.stash_latch.clear();
@@ -2477,6 +2482,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "gate_latch" => self.gate_latch_call(args),
             "wave_latch" => self.wave_latch_call(args),
             "boost_latch" => self.boost_latch(args),
             "stash_latch" => self.stash_latch_call(args),
@@ -5296,6 +5302,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// GateLatch — agent progress gate seal. Not gate/checkpoint panels.
+    fn gate_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let requires = args
+            .get("requires")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let state = args
+            .get("state")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "state required".to_string())?;
+        self.gate_latch.seal(id, requires, state)
     }
 
     /// WaveLatch — agent encounter wave seal. Not wave spawner panels.
