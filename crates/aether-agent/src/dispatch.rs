@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::holdout_latch::HoldoutLatch;
 use crate::extract_latch::ExtractLatch;
 use crate::cook_latch::CookLatch;
 use crate::plant_latch::PlantLatch;
@@ -372,6 +373,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    holdout_latch: HoldoutLatch,
     trap_latch: TrapLatch,
     ambush_latch: AmbushLatch,
     resupply_latch: ResupplyLatch,
@@ -613,6 +615,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            holdout_latch: HoldoutLatch::default(),
             trap_latch: TrapLatch::default(),
             ambush_latch: AmbushLatch::default(),
             resupply_latch: ResupplyLatch::default(),
@@ -1154,6 +1157,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.holdout_latch.clear();
                     self.trap_latch.clear();
                     self.ambush_latch.clear();
                     self.resupply_latch.clear();
@@ -1542,6 +1546,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.holdout_latch.clear();
                 self.trap_latch.clear();
                 self.ambush_latch.clear();
                 self.resupply_latch.clear();
@@ -2932,6 +2937,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "holdout_latch" => self.holdout_latch_call(args),
             "trap_latch" => self.trap_latch_call(args),
             "ambush_latch" => self.ambush_latch_call(args),
             "resupply_latch" => self.resupply_latch_call(args),
@@ -5842,6 +5848,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn holdout_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let waves = args
+            .get("waves")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "waves required".to_string())?;
+        let posture = args
+            .get("posture")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "posture required".to_string())?;
+        self.holdout_latch.seal(id, waves, posture)
     }
 
     /// TrapLatch — agent trap/place seal. Not trap panels.
