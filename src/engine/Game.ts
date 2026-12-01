@@ -1095,6 +1095,7 @@ export class Game {
         'agent_book_latch',
         'agent_cup_latch',
         'agent_plate_latch',
+        'agent_khoa_card',
       ],
       loses_at: [],
       shipping_not_winning: [],

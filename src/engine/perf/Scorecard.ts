@@ -4626,6 +4626,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PlateLatch: 0.5×0.5 dish at y=0.125 — NOT a plate prefab + rim + set',
     ),
+    axis('khoa_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'KhoaCard: khoa|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
