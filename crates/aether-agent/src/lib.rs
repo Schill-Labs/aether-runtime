@@ -197,6 +197,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod save_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -762,6 +763,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "save_seal", // SaveSeal: omitted args quicksave
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -877,6 +879,24 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn save_seal_quicksaves() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({ "kind": "orb", "x": 7.0, "tag": "scratch" })).unwrap();
+        assert_eq!(rt.call("save_seal", serde_json::Value::Null).unwrap(), true);
+        rt.call("clear", json!({ "all": true })).unwrap();
+        let gone = rt.call("observe", json!({ "tag": "scratch", "compact": true })).unwrap();
+        assert!(gone["objects"].as_array().unwrap().is_empty());
+        let loaded = rt.call("load_world", json!({})).unwrap();
+        assert_eq!(loaded["loaded"], true);
+        let back = rt.call("observe", json!({ "tag": "scratch", "compact": true })).unwrap();
+        assert_eq!(back["objects"][0]["x"], 7.0);
+        assert!(rt.call("save_seal", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_save_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
