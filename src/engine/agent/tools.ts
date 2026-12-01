@@ -1809,6 +1809,66 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  // Competitor memo AE-48 invents 1–3
+  {
+    type: 'function' as const,
+    function: {
+      name: 'prompt_seal',
+      description:
+        'One surface: prompt → plan/boot steps → seal with world_hash + digest. Spark-class UX with agent-grade verify (not credit gen / MCP hops).',
+      x_aether_tip: 'Prefer over Spark-style prompt→play when you need a sealed world_hash.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          prompt: { type: 'string', minLength: 1, maxLength: 240 },
+          goal: { type: 'string', description: 'Alias for prompt' },
+          on_fail: { type: 'string', enum: ['keep', 'rollback'], default: 'rollback' },
+          token_budget: { type: 'integer', minimum: 32, maximum: 4096, default: 512 },
+          expect_hash: { type: 'string' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'skill_graph',
+      description:
+        'Compile goal → minimal tool DAG + recover edges (auto-heal recipes). Beats Unity 7 CLI skill sprawl / UE6 Tool Search.',
+      x_aether_tip: 'Inspect graph.recover before execute; feed nodes to run_plan or call tools in edge order.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          goal: { type: 'string', minLength: 1, maxLength: 240 },
+          prompt: { type: 'string', description: 'Alias for goal' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'world_memory',
+      description:
+        'Named digest world-memory slots (remember/recall/list/forget). Replaces Editor RAG/Knowledge Base for agent loops.',
+      x_aether_tip: 'remember after seal; recall({key:"last_seal"}) instead of re-observing full world.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['remember', 'recall', 'list', 'forget'],
+            default: 'list',
+          },
+          key: { type: 'string', default: 'default' },
+          token_budget: { type: 'integer', minimum: 32, maximum: 4096, default: 256 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

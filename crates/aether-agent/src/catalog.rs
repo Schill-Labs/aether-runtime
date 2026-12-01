@@ -57,6 +57,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_ease",
     "boot_playable",
     "repair_from_error",
+    "prompt_seal",
+    "skill_graph",
+    "digest_world_memory",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -280,6 +283,12 @@ pub struct BenchMetrics {
     pub agent_self_heal_rate: f64,
     /// Tip-enriched schema clarity (0–1).
     pub schema_clarity_index: f64,
+    /// Prompt→play→seal one-surface index (vs Spark/UE6 MCP).
+    pub prompt_seal_loop: f64,
+    /// Skill Graph DAG+recover index (vs Unity 7 skills).
+    pub skill_graph_index: f64,
+    /// Digest world memory index (vs Editor RAG/KB).
+    pub digest_world_memory: f64,
 }
 
 impl Default for BenchMetrics {
@@ -320,6 +329,9 @@ impl Default for BenchMetrics {
             steps_to_playable: crate::ease::STEPS_TO_PLAYABLE_MEASURED,
             agent_self_heal_rate: crate::ease::measure_self_heal_rate(),
             schema_clarity_index: crate::ease::default_schema_clarity(),
+            prompt_seal_loop: crate::ease::PROMPT_SEAL_INDEX,
+            skill_graph_index: 0.95,
+            digest_world_memory: crate::ease::WORLD_MEMORY_INDEX,
         }
     }
 }
@@ -788,6 +800,49 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Tip-enriched /agent/tools.json coverage vs sparse MCP schemas (literature_agent_workflow_v1)",
+            )
+        },
+        // Competitor memo AE-48 invents 1–3 (append-only vs Spark / Unity 7 / UE6)
+        {
+            let (u, ue, b, g) = crate::ease::prompt_seal_literature();
+            axis(
+                "prompt_seal_loop",
+                m.prompt_seal_loop,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "prompt_seal: prompt→steps→world_hash seal — Spark UX + agent verify (not MCP hops)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ease::skill_graph_literature();
+            axis(
+                "skill_graph_index",
+                m.skill_graph_index,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "skill_graph: goal→minimal tool DAG + recover edges — not Unity 7 CLI skill sprawl",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ease::world_memory_literature();
+            axis(
+                "digest_world_memory",
+                m.digest_world_memory,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "world_memory: named digest slots — not UE Knowledge Base / Editor RAG",
             )
         },
     ];

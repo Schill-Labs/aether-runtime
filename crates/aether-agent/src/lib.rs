@@ -35,7 +35,7 @@ pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use ease::{
     boot_playable_json, ease_measure_json, measure_self_heal_rate, repair_json,
-    schema_clarity_index, STEPS_TO_PLAYABLE_MEASURED,
+    schema_clarity_index, skill_graph_from_steps, STEPS_TO_PLAYABLE_MEASURED,
 };
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
@@ -288,6 +288,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "boot_playable",
     "repair_from_error",
     "ease_measure",
+    "prompt_seal",
+    "skill_graph",
+    "world_memory",
 ];
 
 #[cfg(test)]

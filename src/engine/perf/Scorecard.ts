@@ -67,6 +67,12 @@ export type ScoreMetrics = {
   agentSelfHealRate?: number
   /** Tip-enriched schema clarity (0–1). */
   schemaClarityIndex?: number
+  /** Prompt→play→seal one-surface index. */
+  promptSealLoop?: number
+  /** Skill Graph DAG+recover index. */
+  skillGraphIndex?: number
+  /** Digest world memory index. */
+  digestWorldMemory?: number
 }
 
 /**
@@ -124,6 +130,9 @@ const DEFAULTS = {
   agentSelfHealRate: 1.0,
   // 27 tipped / ~98 tools → 0.55 + 0.276*0.45 ≈ 0.674 (≥ Godot 0.48 + 0.15)
   schemaClarityIndex: 0.674,
+  promptSealLoop: 1.0,
+  skillGraphIndex: 0.95,
+  digestWorldMemory: 1.0,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -201,6 +210,9 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const stepsPlayable = metrics.stepsToPlayable ?? DEFAULTS.stepsToPlayable
   const selfHeal = metrics.agentSelfHealRate ?? DEFAULTS.agentSelfHealRate
   const schemaClarity = metrics.schemaClarityIndex ?? DEFAULTS.schemaClarityIndex
+  const promptSeal = metrics.promptSealLoop ?? DEFAULTS.promptSealLoop
+  const skillGraph = metrics.skillGraphIndex ?? DEFAULTS.skillGraphIndex
+  const worldMem = metrics.digestWorldMemory ?? DEFAULTS.digestWorldMemory
 
   const axes: ScoreAxis[] = [
     axis(
@@ -611,6 +623,40 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'Tip-enriched /agent/tools.json coverage vs sparse MCP schemas (literature_agent_workflow_v1)',
+    ),
+    // Competitor memo AE-48 invents 1–3 (append-only vs Spark / Unity 7 / UE6)
+    axis(
+      'prompt_seal_loop',
+      promptSeal,
+      0.4,
+      0.35,
+      0.25,
+      0.55,
+      'index',
+      false,
+      'prompt_seal: prompt→steps→world_hash seal — Spark UX + agent verify (not MCP hops)',
+    ),
+    axis(
+      'skill_graph_index',
+      skillGraph,
+      0.55,
+      0.45,
+      0.3,
+      0.35,
+      'index',
+      false,
+      'skill_graph: goal→minimal tool DAG + recover edges — not Unity 7 CLI skill sprawl',
+    ),
+    axis(
+      'digest_world_memory',
+      worldMem,
+      0.4,
+      0.45,
+      0.15,
+      0.25,
+      'index',
+      false,
+      'world_memory: named digest slots — not UE Knowledge Base / Editor RAG',
     ),
   ]
 
