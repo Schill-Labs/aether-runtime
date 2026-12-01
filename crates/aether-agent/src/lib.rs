@@ -318,6 +318,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod glass_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -1157,6 +1158,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "glass_latch", // GlassLatch: foot, stem, and rim
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -1272,6 +1274,28 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn glass_latch_places_stem() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("glass_latch", json!({"id": "g", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let rim = rt.call("inspect_entity", json!({"id": out["parts"][2]})).unwrap();
+        assert_eq!(rim["position"]["y"].as_f64(), Some(1.0));
+        assert_eq!(rim["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(rim["position"]["z"].as_f64(), Some(0.0));
+        assert!(rim["tags"].as_array().unwrap().iter().any(|t| t == "glass"));
+        let bb = rt.call("bb_get", json!({"key": "playable.clinked"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_glass_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
+        assert_eq!(plan + 1, wins.len());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -9424,7 +9448,7 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_console_host").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-        assert_eq!(i + 1, plan);
+        assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }

@@ -217,6 +217,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "glass_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -423,5 +424,5 @@
     "vo_latch",
     "console_host"
   ],
-  "tool_count": 408
+  "tool_count": 409
 }
