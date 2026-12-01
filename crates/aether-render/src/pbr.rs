@@ -229,7 +229,7 @@ pub fn ground_plane(half_extent: f32) -> Vec<Vertex> {
         [-h, 0.0, h],
     ];
     let mut out = Vec::with_capacity(6);
-    for t in [[0usize, 1, 2], [0, 2, 3]] {
+    for t in [[0usize, 2, 1], [0, 3, 2]] {
         for &i in &t {
             out.push(Vertex {
                 position: q[i],
@@ -238,6 +238,18 @@ pub fn ground_plane(half_extent: f32) -> Vec<Vertex> {
         }
     }
     out
+}
+
+#[cfg(test)]
+#[test]
+fn ground_plane_is_front_facing_from_above() {
+    let vertices = ground_plane(18.0);
+    for triangle in vertices.chunks_exact(3) {
+        let a = Vec3::from_array(triangle[0].position);
+        let b = Vec3::from_array(triangle[1].position);
+        let c = Vec3::from_array(triangle[2].position);
+        assert!((b - a).cross(c - a).dot(Vec3::Y) > 0.0);
+    }
 }
 
 /// Neon-yard style grid for benches / smoke (N cubes).
