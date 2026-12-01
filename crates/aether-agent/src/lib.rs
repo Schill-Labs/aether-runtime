@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod key_card;
 mod assets;
 mod bounce_field;
 mod catalog;
@@ -119,6 +120,7 @@ pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
+pub use key_card::KeyCard;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -369,6 +371,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "key_card", // KeyCard: required arg names only (not field schema dumps)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -1756,6 +1759,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn key_card_spawn() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("key_card", json!({ "name": "spawn" })).unwrap();
+        assert_eq!(out["technique"], "key_card");
+        assert_eq!(out["keys"], "kind");
+        assert_eq!(out["arg_tokens"], 1);
+        assert!(out["key_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]

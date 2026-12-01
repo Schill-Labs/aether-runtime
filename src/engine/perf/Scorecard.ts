@@ -1225,6 +1225,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'arg_tokens',
+      1,
+      96,
+      84,
+      60,
+      72,
+      'tokens',
+      true,
+      'KeyCard: required arg names only — beats Unity serialized fields / UE pins / Bevy params / Godot exports',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
