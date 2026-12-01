@@ -4351,6 +4351,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'OvenLatch: box at y=0.5 and vent at y=1.5 — NOT an oven prefab + rack + heat',
     ),
+    axis('rind_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'RindCard: rind|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
