@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'match_latch': {
+        // MatchLatch — NOT UE Online Subsystem / Unity Lobby panels.
+        const mode = String(args.mode ?? '').trim().toLowerCase()
+        const seats = Number(args.seats)
+        const region = String(args.region ?? '').trim().toLowerCase()
+        if (!['solo', 'duo', 'squad', 'ffa', 'coop'].includes(mode)) {
+          throw new Error('mode must be solo|duo|squad|ffa|coop')
+        }
+        if (!Number.isInteger(seats) || seats < 1 || seats > 64) {
+          throw new Error('seats must be 1..=64')
+        }
+        if (!region) throw new Error('region required')
+        const payload = `match|${mode}|${seats}|${region}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const match_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _matchHash?: string })._matchHash = match_hash
+        return {
+          ok: true,
+          match_hash,
+          mode,
+          seats,
+          region,
+          technique: 'match_latch',
+          not: 'ue_oss_unity_lobby_panels',
+          one_shot: true,
+        }
+      }
       case 'perk_latch': {
         // PerkLatch — NOT UE Skill Tree / Unity talent panels.
         const id = String(args.id ?? '').trim()

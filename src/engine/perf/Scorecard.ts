@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — MatchLatch. Not OSS / Lobby panels.
+    axis(
+      'agent_match_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'MatchLatch: match session recipe→match_hash — NOT UE Online Subsystem / Unity Lobby panels',
+    ),
     // Append-only AAA easy — PerkLatch. Not skill tree / talent panels.
     axis(
       'agent_perk_latch',

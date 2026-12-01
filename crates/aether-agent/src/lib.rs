@@ -34,6 +34,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod match_latch;
 mod replay_latch;
 mod cover_latch;
 mod craft_latch;
@@ -129,6 +130,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use match_latch::MatchLatch;
 pub use replay_latch::ReplayLatch;
 pub use cover_latch::CoverLatch;
 pub use craft_latch::CraftLatch;
@@ -394,6 +396,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "match_latch", // MatchLatch: match session seal (not OSS / Lobby panels)
     "perk_latch", // PerkLatch progression seal — not skill tree/talent panels
     "replay_latch", // ReplayLatch: demo/replay seal (not DemoNet/Recorder panels)
     "cover_latch", // CoverLatch: cover stance seal (not UE/Unity cover panels)
@@ -2046,6 +2049,29 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn match_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "match_latch",
+                json!({ "mode": "duo", "seats": 2, "region": "us-east" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "match_latch");
+        assert_eq!(out["not"], "ue_oss_unity_lobby_panels");
+        assert_eq!(out["mode"], "duo");
+        assert_eq!(out["seats"], 2);
+        assert!(out["match_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_match_latch"));
     }
 
     #[test]

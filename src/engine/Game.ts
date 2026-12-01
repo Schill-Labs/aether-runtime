@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_match_latch', // MatchLatch — not OSS / Lobby panels
         'agent_perk_latch', // PerkLatch — not skill tree/talent panels
         'agent_replay_latch', // ReplayLatch — not DemoNet/Recorder panels
         'agent_cover_latch', // CoverLatch — not UE/Unity cover panels
