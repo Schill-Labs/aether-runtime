@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod hp_card;
 mod assets;
 mod assist_latch;
 mod bounce_field;
@@ -285,6 +286,7 @@ pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
+pub use hp_card::HpCard;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -617,6 +619,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "hp_card", // HpCard: hp|max (≤5 tokens, not a health inspector)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -3970,6 +3973,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn hp_card_ratio() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("hp_card", json!({ "hp": 80, "max": 100 })).unwrap();
+        assert_eq!(out["technique"], "hp_card");
+        assert_eq!(out["line"], "80|100");
+        assert_eq!(out["hp_tokens"], 2);
+        assert!(out["hp_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]

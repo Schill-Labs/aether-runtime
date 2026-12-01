@@ -316,6 +316,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — HpCard hp|max (≤5 tokens)
+    "agent_hp_card",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -2808,6 +2810,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::hp_card::literature_hp_tokens();
+            let aether = crate::hp_card::hp_tokens("80|100") as f64;
+            axis(
+                "hp_tokens",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "HpCard: hp|max — beats Unity health inspector / UE attributes / Bevy stats / Godot progress-bar dumps",
             )
         },
     ];
@@ -8920,6 +8937,34 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
+        assert!(i < wins.len() - 1);
+        assert_eq!(wins.last().and_then(|v| v.as_str()), Some("agent_hp_card"));
+    }
+
+    #[test]
+    fn hp_tokens_fewer() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "hp_tokens")
+            .expect("missing hp_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 5.0, "tokens {aether}");
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best - aether >= 0.15, "margin {aether} vs {best}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_hp_card"));
     }
 }
