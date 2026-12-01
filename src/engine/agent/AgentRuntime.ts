@@ -9073,6 +9073,23 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
+      case 'water_latch': {
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const source = this.host.world.tagged('water')[0]
+        if (!source) throw new Error('water missing')
+        return {
+          ok: true,
+          id,
+          source_id: source.id,
+          filled: true,
+          technique: 'water_latch',
+          not: 'well_fill_bottle',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

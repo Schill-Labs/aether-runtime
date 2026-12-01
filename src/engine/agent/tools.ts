@@ -8734,6 +8734,21 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'water_latch',
+      description:
+        'WaterLatch: fill from the first entity tagged water and set playable.filled. NOT a well + fill script + bottle.',
+      x_aether_tip: 'Spawn water first. One call: id.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

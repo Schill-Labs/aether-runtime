@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod water_latch;
 mod chop_latch;
 mod fish_latch;
 mod lockpick_latch;
@@ -800,6 +801,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "water_latch", // WaterLatch: fill from the first water
     "chop_latch", // ChopLatch: fell a tagged tree into a stump
     "fish_latch", // FishLatch: stay by water to catch; leaving resets
     "lockpick_latch", // LockpickLatch: stay near a lock to open it
@@ -8470,6 +8472,22 @@ mod tests {
         assert_eq!(bb["value"], "tree");
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_chop_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn water_latch_fills() {
+        let mut rt = ToolRuntime::new();
+        let source = rt.call("spawn", json!({"kind": "orb", "tag": "water"})).unwrap();
+        let out = rt.call("water_latch", json!({"id": "w"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 3);
+        assert_eq!(out["source_id"], source["id"]);
+        assert_eq!(out["filled"], true);
+        let bb = rt.call("bb_get", json!({"key": "playable.filled"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_water_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
