@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'rally_latch': {
+        // RallyLatch — NOT UE/Unity rally panels.
+        const id = String(args.id ?? '').trim()
+        const form = String(args.form ?? '')
+          .trim()
+          .toLowerCase()
+        const hold = String(args.hold ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['tight', 'loose', 'line'].includes(form)) {
+          throw new Error('form must be tight|loose|line')
+        }
+        if (!['brief', 'hold', 'move'].includes(hold)) {
+          throw new Error('hold must be brief|hold|move')
+        }
+        const payload = `rally|${id}|${form}|${hold}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const rally_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _rallyHash?: string })._rallyHash = rally_hash
+        return {
+          ok: true,
+          rally_hash,
+          id,
+          form,
+          hold,
+          technique: 'rally_latch',
+          not: 'ue_unity_rally_panels',
+          one_shot: true,
+        }
+      }
       case 'clear_latch': {
         // ClearLatch — NOT UE/Unity CQB panels.
         const id = String(args.id ?? '').trim()
