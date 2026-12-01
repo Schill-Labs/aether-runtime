@@ -1943,6 +1943,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    // Append-only: GoSeal. 1 = omitted args + true. Not nod/pip/out/ship/plan_play.
+    axis(
+      'go_round_tokens',
+      1,
+      77,
+      85,
+      69,
+      61,
+      'tokens',
+      true,
+      'GoSeal: omitted args start play and reply true — not nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

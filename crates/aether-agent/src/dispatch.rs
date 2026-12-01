@@ -2621,6 +2621,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "go_seal" => self.go_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4055,6 +4056,27 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    /// GoSeal — omitted or empty args start play. Reply is `true`. No win seal, no publish.
+    fn go_seal(&mut self, args: Value) -> Result<Value, String> {
+        let i = if args.is_null() {
+            0
+        } else {
+            args.get("i").and_then(|v| v.as_u64()).unwrap_or(0)
+        };
+        let phrase = crate::go_seal::preset_phrase(i)?;
+        let steps = boot_playable_steps(phrase);
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+        }
+        self.control_mode = "character".into();
+        let _player = self
+            .world
+            .spawn("player", ["player".into()], 0.0, 0.0, 0.0, 0.0, 1.0);
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {

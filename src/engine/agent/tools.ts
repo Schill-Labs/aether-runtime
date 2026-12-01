@@ -4437,6 +4437,22 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'go_seal',
+      description:
+        'GoSeal: no args object. Starts a playable scene and player, replies true. Does not seal a win or publish. Not nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch.',
+      x_aether_tip: 'Omit args. Optional i 0..5. Success is true. Hash and win stay on later calls.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          i: { type: 'integer', minimum: 0, maximum: 5 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

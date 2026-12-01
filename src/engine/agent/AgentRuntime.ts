@@ -3405,6 +3405,26 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'go_seal': {
+        const i = Number(args.i ?? 0)
+        const phrase = ['neon yard', 'ember field', 'vault', 'arena', 'atrium', 'agent demo'][i]
+        if (!phrase) throw new Error('i must be 0..=5')
+        const steps = bootPlayableSteps(phrase)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          () => {
+            this.dispatch('spawn', {
+              kind: 'orb',
+              x: 0,
+              y: 0,
+              z: 0,
+              tag: 'player',
+              spin: false,
+            })
+            this.dispatch('set_control_mode', { mode: 'character' })
+            return true
+          },
+        )
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
