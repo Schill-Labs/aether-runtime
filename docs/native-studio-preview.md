@@ -14,9 +14,10 @@ Close the window to exit. `--frames COUNT` bounds automated runs.
 The presentation is 1280 x 720. It uses the browser fixture's 40-degree vertical
 field of view, eye, target, and model transform. The importer applies the glTF
 node hierarchy to the body, chain, and lamp. All three authored primitives use
-the same material and occupy one indexed draw with one 2048 x 2048 base-color
-upload. The renderer uses its analytical light for this preview. The browser
-scene additionally uses the HDRI, ground visibility, and other material maps.
+the same material and occupy one indexed draw. Three shared GPU textures supply
+base color, metallic-roughness, and emissive data. The preview uses analytical
+lighting. The browser scene additionally uses a normal map, HDRI, and ground
+visibility.
 
 ## Portable package
 

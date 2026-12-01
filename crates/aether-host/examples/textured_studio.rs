@@ -1,6 +1,6 @@
-//! Offscreen validation of the shared studio's full opaque Lantern base color.
+//! Offscreen validation of the shared studio's opaque Lantern material maps.
 use aether_host::studio::{StudioScene, STUDIO_EXTENT};
-use aether_render::{OpaqueBaseColor, Renderer};
+use aether_render::{IndexedMesh, OpaqueBaseColor, PbrTextureSet, Renderer, RgbaMap};
 use serde_json::json;
 use std::{error::Error, fs, path::Path};
 
@@ -60,7 +60,13 @@ async fn run(backend: wgpu::Backends, output: &Path) -> Result<()> {
     renderer.set_clear(fixture.clear);
     renderer.set_ssr(false);
     renderer.set_bounce_field(false);
-    let mesh = std::slice::from_ref(&fixture.geometry);
+    let geometry = &fixture.geometry;
+    let mut legacy = IndexedMesh {
+        vertices: geometry.vertices.clone(),
+        indices: geometry.indices.clone(),
+        emission: [0.0; 3],
+    };
+    let mesh = std::slice::from_ref(&legacy);
 
     renderer.set_indexed_meshes(mesh)?;
     let white = capture(&mut renderer).await?;
@@ -121,17 +127,149 @@ async fn run(backend: wgpu::Backends, output: &Path) -> Result<()> {
         "opaque materials must ignore base-color alpha"
     );
 
+    let maps = fixture.material_textures();
+    let mesh = std::slice::from_ref(geometry);
+    renderer.set_material_indexed_meshes(mesh, &[Some(maps)])?;
+    assert_eq!(renderer.indexed_texture_count(), 3);
+    let full = capture(&mut renderer).await?;
+
+    let neutral_mr = PbrTextureSet {
+        metallic_roughness: None,
+        ..maps
+    };
+    renderer.set_material_indexed_meshes(mesh, &[Some(neutral_mr)])?;
+    let without_mr = capture(&mut renderer).await?;
+    let mr_delta = changed_pixels(&full, &without_mr);
+    assert!(
+        mr_delta >= 100,
+        "metallic-roughness did not change the Lantern: {mr_delta} pixels"
+    );
+
+    let black = Some(RgbaMap {
+        width: 1,
+        height: 1,
+        rgba: &[0, 0, 0, 255],
+    });
+    let no_emission = PbrTextureSet {
+        emissive: black,
+        ..maps
+    };
+    renderer.set_material_indexed_meshes(mesh, &[Some(no_emission)])?;
+    let without_emission = capture(&mut renderer).await?;
+    let emissive_delta = changed_pixels(&full, &without_emission);
+    assert!(
+        emissive_delta >= 100,
+        "emissive map did not change the Lantern: {emissive_delta} pixels"
+    );
+
+    // Compare the packed linear G/B texels to the same factors applied directly.
+    let packed = Some(RgbaMap {
+        width: 1,
+        height: 1,
+        rgba: &[199, 128, 64, 71],
+    });
+    renderer.set_material_indexed_meshes(
+        mesh,
+        &[Some(PbrTextureSet {
+            metallic_roughness: packed,
+            ..no_emission
+        })],
+    )?;
+    let packed_frame = capture(&mut renderer).await?;
+    let mut factors = fixture.instance.mesh;
+    factors.roughness *= 128.0 / 255.0;
+    factors.metallic *= 64.0 / 255.0;
+    renderer.set_instances(&[factors]);
+    renderer.set_material_indexed_meshes(
+        mesh,
+        &[Some(PbrTextureSet {
+            metallic_roughness: None,
+            ..no_emission
+        })],
+    )?;
+    let linear_error = changed_pixels(&packed_frame, &capture(&mut renderer).await?);
+    assert_eq!(
+        linear_error, 0,
+        "packed material data must be linear and use G/B"
+    );
+    renderer.set_instances(&[fixture.instance.mesh]);
+
+    // The same emitted radiance can come from a decoded sRGB sample or a linear factor.
+    let gray = Some(RgbaMap {
+        width: 1,
+        height: 1,
+        rgba: &[128, 128, 128, 0],
+    });
+    renderer.set_material_indexed_meshes(
+        mesh,
+        &[Some(PbrTextureSet {
+            emissive: gray,
+            ..maps
+        })],
+    )?;
+    let gray_frame = capture(&mut renderer).await?;
+    let gray_linear = ((128.0_f32 / 255.0 + 0.055) / 1.055).powf(2.4);
+    legacy.emission = [gray_linear; 3];
+    renderer.set_material_indexed_meshes(
+        std::slice::from_ref(&legacy),
+        &[Some(PbrTextureSet {
+            emissive: None,
+            ..maps
+        })],
+    )?;
+    let srgb_error = changed_pixels(&gray_frame, &capture(&mut renderer).await?);
+    assert_eq!(
+        srgb_error, 0,
+        "sRGB emissive texels must multiply the linear factor"
+    );
+
+    let extra = IndexedMesh {
+        vertices: geometry.vertices.clone(),
+        indices: geometry.indices.clone(),
+        emission: geometry.emission,
+    };
+    let two_meshes = [legacy, extra];
+    renderer.set_material_indexed_meshes(&two_meshes, &[Some(maps); 2])?;
+    let shared_count = renderer.indexed_texture_count();
+    assert_eq!(
+        shared_count, 3,
+        "two draws must share the same three authored GPU maps"
+    );
+    let reused = PbrTextureSet {
+        metallic_roughness: maps.base_color,
+        emissive: maps.base_color,
+        ..maps
+    };
+    renderer.set_material_indexed_meshes(&two_meshes, &[Some(reused); 2])?;
+    let split_count = renderer.indexed_texture_count();
+    assert_eq!(
+        split_count, 2,
+        "the same bytes require separate sRGB and linear formats"
+    );
+
     fs::create_dir_all(output)?;
+    write_png(&output.join("lantern-materials.png"), &full)?;
+    write_png(
+        &output.join("lantern-neutral-metallic-roughness.png"),
+        &without_mr,
+    )?;
+    write_png(&output.join("lantern-emissive-off.png"), &without_emission)?;
     write_png(&output.join("lantern-base-color.png"), &textured)?;
     write_png(&output.join("lantern-white.png"), &white)?;
     let report = json!({
-        "workload": "Photoreal studio Lantern, opaque base color",
+        "workload": "Photoreal studio Lantern, opaque material maps",
         "asset": "public/scenes/photoreal-studio/Lantern.glb",
         "adapter": info.name, "backend": format!("{:?}", info.backend),
         "driver": info.driver, "driver_info": info.driver_info,
         "output_size": STUDIO_EXTENT, "geometry": fixture.geometry_receipt(),
         "changed_rgb_pixels_vs_white": texture_delta, "changed_rgb_pixels_vs_constant_uv": uv_delta,
         "changed_pixel_min_channel_delta": 3, "white_fallback_exact": true,
+        "changed_rgb_pixels_vs_neutral_metallic_roughness": mr_delta,
+        "changed_rgb_pixels_vs_disabled_emissive": emissive_delta,
+        "linear_control_pixels_with_error_at_threshold": linear_error,
+        "srgb_control_pixels_with_error_at_threshold": srgb_error,
+        "shared_two_draw_texture_count": shared_count,
+        "shared_source_separate_color_spaces_texture_count": split_count,
         "missing_uv_rejected": true, "opaque_alpha_ignored": true,
     });
     let report = serde_json::to_string_pretty(&report)?;

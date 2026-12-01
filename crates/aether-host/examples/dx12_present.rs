@@ -330,9 +330,9 @@ mod win {
             Scene::load(options.orb_rush)?
         };
         if let Scene::Studio(studio) = &scene {
-            renderer.set_textured_indexed_meshes(
+            renderer.set_material_indexed_meshes(
                 std::slice::from_ref(&studio.geometry),
-                &[Some(studio.base_color())],
+                &[Some(studio.material_textures())],
             )?;
             renderer.set_clear(studio.clear);
             renderer.set_ssr(false);
@@ -341,6 +341,12 @@ mod win {
             renderer.set_indexed_meshes(&geometry.meshes)?;
             renderer.set_clear(geometry.clear);
             renderer.set_light(geometry.light);
+        }
+        let mut geometry = scene.geometry_receipt();
+        if options.studio {
+            if let Some(geometry) = &mut geometry {
+                geometry["unique_gpu_textures"] = json!(renderer.indexed_texture_count());
+            }
         }
         let adapter = renderer.adapter_info();
         let mut receipt = json!({
@@ -352,7 +358,7 @@ mod win {
             "width": width, "height": height,
             "present_mode": "Fifo",
             "scene": scene.name(),
-            "geometry": scene.geometry_receipt(),
+            "geometry": geometry,
         });
         #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
         let display = upscaler.as_ref().map(|session| {

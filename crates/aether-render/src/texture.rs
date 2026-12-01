@@ -1,5 +1,47 @@
 use crate::RenderError;
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
+
+/// Borrowed RGBA8 texels. The material slot determines the transfer function.
+#[derive(Clone, Copy)]
+pub struct RgbaMap<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+}
+
+/// Opaque glTF maps sharing one UV stream in vertex order.
+#[derive(Clone, Copy)]
+pub struct PbrTextureSet<'a> {
+    pub texcoords: &'a [[f32; 2]],
+    pub base_color: Option<RgbaMap<'a>>,
+    pub metallic_roughness: Option<RgbaMap<'a>>,
+    pub emissive: Option<RgbaMap<'a>>,
+}
+
+impl PbrTextureSet<'_> {
+    pub(crate) fn validate(&self, vertices: usize, max: u32) -> Result<(), RenderError> {
+        if self.texcoords.len() != vertices
+            || !self.texcoords.iter().flatten().all(|v| v.is_finite())
+        {
+            return Err(RenderError::Geometry(
+                "material requires one finite UV per vertex",
+            ));
+        }
+        for map in [self.base_color, self.metallic_roughness, self.emissive]
+            .into_iter()
+            .flatten()
+        {
+            if map.width == 0 || map.height == 0 || map.width > max || map.height > max {
+                return Err(RenderError::Geometry("invalid material texture size"));
+            }
+            let pixels = u64::from(map.width) * u64::from(map.height);
+            if pixels.checked_mul(4) != Some(map.rgba.len() as u64) {
+                return Err(RenderError::Geometry("invalid material RGBA byte count"));
+            }
+        }
+        Ok(())
+    }
+}
 
 /// One opaque base-color texture. RGB is sRGB, alpha is ignored, and UVs follow vertex order.
 #[derive(Clone, Copy)]
@@ -10,58 +52,57 @@ pub struct OpaqueBaseColor<'a> {
     pub rgba: &'a [u8],
 }
 
-impl OpaqueBaseColor<'_> {
-    pub(crate) fn validate(&self, vertices: usize, max_dimension: u32) -> Result<(), RenderError> {
-        if self.texcoords.len() != vertices
-            || !self.texcoords.iter().flatten().all(|v| v.is_finite())
-        {
-            return Err(RenderError::Geometry(
-                "base-color map requires one finite UV per vertex",
-            ));
+impl<'a> From<OpaqueBaseColor<'a>> for PbrTextureSet<'a> {
+    fn from(map: OpaqueBaseColor<'a>) -> Self {
+        Self {
+            texcoords: map.texcoords,
+            base_color: Some(RgbaMap {
+                width: map.width,
+                height: map.height,
+                rgba: map.rgba,
+            }),
+            metallic_roughness: None,
+            emissive: None,
         }
-        if self.width == 0
-            || self.height == 0
-            || self.width > max_dimension
-            || self.height > max_dimension
-        {
-            return Err(RenderError::Geometry("invalid base-color texture size"));
-        }
-        let bytes = u64::from(self.width) * u64::from(self.height);
-        if bytes.checked_mul(4) != Some(self.rgba.len() as u64) {
-            return Err(RenderError::Geometry("invalid base-color RGBA byte count"));
-        }
-        Ok(())
     }
 }
 
-pub(crate) struct BaseColorGpu {
+// Within one replacement, shared borrowed image bytes and format share one upload.
+pub(crate) type UploadedMaps = HashMap<(usize, u32, u32, wgpu::TextureFormat), wgpu::TextureView>;
+
+pub(crate) struct MaterialGpu {
     pub layout: wgpu::BindGroupLayout,
     pub white: wgpu::BindGroup,
+    white_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
-    mip_pipeline: OnceLock<wgpu::RenderPipeline>,
+    srgb_mips: OnceLock<wgpu::RenderPipeline>,
+    linear_mips: OnceLock<wgpu::RenderPipeline>,
 }
 
-impl BaseColorGpu {
+impl MaterialGpu {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let texture_binding = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("aether-base-color-layout"),
+            label: Some("aether-material-layout"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                texture_binding(0),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                texture_binding(2),
+                texture_binding(3),
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -72,25 +113,26 @@ impl BaseColorGpu {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let mip_pipeline = OnceLock::new();
-        let white = bind_texture(
+        let srgb_mips = OnceLock::new();
+        let white_view = upload_texture(
             device,
             queue,
-            &layout,
-            &sampler,
-            &mip_pipeline,
-            OpaqueBaseColor {
-                texcoords: &[],
+            &srgb_mips,
+            RgbaMap {
                 width: 1,
                 height: 1,
                 rgba: &[255; 4],
             },
+            wgpu::TextureFormat::Rgba8UnormSrgb,
         );
+        let white = bind_material(device, &layout, &sampler, [&white_view; 3]);
         Self {
             layout,
             white,
+            white_view,
             sampler,
-            mip_pipeline,
+            srgb_mips,
+            linear_mips: OnceLock::new(),
         }
     }
 
@@ -98,27 +140,60 @@ impl BaseColorGpu {
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        map: OpaqueBaseColor<'_>,
+        uploaded: &mut UploadedMaps,
+        maps: PbrTextureSet<'_>,
     ) -> wgpu::BindGroup {
-        bind_texture(
-            device,
-            queue,
-            &self.layout,
-            &self.sampler,
-            &self.mip_pipeline,
-            map,
-        )
+        let mut view = |map: Option<RgbaMap<'_>>, format, pipeline| match map {
+            Some(map) => uploaded
+                .entry((map.rgba.as_ptr() as usize, map.width, map.height, format))
+                .or_insert_with(|| upload_texture(device, queue, pipeline, map, format))
+                .clone(),
+            None => self.white_view.clone(),
+        };
+        let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let base = view(maps.base_color, srgb, &self.srgb_mips);
+        let mr = view(
+            maps.metallic_roughness,
+            wgpu::TextureFormat::Rgba8Unorm,
+            &self.linear_mips,
+        );
+        let emissive = view(maps.emissive, srgb, &self.srgb_mips);
+        bind_material(device, &self.layout, &self.sampler, [&base, &mr, &emissive])
     }
 }
 
-fn bind_texture(
+fn bind_material(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
-    mip_pipeline: &OnceLock<wgpu::RenderPipeline>,
-    map: OpaqueBaseColor<'_>,
+    [base, mr, emissive]: [&wgpu::TextureView; 3],
 ) -> wgpu::BindGroup {
+    let texture = |binding, view| wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-material-bindings"),
+        layout,
+        entries: &[
+            texture(0, base),
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            texture(2, mr),
+            texture(3, emissive),
+        ],
+    })
+}
+
+fn upload_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mip_pipeline: &OnceLock<wgpu::RenderPipeline>,
+    map: RgbaMap<'_>,
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
     let size = wgpu::Extent3d {
         width: map.width,
         height: map.height,
@@ -126,12 +201,12 @@ fn bind_texture(
     };
     let levels = size.max_mips(wgpu::TextureDimension::D2);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("aether-base-color-map"),
+        label: Some("aether-material-map"),
         size,
         mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -152,30 +227,16 @@ fn bind_texture(
             device,
             queue,
             &texture,
-            mip_pipeline.get_or_init(|| create_mip_pipeline(device)),
+            mip_pipeline.get_or_init(|| create_mip_pipeline(device, format)),
         );
     }
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("aether-base-color-bindings"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
-    })
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-fn create_mip_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+fn create_mip_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::include_wgsl!("base_color_mips.wgsl"));
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("aether-base-color-mips"),
+        label: Some("aether-material-mips"),
         layout: None,
         vertex: wgpu::VertexState {
             module: &shader,
@@ -186,7 +247,7 @@ fn create_mip_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::TextureFormat::Rgba8UnormSrgb.into())],
+            targets: &[Some(format.into())],
             compilation_options: Default::default(),
         }),
         primitive: Default::default(),
@@ -298,7 +359,7 @@ mod tests {
             &gpu.device,
             &gpu.queue,
             &texture,
-            &create_mip_pipeline(&gpu.device),
+            &create_mip_pipeline(&gpu.device, texture.format()),
         );
         let result = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -354,22 +415,43 @@ mod tests {
             height: 1,
             rgba: &[0; 8],
         };
-        assert!(map.validate(3, 2048).is_ok());
-        assert!(OpaqueBaseColor {
+        let good = PbrTextureSet::from(map);
+        assert!(good.validate(3, 2048).is_ok());
+        assert!(PbrTextureSet {
             texcoords: &[],
-            ..map
+            ..good
         }
         .validate(3, 2048)
         .is_err());
-        assert!(OpaqueBaseColor {
+        assert!(PbrTextureSet {
             texcoords: &[[f32::NAN, 0.0]; 3],
-            ..map
+            ..good
         }
         .validate(3, 2048)
         .is_err());
-        assert!(OpaqueBaseColor { rgba: &[], ..map }
-            .validate(3, 2048)
-            .is_err());
-        assert!(map.validate(3, 1).is_err());
+        assert!(good.validate(3, 1).is_err());
+        let invalid = Some(RgbaMap {
+            width: 2,
+            height: 1,
+            rgba: &[],
+        });
+        assert!(PbrTextureSet {
+            base_color: invalid,
+            ..good
+        }
+        .validate(3, 2048)
+        .is_err());
+        assert!(PbrTextureSet {
+            metallic_roughness: invalid,
+            ..good
+        }
+        .validate(3, 2048)
+        .is_err());
+        assert!(PbrTextureSet {
+            emissive: invalid,
+            ..good
+        }
+        .validate(3, 2048)
+        .is_err());
     }
 }

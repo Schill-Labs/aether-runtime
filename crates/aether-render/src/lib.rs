@@ -52,7 +52,7 @@ pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
 pub use rt_engine::{TraceSealStats, TraceSealer};
 pub use surface::SurfaceRenderer;
 pub use temporal::{TemporalFrame, TemporalInstance};
-pub use texture::OpaqueBaseColor;
+pub use texture::{OpaqueBaseColor, PbrTextureSet, RgbaMap};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 
 use bytemuck::{cast_slice, Pod};
@@ -63,7 +63,7 @@ use pbr::{
 use post::{PostUniformsV2, POST_WGSL_V2};
 use ray_shadows::{RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
 use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
-use texture::BaseColorGpu;
+use texture::{MaterialGpu, UploadedMaps};
 use wgpu::util::DeviceExt;
 
 /// Which path produced the last frame.
@@ -155,19 +155,20 @@ struct IndexedGeometry {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     draws: Vec<IndexedDraw>,
+    uploaded_maps: usize,
 }
 
 struct IndexedDraw {
     vertices: std::ops::Range<u32>,
     indices: std::ops::Range<u32>,
     emission: [f32; 3],
-    base_color: Option<wgpu::BindGroup>,
+    material: Option<wgpu::BindGroup>,
 }
 
 struct PbrGpu {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
-    base_color: BaseColorGpu,
+    material: MaterialGpu,
     uniform_buf: wgpu::Buffer,
     vertex_buf: wgpu::Buffer,
     vertex_count: u32,
@@ -484,8 +485,8 @@ impl Renderer {
             }],
         });
 
-        let base_color = BaseColorGpu::new(&device, &queue);
-        let mut bindings = vec![Some(&bind_layout), Some(&base_color.layout)];
+        let material = MaterialGpu::new(&device, &queue);
+        let mut bindings = vec![Some(&bind_layout), Some(&material.layout)];
         if let Some(ray_shadows) = &ray_shadows {
             bindings.push(Some(&ray_shadows.layout));
         }
@@ -751,7 +752,7 @@ impl Renderer {
                 pbr: PbrGpu {
                     pipeline,
                     bind_group,
-                    base_color,
+                    material,
                     uniform_buf,
                     vertex_buf,
                     vertex_count,
@@ -927,13 +928,32 @@ impl Renderer {
         if base_colors.len() != meshes.len() {
             return Err(RenderError::Geometry("base-color map count must match meshes"));
         }
-        self.replace_indexed_meshes(meshes, Some(base_colors))
+        let materials: Vec<_> = base_colors.iter().map(|map| map.map(PbrTextureSet::from)).collect();
+        self.set_material_indexed_meshes(meshes, &materials)
+    }
+
+    /// Attach optional PBR textures in indexed draw order.
+    pub fn set_material_indexed_meshes(
+        &mut self,
+        meshes: &[IndexedMesh],
+        materials: &[Option<PbrTextureSet<'_>>],
+    ) -> Result<(), RenderError> {
+        if materials.len() != meshes.len() {
+            return Err(RenderError::Geometry("material count must match meshes"));
+        }
+        self.replace_indexed_meshes(meshes, Some(materials))
+    }
+
+    /// Number of unique authored texture uploads in the current indexed scene.
+    pub fn indexed_texture_count(&self) -> usize {
+        self.gpu.as_ref().and_then(|gpu| gpu.pbr.indexed.as_ref())
+            .map_or(0, |indexed| indexed.uploaded_maps)
     }
 
     fn replace_indexed_meshes(
         &mut self,
         meshes: &[IndexedMesh],
-        base_colors: Option<&[Option<OpaqueBaseColor<'_>>]>,
+        materials: Option<&[Option<PbrTextureSet<'_>>]>,
     ) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         if meshes.is_empty() {
@@ -950,6 +970,7 @@ impl Renderer {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         let mut draws = Vec::with_capacity(meshes.len());
+        let mut uploaded_maps = UploadedMaps::new();
         let limits = gpu.device.limits();
         let blas_usage = if gpu.pbr.ray_shadows.is_some() {
             if meshes.len() as u32 > limits.max_tlas_instance_count
@@ -986,21 +1007,23 @@ impl Renderer {
                     "indexed geometry exceeds buffer limits",
                 ));
             }
-            let base_color = base_colors.and_then(|maps| maps[index]);
-            if let Some(map) = base_color {
+            let material = materials.and_then(|maps| maps[index]);
+            if let Some(map) = material {
                 map.validate(mesh.vertices.len(), limits.max_texture_dimension_2d)?;
             }
             draws.push(IndexedDraw {
                 vertices: vertices.len() as u32..vertices_end as u32,
                 indices: indices.len() as u32..indices_end as u32,
                 emission: mesh.emission,
-                base_color: base_color.map(|map| gpu.pbr.base_color.upload(&gpu.device, &gpu.queue, map)),
+                material: material.map(|maps| {
+                    gpu.pbr.material.upload(&gpu.device, &gpu.queue, &mut uploaded_maps, maps)
+                }),
             });
             indices.extend_from_slice(&mesh.indices);
             vertices.extend(mesh.vertices.iter().copied().enumerate().map(|(i, vertex)| {
                 DrawVertex {
                     vertex,
-                    uv: base_color.map_or([0.0; 2], |map| map.texcoords[i]),
+                    uv: material.map_or([0.0; 2], |map| map.texcoords[i]),
                 }
             }));
         }
@@ -1020,6 +1043,7 @@ impl Renderer {
                     usage: wgpu::BufferUsages::INDEX | blas_usage,
                 }),
             draws,
+            uploaded_maps: uploaded_maps.len(),
         });
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
             shadows.replace(&gpu.device, &gpu.queue, gpu.pbr.indexed.as_ref());
@@ -1298,7 +1322,7 @@ impl Renderer {
             if let Some(shadows) = &gpu.pbr.ray_shadows {
                 pass.set_bind_group(2, &shadows.bind_group, &[]);
             }
-            pass.set_bind_group(1, &gpu.pbr.base_color.white, &[]);
+            pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
             if gpu.pbr.indexed.is_none() {
                 // Ground plane first (MirrorDepth receiver)
                 pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
@@ -1318,11 +1342,11 @@ impl Renderer {
                     pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
                     let mut textured = false;
                     for (i, draw) in (0..count).zip(&indexed.draws) {
-                        if let Some(base_color) = &draw.base_color {
-                            pass.set_bind_group(1, base_color, &[]);
+                        if let Some(material) = &draw.material {
+                            pass.set_bind_group(1, material, &[]);
                             textured = true;
                         } else if textured {
-                            pass.set_bind_group(1, &gpu.pbr.base_color.white, &[]);
+                            pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
                             textured = false;
                         }
                         pass.draw_indexed(

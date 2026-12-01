@@ -1,6 +1,6 @@
 use crate::{
-    Camera, ClearColor, IndexedMesh, Light, MeshInstance, OpaqueBaseColor, RenderError, Renderer,
-    TemporalFrame, TemporalInstance,
+    Camera, ClearColor, IndexedMesh, Light, MeshInstance, OpaqueBaseColor, PbrTextureSet,
+    RenderError, Renderer, TemporalFrame, TemporalInstance,
 };
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
@@ -162,7 +162,20 @@ impl<'window> SurfaceRenderer<'window> {
         meshes: &[IndexedMesh],
         base_colors: &[Option<OpaqueBaseColor<'_>>],
     ) -> Result<(), RenderError> {
-        self.renderer.set_textured_indexed_meshes(meshes, base_colors)
+        self.renderer
+            .set_textured_indexed_meshes(meshes, base_colors)
+    }
+
+    pub fn set_material_indexed_meshes(
+        &mut self,
+        meshes: &[IndexedMesh],
+        materials: &[Option<PbrTextureSet<'_>>],
+    ) -> Result<(), RenderError> {
+        self.renderer.set_material_indexed_meshes(meshes, materials)
+    }
+
+    pub fn indexed_texture_count(&self) -> usize {
+        self.renderer.indexed_texture_count()
     }
 
     /// Replace the scene while preserving prior transforms of objects with matching IDs.

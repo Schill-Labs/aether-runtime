@@ -341,7 +341,9 @@ struct FrameUniforms {
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var base_color_map: texture_2d<f32>;
-@group(1) @binding(1) var base_color_sampler: sampler;
+@group(1) @binding(1) var material_sampler: sampler;
+@group(1) @binding(2) var metallic_roughness_map: texture_2d<f32>;
+@group(1) @binding(3) var emissive_map: texture_2d<f32>;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -396,7 +398,7 @@ fn vertex(in: VsIn) -> VsOut {
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.albedo_metallic = in.albedo_metallic;
     out.uv = in.uv;
-    out.roughness = max(in.roughness_pad.x, 0.04);
+    out.roughness = in.roughness_pad.x;
     out.emission = in.roughness_pad.yzw;
     out.previous_clip = vec4<f32>(0.0);
     out.history_valid = 0.0;
@@ -478,9 +480,10 @@ fn shade(in: VsOut) -> TemporalOut {
     let VoH = max(dot(v, h), 0.0);
 
     // Opaque albedo consumes RGB. The sRGB view decodes it before lighting.
-    let albedo = in.albedo_metallic.xyz * textureSample(base_color_map, base_color_sampler, in.uv).rgb;
-    let metallic = clamp(in.albedo_metallic.w, 0.0, 1.0);
-    let roughness = in.roughness;
+    let albedo = in.albedo_metallic.xyz * textureSample(base_color_map, material_sampler, in.uv).rgb;
+    let mr = textureSample(metallic_roughness_map, material_sampler, in.uv);
+    let metallic = clamp(in.albedo_metallic.w * mr.b, 0.0, 1.0);
+    let roughness = max(in.roughness * mr.g, 0.04);
 
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let D = D_GGX(NoH, roughness);
@@ -492,7 +495,8 @@ fn shade(in: VsOut) -> TemporalOut {
     let radiance = frame.light_color.xyz * frame.light_dir.w;
     let direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, n, l);
     let ibl = env_radiance(n, v, albedo, metallic, roughness);
-    let color = direct + ibl + in.emission;
+    let emission = in.emission * textureSample(emissive_map, material_sampler, in.uv).rgb;
+    let color = direct + ibl + emission;
     let mapped = color / (color + vec3<f32>(1.0));
 
     var out: TemporalOut;

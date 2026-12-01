@@ -17,8 +17,8 @@ Extract the ZIP and double-click Launch Aether Studio.cmd.
 Use a Windows display session and a Direct3D 12-capable GPU.
 Close the preview window to exit.
 
-This preview draws the full Lantern GLB with opaque base color and
-the authored studio camera under native analytical lighting.
+This preview draws the Lantern GLB with opaque base color, metallic-roughness,
+and emissive maps using the authored camera and native analytical lighting.
 
 Microsoft's Lantern is from Khronos Group glTF Sample Assets.
 The asset is CC0-1.0. See assets/scenes/photoreal-studio/Lantern-LICENSE.md.

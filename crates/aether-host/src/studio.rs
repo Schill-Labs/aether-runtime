@@ -1,10 +1,12 @@
 //! Authored Lantern scene shared by the native preview and capture probe.
 use aether_render::{
-    Camera, ClearColor, IndexedMesh, MeshInstance, OpaqueBaseColor, TemporalInstance, Vertex,
+    Camera, ClearColor, IndexedMesh, MeshInstance, OpaqueBaseColor, PbrTextureSet, RgbaMap,
+    TemporalInstance, Vertex,
 };
 use glam::{Mat4, Vec3};
 use serde_json::{json, Value};
 use std::{
+    collections::{hash_map::Entry, HashMap},
     error::Error,
     fs,
     io::Cursor,
@@ -23,8 +25,8 @@ pub struct StudioScene {
     pub clear: ClearColor,
     primitive_count: usize,
     texcoords: Vec<[f32; 2]>,
-    rgba: Vec<u8>,
-    size: [u32; 2],
+    images: HashMap<usize, (Vec<u8>, [u32; 2])>,
+    texture_ids: [Option<usize>; 3],
 }
 
 impl StudioScene {
@@ -100,6 +102,21 @@ impl StudioScene {
                     .pbr_metallic_roughness()
                     .base_color_texture()
                     .ok_or("missing Lantern base-color map")?;
+                let uv = color.tex_coord();
+                for map in [
+                    props.pbr_metallic_roughness().metallic_roughness_texture(),
+                    props.emissive_texture(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if map.tex_coord() != uv {
+                        return Err(
+                            "the native studio material requires one shared texture coordinate set"
+                                .into(),
+                        );
+                    }
+                }
                 let read = primitive.reader(|buffer| (buffer.index() == 0).then_some(blob));
                 let positions = read.read_positions().ok_or("missing Lantern positions")?;
                 let normals = read.read_normals().ok_or("missing Lantern normals")?;
@@ -151,14 +168,31 @@ impl StudioScene {
                 material = Some(props);
             }
         }
-        let pbr = material
-            .ok_or("missing Lantern primitives")?
-            .pbr_metallic_roughness();
-        let texture = pbr
-            .base_color_texture()
-            .ok_or("missing Lantern base-color map")?
-            .texture();
-        let (rgba, size) = decode_texture(texture, blob)?;
+        let material = material.ok_or("missing Lantern primitives")?;
+        let pbr = material.pbr_metallic_roughness();
+        let mut images = HashMap::new();
+        let mut texture_ids = [None; 3];
+        for (slot, info) in [
+            pbr.base_color_texture(),
+            pbr.metallic_roughness_texture(),
+            material.emissive_texture(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(info) = info {
+                let texture = info.texture();
+                if texture.sampler().index().is_some() {
+                    return Err("the fixture requires the default glTF sampler".into());
+                }
+                let index = texture.source().index();
+                if let Entry::Vacant(entry) = images.entry(index) {
+                    entry.insert(decode_texture(texture, blob)?);
+                }
+                texture_ids[slot] = Some(index);
+            }
+        }
+        geometry.emission = material.emissive_factor();
         let [r, g, b, _] = pbr.base_color_factor();
         Ok(Self {
             geometry,
@@ -187,17 +221,40 @@ impl StudioScene {
             )?,
             primitive_count,
             texcoords,
-            rgba,
-            size,
+            images,
+            texture_ids,
         })
     }
 
     pub fn base_color(&self) -> OpaqueBaseColor<'_> {
+        let map = self
+            .material_textures()
+            .base_color
+            .expect("Lantern base color is required");
         OpaqueBaseColor {
             texcoords: &self.texcoords,
-            width: self.size[0],
-            height: self.size[1],
-            rgba: &self.rgba,
+            width: map.width,
+            height: map.height,
+            rgba: map.rgba,
+        }
+    }
+
+    pub fn material_textures(&self) -> PbrTextureSet<'_> {
+        let [base_color, metallic_roughness, emissive] = self.texture_ids.map(|id| {
+            id.map(|id| {
+                let (rgba, [width, height]) = &self.images[&id];
+                RgbaMap {
+                    width: *width,
+                    height: *height,
+                    rgba,
+                }
+            })
+        });
+        PbrTextureSet {
+            texcoords: &self.texcoords,
+            base_color,
+            metallic_roughness,
+            emissive,
         }
     }
 
@@ -207,7 +264,10 @@ impl StudioScene {
             "authored_primitives": self.primitive_count,
             "indexed_draws": 1,
             "base_color_slot_count": 1,
-            "srgb_texture_size": self.size,
+            "metallic_roughness_slot_count": usize::from(self.texture_ids[1].is_some()),
+            "emissive_slot_count": usize::from(self.texture_ids[2].is_some()),
+            "decoded_images": self.images.len(),
+            "srgb_texture_size": [self.base_color().width, self.base_color().height],
             "vertices": self.geometry.vertices.len(),
             "triangles": self.geometry.indices.len() / 3,
             "camera": {
@@ -223,9 +283,6 @@ fn read_asset(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 fn decode_texture(texture: gltf::Texture<'_>, blob: &[u8]) -> Result<(Vec<u8>, [u32; 2])> {
-    if texture.sampler().index().is_some() {
-        return Err("the fixture requires the default glTF sampler".into());
-    }
     let gltf::image::Source::View {
         view,
         mime_type: "image/png",
@@ -288,8 +345,13 @@ mod tests {
         assert_eq!(scene.geometry.indices.len(), 16182);
         assert_eq!(scene.geometry.vertices.len(), scene.texcoords.len());
         assert!(scene.texcoords.windows(2).any(|uv| uv[0] != uv[1]));
-        assert_eq!(scene.size, [2048, 2048]);
-        assert!(scene.rgba.chunks_exact(4).any(|p| p[0] != p[1]));
+        assert_eq!(scene.images.len(), 3);
+        let maps = scene.material_textures();
+        let base = maps.base_color.unwrap();
+        assert_eq!([base.width, base.height], [2048, 2048]);
+        assert!(base.rgba.chunks_exact(4).any(|p| p[0] != p[1]));
+        assert!(maps.metallic_roughness.is_some() && maps.emissive.is_some());
+        assert_eq!(scene.geometry.emission, [1.0; 3]);
         for (vertex_offset, index_start, index_end, expected) in [
             (0, 0, 2616, [-0.2498156, 0.0664309, -0.2089629]),
             (926, 2616, 6360, [0.6871821, 2.5634368, 0.0]),
