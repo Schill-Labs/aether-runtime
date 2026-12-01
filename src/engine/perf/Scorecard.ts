@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — OverwatchLatch. Not overwatch panels.
+    axis(
+      'agent_overwatch_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'OverwatchLatch: overwatch hold seal→overwatch_hash — NOT UE/Unity overwatch panels (agent arc+trigger seal)',
+    ),
     // Append-only AAA easy — FlankLatch. Not flank AI panels.
     axis(
       'agent_flank_latch',

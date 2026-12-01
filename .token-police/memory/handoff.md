@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (OverwatchLatch Wave 4)
+- Invented OverwatchLatch: overwatch_latch seals id + arc + trigger → FNV overwatch_hash
+- Append-only wins_at/scorecard axis agent_overwatch_latch; tip beats_all kept
+- Not UE/Unity overwatch panels; left Snipe #225 alone
+- Branch cursor/overwatch-latch-938d
+
 ## 2026-12-01 (SnipeLatch Wave 4)
 - Invented SnipeLatch: snipe_latch seals id + range + hold → FNV snipe_hash
 - Append-only wins_at/scorecard axis agent_snipe_latch; tip beats_all kept

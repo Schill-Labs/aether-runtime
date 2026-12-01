@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'overwatch_latch': {
+        // OverwatchLatch — NOT UE/Unity overwatch panels.
+        const id = String(args.id ?? '').trim()
+        const arc = String(args.arc ?? '')
+          .trim()
+          .toLowerCase()
+        const trigger = String(args.trigger ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['narrow', 'wide', 'door'].includes(arc)) {
+          throw new Error('arc must be narrow|wide|door')
+        }
+        if (!['sight', 'sound', 'timer'].includes(trigger)) {
+          throw new Error('trigger must be sight|sound|timer')
+        }
+        const payload = `overwatch|${id}|${arc}|${trigger}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const overwatch_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _overwatchHash?: string })._overwatchHash = overwatch_hash
+        return {
+          ok: true,
+          overwatch_hash,
+          id,
+          arc,
+          trigger,
+          technique: 'overwatch_latch',
+          not: 'ue_unity_overwatch_panels',
+          one_shot: true,
+        }
+      }
       case 'flank_latch': {
         // FlankLatch — NOT UE/Unity flank AI panels.
         const id = String(args.id ?? '').trim()

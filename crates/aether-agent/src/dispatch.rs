@@ -109,6 +109,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::overwatch_latch::OverwatchLatch;
 use crate::flank_latch::FlankLatch;
 use crate::snipe_latch::SnipeLatch;
 use crate::burst_latch::BurstLatch;
@@ -364,6 +365,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    overwatch_latch: OverwatchLatch,
     flank_latch: FlankLatch,
     takedown_latch: TakedownLatch,
     cook_latch: CookLatch,
@@ -598,6 +600,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            overwatch_latch: OverwatchLatch::default(),
             flank_latch: FlankLatch::default(),
             takedown_latch: TakedownLatch::default(),
             cook_latch: CookLatch::default(),
@@ -1133,6 +1136,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.overwatch_latch.clear();
                     self.flank_latch.clear();
                     self.takedown_latch.clear();
                     self.cook_latch.clear();
@@ -1514,6 +1518,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.overwatch_latch.clear();
                 self.flank_latch.clear();
                 self.takedown_latch.clear();
                 self.cook_latch.clear();
@@ -2897,6 +2902,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "overwatch_latch" => self.overwatch_latch_call(args),
             "flank_latch" => self.flank_latch_call(args),
             "takedown_latch" => self.takedown_latch_call(args),
             "cook_latch" => self.cook_latch_call(args),
@@ -5800,6 +5806,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// OverwatchLatch — agent overwatch hold seal. Not UE/Unity overwatch panels.
+    fn overwatch_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let arc = args
+            .get("arc")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "arc required".to_string())?;
+        let trigger = args
+            .get("trigger")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "trigger required".to_string())?;
+        self.overwatch_latch.seal(id, arc, trigger)
     }
 
     /// FlankLatch — agent flank-route seal. Not flank AI panels.
