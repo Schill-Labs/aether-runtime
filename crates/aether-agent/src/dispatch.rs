@@ -3318,6 +3318,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "publish_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                crate::publish_latch::publish_pack(&self.world, &self.assets.materials, id, name)
+            }
             "timer_latch" => self.timer_latch_call(args),
             "score_latch" => self.score_latch_call(args),
             "life_latch" => self.life_latch_call(args),

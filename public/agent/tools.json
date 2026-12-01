@@ -11934,5 +11934,30 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "publish_latch",
+      "description": "PublishLatch: one-shot pack of the current playable (world_hash + name). NOT a player build, content cook, or upload. Not SparkPath (that boots from a prompt).",
+      "x_aether_tip": "One call: id + name. Read publish_hash and package.world_hash.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Package name, no spaces (e.g. orb_rush)"
+          }
+        }
+      }
+    }
   }
 ]

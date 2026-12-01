@@ -3732,6 +3732,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'TimerLatch: one-shot countdown, measured schema tokens — NOT timer script/HUD/game mode',
     ),
+    axis(
+      'agent_publish_latch',
+      8,
+      85,
+      84,
+      53,
+      54,
+      'tokens',
+      true,
+      'PublishLatch: one-shot pack of the current playable, measured schema tokens — NOT build/cook/addressables/upload',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

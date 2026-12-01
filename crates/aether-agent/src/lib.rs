@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod publish_latch;
 mod timer_latch;
 mod score_latch;
 mod life_latch;
@@ -761,6 +762,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "publish_latch", // PublishLatch: pack the current playable (not build/cook/upload)
     "timer_latch", // TimerLatch: countdown, playable.timeup (not timer script/HUD)
     "score_latch", // ScoreLatch: add points, win at goal (not score manager/HUD)
     "life_latch", // LifeLatch: hp + hazard overlap fail (not health component/UI)
@@ -7789,6 +7791,22 @@ mod tests {
         assert_eq!(flag["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_timer_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn publish_latch_packs_world() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("publish_latch", json!({"id": "pub", "name": "orb_rush"}))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 8);
+        assert_eq!(out["package"]["publishable"], true);
+        assert_eq!(out["not"], "build_cook_addressables_upload");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_publish_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

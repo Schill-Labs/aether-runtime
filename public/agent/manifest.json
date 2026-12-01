@@ -349,7 +349,8 @@
     "collect_latch",
     "life_latch",
     "score_latch",
-    "timer_latch"
+    "timer_latch",
+    "publish_latch"
   ],
-  "tool_count": 336
+  "tool_count": 337
 }

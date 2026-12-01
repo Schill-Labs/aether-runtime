@@ -1014,6 +1014,7 @@ export class Game {
         'agent_life_latch',
         'agent_score_latch',
         'agent_timer_latch',
+        'agent_publish_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
