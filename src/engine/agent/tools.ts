@@ -9790,6 +9790,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'bowl_latch',
+      description:
+        'BowlLatch: place a rim at y=0.25 spanning 0.5 and a center dip at y=0.125, and set playable.scooped. NOT a bowl prefab + dip + fill.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.5 so the far rim stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

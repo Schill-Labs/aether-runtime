@@ -4637,6 +4637,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'KettleLatch: body at y=0.25, spout aside at y=0.375, lid at y=0.5 — NOT a kettle prefab + spout + boil',
     ),
+    axis(
+      'agent_bowl_latch',
+      6,
+      61,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'BowlLatch: rim at y=0.25 spanning 0.5 and a center dip at y=0.125 — NOT a bowl prefab + dip + fill',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

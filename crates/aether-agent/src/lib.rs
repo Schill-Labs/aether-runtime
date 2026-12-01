@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod bowl_latch;
 mod kettle_latch;
 mod plate_latch;
 mod cup_latch;
@@ -858,6 +859,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bowl_latch", // BowlLatch: rim y=0.25 span 0.5, dip y=0.125
     "kettle_latch", // KettleLatch: body y=0.25, spout y=0.375, lid y=0.5
     "plate_latch", // PlateLatch: 0.5 dish at y=0.125
     "cup_latch", // CupLatch: bowl y=0.125, handle y=0.25 offset
@@ -9707,6 +9709,25 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_kettle_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn bowl_latch_places_rim() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("bowl_latch", json!({"id": "s", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let dip = rt.call("inspect_entity", json!({"id": out["dip"]})).unwrap();
+        let right = rt.call("inspect_entity", json!({"id": out["right"]})).unwrap();
+        assert_eq!(dip["position"]["y"].as_f64(), Some(0.125));
+        assert_eq!(dip["position"]["x"].as_f64(), Some(2.25));
+        assert_eq!(right["position"]["x"].as_f64(), Some(2.5));
+        assert!(dip["tags"].as_array().unwrap().iter().any(|t| t == "bowl"));
+        let bb = rt.call("bb_get", json!({"key": "playable.scooped"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_bowl_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
