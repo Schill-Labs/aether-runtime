@@ -35,6 +35,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod build_latch;
 mod dialog_latch;
 mod match_latch;
 mod replay_latch;
@@ -133,6 +134,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use build_latch::BuildLatch;
 pub use dialog_latch::DialogLatch;
 pub use match_latch::MatchLatch;
 pub use replay_latch::ReplayLatch;
@@ -400,6 +402,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "build_latch", // BuildLatch: modular place seal (not Building/ProBuilder panels)
     "dialog_latch", // DialogLatch: branching dialogue seal (not Dialogue System panels)
     "crowd_latch", // CrowdLatch: crowd seal (not Mass/crowd panels)
     "match_latch", // MatchLatch: match session seal (not OSS / Lobby panels)
@@ -1028,6 +1031,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn build_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "build_latch",
+                json!({
+                    "id": "wall_a",
+                    "kit": "neon_kit",
+                    "snap": "grid",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "build_latch");
+        assert_eq!(out["not"], "ue_building_probuilder_panels");
+        assert_eq!(out["snap"], "grid");
+        assert!(out["build_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_build_latch"));
+    }
     #[test]
     fn dialog_latch_graph_seal() {
         let mut rt = ToolRuntime::new();
