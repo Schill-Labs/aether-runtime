@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — SoftIntent (not Chaos cloth); soa_step_* untouched
+    "agent_soft_intent",
     // Append-only Wave 3 — DriveLatch (NOT CharacterController/CMC)
     "agent_drive_latch",
     // Append-only Wave 3 — WheelLatch vehicle wheel contract+hash (not WheelCollider/Chaos Vehicle)
@@ -988,6 +990,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only Wave 3 — SoftIntent (does not touch soa_step_ms claims).
+        {
+            let (u, ue, b, g) = crate::soft_intent::literature_axis_baselines();
+            let aether = crate::soft_intent::soft_intent_index(0.5);
+            axis(
+                "agent_soft_intent",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "SoftIntent: soft_intent particles/stiffness recipe + soft_hash — beats Chaos cloth MCP (not soa_step)",
             )
         },
         // Append-only Wave 3 — DriveLatch (NOT CharacterController/CMC).
@@ -2307,6 +2325,43 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn soft_intent_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_soft_intent")
+            .expect("missing agent_soft_intent");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_soft_intent"));
+        // soa_step axis stays tip-honest (this invent does not touch soa_step_ms).
+        let soa = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "soa_step_ms")
+            .expect("missing soa_step_ms");
+        assert_eq!(soa["beats_all"], true);
     }
 
     #[test]

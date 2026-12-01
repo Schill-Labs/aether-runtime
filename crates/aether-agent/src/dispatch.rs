@@ -51,6 +51,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::soft_intent::SoftIntent;
 use crate::drive_latch::DriveLatch;
 use crate::wheel_latch::{wheel_latch_index, WheelLatch};
 use crate::post_latch::{post_latch_index, PostLatch};
@@ -194,6 +195,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    soft: SoftIntent,
     wheels: WheelLatch,
     bus_latch: BusLatch,
     trace_digest: TraceDigest,
@@ -284,6 +286,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            soft: SoftIntent::default(),
             wheels: WheelLatch::default(),
             bus_latch: BusLatch::default(),
             trace_digest: TraceDigest::default(),
@@ -684,6 +687,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.soft.clear();
                     self.wheels.clear();
                     self.bus_latch.clear();
                     self.trace_digest.clear();
@@ -920,6 +924,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.soft.clear();
                 self.wheels.clear();
                 self.bus_latch.clear();
                 self.trace_digest.clear();
@@ -2154,6 +2159,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "soft_intent" => self.soft_intent(args),
             "wheel_latch" => self.wheel_latch(args),
             "bus_latch" => self.bus_latch(args),
             "trace_digest" => self.trace_digest(args),
@@ -4846,6 +4852,22 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn soft_intent(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("cape");
+        let particles = args
+            .get("particles")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(64) as u32;
+        let stiffness = args
+            .get("stiffness")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.4) as f32;
+        self.soft.bind(id, particles, stiffness)
     }
 
     /// WheelLatch — agent vehicle wheel contract + hash. Not WheelCollider / Chaos Vehicle panels.
