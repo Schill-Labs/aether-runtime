@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'pierce_latch': {
+        // PierceLatch — NOT UE Pierce / Unity penetration panels.
+        const id = String(args.id ?? '').trim()
+        const ammo_key = String(args.ammo_key ?? '').trim()
+        const grade = String(args.grade ?? '').trim().toLowerCase()
+        if (!id || !ammo_key) throw new Error('id and ammo_key required')
+        if (!['soft', 'hard', 'ap', 'hollow'].includes(grade)) {
+          throw new Error('grade must be soft|hard|ap|hollow')
+        }
+        const payload = `pierce|${id}|${ammo_key}|${grade}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const pierce_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _pierceHash?: string })._pierceHash = pierce_hash
+        return {
+          ok: true,
+          pierce_hash,
+          id,
+          ammo_key,
+          grade,
+          technique: 'pierce_latch',
+          not: 'ue_pierce_unity_penetration_panels',
+          one_shot: true,
+        }
+      }
       case 'crouch_latch': {
         // CrouchLatch — NOT UE Crouch / Unity stance panels.
         const id = String(args.id ?? '').trim()

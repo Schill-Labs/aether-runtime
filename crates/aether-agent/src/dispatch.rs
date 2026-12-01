@@ -47,6 +47,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::pierce_latch::PierceLatch;
 use crate::interact_latch::InteractLatch;
 use crate::mark_latch::MarkLatch;
 use crate::dash_latch::DashLatch;
@@ -304,6 +305,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    pierce_latch: PierceLatch,
     crouch_latch: CrouchLatch,
     grapple_latch: GrappleLatch,
     interact_latch: InteractLatch,
@@ -488,6 +490,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            pierce_latch: PierceLatch::default(),
             crouch_latch: CrouchLatch::default(),
             grapple_latch: GrappleLatch::default(),
             interact_latch: InteractLatch::default(),
@@ -982,6 +985,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.pierce_latch.clear();
                     self.crouch_latch.clear();
                     self.grapple_latch.clear();
                     self.interact_latch.clear();
@@ -1313,6 +1317,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.pierce_latch.clear();
                 self.crouch_latch.clear();
                 self.grapple_latch.clear();
                 self.interact_latch.clear();
@@ -2647,6 +2652,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "pierce_latch" => self.pierce_latch_call(args),
             "crouch_latch" => self.crouch_latch_call(args),
             "grapple_latch" => self.grapple_latch_call(args),
             "interact_latch" => self.interact_latch_call(args),
@@ -5500,6 +5506,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PierceLatch — agent pierce/penetration seal. Not pierce/penetration panels.
+    fn pierce_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let ammo_key = args
+            .get("ammo_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "ammo_key required".to_string())?;
+        let grade = args
+            .get("grade")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "grade required".to_string())?;
+        self.pierce_latch.seal(id, ammo_key, grade)
     }
 
     /// CrouchLatch — agent crouch/prone seal. Not stance panels.

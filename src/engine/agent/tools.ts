@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pierce_latch',
+      description:
+        'PierceLatch: pierce ammo recipe → pierce_hash. NOT UE Pierce / Unity penetration panels — id+ammo_key+grade seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'ammo_key', 'grade'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Pierce context id',
+          },
+          ammo_key: {
+            type: 'string',
+            description: 'Ammo key',
+          },
+          grade: {
+            type: 'string',
+            enum: ['soft', 'hard', 'ap', 'hollow'],
+            description: 'Penetration grade',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'crouch_latch',
       description:
         'CrouchLatch: crouch/prone seal (id+stance+hold → crouch_hash). NOT UE Crouch / Unity stance panels.',
