@@ -1,17 +1,17 @@
 # Graph Report - engine  (2026-12-01)
 
 ## Corpus Check
-- 674 files · ~536,848 words
+- 680 files · ~542,284 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 31 file(s) not represented in the graph (top: (none) 9, .plist 4, .toml 2)
 
 ## Summary
-- 7690 nodes · 17189 edges · 524 communities (269 shown, 255 thin omitted)
-- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1385 edges (avg confidence: 0.85)
+- 7755 nodes · 17349 edges · 533 communities (273 shown, 260 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 1384 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9881c7dc`
+- Built from commit: `67698e2c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -32,12 +32,12 @@
 - build_round.rs
 - probe.rs
 - RenderBackend
-- .resetWorld
+- .listCatalog
 - studio.rs
 - Renderer
 - scripts
 - AgentRuntime.ts
-- aether-render/src/lib.rs
+- src/joint_latch.rs
 - ref_node_path
 - dx12_present.rs
 - host_connect.rs
@@ -48,16 +48,16 @@
 - Input
 - Upscaler
 - PhysicsEngine
-- assets.rs
+- fsr_framegen_quality.rs
 - bench-verify.mjs
 - Snapshot.ts
 - capture-photoreal-studio.mjs
-- .frame
-- World
+- .play
+- SimplePhysics
 - bench-matched-browser/run.mjs
 - GameApp
 - ease.rs
-- temporal.rs
+- aether-render/src/lib.rs
 - Generator
 - Upscaler
 - OrbRushRenderer
@@ -66,7 +66,7 @@
 - orb_rush.rs
 - paid_pack.rs
 - SoaStore
-- pbr.rs
+- net.rs
 - ClipGraph
 - blender_connect.rs
 - estimate_tokens
@@ -96,8 +96,8 @@
 - path_latch.rs
 - GridNav
 - mesh.rs
-- probe.rs
-- src/gen_ops.rs
+- patrol.rs
+- assets.rs
 - pulse_latch.rs
 - upscale.rs
 - .scene
@@ -108,7 +108,7 @@
 - AppDelegate
 - photoreal_measure.rs
 - key_latch.rs
-- estimate_tokens
+- token_spend.rs
 - bind_texture
 - WindowPreview
 - amd_fsr_dx12.cpp
@@ -123,6 +123,7 @@
 - substance_connect.rs
 - usd_connect.rs
 - zbrush_connect.rs
+- .call
 - KneeFrame
 - package.json
 - bench-soa.mjs
@@ -140,7 +141,7 @@
 - manifest.json
 - collect_latch.rs
 - grow_latch.rs
-- life_latch.rs
+- soft_sun.rs
 - compilerOptions
 - src/skill_latch.rs
 - ship_playable.rs
@@ -162,16 +163,16 @@
 - OrbRushController
 - StabilitySoak.ts
 - assist_latch.rs
-- json
-- ClipGraph
+- bench-matched-browser/run.mjs
+- src/gen_ops.rs
 - xr_latch.rs
 - build_win.rs
 - RayShadows
 - plan_goal
 - sleep_latch.rs
 - DensityGpu
-- SpawnKind
-- loop_latch.rs
+- .frame
+- src/hud_compose.rs
 - bench-net.mjs
 - bench-raster.mjs
 - WorldHash.ts
@@ -210,18 +211,18 @@
 - crate_latch.rs
 - cup_latch.rs
 - curtain_latch.rs
-- desk_latch.rs
+- btreemap
 - dig_latch.rs
 - door_latch.rs
 - dresser_latch.rs
-- .lockstepTick
+- .publishReplica
 - dryer_latch.rs
 - fence_latch.rs
 - fireplace_latch.rs
 - floor_latch.rs
 - fork_latch.rs
 - fridge_latch.rs
-- glass_latch.rs
+- fnv_digest
 - hamper_latch.rs
 - roof_latch.rs
 - src/ik_intent.rs
@@ -229,7 +230,7 @@
 - knife_latch.rs
 - ladder_latch.rs
 - ladle_latch.rs
-- lamp_latch.rs
+- json
 - make_latch.rs
 - mine_latch.rs
 - napkin_latch.rs
@@ -243,7 +244,7 @@
 - pillow_latch.rs
 - pitcher_latch.rs
 - plate_latch.rs
-- InterpBuffer
+- InstancedField
 - query_latch.rs
 - rail_latch.rs
 - ramp_latch.rs
@@ -252,19 +253,19 @@
 - saucer_latch.rs
 - ScriptSystem
 - shelf_latch.rs
-- shower_latch.rs
+- PathFollower
 - sign_latch.rs
 - sink_latch.rs
 - src/soft_intent.rs
 - spoon_latch.rs
 - swap_latch.rs
 - table_latch.rs
-- towel_latch.rs
+- line_latch.rs
 - tray_latch.rs
 - vase_latch.rs
 - src/volume_intent.rs
 - wall_latch.rs
-- wardrobe_latch.rs
+- shade_seal.rs
 - washer_latch.rs
 - water_latch.rs
 - window_latch.rs
@@ -277,7 +278,7 @@
 - couch_latch.rs
 - src/height_intent.rs
 - pot_latch.rs
-- ship_act.rs
+- Query.ts
 - src/wire_latch.rs
 - numpy
 - assembly/package.json
@@ -290,7 +291,7 @@
 - crouch_latch.rs
 - cue_seal.rs
 - cut_latch.rs
-- play.rs
+- drive_latch.rs
 - doorwedge_latch.rs
 - drone_latch.rs
 - emote_latch.rs
@@ -384,7 +385,7 @@
 - extract_latch.rs
 - farm_latch.rs
 - fatalfunnel_latch.rs
-- finisher_latch.rs
+- observe.rs
 - flare_latch.rs
 - flash_latch.rs
 - flashbang_latch.rs
@@ -495,29 +496,29 @@
 - zip_latch.rs
 - zone_latch.rs
 - density_fps.rs
-- AssetStore
+- play_loop.rs
 - aether-host
 - build-simulator.sh
 - bench-fill.mjs
 - assembly/tsconfig.json
-- benches/height_intent.rs
+- Scripts.ts
 - benches/hud_compose.rs
-- benches/ik_intent.rs
+- quant_centi
 - benches/joint_latch.rs
 - pack_seal.rs
 - benches/rune_latch.rs
 - benches/skill_latch.rs
-- fnv_digest
+- InterpBuffer
 - benches/sound_latch.rs
 - benches/volume_intent.rs
 - benches/wire_latch.rs
-- .dispatchPaidImport
+- AgentRuntime
 - ObserveDigest.ts
 - .net_sync_cal
 - .pass
 - instantiate
-- SaveLatch
-- ecs_pack.rs
+- Lockstep
+- bench-weave.mjs
 - .rebuild_nav
 - PackageDescription
 - build.sh
@@ -525,9 +526,13 @@
 - ci-eval-game-build.sh
 - memory
 - run.ps1
-- .dispatchGamePort
-- schemas_nonempty
+- UsdConnect
+- FbxConnect
+- ObjConnect
 - aether-matched-bevy
+- benches/soft_intent.rs
+- build-app.sh
+- build-device.sh
 
 ## God Nodes (most connected - your core abstractions)
 1. `fnv_digest()` - 708 edges
@@ -535,25 +540,36 @@
 3. `agent_scorecard()` - 373 edges
 4. `list_catalog()` - 349 edges
 5. `estimate_tokens()` - 348 edges
-6. `Game` - 91 edges
+6. `Game` - 92 edges
 7. `AgentHost` - 84 edges
-8. `RenderError` - 66 edges
+8. `RenderError` - 74 edges
 9. `scripts` - 49 edges
-10. `Renderer` - 44 edges
+10. `Renderer` - 47 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `main()` --references--> `ClearColor`  [INFERRED]
   scripts/bench-matched-bevy/src/main.rs → crates/aether-render/src/lib.rs
+- `objects` --calls--> `applyNamedMaterial()`  [EXTRACTED]
+  platforms/apple/macos/metal/export-scene.mjs → src/engine/render/Materials.ts
 - `AetherOrbRush` --references--> `OrbRushScene`  [EXTRACTED]
   platforms/apple/macos/metal/bridge/src/lib.rs → crates/aether-host/src/orb_rush.rs
 - `brace_latch_seal()` --calls--> `list_catalog()`  [INFERRED]
   crates/aether-agent/src/lib.rs → crates/aether-agent/src/catalog.rs
 - `breachhold_latch_seal()` --calls--> `list_catalog()`  [INFERRED]
   crates/aether-agent/src/lib.rs → crates/aether-agent/src/catalog.rs
-- `breachseal_latch_seal()` --calls--> `list_catalog()`  [INFERRED]
-  crates/aether-agent/src/lib.rs → crates/aether-agent/src/catalog.rs
 
 ## Import Cycles
+- 2-file cycle: `crates/aether-host/examples/dx12_present.rs -> crates/aether-host/examples/dx12_present/game.rs -> crates/aether-host/examples/dx12_present.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/quality.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/ray_shadows.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/rt_engine.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/surface.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/temporal.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/texture.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/lib.rs -> crates/aether-render/src/weave.rs -> crates/aether-render/src/lib.rs`
+- 2-file cycle: `crates/aether-render/src/density.rs -> crates/aether-render/src/lib.rs -> crates/aether-render/src/density.rs`
+- 2-file cycle: `crates/aether-render/src/gpu_timing.rs -> crates/aether-render/src/lib.rs -> crates/aether-render/src/gpu_timing.rs`
+- 2-file cycle: `crates/aether-render/src/knee_frame.rs -> crates/aether-render/src/lib.rs -> crates/aether-render/src/knee_frame.rs`
 - 2-file cycle: `crates/aether-agent/src/dispatch.rs -> crates/aether-agent/src/lib.rs -> crates/aether-agent/src/dispatch.rs`
 - 2-file cycle: `crates/aether-agent/src/dispatch.rs -> crates/aether-agent/src/ship_playable.rs -> crates/aether-agent/src/dispatch.rs`
 - 2-file cycle: `crates/aether-agent/src/catalog.rs -> crates/aether-agent/src/lib.rs -> crates/aether-agent/src/catalog.rs`
@@ -563,23 +579,12 @@
 - 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/verse_latch.rs -> crates/aether-agent/src/lib.rs`
 - 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/life_latch.rs -> crates/aether-agent/src/lib.rs`
 - 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/respawn_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/net.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/undo.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/line_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/shade_seal.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/xr_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/loop_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/switch_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/market_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/post_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/score_latch.rs -> crates/aether-agent/src/lib.rs`
-- 2-file cycle: `crates/aether-agent/src/lib.rs -> crates/aether-agent/src/ship_artifact.rs -> crates/aether-agent/src/lib.rs`
 
-## Communities (524 total, 255 thin omitted)
+## Communities (533 total, 260 thin omitted)
 
 ### Community 0 - "aether-agent/src/lib.rs"
 Cohesion: 0.01
-Nodes (31): brace_latch_seal(), breachhold_latch_seal(), breachseal_latch_seal(), centerfed_latch_seal(), charge_latch_seal(), climb_latch_seal(), dash_latch_seal(), deliberate_latch_seal() (+23 more)
+Nodes (33): brace_latch_seal(), breachhold_latch_seal(), breachseal_latch_seal(), centerfed_latch_seal(), charge_latch_seal(), climb_latch_seal(), dash_latch_seal(), deliberate_latch_seal() (+25 more)
 
 ### Community 1 - "agent_scorecard"
 Cohesion: 0.02
@@ -594,60 +599,60 @@ Cohesion: 0.02
 Nodes (99): aim_latch_beats_all_keep_tip(), ambush_latch_beats_all_append_only(), assist_latch_beats_all_not_hub_wizard(), bathtub_latch_beats_all_append_only(), bench_latch_beats_all_append_only(), boost_latch_beats_all_keep_tip(), bounce_field_gi_seal_beats_all_not_lumen(), build_latch_beats_all_keep_tip_axes() (+91 more)
 
 ### Community 4 - ".constructor"
-Cohesion: 0.07
-Nodes (3): Game, createGrid(), InstancedField
+Cohesion: 0.05
+Nodes (9): digestRows(), entitySnapshot(), queryEntities(), ComponentStore, World, Editor, Game, collectWorldTriangles() (+1 more)
 
 ### Community 5 - "rt_engine.rs"
 Cohesion: 0.05
-Nodes (39): InstanceGpu, Light, MeshInstance, any_hit(), build_rt_uniforms(), camera_ray(), closest_hit(), aligned_bytes_per_row() (+31 more)
+Nodes (38): Light, MeshInstance, any_hit(), build_rt_uniforms(), camera_ray(), closest_hit(), aligned_bytes_per_row(), build_gpu() (+30 more)
 
 ### Community 7 - "LaneBake.ts"
-Cohesion: 0.06
-Nodes (42): perpDist(), simplifyContour(), simplifySection(), FlowField, GridNav, heuristic(), NavPoint, neighbors (+34 more)
+Cohesion: 0.05
+Nodes (48): _ab, _ac, _n, _vA, _vB, _vC, perpDist(), simplifyContour() (+40 more)
 
 ### Community 8 - "Game.ts"
 Cohesion: 0.04
-Nodes (47): captureCanvas(), BtNode, BtStatus, patrolTree(), Runtime, HOT_SCENES, Plan, planGoal() (+39 more)
+Nodes (45): three, centered, document, moving, pad, captureCanvas(), AnimClip, AnimSample (+37 more)
 
 ### Community 9 - "dispatch.rs"
-Cohesion: 0.04
-Nodes (12): mean(), parse_clip_edges(), parse_clip_nodes(), percentile(), QUALITY_TIERS, round3(), round3_f64(), ObserveArgs (+4 more)
+Cohesion: 0.03
+Nodes (32): kind_name(), mean(), parse_clip_edges(), parse_clip_nodes(), percentile(), QUALITY_TIERS, round3(), round3_f64() (+24 more)
 
 ### Community 10 - "RenderError"
-Cohesion: 0.07
-Nodes (23): check_motion(), ensure(), expected_motion(), model(), present_sample(), read_samples(), READBACK, READBACK_BYTES (+15 more)
+Cohesion: 0.06
+Nodes (26): check_motion(), ensure(), expected_motion(), model(), present_sample(), read_samples(), READBACK, READBACK_BYTES (+18 more)
 
 ### Community 11 - "IntentWeaver"
-Cohesion: 0.06
-Nodes (28): graph_latch_index(), graph_literature_baselines(), index_beats_literature(), Joint, joint_latch_index(), JointStore, KINDS, latch_seal_stable() (+20 more)
+Cohesion: 0.13
+Nodes (14): observe_schema_json(), PROTOCOL, main(), main(), ATLAS_H, ATLAS_W, bench_720p_beats_unreal_fg_latency(), demo_intent_grid() (+6 more)
 
 ### Community 12 - "world_hash"
-Cohesion: 0.08
-Nodes (17): known_sound(), feed_i32(), feed_str(), feed_u32(), fnv_byte(), HashScratch, material_changes_hash(), motion_digest_changes_hash() (+9 more)
+Cohesion: 0.09
+Nodes (18): known_sound(), GltfLatch, latch_seal(), feed_i32(), feed_str(), feed_u32(), fnv_byte(), HashScratch (+10 more)
 
 ### Community 13 - "build_round.rs"
 Cohesion: 0.36
 Nodes (9): card(), card_is_at_most_12_and_beats_godot_panels(), card_tokens(), compose_prompt(), label_for(), panel(), panel_literature(), panels_tokens() (+1 more)
 
 ### Community 14 - "probe.rs"
-Cohesion: 0.05
-Nodes (23): command_batch_smaller_than_snapshot(), DeltaCodec, EntityPose, filter_interest(), InterpBuffer, Lockstep, LockstepInput, NetState (+15 more)
+Cohesion: 0.07
+Nodes (12): budget_observe(), budget_observe_respects_token_cap(), digest_row(), dist2(), estimate_tokens_scales_with_payload(), pool_reuses_after_undo(), UndoEntry, UndoStack (+4 more)
 
 ### Community 15 - "RenderBackend"
-Cohesion: 0.21
-Nodes (7): DensityMeasure, DensityScene, stub_measure_not_gpu(), wgpu_or_stub_density_smoke(), RenderBackend, Stub, Wgpu
+Cohesion: 0.20
+Nodes (8): DensityMeasure, DensityScene, stub_measure_not_gpu(), wgpu_or_stub_density_smoke(), FrameStats, RenderBackend, Stub, Wgpu
 
-### Community 16 - ".resetWorld"
-Cohesion: 0.05
-Nodes (9): BehaviorForest, Job, JobQueue, SpatialHash, PathFollower, DeltaCodec, filterInterest(), PredictionClock (+1 more)
+### Community 16 - ".listCatalog"
+Cohesion: 0.06
+Nodes (10): CommandLog, LoggedCommand, BehaviorForest, BtNode, BtStatus, patrolTree(), Runtime, Job (+2 more)
 
 ### Community 17 - "studio.rs"
 Cohesion: 0.08
-Nodes (24): fields(), indexed_orb_rush_tracks_player_without_changing_part_ids(), MOVEMENT_KEYS, OrbRush, OrbRushGeometry, Scene, OrbRush, Reflection (+16 more)
+Nodes (23): fields(), indexed_orb_rush_tracks_player_without_changing_part_ids(), MOVEMENT_KEYS, OrbRush, OrbRushGeometry, Scene, OrbRush, Reflection (+15 more)
 
 ### Community 18 - "Renderer"
-Cohesion: 0.11
-Nodes (6): GpuFrameTime, Renderer, bytes_of(), Renderer, RequestDevice, Temporal
+Cohesion: 0.06
+Nodes (19): FEATURES, FrameQueries, GpuFrameTime, Renderer, TICKS_PER_FRAME, bytes_of(), fill_rgba(), pack_tight_rgba() (+11 more)
 
 ### Community 19 - "scripts"
 Cohesion: 0.04
@@ -655,11 +660,11 @@ Nodes (49): scripts, agent:manifest, asbuild, bench:agent, bench:agent-loop, ben
 
 ### Community 20 - "AgentRuntime.ts"
 Cohesion: 0.06
-Nodes (42): exportObject(), localTransforms, objects, scene, sha256, source, KINDS, Blackboard (+34 more)
+Nodes (40): exportObject(), localTransforms, objects, scene, sha256, source, connectorFixtureUrl(), KINDS (+32 more)
 
-### Community 21 - "aether-render/src/lib.rs"
-Cohesion: 0.11
-Nodes (19): FrameStats, pack_tight_rgba(), MapAsync, RenderStub, stub_frame_and_capture(), wgpu_or_stub_open_smoke(), wgpu_pbr_instanced_or_stub(), wgpu_photoreal_measure_reports_local_capture_quality() (+11 more)
+### Community 21 - "src/joint_latch.rs"
+Cohesion: 0.14
+Nodes (11): graph_latch_index(), graph_literature_baselines(), index_beats_literature(), Joint, joint_latch_index(), JointStore, KINDS, latch_seal_stable() (+3 more)
 
 ### Community 22 - "ref_node_path"
 Cohesion: 0.05
@@ -690,8 +695,8 @@ Cohesion: 0.13
 Nodes (34): db, ensureWorkspace(), hashKey(), isEntitled(), loadEntitlements(), lookupByApiKey(), mintApiKey(), persist() (+26 more)
 
 ### Community 29 - "Input"
-Cohesion: 0.05
-Nodes (22): three, centered, document, moving, pad, ActionMap, ActionName, DEFAULTS (+14 more)
+Cohesion: 0.11
+Nodes (3): CharacterController, FlyCamera, Input
 
 ### Community 30 - "Upscaler"
 Cohesion: 0.07
@@ -701,33 +706,29 @@ Nodes (19): aether_dlss_create(), aether_dlss_module_path(), Upscaler, allocator
 Cohesion: 0.11
 Nodes (6): hashCell(), MAX_BODIES, SoaStore, PhysicsBackend, PhysicsEngine, WasmExports
 
-### Community 32 - "assets.rs"
+### Community 32 - "fsr_framegen_quality.rs"
 Cohesion: 0.14
-Nodes (8): AudioBus, ClipBlend, ClipNode, clips_for_url(), known_anim_clip(), known_material(), SOUNDS, valid_gltf_url()
+Nodes (13): CAMERA_Z, capture(), FOREGROUND_Z, FOV_Y, main(), place(), Pose, quad() (+5 more)
 
 ### Community 33 - "bench-verify.mjs"
 Cohesion: 0.08
 Nodes (23): a, b, baselines, chk, feedI32(), feedStr(), feedU32(), fnvByte() (+15 more)
 
 ### Community 34 - "Snapshot.ts"
-Cohesion: 0.13
-Nodes (8): emptySnap(), UndoStack, CaptureOpts, captureWorld(), captureWorldInto(), entityRows(), SnapshotAnimation, WorldSnapshot
+Cohesion: 0.09
+Nodes (14): emptySnap(), UndoStack, AnimateC, ComponentMap, ComponentName, RenderableC, RigidBodyC, TransformC (+6 more)
 
 ### Community 35 - "capture-photoreal-studio.mjs"
 Cohesion: 0.10
-Nodes (14): playwright-core@1.65.1, playwright-core, vite, args, defaultViewport, output, assetHashes, built (+6 more)
+Nodes (13): playwright-core, vite, args, defaultViewport, output, assetHashes, built, output (+5 more)
 
-### Community 36 - ".frame"
-Cohesion: 0.09
-Nodes (7): AudioBus, BusChannel, Synth, Time, Schedule, SystemFn, loop()
-
-### Community 37 - "World"
-Cohesion: 0.05
-Nodes (28): digestRows(), entitySnapshot(), QueryArgs, queryEntities(), AnimateC, ComponentMap, ComponentName, ComponentStore (+20 more)
+### Community 36 - ".play"
+Cohesion: 0.18
+Nodes (3): AudioBus, BusChannel, Synth
 
 ### Community 38 - "bench-matched-browser/run.mjs"
-Cohesion: 0.04
-Nodes (46): assets, base, [executable, referenceDir, outputDir, ...flags], intensity, output, reference, report, root (+38 more)
+Cohesion: 0.07
+Nodes (27): assets, base, [executable, referenceDir, outputDir, ...flags], intensity, output, reference, report, root (+19 more)
 
 ### Community 39 - "GameApp"
 Cohesion: 0.09
@@ -737,9 +738,9 @@ Nodes (7): AppKit, AetherGame, GameApp, GameAssets, isGameURL(), UniformTypeIden
 Cohesion: 0.12
 Nodes (26): main(), boot_playable_has_load(), clarity_beats_margin(), clarity_literature(), default_schema_clarity(), ease_measure_json(), HEAL_FIXTURES, heal_fixtures_all_match() (+18 more)
 
-### Community 41 - "temporal.rs"
-Cohesion: 0.08
-Nodes (11): MAX_INSTANCES, POST_WGSL_V2, PostUniformsV2, disabled(), HDR_FORMAT, Model, MOTION_FORMAT, prior_instance_layout() (+3 more)
+### Community 41 - "aether-render/src/lib.rs"
+Cohesion: 0.05
+Nodes (37): Baselines, main(), serde_json_like(), RenderStub, Camera, DrawVertex, FrameUniforms, ground_plane() (+29 more)
 
 ### Community 42 - "Generator"
 Cohesion: 0.07
@@ -773,9 +774,9 @@ Nodes (20): clips_from_args(), collect_paths(), DRM_SUFFIXES, EXPORT_SUFFIXES, f
 Cohesion: 0.16
 Nodes (5): alloc_and_step(), cell_index(), impulse_wakes(), pack_cell(), SoaStore
 
-### Community 50 - "pbr.rs"
-Cohesion: 0.14
-Nodes (13): Camera, DrawVertex, FrameUniforms, ground_plane(), ground_plane_is_front_facing_from_above(), INSTANCE_ATTRS, instance_layout(), PBR_WGSL (+5 more)
+### Community 50 - "net.rs"
+Cohesion: 0.22
+Nodes (12): command_batch_smaller_than_snapshot(), DeltaCodec, EntityPose, filter_interest(), NetState, pack_command_batch(), pose_json(), PredictionClock (+4 more)
 
 ### Community 51 - "ClipGraph"
 Cohesion: 0.14
@@ -814,8 +815,8 @@ Cohesion: 0.10
 Nodes (24): runs-on, steps, VK_ICD_FILENAMES, jobs, density-fps-lavapipe, js-benches, native-tool-runtime, runs-on (+16 more)
 
 ### Community 60 - "ref_node_fs"
-Cohesion: 0.07
-Nodes (22): index, scene, web, data, end, env, r, result (+14 more)
+Cohesion: 0.10
+Nodes (15): index, scene, web, body, fn, src, tools, assets (+7 more)
 
 ### Community 61 - "src/rune_latch.rs"
 Cohesion: 0.18
@@ -838,8 +839,8 @@ Cohesion: 0.14
 Nodes (11): FoundPath, path_json(), maze(), GRID, GRID_CELLS, GRID_ORIGIN, GRID_U, MAX_BODIES (+3 more)
 
 ### Community 66 - "neon_grid"
-Cohesion: 0.15
-Nodes (11): main(), bench(), FRAMES, main(), timing_ms(), WARMUP, main(), FEATURES (+3 more)
+Cohesion: 0.22
+Nodes (8): main(), bench(), FRAMES, main(), timing_ms(), WARMUP, main(), neon_grid()
 
 ### Community 67 - "OrbRush.swift"
 Cohesion: 0.11
@@ -850,7 +851,7 @@ Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), packs_current_world(), publish_pack(), schema_tokens(), step()
 
 ### Community 69 - "nvidia_dlss.rs"
-Cohesion: 0.16
+Cohesion: 0.12
 Nodes (8): aether_dlss_create(), aether_dlss_destroy(), aether_dlss_dispatch(), aether_dlss_module_path(), check(), ngx_search_paths_normalize_verbatim_drive_prefixes(), NvidiaDlss, wide()
 
 ### Community 70 - "cull_compose.rs"
@@ -858,16 +859,16 @@ Cohesion: 0.16
 Nodes (16): agent_index(), BEVY, CullCompose, GODOT, index_margin(), lit_index(), LitLoop, loop_index() (+8 more)
 
 ### Community 71 - "amd_framegen.rs"
-Cohesion: 0.17
+Cohesion: 0.18
 Nodes (5): aether_framegen_create(), aether_framegen_destroy(), aether_framegen_dispatch(), AmdFrameGeneration, check()
 
 ### Community 72 - "amd_fsr.rs"
-Cohesion: 0.18
+Cohesion: 0.14
 Nodes (7): aether_fsr_create(), aether_fsr_destroy(), aether_fsr_dispatch(), aether_fsr_jitter(), AmdFsr, check(), UpscaleFrame
 
 ### Community 73 - "bench-density.mjs"
-Cohesion: 0.29
-Nodes (6): baselines, cpuProxy(), lavapipeIcd(), native, root, tryNativeGpu()
+Cohesion: 0.10
+Nodes (15): baselines, require, result, tBoot, warm, baselines, cpuProxy(), lavapipeIcd() (+7 more)
 
 ### Community 74 - "bench-agent.mjs"
 Cohesion: 0.11
@@ -890,23 +891,23 @@ Cohesion: 0.20
 Nodes (8): blocked_goal_fails(), GridNav, heuristic(), hypot(), NavPoint, NEIGHBORS, open_grid_paths(), reconstruct()
 
 ### Community 79 - "mesh.rs"
-Cohesion: 0.06
-Nodes (25): EPS, ObserveDeltaTrack, pack_delta(), pack_digest(), Pose, need_leg_emits_start(), PatrolAction, StartLeg (+17 more)
+Cohesion: 0.22
+Nodes (9): centroid(), demo_arena_paths(), heuristic(), NavMesh, NavPoly, point_in_convex(), points_eq(), shared_edge() (+1 more)
 
-### Community 80 - "probe.rs"
+### Community 80 - "patrol.rs"
 Cohesion: 0.16
-Nodes (12): PlanStep, RunPlanArgs, stamina_latch_blocks_when_empty(), xz(), budget_observe(), budget_observe_respects_token_cap(), digest_row(), dist2() (+4 more)
+Nodes (9): need_leg_emits_start(), PatrolAction, StartLeg, PatrolRoute, PatrolSystem, Phase, EnRoute, NeedLeg (+1 more)
 
-### Community 81 - "src/gen_ops.rs"
+### Community 81 - "assets.rs"
 Cohesion: 0.06
-Nodes (34): author_tokens(), gen_ops_index(), GenRecord, GenStore, index_beats_spark_generators(), literature_axis_baselines(), literature_baselines(), OPS (+26 more)
+Nodes (24): AnimState, AssetStore, AudioBus, ClipBlend, ClipEdge, ClipGraph, ClipNode, clips_for_url() (+16 more)
 
 ### Community 82 - "pulse_latch.rs"
 Cohesion: 0.12
 Nodes (14): DECENT_FPS, HEIGHT, INSTANCES, PulseLatch, RECORDED_ADAPTER, recorded_beats_unreal_and_stub_does_not(), RECORDED_FPS, SCHEMA (+6 more)
 
 ### Community 83 - "upscale.rs"
-Cohesion: 0.13
+Cohesion: 0.15
 Nodes (6): Backend, Dlss, Fsr, Xess, halton_jitter(), Upscaler
 
 ### Community 84 - ".scene"
@@ -922,32 +923,32 @@ Cohesion: 0.22
 Nodes (17): main(), bake_open_arena(), BakeObstacle, dirty_faster_than_full_on_obstacle_edit(), DirtyAabb, funnel_path_stretch_near_geodesic(), lane_bake(), LaneBakeOpts (+9 more)
 
 ### Community 87 - "bridge/src/lib.rs"
-Cohesion: 0.24
+Cohesion: 0.26
 Nodes (10): aether_orb_rush_create(), aether_orb_rush_destroy(), aether_orb_rush_entity_count(), aether_orb_rush_entity_name(), aether_orb_rush_step(), AetherOrbRush, AetherOrbRushEntity, AetherOrbRushFrame (+2 more)
 
 ### Community 88 - "bake-photoreal-ground.mjs"
-Cohesion: 0.11
-Nodes (18): doc, glb, ground, hdr, image, rgbe, scene, settings (+10 more)
+Cohesion: 0.07
+Nodes (26): doc, glb, ground, hdr, image, rgbe, scene, settings (+18 more)
 
 ### Community 89 - "AppDelegate"
 Cohesion: 0.15
 Nodes (3): Capacitor, AppDelegate, UIKit
 
 ### Community 90 - "photoreal_measure.rs"
-Cohesion: 0.09
-Nodes (19): compose_yard_playable_loop(), hash_of(), nav_physics_enrichment_loop(), neon_arena_playable_loop(), orb_rush_full_game_hard_gate(), recordings_dir(), main(), run() (+11 more)
+Cohesion: 0.11
+Nodes (16): compose_yard_playable_loop(), hash_of(), nav_physics_enrichment_loop(), neon_arena_playable_loop(), orb_rush_full_game_hard_gate(), recordings_dir(), HEIGHT, main() (+8 more)
 
 ### Community 91 - "key_latch.rs"
 Cohesion: 0.42
 Nodes (6): literature_token_baselines(), loop_tokens(), open(), opens_tagged_gate(), schema_tokens(), step()
 
-### Community 92 - "estimate_tokens"
-Cohesion: 0.20
-Nodes (10): HangarLatch, literature_token_baselines(), schema_tokens(), seal_ok_and_schema_tokens(), call(), literature_token_baselines(), loop_tokens(), one_shot_beats_literature_loops_2x() (+2 more)
+### Community 92 - "token_spend.rs"
+Cohesion: 0.50
+Nodes (6): call(), literature_token_baselines(), loop_tokens(), one_shot_beats_literature_loops_2x(), playable_one_shot(), schema_tokens()
 
 ### Community 93 - "bind_texture"
-Cohesion: 0.29
-Nodes (5): BaseColorGpu, bind_texture(), create_mip_pipeline(), generate_mips(), odd_srgb_mip_preserves_linear_edge_energy()
+Cohesion: 0.24
+Nodes (9): bind_material(), create_mip_pipeline(), generate_mips(), MaterialGpu, odd_srgb_mip_preserves_linear_edge_energy(), PbrTextureSet, RgbaMap, upload_texture() (+1 more)
 
 ### Community 94 - "WindowPreview"
 Cohesion: 0.17
@@ -970,11 +971,11 @@ Cohesion: 0.02
 Nodes (106): ai_latch_beats_all_keep_tip(), apply_scene(), assist_apply_beats_all_keep_game_build(), attic_latch_beats_all_keep_tip(), axis(), basket_latch_beats_all_append_only(), book_latch_beats_all_append_only(), bounding_latch_beats_all_keep_tip() (+98 more)
 
 ### Community 99 - "fbx_connect.rs"
-Cohesion: 0.10
-Nodes (11): fbx_connect_index(), fbx_connect_literature(), FbxConnect, FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, OPS, SOURCES (+3 more)
+Cohesion: 0.22
+Nodes (7): fbx_connect_index(), fbx_connect_literature(), FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, OPS, SOURCES
 
 ### Community 100 - "textured_studio.rs"
-Cohesion: 0.27
+Cohesion: 0.20
 Nodes (8): capture(), changed_pixels(), HEIGHT, main(), Result, run(), WIDTH, write_png()
 
 ### Community 101 - "houdini_connect.rs"
@@ -986,16 +987,16 @@ Cohesion: 0.15
 Nodes (8): FIXTURE_GLTF_URL, index_beats_literature_margin(), maya_connect_index(), maya_connect_literature(), MayaConnect, MODES, OPS, SOURCES
 
 ### Community 103 - "obj_connect.rs"
-Cohesion: 0.13
-Nodes (8): FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, obj_connect_index(), obj_connect_literature(), ObjConnect, OPS, SOURCES
+Cohesion: 0.22
+Nodes (7): FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, obj_connect_index(), obj_connect_literature(), OPS, SOURCES
 
 ### Community 104 - "substance_connect.rs"
 Cohesion: 0.15
 Nodes (8): FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, OPS, SOURCES, substance_connect_index(), substance_connect_literature(), SubstanceConnect
 
 ### Community 105 - "usd_connect.rs"
-Cohesion: 0.13
-Nodes (8): FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, OPS, SOURCES, usd_connect_index(), usd_connect_literature(), UsdConnect
+Cohesion: 0.20
+Nodes (7): FIXTURE_GLTF_URL, index_beats_literature_margin(), MODES, OPS, SOURCES, usd_connect_index(), usd_connect_literature()
 
 ### Community 106 - "zbrush_connect.rs"
 Cohesion: 0.15
@@ -1006,20 +1007,20 @@ Cohesion: 0.12
 Nodes (3): KNEE_WGSL, KneeFrame, TAPS
 
 ### Community 109 - "package.json"
-Cohesion: 0.18
-Nodes (12): dependencies, three@^0.187.0, devDependencies, @types/three@^0.187.0, typescript@~7.0.2, vite@^8.4.0, name, private (+4 more)
+Cohesion: 0.16
+Nodes (13): dependencies, three@^0.187.0, devDependencies, playwright-core@1.65.1, @types/three@^0.187.0, typescript@~7.0.2, vite@^8.4.0, name (+5 more)
 
 ### Community 110 - "bench-soa.mjs"
-Cohesion: 0.07
-Nodes (25): baselines, require, result, tBoot, warm, alive, baselines, cellHeads (+17 more)
+Cohesion: 0.12
+Nodes (16): alive, baselines, cellHeads, cellNext, cellStamp, hashCell(), invMass, px (+8 more)
 
 ### Community 111 - ".call"
-Cohesion: 0.10
-Nodes (16): AgentRuntime, fail(), finish(), AGENT_TOOLS, AgentEnvelope, AgentResult, ToolName, bootParams (+8 more)
+Cohesion: 0.09
+Nodes (19): fail(), finish(), AGENT_TOOLS, AgentEnvelope, AgentResult, ToolName, HOT_SCENES, Plan (+11 more)
 
 ### Community 112 - "Renderer"
-Cohesion: 0.10
-Nodes (10): aether(), cache, fetchModel(), loader, loadGltf(), Model, GrainShader, Renderer (+2 more)
+Cohesion: 0.08
+Nodes (17): aether(), canvas, engines, camera, cameraPosition(), fixtureName, playcanvasLightScale, viewport (+9 more)
 
 ### Community 113 - "nvidia_dlss_dx12.cpp"
 Cohesion: 0.15
@@ -1062,16 +1063,16 @@ Cohesion: 0.13
 Nodes (14): capabilities, designed_for, entry, agentsMd, browser, postMessage, toolsUrl, name (+6 more)
 
 ### Community 123 - "collect_latch.rs"
-Cohesion: 0.24
-Nodes (8): CollectLatch, literature_token_baselines(), loop_tokens(), RADIUS, RING, schema_tokens(), spawn_then_overlap_wins(), step()
+Cohesion: 0.14
+Nodes (15): CollectLatch, literature_token_baselines(), loop_tokens(), RADIUS, RING, schema_tokens(), spawn_then_overlap_wins(), step() (+7 more)
 
 ### Community 124 - "grow_latch.rs"
 Cohesion: 0.31
 Nodes (7): GrowLatch, literature_token_baselines(), loop_tokens(), RIPE, scale_caps_and_marks_ripe(), schema_tokens(), step_call()
 
-### Community 125 - "life_latch.rs"
-Cohesion: 0.24
-Nodes (8): hazard_overlap_fails(), HAZARD_X, LifeLatch, literature_token_baselines(), loop_tokens(), RADIUS, schema_tokens(), step()
+### Community 125 - "soft_sun.rs"
+Cohesion: 0.16
+Nodes (12): main(), run(), CENTERS, HALF_DEPTH, HALF_WIDTH, HEIGHTS, quad(), RADIUS (+4 more)
 
 ### Community 126 - "compilerOptions"
 Cohesion: 0.14
@@ -1090,8 +1091,8 @@ Cohesion: 0.31
 Nodes (7): FishLatch, leave_resets_then_catch(), literature_token_baselines(), loop_tokens(), NEAR, schema_tokens(), step_call()
 
 ### Community 130 - "lockpick_latch.rs"
-Cohesion: 0.31
-Nodes (7): literature_token_baselines(), LockpickLatch, loop_tokens(), NEAR, near_opens_leave_pauses(), schema_tokens(), step_call()
+Cohesion: 0.16
+Nodes (14): literature_token_baselines(), LockpickLatch, loop_tokens(), NEAR, near_opens_leave_pauses(), schema_tokens(), step_call(), canonical_args() (+6 more)
 
 ### Community 131 - "respawn_latch.rs"
 Cohesion: 0.31
@@ -1142,20 +1143,24 @@ Cohesion: 0.24
 Nodes (8): fuzzOp(), KINDS, MOODS, Rng, runPass(), sequentialLockstepSoak(), SoakCall, SoakReport
 
 ### Community 146 - "assist_latch.rs"
-Cohesion: 0.07
-Nodes (17): assist_latch_beats_hub_wizard_lit(), assist_latch_index(), AssistLatch, literature_baselines(), produce_ok(), DriveLatch, latch_ok(), bind_ok() (+9 more)
+Cohesion: 0.29
+Nodes (5): assist_latch_beats_hub_wizard_lit(), assist_latch_index(), AssistLatch, literature_baselines(), produce_ok()
 
-### Community 147 - "json"
-Cohesion: 0.27
-Nodes (5): exr_receipt(), file_receipt(), pixel_bbox(), png_receipt(), validated_render()
+### Community 147 - "bench-matched-browser/run.mjs"
+Cohesion: 0.10
+Nodes (12): fixture(), buildDir, captureFrames, engines, fixtureBytes, fixtureSha, flags, headed (+4 more)
+
+### Community 148 - "src/gen_ops.rs"
+Cohesion: 0.20
+Nodes (10): author_tokens(), gen_ops_index(), GenRecord, GenStore, index_beats_spark_generators(), literature_axis_baselines(), literature_baselines(), OPS (+2 more)
 
 ### Community 149 - "xr_latch.rs"
 Cohesion: 0.29
 Nodes (5): bind_ok(), literature_baselines(), xr_latch_beats_openxr_lit(), xr_latch_index(), XrLatch
 
 ### Community 150 - "build_win.rs"
-Cohesion: 0.13
-Nodes (21): build_win_tokens(), build_win_tokens_beat_godot_panels(), panel(), panel_literature(), panels_tokens(), reply_tokens(), schema_tokens(), catalog_tokens() (+13 more)
+Cohesion: 0.10
+Nodes (22): build_win_tokens(), build_win_tokens_beat_godot_panels(), panel(), panel_literature(), panels_tokens(), reply_tokens(), schema_tokens(), catalog_tokens() (+14 more)
 
 ### Community 151 - "RayShadows"
 Cohesion: 0.14
@@ -1173,13 +1178,13 @@ Nodes (6): literature_token_baselines(), loop_tokens(), rests_then_wakes(), sche
 Cohesion: 0.18
 Nodes (3): BufferInit, DensityGpu, wgpu::Device
 
-### Community 155 - "SpawnKind"
-Cohesion: 0.18
-Nodes (11): kind_name(), SpawnArgs, SpawnKind, Arch, Crystal, Drone, Knot, Monolith (+3 more)
+### Community 155 - ".frame"
+Cohesion: 0.16
+Nodes (4): Time, Schedule, SystemFn, loop()
 
-### Community 156 - "loop_latch.rs"
-Cohesion: 0.35
-Nodes (7): canonical_args(), literature_token_baselines(), loop_schema_beats_gamemode_loops_2x(), loop_tokens(), LoopLatch, schema_tokens(), step()
+### Community 156 - "src/hud_compose.rs"
+Cohesion: 0.24
+Nodes (9): hud_compose_index(), HudStore, HudWidget, index_beats_umg_ugui(), literature_axis_baselines(), literature_baselines(), parse_hud_op(), seal_stable_upsert() (+1 more)
 
 ### Community 157 - "bench-net.mjs"
 Cohesion: 0.20
@@ -1333,9 +1338,9 @@ Nodes (6): literature_token_baselines(), loop_tokens(), places_a_cup(), schema_t
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_curtain(), schema_tokens(), seal(), step_call()
 
-### Community 195 - "desk_latch.rs"
-Cohesion: 0.44
-Nodes (6): literature_token_baselines(), loop_tokens(), places_a_desk(), schema_tokens(), seal(), step_call()
+### Community 195 - "btreemap"
+Cohesion: 0.17
+Nodes (13): literature_token_baselines(), loop_tokens(), places_a_desk(), schema_tokens(), seal(), step_call(), BUILTIN_SCRIPTS, literature_token_baselines() (+5 more)
 
 ### Community 196 - "dig_latch.rs"
 Cohesion: 0.44
@@ -1349,9 +1354,9 @@ Nodes (6): literature_token_baselines(), loop_tokens(), places_then_opens(), sch
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_dresser(), schema_tokens(), seal(), step_call()
 
-### Community 199 - ".lockstepTick"
-Cohesion: 0.10
-Nodes (8): CommandLog, LoggedCommand, CalCommand, compactFingerprint(), packCommandBatch(), wireBytes(), Lockstep, LockstepInput
+### Community 199 - ".publishReplica"
+Cohesion: 0.05
+Nodes (16): CalCommand, compactFingerprint(), packCommandBatch(), wireBytes(), DeltaCodec, DeltaSnapshot, EntityPose, filterInterest() (+8 more)
 
 ### Community 200 - "dryer_latch.rs"
 Cohesion: 0.44
@@ -1377,9 +1382,9 @@ Nodes (6): literature_token_baselines(), loop_tokens(), places_a_fork(), schema_
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_fridge(), schema_tokens(), seal(), step_call()
 
-### Community 206 - "glass_latch.rs"
-Cohesion: 0.44
-Nodes (6): literature_token_baselines(), loop_tokens(), places_a_glass(), schema_tokens(), seal(), step_call()
+### Community 206 - "fnv_digest"
+Cohesion: 0.07
+Nodes (23): CoverfireLatch, EcsPack, seal_ok(), FinisherLatch, literature_token_baselines(), loop_tokens(), places_a_glass(), schema_tokens() (+15 more)
 
 ### Community 207 - "hamper_latch.rs"
 Cohesion: 0.44
@@ -1409,9 +1414,9 @@ Nodes (6): literature_token_baselines(), loop_tokens(), places_a_climb(), schema
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_ladle(), schema_tokens(), seal(), step_call()
 
-### Community 214 - "lamp_latch.rs"
-Cohesion: 0.44
-Nodes (6): literature_token_baselines(), loop_tokens(), places_a_lamp(), schema_tokens(), seal(), step_call()
+### Community 214 - "json"
+Cohesion: 0.13
+Nodes (14): literature_token_baselines(), loop_tokens(), places_a_lamp(), schema_tokens(), seal(), step_call(), literature_token_baselines(), loop_tokens() (+6 more)
 
 ### Community 215 - "make_latch.rs"
 Cohesion: 0.44
@@ -1430,8 +1435,8 @@ Cohesion: 0.44
 Nodes (7): editor_play_tokens(), literature(), nav_goal(), nav_goal_tokens(), recorded_nav_goal_beats_editor_steps(), RECORDING, recording()
 
 ### Community 219 - "nightstand_latch.rs"
-Cohesion: 0.29
-Nodes (7): literature_token_baselines(), loop_tokens(), places_a_nightstand(), schema_tokens(), seal(), step_call(), BUILTIN_SCRIPTS
+Cohesion: 0.44
+Nodes (6): literature_token_baselines(), loop_tokens(), places_a_nightstand(), schema_tokens(), seal(), step_call()
 
 ### Community 220 - "book_latch.rs"
 Cohesion: 0.44
@@ -1465,6 +1470,10 @@ Nodes (6): literature_token_baselines(), loop_tokens(), places_a_pitcher(), sche
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_plate(), schema_tokens(), seal(), step_call()
 
+### Community 228 - "InstancedField"
+Cohesion: 0.16
+Nodes (7): _color, InstancedField, _m, _p, _q, _s, _up
+
 ### Community 230 - "rail_latch.rs"
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_handrail(), schema_tokens(), seal(), step_call()
@@ -1488,10 +1497,6 @@ Nodes (6): literature_token_baselines(), loop_tokens(), places_a_saucer(), schem
 ### Community 236 - "shelf_latch.rs"
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_board(), schema_tokens(), seal(), step_call()
-
-### Community 237 - "shower_latch.rs"
-Cohesion: 0.44
-Nodes (6): literature_token_baselines(), loop_tokens(), places_a_shower(), schema_tokens(), seal(), step_call()
 
 ### Community 238 - "sign_latch.rs"
 Cohesion: 0.44
@@ -1517,9 +1522,9 @@ Nodes (6): exchanges_xz(), literature_token_baselines(), loop_tokens(), schema_t
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_top(), schema_tokens(), seal(), step_call()
 
-### Community 244 - "towel_latch.rs"
-Cohesion: 0.44
-Nodes (6): literature_token_baselines(), loop_tokens(), places_a_towel(), schema_tokens(), seal(), step_call()
+### Community 244 - "line_latch.rs"
+Cohesion: 0.29
+Nodes (5): bind_ok(), line_latch_beats_metahuman_lit(), line_latch_index(), LineLatch, literature_baselines()
 
 ### Community 245 - "tray_latch.rs"
 Cohesion: 0.44
@@ -1537,9 +1542,9 @@ Nodes (3): stamp_ok(), volume_intent_index(), VolumeIntent
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_wall(), schema_tokens(), seal(), step_call()
 
-### Community 249 - "wardrobe_latch.rs"
-Cohesion: 0.44
-Nodes (6): literature_token_baselines(), loop_tokens(), places_a_wardrobe(), schema_tokens(), seal(), step_call()
+### Community 249 - "shade_seal.rs"
+Cohesion: 0.29
+Nodes (5): bake_ok(), literature_baselines(), shade_seal_beats_gtao_vsm_lit(), shade_seal_index(), ShadeSeal
 
 ### Community 250 - "washer_latch.rs"
 Cohesion: 0.44
@@ -1585,21 +1590,17 @@ Nodes (3): height_intent_index(), HeightIntent, stamp_peak()
 Cohesion: 0.44
 Nodes (6): literature_token_baselines(), loop_tokens(), places_a_pot(), schema_tokens(), seal(), step_call()
 
-### Community 262 - "ship_act.rs"
-Cohesion: 0.42
-Nodes (7): card(), card_is_at_most_10_and_beats_godot_pack(), card_tokens(), dump_literature(), dump_tokens(), schema_tokens(), short_scene()
-
 ### Community 264 - "numpy"
-Cohesion: 0.07
-Nodes (24): check_opacity(), linear_light(), main(), read_hdr(), read_mask(), read_png(), score(), score_hdr() (+16 more)
+Cohesion: 0.06
+Nodes (33): check_opacity(), linear_light(), main(), read_hdr(), read_mask(), read_png(), score(), score_hdr() (+25 more)
 
 ### Community 265 - "assembly/package.json"
 Cohesion: 0.33
 Nodes (6): devDependencies, assemblyscript@^0.28.21, exports, type, assemblyscript@^0.28.21, assemblyscript
 
 ### Community 266 - "instant"
-Cohesion: 0.21
-Nodes (4): main(), percentile(), main(), percentile()
+Cohesion: 0.16
+Nodes (6): main(), percentile(), main(), percentile(), main(), percentile()
 
 ### Community 304 - "Slot"
 Cohesion: 0.29
@@ -1629,17 +1630,21 @@ Nodes (3): main(), mean(), percentile()
 Cohesion: 0.60
 Nodes (4): main(), mean(), percentile(), round6()
 
+### Community 369 - "observe.rs"
+Cohesion: 0.31
+Nodes (5): EPS, ObserveDeltaTrack, pack_delta(), pack_digest(), Pose
+
 ### Community 479 - "density_fps.rs"
 Cohesion: 0.28
 Nodes (5): json_str(), main(), serde_like_baselines(), default_instance_count(), DENSITY_DECENT_MARGIN_FPS
 
+### Community 480 - "play_loop.rs"
+Cohesion: 0.50
+Nodes (7): loop_tokens_beat_godot_play_panels(), panel(), panel_literature(), panels_tokens(), play_loop_tokens(), reply_tokens(), schema_tokens()
+
 ### Community 481 - "aether-host"
 Cohesion: 0.50
 Nodes (5): aether-agent, aether-apple-orb-rush, aether-core, aether-host, aether-render
-
-### Community 482 - "build-simulator.sh"
-Cohesion: 0.40
-Nodes (4): CARGO_TARGET_DIR, IPHONEOS_DEPLOYMENT_TARGET, SDKROOT, build-simulator.sh script
 
 ### Community 483 - "bench-fill.mjs"
 Cohesion: 0.40
@@ -1649,28 +1654,44 @@ Nodes (3): baselines, result, t0
 Cohesion: 0.50
 Nodes (3): extends, include, assemblyscript/std/assembly.json
 
+### Community 485 - "Scripts.ts"
+Cohesion: 0.22
+Nodes (4): builtins, ScriptContext, ScriptFn, ScriptSystem
+
+### Community 487 - "quant_centi"
+Cohesion: 0.39
+Nodes (3): quant_centi(), root_apply(), RootSeal
+
+### Community 499 - "AgentRuntime"
+Cohesion: 0.15
+Nodes (3): AgentRuntime, bindLast(), num()
+
 ### Community 500 - "ObserveDigest.ts"
 Cohesion: 0.18
 Nodes (7): DigestRow, ObserveDelta, ObserveDeltaTrack, ObserveDigest, packDelta(), packDigest(), Pose
 
+### Community 505 - "bench-weave.mjs"
+Cohesion: 0.25
+Nodes (7): data, end, env, r, result, root, start
+
 ## Knowledge Gaps
-- **121 isolated node(s):** `memory`, `NoAdapter`, `Surface`, `Timing`, `Stub` (+116 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 2135 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **255 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **119 isolated node(s):** `Fsr`, `Dlss`, `Xess`, `aether-render`, `Stub` (+114 more)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 2155 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **260 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `fnv_digest()` connect `fnv_digest` to `aether-agent/src/lib.rs`, `IntentWeaver`, `world_hash`, `host_connect.rs`, `ease.rs`, `blender_connect.rs`, `src/pack_latch.rs`, `publish_latch.rs`, `cull_compose.rs`, `frame_seal.rs`, `path_latch.rs`, `src/gen_ops.rs`, `pulse_latch.rs`, `key_latch.rs`, `estimate_tokens`, `src/sound_latch.rs`, `fbx_connect.rs`, `houdini_connect.rs`, `maya_connect.rs`, `obj_connect.rs`, `substance_connect.rs`, `usd_connect.rs`, `zbrush_connect.rs`, `ride_latch.rs`, `hook_latch.rs`, `knee_seal.rs`, `toss_latch.rs`, `collect_latch.rs`, `grow_latch.rs`, `life_latch.rs`, `fish_latch.rs`, `lockpick_latch.rs`, `respawn_latch.rs`, `toilet_latch.rs`, `arena_latch.rs`, `bounce_field.rs`, `hold_latch.rs`, `reach_latch.rs`, `stamina_latch.rs`, `assist_latch.rs`, `xr_latch.rs`, `sleep_latch.rs`, `loop_latch.rs`, `barter_latch.rs`, `switch_latch.rs`, `console_host.rs`, `host_pack.rs`, `hud_bind.rs`, `jetway_latch.rs`, `market_latch.rs`, `post_latch.rs`, `score_latch.rs`, `ship_artifact.rs`, `ship_latch.rs`, `vo_latch.rs`, `wheel_latch.rs`, `basket_latch.rs`, `bathtub_latch.rs`, `bed_latch.rs`, `bench_latch.rs`, `blanket_latch.rs`, `bowl_latch.rs`, `bridge_latch.rs`, `cabinet_latch.rs`, `candle_latch.rs`, `chair_latch.rs`, `checkpoint_latch.rs`, `chest_latch.rs`, `chop_latch.rs`, `clock_latch.rs`, `cluster_latch.rs`, `coaster_latch.rs`, `timer_latch.rs`, `crate_latch.rs`, `cup_latch.rs`, `curtain_latch.rs`, `desk_latch.rs`, `dig_latch.rs`, `door_latch.rs`, `dresser_latch.rs`, `dryer_latch.rs`, `fence_latch.rs`, `fireplace_latch.rs`, `floor_latch.rs`, `fork_latch.rs`, `fridge_latch.rs`, `glass_latch.rs`, `hamper_latch.rs`, `roof_latch.rs`, `src/ik_intent.rs`, `kettle_latch.rs`, `knife_latch.rs`, `ladder_latch.rs`, `ladle_latch.rs`, `lamp_latch.rs`, `make_latch.rs`, `mine_latch.rs`, `napkin_latch.rs`, `nightstand_latch.rs`, `book_latch.rs`, `oven_latch.rs`, `painting_latch.rs`, `pan_latch.rs`, `pillar_latch.rs`, `pillow_latch.rs`, `pitcher_latch.rs`, `plate_latch.rs`, `query_latch.rs`, `rail_latch.rs`, `ramp_latch.rs`, `repair_latch.rs`, `rug_latch.rs`, `saucer_latch.rs`, `shelf_latch.rs`, `shower_latch.rs`, `sign_latch.rs`, `sink_latch.rs`, `src/soft_intent.rs`, `spoon_latch.rs`, `swap_latch.rs`, `table_latch.rs`, `towel_latch.rs`, `tray_latch.rs`, `vase_latch.rs`, `src/volume_intent.rs`, `wall_latch.rs`, `wardrobe_latch.rs`, `washer_latch.rs`, `water_latch.rs`, `window_latch.rs`, `worktop_latch.rs`, `couch_latch.rs`, `src/height_intent.rs`, `pot_latch.rs`, `src/wire_latch.rs`, `bounding_latch.rs`, `burst_latch.rs`, `buttonhook_latch.rs`, `codex_latch.rs`, `cover_fire_latch.rs`, `crouch_latch.rs`, `cue_seal.rs`, `cut_latch.rs`, `doorwedge_latch.rs`, `drone_latch.rs`, `emote_latch.rs`, `flank_latch.rs`, `host_seal.rs`, `lean_latch.rs`, `lock_latch.rs`, `mantle_latch.rs`, `medevac_latch.rs`, `perk_latch.rs`, `pin_latch.rs`, `prone_latch.rs`, `rally_latch.rs`, `rank_latch.rs`, `recon_latch.rs`, `shader_intent.rs`, `shop_latch.rs`, `slice_gate.rs`, `spectate_latch.rs`, `strongwall_latch.rs`, `trade_latch.rs`, `trail_latch.rs`, `trap_latch.rs`, `vault_latch.rs`, `vault_up_latch.rs`, `wallrun_latch.rs`, `wave_latch.rs`, `whistle_latch.rs`, `ability_seal.rs`, `ai_latch.rs`, `aim_latch.rs`, `alley_latch.rs`, `ambush_latch.rs`, `assist_apply.rs`, `attic_latch.rs`, `bait_latch.rs`, `basement_latch.rs`, `beat_track.rs`, `blind_latch.rs`, `boost_latch.rs`, `bounty_latch.rs`, `brace_latch.rs`, `breach_latch.rs`, `breachcharge_latch.rs`, `breachhold_latch.rs`, `breachseal_latch.rs`, `breath_latch.rs`, `build_latch.rs`, `bus_latch.rs`, `cam_latch.rs`, `camp_latch.rs`, `carry_latch.rs`, `centerfed_latch.rs`, `charge_latch.rs`, `clear_latch.rs`, `climb_latch.rs`, `cloak_latch.rs`, `combo_latch.rs`, `content_weave.rs`, `cook_latch.rs`, `cook_seal.rs`, `cornerclear_latch.rs`, `counter_latch.rs`, `courtyard_latch.rs`, `cover_latch.rs`, `craft_latch.rs`, `crisscross_latch.rs`, `crossdeck_latch.rs`, `crowd_latch.rs`, `dash_latch.rs`, `decoy_latch.rs`, `deliberate_latch.rs`, `dialog_latch.rs`, `distract_latch.rs`, `dive_latch.rs`, `dock_latch.rs`, `dual_latch.rs`, `dynamic_latch.rs`, `emp_latch.rs`, `escort_latch.rs`, `evac_latch.rs`, `exfil_latch.rs`, `extract_latch.rs`, `farm_latch.rs`, `fatalfunnel_latch.rs`, `finisher_latch.rs`, `flare_latch.rs`, `flash_latch.rs`, `flashbang_latch.rs`, `flinch_latch.rs`, `foliage_latch.rs`, `foot_latch.rs`, `fortify_latch.rs`, `fracture_latch.rs`, `gate_latch.rs`, `genre_pack.rs`, `glide_latch.rs`, `grapple_latch.rs`, `hack_latch.rs`, `hackdoor_latch.rs`, `hallclear_latch.rs`, `heal_latch.rs`, `highlow_latch.rs`, `hint_latch.rs`, `holdout_latch.rs`, `holster_latch.rs`, `input_latch.rs`, `interact_latch.rs`, `intercept_latch.rs`, `interrogate_latch.rs`, `inv_latch.rs`, `jam_latch.rs`, `job_latch.rs`, `kick_latch.rs`, `limitedpen_latch.rs`, `listener_latch.rs`, `load_latch.rs`, `locale_latch.rs`, `lockdown_latch.rs`, `loot_latch.rs`, `map_latch.rs`, `mark_latch.rs`, `mat_latch.rs`, `match_latch.rs`, `melee_latch.rs`, `mirror_latch.rs`, `mobile_host.rs`, `morph_latch.rs`, `mount_latch.rs`, `music_latch.rs`, `narrowhall_latch.rs`, `overwatch_latch.rs`, `overwatchfire_latch.rs`, `parry_latch.rs`, `party_latch.rs`, `peek_latch.rs`, `pet_latch.rs`, `photo_latch.rs`, `pie_latch.rs`, `pierce_latch.rs`, `ping_latch.rs`, `plant_latch.rs`, `pose_latch_plus.rs`, `prefab_seal.rs`, `push_latch.rs`, `quest_latch.rs`, `quickpeek_latch.rs`, `quickswap_latch.rs`, `radar_latch.rs`, `ragdoll_latch.rs`, `rappel_latch.rs`, `recover_latch.rs`, `reload_latch.rs`, `replay_latch.rs`, `resupply_latch.rs`, `roll_latch.rs`, `rooftop_latch.rs`, `roomdominate_latch.rs`, `rope_latch.rs`, `scan_latch.rs`, `scope_latch.rs`, `serpentine_latch.rs`, `shield_latch.rs`, `signal_latch.rs`, `slice_latch.rs`, `slide_latch.rs`, `slot_latch.rs`, `smoke_latch.rs`, `snipe_latch.rs`, `spot_latch.rs`, `sprint_latch.rs`, `squeeze_latch.rs`, `stackup_latch.rs`, `stairwell_latch.rs`, `stance_latch.rs`, `stash_latch.rs`, `steady_latch.rs`, `stealth_latch.rs`, `strafe_latch.rs`, `studio_latch.rs`, `stun_latch.rs`, `suppress_latch.rs`, `swim_latch.rs`, `takedown_latch.rs`, `threshold_latch.rs`, `throw_latch.rs`, `toast_latch.rs`, `trace_digest.rs`, `travel_latch.rs`, `trophy_latch.rs`, `vehicleclear_latch.rs`, `vfx_latch.rs`, `weather_latch.rs`, `zip_latch.rs`, `zone_latch.rs`, `SaveLatch`, `ecs_pack.rs`?**
-  _High betweenness centrality (0.070) - this node is a cross-community bridge._
+- **Why does `ToolRuntime` connect `ToolRuntime` to `aether-agent/src/lib.rs`, `agent_scorecard`, `dispatch.rs`, `IntentWeaver`, `world_hash`, `probe.rs`, `src/joint_latch.rs`, `host_connect.rs`, `ecs_catalog.rs`, `ease.rs`, `aether-render/src/lib.rs`, `stability.rs`, `orb_rush.rs`, `paid_pack.rs`, `net.rs`, `blender_connect.rs`, `estimate_tokens`, `src/rune_latch.rs`, `aether-core/src/lib.rs`, `cull_compose.rs`, `frame_seal.rs`, `path_latch.rs`, `patrol.rs`, `assets.rs`, `pulse_latch.rs`, `photoreal_measure.rs`, `src/sound_latch.rs`, `houdini_connect.rs`, `maya_connect.rs`, `substance_connect.rs`, `zbrush_connect.rs`, `.call`, `ride_latch.rs`, `hook_latch.rs`, `knee_seal.rs`, `toss_latch.rs`, `collect_latch.rs`, `grow_latch.rs`, `ship_playable.rs`, `fish_latch.rs`, `lockpick_latch.rs`, `respawn_latch.rs`, `arena_latch.rs`, `bounce_field.rs`, `hold_latch.rs`, `reach_latch.rs`, `stamina_latch.rs`, `InstanceSoa`, `assist_latch.rs`, `src/gen_ops.rs`, `xr_latch.rs`, `build_win.rs`, `sleep_latch.rs`, `src/hud_compose.rs`, `tool_dispatch.rs`, `switch_latch.rs`, `console_host.rs`, `host_pack.rs`, `hud_bind.rs`, `jetway_latch.rs`, `market_latch.rs`, `post_latch.rs`, `score_latch.rs`, `ship_artifact.rs`, `ship_latch.rs`, `wheel_latch.rs`, `cluster_latch.rs`, `timer_latch.rs`, `fnv_digest`, `src/ik_intent.rs`, `query_latch.rs`, `src/soft_intent.rs`, `line_latch.rs`, `src/volume_intent.rs`, `shade_seal.rs`, `src/height_intent.rs`, `src/wire_latch.rs`, `instant`, `bounding_latch.rs`, `burst_latch.rs`, `buttonhook_latch.rs`, `codex_latch.rs`, `crouch_latch.rs`, `cue_seal.rs`, `cut_latch.rs`, `drive_latch.rs`, `doorwedge_latch.rs`, `drone_latch.rs`, `emote_latch.rs`, `flank_latch.rs`, `host_seal.rs`, `lean_latch.rs`, `lock_latch.rs`, `mantle_latch.rs`, `medevac_latch.rs`, `perk_latch.rs`, `pin_latch.rs`, `prone_latch.rs`, `rally_latch.rs`, `rank_latch.rs`, `recon_latch.rs`, `shader_intent.rs`, `shop_latch.rs`, `slice_gate.rs`, `spectate_latch.rs`, `strongwall_latch.rs`, `trade_latch.rs`, `trail_latch.rs`, `trap_latch.rs`, `vault_latch.rs`, `vault_up_latch.rs`, `wallrun_latch.rs`, `wave_latch.rs`, `whistle_latch.rs`, `dcc_author.rs`, `benches/game_port.rs`, `benches/gltf_latch.rs`, `net_cal.rs`, `benches/pack_latch.rs`, `benches/verse_latch.rs`, `ability_seal.rs`, `ai_latch.rs`, `aim_latch.rs`, `alley_latch.rs`, `ambush_latch.rs`, `assist_apply.rs`, `attic_latch.rs`, `bait_latch.rs`, `basement_latch.rs`, `beat_track.rs`, `blind_latch.rs`, `boost_latch.rs`, `bounty_latch.rs`, `brace_latch.rs`, `breach_latch.rs`, `breachcharge_latch.rs`, `breachhold_latch.rs`, `breachseal_latch.rs`, `breath_latch.rs`, `build_latch.rs`, `bus_latch.rs`, `cam_latch.rs`, `camp_latch.rs`, `carry_latch.rs`, `centerfed_latch.rs`, `charge_latch.rs`, `clear_latch.rs`, `climb_latch.rs`, `cloak_latch.rs`, `combo_latch.rs`, `content_weave.rs`, `cook_latch.rs`, `cook_seal.rs`, `cornerclear_latch.rs`, `counter_latch.rs`, `courtyard_latch.rs`, `cover_latch.rs`, `craft_latch.rs`, `crisscross_latch.rs`, `crossdeck_latch.rs`, `crowd_latch.rs`, `dash_latch.rs`, `decoy_latch.rs`, `deliberate_latch.rs`, `dialog_latch.rs`, `distract_latch.rs`, `dive_latch.rs`, `dock_latch.rs`, `dual_latch.rs`, `dynamic_latch.rs`, `emp_latch.rs`, `escort_latch.rs`, `evac_latch.rs`, `exfil_latch.rs`, `extract_latch.rs`, `farm_latch.rs`, `fatalfunnel_latch.rs`, `flare_latch.rs`, `flash_latch.rs`, `flashbang_latch.rs`, `flinch_latch.rs`, `foliage_latch.rs`, `foot_latch.rs`, `fortify_latch.rs`, `fracture_latch.rs`, `gate_latch.rs`, `genre_pack.rs`, `glide_latch.rs`, `grapple_latch.rs`, `hack_latch.rs`, `hackdoor_latch.rs`, `hallclear_latch.rs`, `heal_latch.rs`, `highlow_latch.rs`, `hint_latch.rs`, `holdout_latch.rs`, `holster_latch.rs`, `input_latch.rs`, `interact_latch.rs`, `intercept_latch.rs`, `interrogate_latch.rs`, `inv_latch.rs`, `jam_latch.rs`, `job_latch.rs`, `kick_latch.rs`, `limitedpen_latch.rs`, `listener_latch.rs`, `load_latch.rs`, `locale_latch.rs`, `lockdown_latch.rs`, `loot_latch.rs`, `map_latch.rs`, `mark_latch.rs`, `mat_latch.rs`, `match_latch.rs`, `melee_latch.rs`, `mirror_latch.rs`, `mobile_host.rs`, `morph_latch.rs`, `mount_latch.rs`, `music_latch.rs`, `narrowhall_latch.rs`, `overwatch_latch.rs`, `overwatchfire_latch.rs`, `parry_latch.rs`, `party_latch.rs`, `peek_latch.rs`, `pet_latch.rs`, `photo_latch.rs`, `pie_latch.rs`, `pierce_latch.rs`, `ping_latch.rs`, `plant_latch.rs`, `pose_latch_plus.rs`, `prefab_seal.rs`, `push_latch.rs`, `quest_latch.rs`, `quickpeek_latch.rs`, `quickswap_latch.rs`, `radar_latch.rs`, `ragdoll_latch.rs`, `rappel_latch.rs`, `recover_latch.rs`, `reload_latch.rs`, `replay_latch.rs`, `resupply_latch.rs`, `roll_latch.rs`, `rooftop_latch.rs`, `roomdominate_latch.rs`, `rope_latch.rs`, `scan_latch.rs`, `scope_latch.rs`, `serpentine_latch.rs`, `shield_latch.rs`, `signal_latch.rs`, `slice_latch.rs`, `slide_latch.rs`, `slot_latch.rs`, `smoke_latch.rs`, `snipe_latch.rs`, `spot_latch.rs`, `sprint_latch.rs`, `squeeze_latch.rs`, `stackup_latch.rs`, `stairwell_latch.rs`, `stance_latch.rs`, `stash_latch.rs`, `steady_latch.rs`, `stealth_latch.rs`, `strafe_latch.rs`, `studio_latch.rs`, `stun_latch.rs`, `suppress_latch.rs`, `swim_latch.rs`, `takedown_latch.rs`, `threshold_latch.rs`, `throw_latch.rs`, `toast_latch.rs`, `trace_digest.rs`, `travel_latch.rs`, `trophy_latch.rs`, `vehicleclear_latch.rs`, `vfx_latch.rs`, `weather_latch.rs`, `zip_latch.rs`, `zone_latch.rs`, `benches/hud_compose.rs`, `quant_centi`, `benches/joint_latch.rs`, `pack_seal.rs`, `benches/rune_latch.rs`, `benches/skill_latch.rs`, `benches/sound_latch.rs`, `benches/volume_intent.rs`, `benches/wire_latch.rs`, `.find_path`, `.editor_hash_fields`, `.net_sync_cal`, `.rebuild_nav`, `UsdConnect`, `FbxConnect`, `ObjConnect`, `.graph_latch`, `benches/soft_intent.rs`, `.clip_graph_define`, `.fbx_export_oneshot`, `.substance_connect_tool`, `.usd_export_oneshot`, `.zbrush_connect_tool`?**
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
 - **Are the 359 inferred relationships involving `fnv_digest()` (e.g. with `.grant()` and `.seal()`) actually correct?**
   _`fnv_digest()` has 359 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `memory`, `NoAdapter`, `Surface` to the rest of the system?**
-  _121 weakly-connected nodes found - possible missing edges._
+- **What connects `Fsr`, `Dlss`, `Xess` to the rest of the system?**
+  _119 weakly-connected nodes found - possible missing edges._
 - **Should `aether-agent/src/lib.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.005376344086021506 - nodes in this community are weakly interconnected._
-- **Why does `ToolRuntime` connect `ToolRuntime` to `aether-agent/src/lib.rs`, `agent_scorecard`, `dispatch.rs`, `.query_entities`, `IntentWeaver`, `world_hash`, `probe.rs`, `host_connect.rs`, `ecs_catalog.rs`, `ease.rs`, `stability.rs`, `orb_rush.rs`, `paid_pack.rs`, `blender_connect.rs`, `estimate_tokens`, `src/rune_latch.rs`, `aether-core/src/lib.rs`, `cull_compose.rs`, `frame_seal.rs`, `path_latch.rs`, `mesh.rs`, `src/gen_ops.rs`, `pulse_latch.rs`, `photoreal_measure.rs`, `estimate_tokens`, `src/sound_latch.rs`, `fbx_connect.rs`, `houdini_connect.rs`, `maya_connect.rs`, `obj_connect.rs`, `substance_connect.rs`, `usd_connect.rs`, `zbrush_connect.rs`, `.call`, `ride_latch.rs`, `hook_latch.rs`, `knee_seal.rs`, `toss_latch.rs`, `collect_latch.rs`, `grow_latch.rs`, `life_latch.rs`, `ship_playable.rs`, `fish_latch.rs`, `lockpick_latch.rs`, `respawn_latch.rs`, `arena_latch.rs`, `bounce_field.rs`, `hold_latch.rs`, `reach_latch.rs`, `stamina_latch.rs`, `InstanceSoa`, `assist_latch.rs`, `xr_latch.rs`, `build_win.rs`, `sleep_latch.rs`, `loop_latch.rs`, `tool_dispatch.rs`, `switch_latch.rs`, `console_host.rs`, `host_pack.rs`, `hud_bind.rs`, `jetway_latch.rs`, `market_latch.rs`, `post_latch.rs`, `score_latch.rs`, `ship_artifact.rs`, `ship_latch.rs`, `wheel_latch.rs`, `cluster_latch.rs`, `timer_latch.rs`, `src/ik_intent.rs`, `query_latch.rs`, `src/soft_intent.rs`, `src/volume_intent.rs`, `src/height_intent.rs`, `src/wire_latch.rs`, `instant`, `bounding_latch.rs`, `burst_latch.rs`, `buttonhook_latch.rs`, `codex_latch.rs`, `crouch_latch.rs`, `cue_seal.rs`, `cut_latch.rs`, `doorwedge_latch.rs`, `drone_latch.rs`, `emote_latch.rs`, `flank_latch.rs`, `host_seal.rs`, `lean_latch.rs`, `lock_latch.rs`, `mantle_latch.rs`, `medevac_latch.rs`, `perk_latch.rs`, `pin_latch.rs`, `prone_latch.rs`, `rally_latch.rs`, `rank_latch.rs`, `recon_latch.rs`, `shader_intent.rs`, `shop_latch.rs`, `slice_gate.rs`, `spectate_latch.rs`, `strongwall_latch.rs`, `trade_latch.rs`, `trail_latch.rs`, `trap_latch.rs`, `vault_latch.rs`, `vault_up_latch.rs`, `wallrun_latch.rs`, `wave_latch.rs`, `whistle_latch.rs`, `dcc_author.rs`, `benches/game_port.rs`, `benches/gltf_latch.rs`, `net_cal.rs`, `benches/pack_latch.rs`, `benches/verse_latch.rs`, `ability_seal.rs`, `ai_latch.rs`, `aim_latch.rs`, `alley_latch.rs`, `ambush_latch.rs`, `assist_apply.rs`, `attic_latch.rs`, `bait_latch.rs`, `basement_latch.rs`, `beat_track.rs`, `blind_latch.rs`, `boost_latch.rs`, `bounty_latch.rs`, `brace_latch.rs`, `breach_latch.rs`, `breachcharge_latch.rs`, `breachhold_latch.rs`, `breachseal_latch.rs`, `breath_latch.rs`, `build_latch.rs`, `bus_latch.rs`, `cam_latch.rs`, `camp_latch.rs`, `carry_latch.rs`, `centerfed_latch.rs`, `charge_latch.rs`, `clear_latch.rs`, `climb_latch.rs`, `cloak_latch.rs`, `combo_latch.rs`, `content_weave.rs`, `cook_latch.rs`, `cook_seal.rs`, `cornerclear_latch.rs`, `counter_latch.rs`, `courtyard_latch.rs`, `cover_latch.rs`, `craft_latch.rs`, `crisscross_latch.rs`, `crossdeck_latch.rs`, `crowd_latch.rs`, `dash_latch.rs`, `decoy_latch.rs`, `deliberate_latch.rs`, `dialog_latch.rs`, `distract_latch.rs`, `dive_latch.rs`, `dock_latch.rs`, `dual_latch.rs`, `dynamic_latch.rs`, `emp_latch.rs`, `escort_latch.rs`, `evac_latch.rs`, `exfil_latch.rs`, `extract_latch.rs`, `farm_latch.rs`, `fatalfunnel_latch.rs`, `finisher_latch.rs`, `flare_latch.rs`, `flash_latch.rs`, `flashbang_latch.rs`, `flinch_latch.rs`, `foliage_latch.rs`, `foot_latch.rs`, `fortify_latch.rs`, `fracture_latch.rs`, `gate_latch.rs`, `genre_pack.rs`, `glide_latch.rs`, `grapple_latch.rs`, `hack_latch.rs`, `hackdoor_latch.rs`, `hallclear_latch.rs`, `heal_latch.rs`, `highlow_latch.rs`, `hint_latch.rs`, `holdout_latch.rs`, `holster_latch.rs`, `input_latch.rs`, `interact_latch.rs`, `intercept_latch.rs`, `interrogate_latch.rs`, `inv_latch.rs`, `jam_latch.rs`, `job_latch.rs`, `kick_latch.rs`, `limitedpen_latch.rs`, `listener_latch.rs`, `load_latch.rs`, `locale_latch.rs`, `lockdown_latch.rs`, `loot_latch.rs`, `map_latch.rs`, `mark_latch.rs`, `mat_latch.rs`, `match_latch.rs`, `melee_latch.rs`, `mirror_latch.rs`, `mobile_host.rs`, `morph_latch.rs`, `mount_latch.rs`, `music_latch.rs`, `narrowhall_latch.rs`, `overwatch_latch.rs`, `overwatchfire_latch.rs`, `parry_latch.rs`, `party_latch.rs`, `peek_latch.rs`, `pet_latch.rs`, `photo_latch.rs`, `pie_latch.rs`, `pierce_latch.rs`, `ping_latch.rs`, `plant_latch.rs`, `pose_latch_plus.rs`, `prefab_seal.rs`, `push_latch.rs`, `quest_latch.rs`, `quickpeek_latch.rs`, `quickswap_latch.rs`, `radar_latch.rs`, `ragdoll_latch.rs`, `rappel_latch.rs`, `recover_latch.rs`, `reload_latch.rs`, `replay_latch.rs`, `resupply_latch.rs`, `roll_latch.rs`, `rooftop_latch.rs`, `roomdominate_latch.rs`, `rope_latch.rs`, `scan_latch.rs`, `scope_latch.rs`, `serpentine_latch.rs`, `shield_latch.rs`, `signal_latch.rs`, `slice_latch.rs`, `slide_latch.rs`, `slot_latch.rs`, `smoke_latch.rs`, `snipe_latch.rs`, `spot_latch.rs`, `sprint_latch.rs`, `squeeze_latch.rs`, `stackup_latch.rs`, `stairwell_latch.rs`, `stance_latch.rs`, `stash_latch.rs`, `steady_latch.rs`, `stealth_latch.rs`, `strafe_latch.rs`, `studio_latch.rs`, `stun_latch.rs`, `suppress_latch.rs`, `swim_latch.rs`, `takedown_latch.rs`, `threshold_latch.rs`, `throw_latch.rs`, `toast_latch.rs`, `trace_digest.rs`, `travel_latch.rs`, `trophy_latch.rs`, `vehicleclear_latch.rs`, `vfx_latch.rs`, `weather_latch.rs`, `zip_latch.rs`, `zone_latch.rs`, `AssetStore`, `benches/height_intent.rs`, `benches/hud_compose.rs`, `benches/ik_intent.rs`, `benches/joint_latch.rs`, `pack_seal.rs`, `benches/rune_latch.rs`, `benches/skill_latch.rs`, `fnv_digest`, `benches/sound_latch.rs`, `benches/volume_intent.rs`, `benches/wire_latch.rs`, `.find_path`, `.editor_hash_fields`, `.net_sync_cal`, `SaveLatch`, `.rebuild_nav`?**
-  _High betweenness centrality (0.054) - this node is a cross-community bridge._
+  _Cohesion score 0.005361930294906166 - nodes in this community are weakly interconnected._
+- **Why does `fnv_digest()` connect `fnv_digest` to `aether-agent/src/lib.rs`, `world_hash`, `src/joint_latch.rs`, `host_connect.rs`, `ease.rs`, `blender_connect.rs`, `src/pack_latch.rs`, `publish_latch.rs`, `cull_compose.rs`, `frame_seal.rs`, `path_latch.rs`, `assets.rs`, `pulse_latch.rs`, `key_latch.rs`, `src/sound_latch.rs`, `fbx_connect.rs`, `houdini_connect.rs`, `maya_connect.rs`, `obj_connect.rs`, `substance_connect.rs`, `usd_connect.rs`, `zbrush_connect.rs`, `ride_latch.rs`, `hook_latch.rs`, `knee_seal.rs`, `toss_latch.rs`, `collect_latch.rs`, `grow_latch.rs`, `fish_latch.rs`, `lockpick_latch.rs`, `respawn_latch.rs`, `toilet_latch.rs`, `arena_latch.rs`, `bounce_field.rs`, `hold_latch.rs`, `reach_latch.rs`, `stamina_latch.rs`, `assist_latch.rs`, `src/gen_ops.rs`, `xr_latch.rs`, `build_win.rs`, `sleep_latch.rs`, `src/hud_compose.rs`, `barter_latch.rs`, `switch_latch.rs`, `console_host.rs`, `host_pack.rs`, `hud_bind.rs`, `jetway_latch.rs`, `market_latch.rs`, `post_latch.rs`, `score_latch.rs`, `ship_artifact.rs`, `ship_latch.rs`, `vo_latch.rs`, `wheel_latch.rs`, `basket_latch.rs`, `bathtub_latch.rs`, `bed_latch.rs`, `bench_latch.rs`, `blanket_latch.rs`, `bowl_latch.rs`, `bridge_latch.rs`, `cabinet_latch.rs`, `candle_latch.rs`, `chair_latch.rs`, `checkpoint_latch.rs`, `chest_latch.rs`, `chop_latch.rs`, `clock_latch.rs`, `cluster_latch.rs`, `coaster_latch.rs`, `timer_latch.rs`, `crate_latch.rs`, `cup_latch.rs`, `curtain_latch.rs`, `btreemap`, `dig_latch.rs`, `door_latch.rs`, `dresser_latch.rs`, `dryer_latch.rs`, `fence_latch.rs`, `fireplace_latch.rs`, `floor_latch.rs`, `fork_latch.rs`, `fridge_latch.rs`, `hamper_latch.rs`, `roof_latch.rs`, `src/ik_intent.rs`, `kettle_latch.rs`, `knife_latch.rs`, `ladder_latch.rs`, `ladle_latch.rs`, `json`, `make_latch.rs`, `mine_latch.rs`, `napkin_latch.rs`, `nightstand_latch.rs`, `book_latch.rs`, `oven_latch.rs`, `painting_latch.rs`, `pan_latch.rs`, `pillar_latch.rs`, `pillow_latch.rs`, `pitcher_latch.rs`, `plate_latch.rs`, `query_latch.rs`, `rail_latch.rs`, `ramp_latch.rs`, `repair_latch.rs`, `rug_latch.rs`, `saucer_latch.rs`, `shelf_latch.rs`, `sign_latch.rs`, `sink_latch.rs`, `src/soft_intent.rs`, `spoon_latch.rs`, `swap_latch.rs`, `table_latch.rs`, `line_latch.rs`, `tray_latch.rs`, `vase_latch.rs`, `src/volume_intent.rs`, `wall_latch.rs`, `shade_seal.rs`, `washer_latch.rs`, `water_latch.rs`, `window_latch.rs`, `worktop_latch.rs`, `couch_latch.rs`, `src/height_intent.rs`, `pot_latch.rs`, `src/wire_latch.rs`, `bounding_latch.rs`, `burst_latch.rs`, `buttonhook_latch.rs`, `codex_latch.rs`, `cover_fire_latch.rs`, `crouch_latch.rs`, `cue_seal.rs`, `cut_latch.rs`, `drive_latch.rs`, `doorwedge_latch.rs`, `drone_latch.rs`, `emote_latch.rs`, `flank_latch.rs`, `host_seal.rs`, `lean_latch.rs`, `lock_latch.rs`, `mantle_latch.rs`, `medevac_latch.rs`, `perk_latch.rs`, `pin_latch.rs`, `prone_latch.rs`, `rally_latch.rs`, `rank_latch.rs`, `recon_latch.rs`, `shader_intent.rs`, `shop_latch.rs`, `slice_gate.rs`, `spectate_latch.rs`, `strongwall_latch.rs`, `trade_latch.rs`, `trail_latch.rs`, `trap_latch.rs`, `vault_latch.rs`, `vault_up_latch.rs`, `wallrun_latch.rs`, `wave_latch.rs`, `whistle_latch.rs`, `ability_seal.rs`, `ai_latch.rs`, `aim_latch.rs`, `alley_latch.rs`, `ambush_latch.rs`, `assist_apply.rs`, `attic_latch.rs`, `bait_latch.rs`, `basement_latch.rs`, `beat_track.rs`, `blind_latch.rs`, `boost_latch.rs`, `bounty_latch.rs`, `brace_latch.rs`, `breach_latch.rs`, `breachcharge_latch.rs`, `breachhold_latch.rs`, `breachseal_latch.rs`, `breath_latch.rs`, `build_latch.rs`, `bus_latch.rs`, `cam_latch.rs`, `camp_latch.rs`, `carry_latch.rs`, `centerfed_latch.rs`, `charge_latch.rs`, `clear_latch.rs`, `climb_latch.rs`, `cloak_latch.rs`, `combo_latch.rs`, `content_weave.rs`, `cook_latch.rs`, `cook_seal.rs`, `cornerclear_latch.rs`, `counter_latch.rs`, `courtyard_latch.rs`, `cover_latch.rs`, `craft_latch.rs`, `crisscross_latch.rs`, `crossdeck_latch.rs`, `crowd_latch.rs`, `dash_latch.rs`, `decoy_latch.rs`, `deliberate_latch.rs`, `dialog_latch.rs`, `distract_latch.rs`, `dive_latch.rs`, `dock_latch.rs`, `dual_latch.rs`, `dynamic_latch.rs`, `emp_latch.rs`, `escort_latch.rs`, `evac_latch.rs`, `exfil_latch.rs`, `extract_latch.rs`, `farm_latch.rs`, `fatalfunnel_latch.rs`, `flare_latch.rs`, `flash_latch.rs`, `flashbang_latch.rs`, `flinch_latch.rs`, `foliage_latch.rs`, `foot_latch.rs`, `fortify_latch.rs`, `fracture_latch.rs`, `gate_latch.rs`, `genre_pack.rs`, `glide_latch.rs`, `grapple_latch.rs`, `hack_latch.rs`, `hackdoor_latch.rs`, `hallclear_latch.rs`, `heal_latch.rs`, `highlow_latch.rs`, `hint_latch.rs`, `holdout_latch.rs`, `holster_latch.rs`, `input_latch.rs`, `interact_latch.rs`, `intercept_latch.rs`, `interrogate_latch.rs`, `inv_latch.rs`, `jam_latch.rs`, `job_latch.rs`, `kick_latch.rs`, `limitedpen_latch.rs`, `listener_latch.rs`, `load_latch.rs`, `locale_latch.rs`, `lockdown_latch.rs`, `loot_latch.rs`, `map_latch.rs`, `mark_latch.rs`, `mat_latch.rs`, `match_latch.rs`, `melee_latch.rs`, `mirror_latch.rs`, `mobile_host.rs`, `morph_latch.rs`, `mount_latch.rs`, `music_latch.rs`, `narrowhall_latch.rs`, `overwatch_latch.rs`, `overwatchfire_latch.rs`, `parry_latch.rs`, `party_latch.rs`, `peek_latch.rs`, `pet_latch.rs`, `photo_latch.rs`, `pie_latch.rs`, `pierce_latch.rs`, `ping_latch.rs`, `plant_latch.rs`, `pose_latch_plus.rs`, `prefab_seal.rs`, `push_latch.rs`, `quest_latch.rs`, `quickpeek_latch.rs`, `quickswap_latch.rs`, `radar_latch.rs`, `ragdoll_latch.rs`, `rappel_latch.rs`, `recover_latch.rs`, `reload_latch.rs`, `replay_latch.rs`, `resupply_latch.rs`, `roll_latch.rs`, `rooftop_latch.rs`, `roomdominate_latch.rs`, `rope_latch.rs`, `scan_latch.rs`, `scope_latch.rs`, `serpentine_latch.rs`, `shield_latch.rs`, `signal_latch.rs`, `slice_latch.rs`, `slide_latch.rs`, `slot_latch.rs`, `smoke_latch.rs`, `snipe_latch.rs`, `spot_latch.rs`, `sprint_latch.rs`, `squeeze_latch.rs`, `stackup_latch.rs`, `stairwell_latch.rs`, `stance_latch.rs`, `stash_latch.rs`, `steady_latch.rs`, `stealth_latch.rs`, `strafe_latch.rs`, `studio_latch.rs`, `stun_latch.rs`, `suppress_latch.rs`, `swim_latch.rs`, `takedown_latch.rs`, `threshold_latch.rs`, `throw_latch.rs`, `toast_latch.rs`, `trace_digest.rs`, `travel_latch.rs`, `trophy_latch.rs`, `vehicleclear_latch.rs`, `vfx_latch.rs`, `weather_latch.rs`, `zip_latch.rs`, `zone_latch.rs`, `quant_centi`, `UsdConnect`, `FbxConnect`, `ObjConnect`?**
+  _High betweenness centrality (0.057) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `ToolRuntime` (e.g. with `KneeSeal` and `ReachLatch`) actually correct?**
   _`ToolRuntime` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `agent_scorecard` be split into smaller, more focused modules?**

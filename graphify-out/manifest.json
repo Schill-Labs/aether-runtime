@@ -2608,9 +2608,9 @@
     "semantic_hash": ""
   },
   "crates/aether-host/examples/dx12_present.rs": {
-    "mtime": 1796148868.1649597,
-    "seen": 1796150151.6020644,
-    "ast_hash": "f524ec345df42f898965e6031eceb16a",
+    "mtime": 1796151749.567677,
+    "seen": 1796152377.9568455,
+    "ast_hash": "c974d631b20fb28a809a7f0cc88f856b",
     "semantic_hash": ""
   },
   "crates/aether-host/examples/dx12_present/display.rs": {
@@ -2651,10 +2651,10 @@
     "semantic_hash": "dcd45069b7fefb63725842cc199f4747"
   },
   "crates/aether-host/examples/vulkan_ray_shadows.rs": {
-    "mtime": 1796144124.3282385,
-    "seen": 1796144882.951951,
-    "ast_hash": "4342f46f535183d6202d63d7633d8fc0",
-    "semantic_hash": "4342f46f535183d6202d63d7633d8fc0"
+    "mtime": 1796151749.5686762,
+    "seen": 1796152377.9568455,
+    "ast_hash": "e40eb3790f3c1c97ad12467afd8d233f",
+    "semantic_hash": ""
   },
   "crates/aether-host/src/lib.rs": {
     "mtime": 1796148868.167367,
@@ -2675,10 +2675,10 @@
     "semantic_hash": "18796609e5cfc569231f66f3456db0d6"
   },
   "crates/aether-render/Cargo.toml": {
-    "mtime": 1796143843.12259,
-    "seen": 1796144882.951951,
-    "ast_hash": "12593175af75f34195e0ef4139368603",
-    "semantic_hash": "12593175af75f34195e0ef4139368603"
+    "mtime": 1796151893.699529,
+    "seen": 1796152377.9568455,
+    "ast_hash": "024a2bad878a73435963a197dde9a538",
+    "semantic_hash": ""
   },
   "crates/aether-render/benches/density_fps.rs": {
     "mtime": 1796143843.12259,
@@ -2819,9 +2819,9 @@
     "semantic_hash": "226cb9cabf9c350eebcdf720bc06b34e"
   },
   "crates/aether-render/src/lib.rs": {
-    "mtime": 1796147989.7871046,
-    "seen": 1796150151.6020644,
-    "ast_hash": "e487b58e5ec3fc4656b3eed59a5fa1b2",
+    "mtime": 1796151749.5696757,
+    "seen": 1796152377.9568455,
+    "ast_hash": "46241add930bf6df6b5524cf5a5fb3fe",
     "semantic_hash": ""
   },
   "crates/aether-render/src/nvidia_dlss.rs": {
@@ -2831,9 +2831,9 @@
     "semantic_hash": "e6d4b5df83e0123fc620d36c646f9154"
   },
   "crates/aether-render/src/pbr.rs": {
-    "mtime": 1796147989.7871046,
-    "seen": 1796150151.6020644,
-    "ast_hash": "e50dc86e075c5e1b7f7c95d7f83a3bde",
+    "mtime": 1796151163.2913523,
+    "seen": 1796152377.9568455,
+    "ast_hash": "adba567001b8a0f0665535668f7aaf74",
     "semantic_hash": ""
   },
   "crates/aether-render/src/post.rs": {
@@ -2849,9 +2849,9 @@
     "semantic_hash": "dca14c11d4fe3519c7b9ccf71eb412a9"
   },
   "crates/aether-render/src/ray_shadows.rs": {
-    "mtime": 1796147989.7871046,
-    "seen": 1796150151.6020644,
-    "ast_hash": "fbe06a72424b0c280f20267a82a86f9a",
+    "mtime": 1796151749.570676,
+    "seen": 1796152377.9568455,
+    "ast_hash": "1a53cfa40ad5903737b9f031a1075143",
     "semantic_hash": ""
   },
   "crates/aether-render/src/rt.rs": {
@@ -2867,9 +2867,9 @@
     "semantic_hash": "92dd57f4e87375b588a9777148405c57"
   },
   "crates/aether-render/src/surface.rs": {
-    "mtime": 1796148868.167367,
-    "seen": 1796150151.6020644,
-    "ast_hash": "d432c7750f42d8356538413031a70996",
+    "mtime": 1796151749.570676,
+    "seen": 1796152377.9568455,
+    "ast_hash": "29fd8dbec9baf412c1ce6bdefee94eb0",
     "semantic_hash": ""
   },
   "crates/aether-render/src/temporal.rs": {
@@ -2976,10 +2976,10 @@
     "semantic_hash": "4648690a6d41de696dbb6caf4a4a6926"
   },
   "platforms/apple/ios-native/build-simulator.sh": {
-    "mtime": 1796143896.4837053,
-    "seen": 1796144882.9560325,
-    "ast_hash": "7cfa8e36eb5693d065902cba841bff85",
-    "semantic_hash": "7cfa8e36eb5693d065902cba841bff85"
+    "mtime": 1796151801.2770748,
+    "seen": 1796152377.9568455,
+    "ast_hash": "f84d3ce795ab2d643a016195f33d5092",
+    "semantic_hash": ""
   },
   "platforms/apple/ios/App/App/AppDelegate.swift": {
     "mtime": 1796143843.172376,
@@ -3410,9 +3410,9 @@
     "ast_empty": true
   },
   "src/engine/Game.ts": {
-    "mtime": 1796150055.4993768,
-    "seen": 1796150151.6020644,
-    "ast_hash": "4d287c569b6f6157bed75db9bcfeda34",
+    "mtime": 1796151949.7265706,
+    "seen": 1796152377.9568455,
+    "ast_hash": "bf2f18ccce60827a300a135c2a4e48cb",
     "semantic_hash": ""
   },
   "src/engine/agent/AgentRuntime.ts": {
@@ -3903,9 +3903,9 @@
     "semantic_hash": ""
   },
   "scripts/capture-photoreal-studio.mjs": {
-    "mtime": 1796148917.7191126,
-    "seen": 1796150151.6020644,
-    "ast_hash": "c64837f5843a96bbc6b7e29e3bceb896",
+    "mtime": 1796151949.7245674,
+    "seen": 1796152377.9568455,
+    "ast_hash": "bfd121b769173ea2d4d38fe836c297fb",
     "semantic_hash": ""
   },
   "scripts/test-studio-loading.mjs": {
@@ -4413,9 +4413,9 @@
     "semantic_hash": ""
   },
   "docs/rendering-benchmarks.md": {
-    "mtime": 1796149386.3266058,
-    "seen": 1796150151.6020644,
-    "ast_hash": "983ec49b9540c2f87ae4cc0003e13124",
+    "mtime": 1796152338.2935371,
+    "seen": 1796152377.9568455,
+    "ast_hash": "8d5f06a23ec8789a35e2f715431cced2",
     "semantic_hash": ""
   },
   "docs/replay-latch.md": {
@@ -4575,9 +4575,9 @@
     "semantic_hash": ""
   },
   "platforms/apple/ios-native/README.md": {
-    "mtime": 1796143896.4822013,
-    "seen": 1796147171.292973,
-    "ast_hash": "b90347292b733c47b07869844e0debf4",
+    "mtime": 1796151801.2750702,
+    "seen": 1796152377.9568455,
+    "ast_hash": "fc7eea3867ed85458ad384bd849d350f",
     "semantic_hash": ""
   },
   "platforms/apple/ios/App/CapApp-SPM/README.md": {
@@ -4713,21 +4713,21 @@
     "semantic_hash": ""
   },
   "crates/aether-host/examples/textured_studio.rs": {
-    "mtime": 1796148868.167367,
-    "seen": 1796150151.6020644,
-    "ast_hash": "fa88cb9c1ccbcfdd83a33e95a81d3770",
+    "mtime": 1796151163.2893474,
+    "seen": 1796152377.9568455,
+    "ast_hash": "424c0777b60d4e0e462ac095361987e5",
     "semantic_hash": ""
   },
   "crates/aether-host/src/studio.rs": {
-    "mtime": 1796148868.167367,
-    "seen": 1796150151.6020644,
-    "ast_hash": "0a2734ac4305e3c23fe878b4bba62ee1",
+    "mtime": 1796151163.2903504,
+    "seen": 1796152377.9568455,
+    "ast_hash": "009de0230e5b88cc9dbbcf29e8e37dac",
     "semantic_hash": ""
   },
   "crates/aether-render/src/texture.rs": {
-    "mtime": 1796148626.6580176,
-    "seen": 1796150151.6020644,
-    "ast_hash": "54a1893297a4c74a42b62ec62607b2ca",
+    "mtime": 1796151163.2923512,
+    "seen": 1796152377.9568455,
+    "ast_hash": "01025735900aa5c3319d57530d9cc0b5",
     "semantic_hash": ""
   },
   "scripts/bench-matched-bevy/Cargo.toml": {
@@ -4779,9 +4779,9 @@
     "semantic_hash": ""
   },
   "scripts/bench-unreal-lantern/inspect_viewport.py": {
-    "mtime": 1796148803.953984,
-    "seen": 1796150151.6020644,
-    "ast_hash": "401305983aab84874f95cddbad4b02f3",
+    "mtime": 1796152346.9944117,
+    "seen": 1796152377.9568455,
+    "ast_hash": "623356291f72515c51651630e88b1dab",
     "semantic_hash": ""
   },
   "scripts/bench-unreal-lantern/measure_convergence.py": {
@@ -4803,9 +4803,9 @@
     "semantic_hash": ""
   },
   "scripts/bench-unreal-lantern/run.ps1": {
-    "mtime": 1796149050.5740395,
-    "seen": 1796150151.6020644,
-    "ast_hash": "7e37a82a7fd4048707639ae563006c88",
+    "mtime": 1796152346.9944117,
+    "seen": 1796152377.9568455,
+    "ast_hash": "3e332b6f7c63eb2514046a093c9f0b49",
     "semantic_hash": ""
   },
   "scripts/bench-unreal-lantern/score_studio.py": {
@@ -4821,15 +4821,15 @@
     "semantic_hash": ""
   },
   "scripts/check-webgl-recovery.mjs": {
-    "mtime": 1796147960.1037393,
-    "seen": 1796150151.6020644,
-    "ast_hash": "4472ac2aac5ffd5323bc5989f9843d55",
+    "mtime": 1796151949.7265706,
+    "seen": 1796152377.9568455,
+    "ast_hash": "6d11ccf4a874ccdf976d7e0ec415a374",
     "semantic_hash": ""
   },
   "scripts/package-native-studio.py": {
-    "mtime": 1796148868.167367,
-    "seen": 1796150151.6020644,
-    "ast_hash": "d8fc062252d0ab03ff43556a447323ee",
+    "mtime": 1796151801.2551994,
+    "seen": 1796152377.9568455,
+    "ast_hash": "e45ec215e09345c14772ffd05843a11a",
     "semantic_hash": ""
   },
   "scripts/prepare-sponza.mjs": {
@@ -4863,21 +4863,69 @@
     "semantic_hash": ""
   },
   "docs/native-studio-preview.md": {
-    "mtime": 1796149289.0403893,
-    "seen": 1796150151.6020644,
-    "ast_hash": "b8d126abf32aa23ea5049f826fd3af66",
+    "mtime": 1796152093.5971954,
+    "seen": 1796152377.9568455,
+    "ast_hash": "c7624d05017fa00ebd464a3282cf67ee",
     "semantic_hash": ""
   },
   "docs/native-textured-studio.md": {
-    "mtime": 1796149289.0403893,
-    "seen": 1796150151.6020644,
-    "ast_hash": "73b7fddf8d162a288ca86fff4be102b5",
+    "mtime": 1796151163.2933514,
+    "seen": 1796152377.9568455,
+    "ast_hash": "2de4c3a74802fb0d13b70b5b3340ab3e",
     "semantic_hash": ""
   },
   "scripts/bench-unreal-lantern/README.md": {
-    "mtime": 1796149828.7223794,
-    "seen": 1796150151.6020644,
-    "ast_hash": "6a42e1d161b1fb0c097017840cadbf1f",
+    "mtime": 1796152346.9944117,
+    "seen": 1796152377.9568455,
+    "ast_hash": "ca779405690c336a4157748bcdda783b",
+    "semantic_hash": ""
+  },
+  "crates/aether-host/examples/vulkan_ray_shadows/soft_sun.rs": {
+    "mtime": 1796151749.5686762,
+    "seen": 1796152377.9568455,
+    "ast_hash": "254a9cf4411bd906def6545d77e86bd0",
+    "semantic_hash": ""
+  },
+  "crates/aether-render/examples/fsr_framegen_quality.rs": {
+    "mtime": 1796151893.706723,
+    "seen": 1796152377.9568455,
+    "ast_hash": "27de79c335608bd99affd21c44b48d69",
+    "semantic_hash": ""
+  },
+  "platforms/apple/ios-native/build-app.sh": {
+    "mtime": 1796152093.615457,
+    "seen": 1796152377.9568455,
+    "ast_hash": "20f8ef3a7182787c7bac195f52295736",
+    "semantic_hash": ""
+  },
+  "platforms/apple/ios-native/build-device.sh": {
+    "mtime": 1796151801.2770748,
+    "seen": 1796152377.9568455,
+    "ast_hash": "b33968aacbbfee736e099c17cf10e35f",
+    "semantic_hash": ""
+  },
+  "scripts/bench-unreal-lantern/viewport-profiles.json": {
+    "mtime": 1796152346.9944117,
+    "seen": 1796152377.9568455,
+    "ast_hash": "a6d01e48b0353da79045e0d6c92d203c",
+    "semantic_hash": ""
+  },
+  "scripts/measure-fsr-framegen-quality.py": {
+    "mtime": 1796151893.706723,
+    "seen": 1796152377.9568455,
+    "ast_hash": "c3dd353cf96f65636a00c2d14c1594c6",
+    "semantic_hash": ""
+  },
+  "docs/fsr-framegen-quality.md": {
+    "mtime": 1796151893.706723,
+    "seen": 1796152377.9568455,
+    "ast_hash": "6720a193c43e7c6368a2c9dce1c5ec73",
+    "semantic_hash": ""
+  },
+  "docs/native-ray-shadows.md": {
+    "mtime": 1796151749.571676,
+    "seen": 1796152377.9568455,
+    "ast_hash": "7126a66bd0c72518a5626357d1cd96cb",
     "semantic_hash": ""
   },
   "package-lock.json": {
