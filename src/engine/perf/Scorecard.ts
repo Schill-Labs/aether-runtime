@@ -4758,6 +4758,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LadleLatch: cup at y=0.375 and a grip at y=1.25 — NOT a ladle prefab + cup + dip',
     ),
+    axis(
+      'agent_knife_latch',
+      6,
+      62,
+      66,
+      43,
+      39,
+      'tokens',
+      true,
+      'KnifeLatch: handle at y=0.25 and a blade tip at y=0.125 — NOT a knife prefab + blade + cut',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

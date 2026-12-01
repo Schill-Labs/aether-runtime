@@ -9999,6 +9999,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'knife_latch',
+      description:
+        'KnifeLatch: place a handle at y=0.25 and a blade tip at y=0.125, and set playable.pared. NOT a knife prefab + blade + cut.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63 and z in -64..64 so the blade tip stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
