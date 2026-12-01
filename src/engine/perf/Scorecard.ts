@@ -2998,6 +2998,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'sanity_tokens',
+      2,
+      70,
+      62,
+      48,
+      54,
+      'tokens',
+      true,
+      'SanityCard: san|n — beats Unity sanity meter / UE sanity widget / Bevy sanity query / Godot meter dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
