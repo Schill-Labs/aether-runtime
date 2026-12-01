@@ -56,6 +56,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod recon_latch;
 mod interrogate_latch;
 mod fortify_latch;
 mod holdout_latch;
@@ -262,6 +263,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use recon_latch::ReconLatch;
 pub use interrogate_latch::InterrogateLatch;
 pub use fortify_latch::FortifyLatch;
 pub use holdout_latch::HoldoutLatch;
@@ -616,6 +618,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "recon_latch",  // ReconLatch recon sweep seal — not recon panels
     "interrogate_latch", // InterrogateLatch: interrogate seal (not dialogue-force panels)
     "escort_latch", // EscortLatch: escort/protect seal (not escort panels)
     "fortify_latch", // FortifyLatch: barricade seal (not fortify panels)
@@ -4022,6 +4025,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn recon_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "recon_latch",
+                json!({ "id": "sector_a", "path": "loop", "stealth": "ghost" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_recon_panels");
+        assert_eq!(out["technique"], "recon_latch");
+        assert!(out["recon_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_recon_latch"));
     }
 
     #[test]

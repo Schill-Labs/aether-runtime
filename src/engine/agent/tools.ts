@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'recon_latch',
+      description:
+        'ReconLatch: recon sweep seal (id+path+stealth → recon_hash). NOT UE/Unity recon panels.',
+      x_aether_tip:
+        'One-shot recon_hash seal — beats UE/Unity recon panels (agent_recon_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'path', 'stealth'],
+        properties: {
+          id: { type: 'string', description: 'Recon action id' },
+          path: {
+            type: 'string',
+            enum: ['loop', 'spoke', 'ridge'],
+            description: 'Path loop|spoke|ridge',
+          },
+          stealth: {
+            type: 'string',
+            enum: ['ghost', 'quiet', 'open'],
+            description: 'Stealth ghost|quiet|open',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'interrogate_latch',
       description:
         'InterrogateLatch: interrogate seal → interrogate_hash. NOT UE/Unity dialogue-force panels — agent id+tone+leverage seal.',

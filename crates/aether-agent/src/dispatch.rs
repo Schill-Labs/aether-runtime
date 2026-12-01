@@ -115,6 +115,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::recon_latch::ReconLatch;
 use crate::interrogate_latch::InterrogateLatch;
 use crate::trap_latch::TrapLatch;
 use crate::ambush_latch::AmbushLatch;
@@ -377,6 +378,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    recon_latch: ReconLatch,
     interrogate_latch: InterrogateLatch,
     fortify_latch: FortifyLatch,
     holdout_latch: HoldoutLatch,
@@ -622,6 +624,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            recon_latch: ReconLatch::default(),
             interrogate_latch: InterrogateLatch::default(),
             fortify_latch: FortifyLatch::default(),
             holdout_latch: HoldoutLatch::default(),
@@ -1166,6 +1169,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.recon_latch.clear();
                     self.interrogate_latch.clear();
                     self.escort.clear();
                     self.fortify_latch.clear();
@@ -1558,6 +1562,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.recon_latch.clear();
                 self.interrogate_latch.clear();
                 self.escort.clear();
                 self.fortify_latch.clear();
@@ -2952,6 +2957,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "recon_latch" => self.recon_latch_call(args),
             "interrogate_latch" => self.interrogate_latch_call(args),
             "escort_latch" => self.escort_latch(args),
             "fortify_latch" => self.fortify_latch_call(args),
@@ -5866,6 +5872,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ReconLatch — agent recon sweep seal. Not recon panels.
+    fn recon_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let path = args
+            .get("path")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "path required".to_string())?;
+        let stealth = args
+            .get("stealth")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "stealth required".to_string())?;
+        self.recon_latch.seal(id, path, stealth)
     }
 
     /// InterrogateLatch — agent interrogate seal. Not UE/Unity dialogue-force panels.
