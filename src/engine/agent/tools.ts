@@ -2845,6 +2845,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'toss_latch',
+      description:
+        'TossLatch: each sim_step carries the first entity tagged toss toward x,z at 8 units/sec and sets playable.tossed on arrival. NOT a throw script + aim + arc.',
+      x_aether_tip: 'Spawn a prop tagged toss first. One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
