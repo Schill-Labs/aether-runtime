@@ -40,6 +40,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod stealth_latch;
 mod travel_latch;
 mod shop_latch;
 mod camp_latch;
@@ -162,6 +163,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use stealth_latch::StealthLatch;
 pub use travel_latch::TravelLatch;
 pub use shop_latch::ShopLatch;
 pub use camp_latch::CampLatch;
@@ -448,6 +450,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "stealth_latch", // StealthLatch: stealth seal (not stealth/detection panels)
     "travel_latch", // TravelLatch: fast-travel seal (not warp panels)
     "shop_latch", // ShopLatch vendor/shop seal — not shop/IAP panels
     "mount_latch", // MountLatch: ride/mount seal (not mount/ride panels)
@@ -2532,6 +2535,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn stealth_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "stealth_latch",
+                json!({ "id": "yard_sneak", "posture": "crouch", "noise": "soft" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "stealth_latch");
+        assert_eq!(out["not"], "ue_stealth_unity_detection_panels");
+        assert_eq!(out["posture"], "crouch");
+        assert!(out["stealth_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_stealth_latch"));
     }
 
     #[test]
