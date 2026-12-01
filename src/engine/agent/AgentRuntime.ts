@@ -1417,6 +1417,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'foliage_latch': {
+        // FoliageLatch — NOT UE Foliage / Terrain paint (agent scatter bind + hash).
+        const id = String(args.id ?? '').trim()
+        const species = String(args.species ?? '').trim()
+        if (!id || !species) throw new Error('id and species required')
+        const count = Math.floor(Number(args.count ?? 128))
+        const seed = Math.floor(Number(args.seed ?? 0))
+        if (!(count >= 1 && count <= 50000)) throw new Error('count out of range')
+        const payload = `foliage|${id}|${species}|${count}|${seed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const foliage_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _foliageHash?: string })._foliageHash = foliage_hash
+        return {
+          ok: true,
+          foliage_hash,
+          id,
+          species,
+          count,
+          seed,
+          technique: 'foliage_latch',
+          not: 'ue_foliage_paint',
+          one_shot: true,
+        }
+      }
       case 'morph_latch': {
         // MorphLatch — NOT Mecanim BlendShapes (agent morph weight seal).
         const id = String(args.id ?? '').trim()

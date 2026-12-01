@@ -19,6 +19,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod foliage_latch;
 mod drive_latch;
 mod cluster_latch;
 mod verse_latch;
@@ -75,6 +76,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use foliage_latch::FoliageLatch;
 pub use drive_latch::DriveLatch;
 pub use cluster_latch::ClusterLatch;
 pub use verse_latch::VerseLatch;
@@ -313,6 +315,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "foliage_latch", // FoliageLatch: scatter bind+hash (not UE Foliage paint)
     "morph_latch", // MorphLatch: morph/blendshape weights→hash (not Mecanim BlendShapes)
     "ship_latch", // ShipLatch publish/cook digest — not Hub/UBT panels
     "vfx_latch",  // VfxLatch: particle/VFX recipe→hash (not Niagara / VFX Graph)
@@ -1126,6 +1129,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_vfx_latch"));
+    }
+
+    #[test]
+    fn foliage_latch_scatter_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "foliage_latch",
+                json!({ "id": "grove", "species": "pine", "count": 128, "seed": 7 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "foliage_latch");
+        assert_eq!(out["not"], "ue_foliage_paint");
+        assert!(out["foliage_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_foliage_latch"));
     }
 
     #[test]

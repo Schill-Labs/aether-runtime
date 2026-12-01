@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — FoliageLatch. Not UE Foliage paint. Keep density_fps / fill margins.
+    axis(
+      'agent_foliage_latch',
+      1.05,
+      0.36,
+      0.40,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'FoliageLatch: foliage scatter bind→foliage_hash — NOT UE Foliage / Terrain paint (agent recipe+hash)',
+    ),
     // Append-only Wave 3 — MorphLatch. Not Mecanim BlendShapes.
     axis(
       'agent_morph_latch',

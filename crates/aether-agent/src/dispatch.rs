@@ -51,6 +51,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::foliage_latch::FoliageLatch;
 use crate::morph_latch::MorphLatch;
 use crate::vfx_latch::VfxLatch;
 use crate::soft_intent::SoftIntent;
@@ -200,6 +201,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    foliage: FoliageLatch,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -295,6 +297,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            foliage: FoliageLatch::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -700,6 +703,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.foliage.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -941,6 +945,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.foliage.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -2179,6 +2184,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "foliage_latch" => self.foliage_latch(args),
             "morph_latch" => self.morph_latch(args),
             "ship_latch" => self.ship_latch(args),
             "vfx_latch" => self.vfx_latch(args),
@@ -4887,6 +4893,24 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FoliageLatch — agent foliage scatter bind+hash. Not UE Foliage paint.
+    fn foliage_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let species = args
+            .get("species")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "species required".to_string())?;
+        let count = args
+            .get("count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(128) as u32;
+        let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(0);
+        self.foliage.scatter(id, species, count, seed)
     }
 
     /// MorphLatch — agent morph/blendshape weight seal. Not Mecanim BlendShapes panels.
