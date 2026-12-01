@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether — Subscription active</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+    <style>
+      .panel {
+        max-width: 36rem;
+        margin: 0;
+      }
+      .key-box {
+        font-family: ui-monospace, 'IBM Plex Mono', monospace;
+        font-size: 0.9rem;
+        word-break: break-all;
+        padding: 1rem;
+        border: 1px solid var(--line);
+        background: rgba(0, 0, 0, 0.35);
+        margin: 1rem 0;
+      }
+      .warn {
+        color: var(--accent);
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="hero">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="panel">
+        <h1 class="brand" style="font-size: clamp(2.5rem, 10vw, 4rem)">Aether<span>.</span></h1>
+        <p class="headline">Subscription active.</p>
+        <p class="lede" id="lede">Provisioning your workspace API key…</p>
+        <div class="key-box" id="key" hidden></div>
+        <p class="warn" id="warn" hidden>Copy this key now — it is shown once.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/workspace" id="go" hidden>Open workspace</a>
+          <a class="btn btn-ghost" href="/">Back</a>
+        </div>
+        <p class="note" id="status"></p>
+      </div>
+    </main>
+    <script type="module">
+      const params = new URLSearchParams(location.search)
+      const mockKey = params.get('key')
+      const sessionId = params.get('session_id')
+      const keyEl = document.getElementById('key')
+      const warn = document.getElementById('warn')
+      const go = document.getElementById('go')
+      const lede = document.getElementById('lede')
+      const status = document.getElementById('status')
+
+      function reveal(apiKey) {
+        keyEl.hidden = false
+        keyEl.textContent = apiKey
+        warn.hidden = false
+        go.hidden = false
+        lede.textContent = 'Use this Bearer key for runtime and agent access.'
+        document.cookie = `aether_key=${encodeURIComponent(apiKey)}; Path=/; SameSite=Lax`
+      }
+
+      if (mockKey) {
+        reveal(mockKey)
+        status.textContent = 'Mock mode (Stripe env unset).'
+        status.dataset.state = 'ok'
+      } else if (sessionId) {
+        try {
+          const res = await fetch('/api/session/claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId }),
+          })
+          const data = await res.json()
+          if (!res.ok) throw new Error(data.message || data.error)
+          if (data.apiKey) {
+            reveal(data.apiKey)
+          } else {
+            lede.textContent = `Entitlement ${data.status} for ${data.apiKeyPrefix}… — use your existing API key.`
+            go.hidden = false
+          }
+          status.textContent = data.mock ? 'Mock session claimed.' : 'Checkout claimed.'
+          status.dataset.state = 'ok'
+        } catch (err) {
+          status.textContent = String(err.message || err)
+          status.dataset.state = 'error'
+        }
+      } else {
+        status.textContent = 'Missing session_id.'
+        status.dataset.state = 'error'
+      }
+    </script>
+  </body>
+</html>

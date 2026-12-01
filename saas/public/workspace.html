@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+    <style>
+      .gate {
+        max-width: 28rem;
+      }
+      label {
+        display: block;
+        font-size: 0.85rem;
+        color: var(--muted);
+        margin-bottom: 0.4rem;
+      }
+      input[type='password'],
+      input[type='text'] {
+        width: 100%;
+        padding: 0.85rem 1rem;
+        margin-bottom: 1rem;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: rgba(0, 0, 0, 0.35);
+        color: var(--ink);
+        font: inherit;
+      }
+      iframe {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #05080d;
+      }
+      .bar {
+        position: fixed;
+        z-index: 2;
+        top: 0;
+        right: 0;
+        padding: 0.6rem 0.85rem;
+        font-size: 0.8rem;
+        background: rgba(7, 16, 24, 0.85);
+        border-bottom-left-radius: 4px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="hero" id="gate">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="gate">
+        <h1 class="brand" style="font-size: clamp(2.5rem, 10vw, 4rem)">Aether<span>.</span></h1>
+        <p class="headline">Workspace access</p>
+        <p class="lede">Paste your subscription API key to load the hosted runtime.</p>
+        <label for="key">API key</label>
+        <input id="key" type="password" autocomplete="off" placeholder="aeth_…" />
+        <div class="cta-row">
+          <button type="button" class="btn btn-primary" id="enter">Enter workspace</button>
+          <a class="btn btn-ghost" href="/">Subscribe</a>
+        </div>
+        <p class="note" id="status" hidden></p>
+      </div>
+    </main>
+    <div class="bar" id="bar" hidden></div>
+    <iframe id="frame" title="Aether runtime" hidden></iframe>
+    <script type="module">
+      const gate = document.getElementById('gate')
+      const keyInput = document.getElementById('key')
+      const status = document.getElementById('status')
+      const frame = document.getElementById('frame')
+      const bar = document.getElementById('bar')
+      const cookieMatch = /(?:^|;\s*)aether_key=([^;]+)/.exec(document.cookie)
+      if (cookieMatch) keyInput.value = decodeURIComponent(cookieMatch[1])
+
+      function show(msg, state) {
+        status.hidden = false
+        status.textContent = msg
+        status.dataset.state = state || ''
+      }
+
+      async function enter() {
+        const key = keyInput.value.trim()
+        if (!key) return show('API key required', 'error')
+        show('Checking entitlement…')
+        try {
+          const res = await fetch('/api/entitlement', {
+            headers: { Authorization: `Bearer ${key}` },
+          })
+          const data = await res.json()
+          if (!res.ok) throw new Error(data.message || data.error)
+          document.cookie = `aether_key=${encodeURIComponent(key)}; Path=/; SameSite=Lax`
+          gate.hidden = true
+          bar.hidden = false
+          bar.textContent = `${data.plan || 'plan'} · ${data.apiKeyPrefix}… · ${data.status}`
+          frame.hidden = false
+          // Cookie auth: proxy /app → Vite runtime
+          frame.src = '/app/'
+        } catch (err) {
+          show(String(err.message || err), 'error')
+        }
+      }
+
+      document.getElementById('enter').addEventListener('click', enter)
+      keyInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') enter()
+      })
+    </script>
+  </body>
+</html>

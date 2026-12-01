@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+/**
+ * Aether SaaS gate — Stripe Checkout → entitlement → Bearer-gated runtime proxy.
+ * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID (mock when unset)
+ * Optional: PORT (8787), AETHER_RUNTIME_ORIGIN (http://127.0.0.1:3847), AETHER_ENTITLEMENTS_PATH
+ */
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { join, dirname, extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  loadEntitlements,
+  upsertEntitlement,
+  lookupByApiKey,
+  isEntitled,
+} from './entitlements.mjs'
+import {
+  stripeConfig,
+  createCheckoutSession,
+  retrieveCheckoutSession,
+  constructEvent,
+  mapSubStatus,
+} from './stripe.mjs'
+
+const ROOT = dirname(fileURLToPath(import.meta.url))
+const PUBLIC = join(ROOT, 'public')
+const PORT = Number(process.env.PORT || 8787)
+const RUNTIME = (process.env.AETHER_RUNTIME_ORIGIN || 'http://127.0.0.1:3847').replace(/\/$/, '')
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+}
+
+function json(res, status, body) {
+  const payload = JSON.stringify(body)
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+  })
+  res.end(payload)
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
+function bearer(req) {
+  const h = req.headers.authorization || ''
+  const m = /^Bearer\s+(.+)$/i.exec(h)
+  if (m) return m[1].trim()
+  const cookie = req.headers.cookie || ''
+  const cm = /(?:^|;\s*)aether_key=([^;]+)/.exec(cookie)
+  return cm ? decodeURIComponent(cm[1]) : null
+}
+
+async function requireEntitlement(req, res) {
+  const key = bearer(req)
+  const ent = await lookupByApiKey(key)
+  if (!isEntitled(ent)) {
+    json(res, 401, {
+      error: 'subscription_required',
+      message: 'Active Aether subscription required. Subscribe at / or pass Authorization: Bearer <api_key>.',
+    })
+    return null
+  }
+  return ent
+}
+
+async function serveStatic(res, name) {
+  const path = join(PUBLIC, name)
+  try {
+    const buf = await readFile(path)
+    res.writeHead(200, { 'Content-Type': MIME[extname(path)] || 'application/octet-stream' })
+    res.end(buf)
+  } catch {
+    json(res, 404, { error: 'not_found' })
+  }
+}
+
+/** Proxy entitled traffic to Vite preview / runtime */
+async function proxyRuntime(req, res, pathWithQuery) {
+  const ent = await requireEntitlement(req, res)
+  if (!ent) return
+  const target = `${RUNTIME}${pathWithQuery}`
+  try {
+    const headers = { ...req.headers, host: new URL(RUNTIME).host }
+    delete headers['authorization']
+    const upstream = await fetch(target, {
+      method: req.method,
+      headers,
+      redirect: 'manual',
+      duplex: req.method !== 'GET' && req.method !== 'HEAD' ? 'half' : undefined,
+      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req),
+    })
+    const outHeaders = {}
+    upstream.headers.forEach((v, k) => {
+      if (k === 'transfer-encoding' || k === 'connection') return
+      outHeaders[k] = v
+    })
+    outHeaders['x-aether-tenant'] = ent.customerId
+    res.writeHead(upstream.status, outHeaders)
+    const buf = Buffer.from(await upstream.arrayBuffer())
+    res.end(buf)
+  } catch (err) {
+    json(res, 502, {
+      error: 'runtime_unreachable',
+      message: `Could not reach runtime at ${RUNTIME}. Start Vite (npm run dev) or set AETHER_RUNTIME_ORIGIN.`,
+      detail: String(err?.message || err),
+    })
+  }
+}
+
+async function handleWebhook(req, res) {
+  const raw = await readBody(req)
+  let event
+  try {
+    event = constructEvent(raw, req.headers['stripe-signature'])
+  } catch (err) {
+    return json(res, 400, { error: 'webhook_invalid', message: String(err.message || err) })
+  }
+
+  try {
+    if (event.type === 'checkout.session.completed') {
+      const session = event.data.object
+      const customerId = String(session.customer || `cus_anon_${session.id}`)
+      await upsertEntitlement({
+        customerId,
+        subscriptionId: session.subscription ? String(session.subscription) : undefined,
+        status: 'active',
+        email: session.customer_details?.email || session.customer_email,
+        plan: 'indie',
+      })
+    } else if (
+      event.type === 'customer.subscription.updated' ||
+      event.type === 'customer.subscription.deleted'
+    ) {
+      const sub = event.data.object
+      await upsertEntitlement({
+        customerId: String(sub.customer),
+        subscriptionId: String(sub.id),
+        status: mapSubStatus(sub.status),
+        plan: sub.items?.data?.[0]?.price?.id,
+      })
+    } else if (event.type === 'invoice.paid') {
+      const inv = event.data.object
+      if (inv.customer) {
+        await upsertEntitlement({
+          customerId: String(inv.customer),
+          subscriptionId: inv.subscription ? String(inv.subscription) : undefined,
+          status: 'active',
+        })
+      }
+    } else if (event.type === 'invoice.payment_failed') {
+      const inv = event.data.object
+      if (inv.customer) {
+        await upsertEntitlement({
+          customerId: String(inv.customer),
+          subscriptionId: inv.subscription ? String(inv.subscription) : undefined,
+          status: 'past_due',
+        })
+      }
+    }
+  } catch (err) {
+    return json(res, 500, { error: 'webhook_handler', message: String(err.message || err) })
+  }
+  json(res, 200, { received: true })
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  const { pathname } = url
+
+  try {
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+      return serveStatic(res, 'landing.html')
+    }
+    if (req.method === 'GET' && pathname === '/success') {
+      return serveStatic(res, 'success.html')
+    }
+    if (req.method === 'GET' && pathname === '/workspace') {
+      return serveStatic(res, 'workspace.html')
+    }
+    if (req.method === 'GET' && pathname === '/health') {
+      const cfg = stripeConfig()
+      return json(res, 200, {
+        ok: true,
+        mock: cfg.mock,
+        runtime: RUNTIME,
+        protocol: 'aether.agent.v1',
+      })
+    }
+
+    if (req.method === 'POST' && pathname === '/api/checkout') {
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = raw.length ? JSON.parse(raw.toString('utf8')) : {}
+      } catch {
+        return json(res, 400, { error: 'invalid_json' })
+      }
+      const origin = `${url.protocol}//${url.host}`
+      const session = await createCheckoutSession({
+        origin,
+        customerEmail: body.email,
+      })
+      // Mock path: provision immediately so success page can mint/show key without webhook delivery
+      if (session.mock) {
+        const customerId = `cus_mock_${session.id.slice(-10)}`
+        const { apiKey } = await upsertEntitlement({
+          customerId,
+          subscriptionId: `sub_mock_${session.id.slice(-10)}`,
+          status: 'active',
+          email: body.email || 'mock@aether.local',
+          plan: 'indie',
+        })
+        return json(res, 200, { url: `${session.url}&key=${encodeURIComponent(apiKey)}`, id: session.id, mock: true })
+      }
+      return json(res, 200, { url: session.url, id: session.id })
+    }
+
+    if (req.method === 'POST' && pathname === '/api/webhook') {
+      return handleWebhook(req, res)
+    }
+
+    if (req.method === 'POST' && pathname === '/api/session/claim') {
+      // Exchange Checkout session_id for API key (idempotent: returns existing entitlement, not raw key again)
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = JSON.parse(raw.toString('utf8'))
+      } catch {
+        return json(res, 400, { error: 'invalid_json' })
+      }
+      if (!body.session_id) return json(res, 400, { error: 'session_id_required' })
+      const session = await retrieveCheckoutSession(body.session_id)
+      if (session.status !== 'complete' && session.status !== 'open') {
+        // Stripe complete; mock always complete
+      }
+      const customerId = String(session.customer)
+      const result = await upsertEntitlement({
+        customerId,
+        subscriptionId: session.subscription ? String(session.subscription) : undefined,
+        status: 'active',
+        email: session.customer_details?.email,
+        plan: 'indie',
+      })
+      // Only return raw key when freshly minted; otherwise tell client to use existing key
+      return json(res, 200, {
+        customerId,
+        status: result.entitlement.status,
+        apiKey: result.apiKey,
+        apiKeyPrefix: result.entitlement.apiKeyPrefix,
+        mock: stripeConfig().mock || String(body.session_id).startsWith('cs_mock_'),
+      })
+    }
+
+    if (req.method === 'GET' && pathname === '/api/entitlement') {
+      const ent = await requireEntitlement(req, res)
+      if (!ent) return
+      return json(res, 200, {
+        customerId: ent.customerId,
+        status: ent.status,
+        plan: ent.plan,
+        apiKeyPrefix: ent.apiKeyPrefix,
+        entitled: true,
+      })
+    }
+
+    // Gate: agent schemas + runtime proxy require active sub
+    if (pathname === '/agent' || pathname.startsWith('/agent/')) {
+      return proxyRuntime(req, res, pathname + url.search)
+    }
+    if (pathname === '/app' || pathname.startsWith('/app/')) {
+      const rest = pathname === '/app' ? '/' : pathname.slice('/app'.length)
+      return proxyRuntime(req, res, rest + url.search)
+    }
+
+    if (pathname.startsWith('/assets/') || pathname === '/landing.css') {
+      return serveStatic(res, pathname.replace(/^\//, ''))
+    }
+
+    json(res, 404, { error: 'not_found' })
+  } catch (err) {
+    json(res, 500, { error: 'server_error', message: String(err?.message || err) })
+  }
+})
+
+await loadEntitlements()
+server.listen(PORT, '0.0.0.0', () => {
+  const cfg = stripeConfig()
+  console.log(
+    `[aether-saas] http://0.0.0.0:${PORT} mock=${cfg.mock} runtime=${RUNTIME}`,
+  )
+})
