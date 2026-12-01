@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "wgpu PBR mesh/instancing + 5k density FPS + offscreen readback; stub fallback"
+description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + density + Intent Weave; stub fallback"
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
@@ -30,4 +30,8 @@ harness = false
 
 [[bench]]
 name = "intent_weave"
+harness = false
+
+[[bench]]
+name = "photoreal_measure"
 harness = false

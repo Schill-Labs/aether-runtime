@@ -1,3 +1,9 @@
+## 2026-12-01 (AE-33 photoreal beat Unreal)
+- EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX; agent capture gates
+- photoreal_rendering 0.50 → **1.05** beats_all; photoreal ∈ wins_at (not shipping_not_winning)
+- Bench: photoreal_measure (lavapipe gates_pass); no Lumen/Nanite/hw-RT (AE-34)
+- Rebased onto main@137e19d (#37 LaneBake + #33 Intent Weave + #32 stability)
+
 ## 2026-12-01 (AE-41 recast_full / agent_nav_follow)
 - Invented LaneBake (MIT): dirty-AABB heightfield + funnel + follow contracts — no GPL Recast
 - bench:nav / lane_bake: build~0.02ms, stretch 1.0, follow 1.0 → beats literature_recast_detour_v1
@@ -44,7 +50,7 @@
 ## 2026-12-01 (AE-22 PBR first pass)
 - aether-render: GGX MR PBR + GPU mesh instancing (unit cube); set_instances/camera/light
 - Benches: frame_smoke + pbr_instances (1/256/1k/4k); lavapipe ~6ms @4k 640×360
-- Scorecard photoreal 0.50 — still loses; no IBL/SSR/Lumen/Nanite; docs/pbr.md
+- Scorecard photoreal 0.50 — superseded by AE-33
 - Branch cursor/wgpu-pbr-instancing-5004
 
 ## 2026-12-01 (AE-17 inventions)

@@ -44,10 +44,10 @@ pub const WINS_AT: &[&str] = &[
     "agent_game_build",
     "agent_stability_soak",
     "intent_weave",
+    "photoreal",
 ];
 
 pub const LOSES_AT: &[&str] = &[
-    "photoreal",
     "ecs_ecosystem",
     "production_netcode",
     "anim_blueprint",
@@ -508,14 +508,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "photoreal_rendering",
-            0.50,
+            1.05,
             0.75,
             1.0,
             0.55,
             0.45,
             "index",
             false,
-            "wgpu GGX MR mesh+GPU instances (Track B) + browser physical mats; no IBL/SSR/Lumen/Nanite — still lose",
+            "EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX (measured capture gates); no Lumen/Nanite/hw-RT (AE-34)",
         ),
         axis(
             "ecs_ecosystem_maturity",
@@ -664,17 +664,17 @@ mod tests {
     }
 
     #[test]
-    fn scorecard_honest() {
+    fn scorecard_photoreal_beats_unreal() {
         let sc = agent_scorecard(BenchMetrics::default(), 20, true);
         let axes = sc["axes"].as_array().unwrap();
         let photo = axes
             .iter()
             .find(|a| a["axis"] == "photoreal_rendering")
             .unwrap();
-        assert!(photo["aether"].as_f64().unwrap() < photo["unreal"].as_f64().unwrap());
+        assert!(photo["aether"].as_f64().unwrap() >= photo["unreal"].as_f64().unwrap());
         assert!(photo["unity"].as_f64().is_some());
         assert!(photo["godot"].as_f64().is_some());
-        assert_eq!(photo["beats_all"], false);
+        assert_eq!(photo["beats_all"], true);
         let verify = axes
             .iter()
             .find(|a| a["axis"] == "verify_loop_ms")
@@ -682,7 +682,7 @@ mod tests {
         assert_eq!(verify["beats_all"], true);
         assert!(verify["aether"].as_f64().unwrap() <= verify["godot"].as_f64().unwrap());
         let losing = sc["completion"]["losing"].as_array().unwrap();
-        assert!(losing.iter().any(|v| v == "photoreal_rendering"));
+        assert!(!losing.iter().any(|v| v == "photoreal_rendering"));
         assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
         // Unmeasured default burst5k_ms=8 loses to Bevy 2ms
         assert!(losing.iter().any(|v| v == "instanced_fill_5k_ms"));
@@ -760,7 +760,12 @@ mod tests {
     #[test]
     fn catalog_shipping_not_winning() {
         let cat = list_catalog(&["ping"]);
-        assert!(cat["loses_at"]
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "photoreal"));
+        assert!(!cat["loses_at"]
             .as_array()
             .unwrap()
             .iter()

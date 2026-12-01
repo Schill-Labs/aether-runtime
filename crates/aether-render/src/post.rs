@@ -1,0 +1,150 @@
+//! MirrorDepth SSR + BounceField lean GI (fullscreen composite).
+//!
+//! Agent-first inventions — **not** Lumen / Nanite / hardware RT.
+//! Raytracing scorecard axis is AE-34 (complementary PR).
+
+use bytemuck::{Pod, Zeroable};
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub struct PostUniformsV2 {
+    pub view_proj: [[f32; 4]; 4],
+    pub inv_view_proj: [[f32; 4]; 4],
+    pub camera_pos: [f32; 4],
+    /// xy = resolution, z = ssr_enabled, w = bounce_enabled
+    pub params: [f32; 4],
+    /// x = ssr_max_steps, y = ssr_stride_px, z = bounce_radius_px, w = bounce_strength
+    pub tune: [f32; 4],
+}
+
+pub const POST_WGSL_V2: &str = r#"
+struct PostUniforms {
+    view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+    params: vec4<f32>,
+    tune: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> post: PostUniforms;
+@group(0) @binding(1) var scene_color: texture_2d<f32>;
+@group(0) @binding(2) var scene_aux: texture_2d<f32>;
+@group(0) @binding(3) var scene_depth: texture_depth_2d;
+@group(0) @binding(4) var samp: sampler;
+
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
+    var pos = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>( 3.0, -1.0),
+        vec2<f32>(-1.0,  3.0),
+    );
+    var out: VsOut;
+    out.clip = vec4<f32>(pos[vi], 0.0, 1.0);
+    out.uv = vec2<f32>(pos[vi].x * 0.5 + 0.5, 1.0 - (pos[vi].y * 0.5 + 0.5));
+    return out;
+}
+
+fn world_from_uv_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    let wpos = post.inv_view_proj * ndc;
+    return wpos.xyz / max(wpos.w, 1e-6);
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let dims = vec2<f32>(post.params.xy);
+    let uv = in.uv;
+    let base = textureSampleLevel(scene_color, samp, uv, 0.0);
+    let aux = textureSampleLevel(scene_aux, samp, uv, 0.0);
+    let depth = textureLoad(scene_depth, vec2<i32>(clamp(uv * dims, vec2<f32>(0.0), dims - 1.0)), 0);
+
+    if (depth >= 0.9999) {
+        return base;
+    }
+
+    let n = normalize(aux.xyz * 2.0 - 1.0);
+    let roughness = max(aux.w, 0.04);
+    let world = world_from_uv_depth(uv, depth);
+    let v = normalize(post.camera_pos.xyz - world);
+    let r = reflect(-v, n);
+
+    var color = base.rgb;
+    let ssr_on = post.params.z > 0.5;
+    let bounce_on = post.params.w > 0.5;
+
+    if (bounce_on) {
+        let radius = max(post.tune.z, 1.0);
+        var bounce = vec3<f32>(0.0);
+        var bw = 0.0;
+        let taps = array<vec2<f32>, 8>(
+            vec2<f32>( 1.0,  0.0),
+            vec2<f32>(-1.0,  0.0),
+            vec2<f32>( 0.0,  1.0),
+            vec2<f32>( 0.0, -1.0),
+            vec2<f32>( 0.707,  0.707),
+            vec2<f32>(-0.707,  0.707),
+            vec2<f32>( 0.707, -0.707),
+            vec2<f32>(-0.707, -0.707),
+        );
+        for (var i = 0; i < 8; i++) {
+            let nuv = uv + taps[i] * radius / dims;
+            if (nuv.x < 0.0 || nuv.x > 1.0 || nuv.y < 0.0 || nuv.y > 1.0) { continue; }
+            let nd = textureLoad(scene_depth, vec2<i32>(nuv * dims), 0);
+            if (nd >= 0.9999) { continue; }
+            let sample = textureSampleLevel(scene_color, samp, nuv, 0.0).rgb;
+            let w = 1.0 / (1.0 + abs(nd - depth) * 40.0);
+            bounce += sample * w;
+            bw += w;
+        }
+        if (bw > 1e-4) {
+            let indirect = bounce / bw;
+            let kd = mix(0.55, 0.15, 1.0 - roughness);
+            color += indirect * post.tune.w * kd;
+        }
+    }
+
+    if (ssr_on && roughness < 0.62) {
+        let max_steps = i32(post.tune.x);
+        let stride_px = max(post.tune.y, 1.0);
+        let p0 = world;
+        let p1 = world + r * 0.5;
+        let c0 = post.view_proj * vec4<f32>(p0, 1.0);
+        let c1 = post.view_proj * vec4<f32>(p1, 1.0);
+        let s0 = c0.xy / max(c0.w, 1e-5);
+        let s1 = c1.xy / max(c1.w, 1e-5);
+        var duv = vec2<f32>((s1.x - s0.x) * 0.5, -(s1.y - s0.y) * 0.5);
+        let len = length(duv);
+        var hit_w = 0.0;
+        var hit = vec3<f32>(0.0);
+        if (len > 1e-6) {
+            duv = normalize(duv) * (stride_px / max(dims.x, dims.y));
+            var uv_m = uv;
+            var prev_z = depth;
+            for (var s = 0; s < max_steps; s++) {
+                uv_m += duv;
+                if (uv_m.x <= 0.0 || uv_m.x >= 1.0 || uv_m.y <= 0.0 || uv_m.y >= 1.0) { break; }
+                let dz = textureLoad(scene_depth, vec2<i32>(uv_m * dims), 0);
+                if (dz < 0.9999 && dz < prev_z - 0.00015) {
+                    let refl = textureSampleLevel(scene_color, samp, uv_m, 0.0).rgb;
+                    let fade = clamp(1.0 - roughness * 1.7, 0.0, 1.0);
+                    let edge = smoothstep(0.0, 0.08, uv_m.x) * smoothstep(1.0, 0.92, uv_m.x)
+                             * smoothstep(0.0, 0.08, uv_m.y) * smoothstep(1.0, 0.92, uv_m.y);
+                    hit = refl;
+                    hit_w = fade * edge * mix(0.35, 0.85, 1.0 - roughness);
+                    break;
+                }
+                prev_z = dz;
+            }
+        }
+        color = mix(color, hit, hit_w);
+    }
+
+    return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+"#;

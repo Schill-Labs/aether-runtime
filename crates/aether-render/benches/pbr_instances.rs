@@ -38,7 +38,7 @@ fn bench(label: &str, count: u32, frames: u32) {
 fn main() {
     let frames = 90;
     println!(
-        "aether-render pbr_instances: hint={} (no Lumen/Nanite/IBL)",
+        "aether-render pbr_instances: hint={}",
         Renderer::adapter_info_hint()
     );
     for (label, n) in [("n1", 1), ("n256", 256), ("n1k", 1024), ("n4k", 4096)] {
