@@ -49,6 +49,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::flash_latch::FlashLatch;
 use crate::carry_latch::CarryLatch;
 use crate::brace_latch::BraceLatch;
 use crate::hack_latch::HackLatch;
@@ -316,6 +317,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    flash_latch: FlashLatch,
     wallrun_latch: WallrunLatch,
     zip_latch: ZipLatch,
     roll_latch: RollLatch,
@@ -510,6 +512,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            flash_latch: FlashLatch::default(),
             wallrun_latch: WallrunLatch::default(),
             zip_latch: ZipLatch::default(),
             roll_latch: RollLatch::default(),
@@ -1012,6 +1015,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.flash_latch.clear();
                     self.carry.clear();
                     self.wallrun_latch.clear();
                     self.zip_latch.clear();
@@ -1353,6 +1357,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.flash_latch.clear();
                 self.carry.clear();
                 self.wallrun_latch.clear();
                 self.zip_latch.clear();
@@ -2697,6 +2702,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "flash_latch" => self.flash_latch_call(args),
             "carry_latch" => self.carry_latch(args),
             "wallrun_latch" => self.wallrun_latch_call(args),
             "zip_latch" => self.zip_latch_call(args),
@@ -5560,6 +5566,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FlashLatch — agent flashlight seal. Not light panels.
+    fn flash_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let power = args
+            .get("power")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "power required".to_string())?;
+        let color = args
+            .get("color")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "color required".to_string())?;
+        self.flash_latch.seal(id, power, color)
     }
 
     /// CarryLatch — carry/pickup seal. Not UE Carry / Unity pickup panels.
