@@ -12,3 +12,7 @@ glam.workspace = true
 [[bench]]
 name = "soa_step"
 harness = false
+
+[[bench]]
+name = "instance_fill"
+harness = false

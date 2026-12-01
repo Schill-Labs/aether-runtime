@@ -22,7 +22,9 @@ use crate::{
     ObserveArgs, PlanStep, PROTOCOL, SetTransformArgs, SimPauseArgs, SimStepArgs, SpawnArgs,
     SpawnKind, UndoCheckpointArgs, NATIVE_DONE,
 };
-use aether_core::{FlowField, GridNav, NavMesh, NavPoint, PathFollower, SoaStore};
+use aether_core::{
+    FlowField, GridNav, InstanceSoa, NavMesh, NavPoint, PathFollower, SoaStore,
+};
 use glam::Vec3;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -80,6 +82,8 @@ pub struct ToolRuntime {
     command_log: Vec<Value>,
     command_seq: u32,
     call_depth: u32,
+    /// Lean SoA crowd field — `burst_spawn` / scorecard fill (no GPU).
+    instances: InstanceSoa,
     observe_track: ObserveDeltaTrack,
 }
 
@@ -122,6 +126,7 @@ impl ToolRuntime {
             command_log: Vec::new(),
             command_seq: 0,
             call_depth: 0,
+            instances: InstanceSoa::default(),
             observe_track: ObserveDeltaTrack::default(),
         }
     }
@@ -382,6 +387,7 @@ impl ToolRuntime {
                 };
                 let removed = if all {
                     let n = self.world.clear_props();
+                    self.instances.clear();
                     self.world.instances = 0; // TS: burstSpawn(0, 1)
                     n
                 } else {
@@ -540,25 +546,12 @@ impl ToolRuntime {
                     ping_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
                 }
 
-                // Honest: no GPU InstancedField on native — time entity registry fill.
+                // Lean SoA instance fill (same path as burst_spawn) — not entity spam.
                 let t0 = Instant::now();
-                self.world.clear_all();
-                self.assets.clear_all();
-                for i in 0..instances {
-                    let a = (i as f32) * 0.01;
-                    self.world.spawn(
-                        "bench",
-                        ["orb".into()],
-                        a.sin() * 20.0,
-                        0.0,
-                        a.cos() * 20.0,
-                        0.0,
-                        1.0,
-                    );
-                }
-                self.world.instances = instances;
+                let filled = self.instances.fill(instances, 20.0) as u32;
+                self.world.instances = filled;
                 let fill_ms = round3_f64(t0.elapsed().as_secs_f64() * 1000.0);
-                let burst5k = fill_ms * (5000.0 / instances as f64);
+                let burst5k = fill_ms * (5000.0 / instances.max(1) as f64);
 
                 let observe_ms = round3_f64(mean(&observe_samples));
                 let ping_ms = round3_f64(mean(&ping_samples));
@@ -614,10 +607,12 @@ impl ToolRuntime {
                     agent_game_build: self.last_bench.agent_game_build,
                 };
 
+                // Beat literature Bevy 2ms — lean SoA target for beats_all.
+                let fill_target_5k = 2.0;
                 let targets = json!({
                     "observe_ms_p50": 0.5,
                     "ping_ms_p50": 0.2,
-                    "instanced_fill_5k_ms": 8,
+                    "instanced_fill_5k_ms": fill_target_5k,
                     "verify_loop_ms": 5,
                     "observe_tokens": 120,
                 });
@@ -637,10 +632,10 @@ impl ToolRuntime {
                     "verify_loop_ms": verify_loop_ms,
                     "verify_hash_match_after_undo": h1.get("hash") == h2.get("hash"),
                     "instanced_fill": {
-                        "count": instances,
+                        "count": filled,
                         "drawCalls": 0,
                         "ms": fill_ms,
-                        "backend": "entity_registry",
+                        "backend": "instance_soa",
                     },
                     "measured_via": "call",
                     "targets": targets,
@@ -648,7 +643,7 @@ impl ToolRuntime {
                         "observe": obs_p50 <= 0.5,
                         "ping": ping_p50 <= 0.2,
                         "instanced_fill": fill_ms
-                            <= 8.0 * (instances as f64 / 5000.0),
+                            <= fill_target_5k * (instances as f64 / 5000.0),
                         "verify_loop": verify_loop_ms <= 5.0,
                         "observe_tokens": observe_tokens <= 120.0,
                     },
@@ -657,7 +652,7 @@ impl ToolRuntime {
                         NATIVE_DONE.len(),
                         false,
                     ),
-                    "note": "Digest observe tokens (schema-min + world_hash). Instanced fill is entity spawn (no GPU field on native).",
+                    "note": "Digest observe tokens (schema-min + world_hash). Instanced fill = lean InstanceSoa (no GPU).",
                 }))
             }
             "set_mood" => {
@@ -725,24 +720,15 @@ impl ToolRuntime {
                     .unwrap_or(18.0)
                     .clamp(2.0, 80.0) as f32;
                 let t0 = Instant::now();
-                // Honest: no GPU InstancedField — mark instance count; optional clear via count path on clear(all).
-                // Time a transform fill loop so ms reflects bulk authoring cost without entity spam.
-                let mut scratch = Vec::with_capacity(count as usize);
-                for i in 0..count {
-                    let a = i as f32 * 0.618_034;
-                    let r = radius * (0.2 + (i % 7) as f32 * 0.1);
-                    scratch.push((a.cos() * r, 0.0_f32, a.sin() * r));
-                }
+                let n = self.instances.fill(count, radius) as u32;
                 let ms = round3_f64(t0.elapsed().as_secs_f64() * 1000.0);
-                let n = scratch.len() as u32;
-                drop(scratch);
                 self.world.instances = n;
                 Ok(json!({
                     "count": n,
                     "drawCalls": 0,
                     "ms": ms,
-                    "backend": "transform_fill",
-                    "note": "No GPU InstancedField on native — instances counter + CPU fill timing.",
+                    "backend": "instance_soa",
+                    "note": "Lean InstanceSoa fill (bases+matrices+colors); no GPU draw on native.",
                 }))
             }
             "optimize" => {

@@ -967,10 +967,11 @@ export class AgentRuntime {
           verifyLoopMs,
           densityFps5k,
         })
+        // Beat literature Bevy 2ms — lean SoA fill target for beats_all.
         const targets = {
           observe_ms_p50: 0.5,
           ping_ms_p50: 0.2,
-          instanced_fill_5k_ms: 8,
+          instanced_fill_5k_ms: 2,
           verify_loop_ms: 5,
           observe_tokens: 120,
         }

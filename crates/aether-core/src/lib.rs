@@ -5,6 +5,7 @@
 //! - Counting-sort body order for cache-local neighbor scans
 //! - AVX2 8-wide integrate when available
 //! - Sleep settled ground bodies; wake on impulse only
+//! Plus lean `InstanceSoa` fill for agent `burst_spawn` / scorecard.
 
 pub mod nav;
 
@@ -13,6 +14,7 @@ use glam::Vec3;
 pub use nav::{FlowField, GridNav, NavMesh, NavPoint, PathFollower};
 
 pub const MAX_BODIES: usize = 4096;
+pub const MAX_INSTANCES: usize = 20_000;
 
 /// Covers world ≈ [-40, 40] at default cell=2.5 (agent yards / arenas).
 const GRID: i32 = 32;
@@ -503,6 +505,122 @@ fn cell_index(cx: i32, cz: i32) -> Option<usize> {
     Some((gz as usize) * GRID_U + gx as usize)
 }
 
+/// Agent burst crowd — dense SoA bases + packed TRS matrices (column-major 4×4).
+/// No entity registry, no GPU; mirrors browser `InstancedField` layout for parity benches.
+#[derive(Clone, Debug)]
+pub struct InstanceSoa {
+    capacity: usize,
+    count: usize,
+    px: Vec<f32>,
+    py: Vec<f32>,
+    pz: Vec<f32>,
+    scale: Vec<f32>,
+    yaw: Vec<f32>,
+    phase: Vec<f32>,
+    speed: Vec<f32>,
+    /// count × 16 column-major matrices
+    mat: Vec<f32>,
+    /// count × 3 RGB
+    color: Vec<f32>,
+}
+
+impl Default for InstanceSoa {
+    fn default() -> Self {
+        Self::with_capacity(MAX_INSTANCES)
+    }
+}
+
+impl InstanceSoa {
+    pub fn with_capacity(capacity: usize) -> Self {
+        let capacity = capacity.min(MAX_INSTANCES).max(1);
+        Self {
+            capacity,
+            count: 0,
+            px: vec![0.0; capacity],
+            py: vec![0.0; capacity],
+            pz: vec![0.0; capacity],
+            scale: vec![0.0; capacity],
+            yaw: vec![0.0; capacity],
+            phase: vec![0.0; capacity],
+            speed: vec![0.0; capacity],
+            mat: vec![0.0; capacity * 16],
+            color: vec![0.0; capacity * 3],
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub fn clear(&mut self) {
+        self.count = 0;
+    }
+
+    /// Pack N instances in a ring. Writes SoA bases + matrices + warm-band colors.
+    pub fn fill(&mut self, n: u32, radius: f32) -> usize {
+        let count = (n as usize).min(self.capacity);
+        self.count = count;
+        if count == 0 {
+            return 0;
+        }
+        let radius = radius.clamp(2.0, 80.0);
+        let inv = 1.0 / count as f32;
+        let two_pi = std::f32::consts::TAU;
+        for i in 0..count {
+            let a = i as f32 * inv * two_pi;
+            let r = radius * (0.35 + ((i.wrapping_mul(417)) % 100) as f32 * 0.01);
+            let x = a.cos() * r;
+            let z = a.sin() * r;
+            let y = 0.6 + ((i.wrapping_mul(91)) % 40) as f32 * 0.05;
+            let s = 0.55 + ((i.wrapping_mul(53)) % 50) as f32 * 0.0125;
+            self.px[i] = x;
+            self.py[i] = y;
+            self.pz[i] = z;
+            self.scale[i] = s;
+            self.yaw[i] = a;
+            self.phase[i] = ((i.wrapping_mul(19)) % 100) as f32 * 0.0625;
+            self.speed[i] = 0.6 + ((i.wrapping_mul(7)) % 40) as f32 * 0.025;
+
+            let cy = a.cos();
+            let sy = a.sin();
+            let o = i << 4;
+            // Y-rotation × uniform scale (column-major)
+            self.mat[o] = s * cy;
+            self.mat[o + 1] = 0.0;
+            self.mat[o + 2] = -s * sy;
+            self.mat[o + 3] = 0.0;
+            self.mat[o + 4] = 0.0;
+            self.mat[o + 5] = s;
+            self.mat[o + 6] = 0.0;
+            self.mat[o + 7] = 0.0;
+            self.mat[o + 8] = s * sy;
+            self.mat[o + 9] = 0.0;
+            self.mat[o + 10] = s * cy;
+            self.mat[o + 11] = 0.0;
+            self.mat[o + 12] = x;
+            self.mat[o + 13] = y;
+            self.mat[o + 14] = z;
+            self.mat[o + 15] = 1.0;
+
+            // Cheap warm-band RGB (matches TS HSL band ~0.08–0.16 hue)
+            let t = i as f32 * inv;
+            let c = i * 3;
+            self.color[c] = 0.55 + t * 0.25;
+            self.color[c + 1] = 0.42 + t * 0.08;
+            self.color[c + 2] = 0.28;
+        }
+        count
+    }
+
+    pub fn matrix_slice(&self) -> &[f32] {
+        &self.mat[..self.count * 16]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,5 +644,16 @@ mod tests {
         }
         assert!(s.impulse(7, 0.0, 5.0, 0.0));
         assert_eq!(s.sleep[0], 0);
+    }
+
+    #[test]
+    fn instance_fill_5k() {
+        let mut field = InstanceSoa::default();
+        assert_eq!(field.fill(5000, 20.0), 5000);
+        assert_eq!(field.count(), 5000);
+        assert_eq!(field.matrix_slice().len(), 5000 * 16);
+        assert!(field.mat[15].abs() > 0.0);
+        field.clear();
+        assert_eq!(field.count(), 0);
     }
 }
