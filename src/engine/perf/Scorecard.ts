@@ -3688,6 +3688,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels',
     ),
+    axis('sun_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'SunCard: sun|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
