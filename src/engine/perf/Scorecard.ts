@@ -114,7 +114,8 @@ const DEFAULTS = {
   observeTokens: 95,
   // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
   verifyLoopMs: 0.05,
-  densityFps5k: 45,
+  // Lower recorded PulseLatch sample (RX 7900 XTX, 1280×720, 5k). Stub bench stays 45.
+  densityFps5k: 5812,
   // Measured: orb-rush hard-gate won + nav/physics enrichment (`eval:game-build`).
   agentGameBuild: AGENT_GAME_BUILD_MEASURED,
   stabilitySoak: 1.0,
@@ -313,7 +314,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       60,
       'fps',
       false,
-      'PulseLatch 5k procedural markers GPU FPS (wgpu BurstPresent); ≥2× Unreal 120 → ≥240; CPU proxy force-loses',
+      'Recorded PulseLatch 5k @ 1280x720 on RX 7900 XTX: 5812 FPS (lower of 5812 and 11458). Stub bench stays 45 and does not beat. Not Nanite/ISM.',
     ),
     axis(
       'intent_weave_add_latency_ms',

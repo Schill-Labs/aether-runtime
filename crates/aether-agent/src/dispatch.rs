@@ -66,6 +66,7 @@ use crate::locale_latch::LocaleLatch;
 use crate::pose_latch_plus::PoseLatchPlus;
 use crate::query_latch::QueryLatch;
 use crate::foliage_latch::FoliageLatch;
+use crate::pulse_latch::PulseLatch;
 use crate::morph_latch::MorphLatch;
 use crate::vfx_latch::VfxLatch;
 use crate::soft_intent::SoftIntent;
@@ -240,6 +241,7 @@ pub struct ToolRuntime {
     pose_latch_plus: PoseLatchPlus,
     music_latch: MusicLatch,
     foliage: FoliageLatch,
+    pulse: PulseLatch,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -355,6 +357,7 @@ impl ToolRuntime {
             pose_latch_plus: PoseLatchPlus::default(),
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
+            pulse: PulseLatch::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -780,6 +783,7 @@ impl ToolRuntime {
                     self.pose_latch_plus.clear();
                     self.music_latch.clear();
                     self.foliage.clear();
+                    self.pulse.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -1041,6 +1045,7 @@ self.wire_latch.clear();
                 self.pose_latch_plus.clear();
                 self.music_latch.clear();
                 self.foliage.clear();
+                self.pulse.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3099,6 +3104,10 @@ self.wire_latch.clear();
                     .unwrap_or(kind)
                     .to_string();
                 self.game_port_call(&kind, args)
+            }
+            "pulse_latch" => {
+                let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
+                self.pulse.seal(instances)
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
