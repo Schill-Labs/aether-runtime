@@ -7,20 +7,23 @@ one finite UV per vertex and exactly four bytes per texel.
 
 The fixture uses the Lantern body from the browser studio's GLB, including the
 authored node transform, manifest model transform, and camera. It exercises opaque
-albedo with single-mip repeat filtering under the native analytic environment.
+albedo with trilinear repeat filtering under the native analytic environment.
 The full browser studio additionally uses the metallic-roughness, normal, and
 emissive maps, HDRI, and baked ground visibility.
+
+Base-color mipmaps are generated on the GPU when a texture is uploaded. Each level integrates its source footprint in linear light, including fractional source texels for odd dimensions. The hardware regression reduces a 5 by 3 sRGB texture to one pixel. Its differently colored outer edges survive and the middle-gray channel stays at its input intensity.
 
 ## Reproduce on a hardware adapter
 
 ```powershell
 cargo test --locked -p aether-render --lib texture_requires_exact_uv_and_pixel_counts
+cargo test --locked -p aether-render --lib odd_srgb_mip_preserves_linear_edge_energy -- --ignored
 cargo test --locked -p aether-host --example textured_studio
 cargo run --locked -p aether-host --example textured_studio -- vulkan evidence/aether-native-textured-studio/vulkan
 cargo run --locked -p aether-host --example textured_studio -- dx12 evidence/aether-native-textured-studio/dx12
 ```
 
-MikeTest's RTX 5060 Ti rendered 640 x 360 on Vulkan and DX12 with NVIDIA driver
+Before mipmap generation was added, MikeTest's RTX 5060 Ti rendered 640 x 360 on Vulkan and DX12 with NVIDIA driver
 596.49. In each run, 14,043 RGB pixels changed by at least three codes versus the
 white fallback and 14,041 versus constant UVs. The missing map matched the old
 indexed path byte-for-byte. Missing UVs were rejected without changing the
