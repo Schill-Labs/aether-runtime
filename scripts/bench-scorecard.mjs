@@ -356,6 +356,7 @@ const result = {
     agent_hud_compose: 'wins_at',
     agent_scripting: 'wins_at',
     rune_latch: 'wins_at',
+    agent_cabinet_latch: 'wins_at',
   },
   completion_done: losing.length === 0,
   note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease + RuneLatch measured. No Lumen/DLSS claims.',

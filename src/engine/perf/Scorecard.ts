@@ -3104,6 +3104,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'MayaConnect: one-shot stub/ma/mb→glTF→GltfLatch+hash — NOT Maya DCC sync panels (closes-parity + beats_all)',
     ),
+    axis(
+      'agent_cabinet_latch',
+      6,
+      63,
+      67,
+      44,
+      40,
+      'tokens',
+      true,
+      'CabinetLatch: shelves at y=0, y=1, and y=2 — NOT a cabinet prefab + door + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
