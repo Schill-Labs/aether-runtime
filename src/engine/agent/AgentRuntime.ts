@@ -567,6 +567,12 @@ export class AgentRuntime {
           mood: this.host.moodName(),
           quality: this.host.quality(),
         }
+      case 'see_act': {
+        if (String(args.a ?? 'go') !== 'go') throw new Error('a must be go')
+        this.dispatch('observe', { digest: true, limit: 16 })
+        const { hash } = this.host.worldHash()
+        return { w: 0, h: hash }
+      }
       case 'observe': {
         const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
         const tag = typeof args.tag === 'string' ? args.tag : undefined

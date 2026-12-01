@@ -270,6 +270,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — see_act: one observe→act round, digest stays inside
+    "agent_see_act",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -2486,6 +2488,34 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::see_act::round_literature();
+            axis(
+                "see_act_rounds",
+                crate::see_act::ROUNDS,
+                u,
+                ue,
+                b,
+                g,
+                "calls",
+                true,
+                "observe→act outer rounds. Godot 3 / Unreal 4 literature calls; the digest is not a second Aether call",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::see_act::round_token_literature();
+            axis(
+                "see_act_round_tokens",
+                crate::see_act::round_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls (same estimator)",
             )
         },
     ];
@@ -7516,6 +7546,33 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
+        assert!(i < wins.len() - 1);
+    }
+
+    #[test]
+    fn see_act_round_beats_godot_unreal() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["see_act_rounds", "see_act_round_tokens"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            assert_eq!(axis["lower_is_better"], true, "{name}");
+            let aether = axis["aether"].as_f64().unwrap();
+            let godot = axis["godot"].as_f64().unwrap();
+            let unreal = axis["unreal"].as_f64().unwrap();
+            assert!(godot / aether >= 2.0, "{name} godot {godot}/{aether}");
+            assert!(unreal / aether >= 2.0, "{name} unreal {unreal}/{aether}");
+        }
+        assert!(LOSES_AT.is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_see_act").unwrap();
+        let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(play < i);
         assert_eq!(i, wins.len() - 1);
     }
 }

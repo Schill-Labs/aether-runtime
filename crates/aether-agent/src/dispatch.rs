@@ -2092,6 +2092,7 @@ impl ToolRuntime {
                 Ok(plan_goal(&goal))
             }
             "plan_play" => self.plan_play_call(args),
+            "see_act" => self.see_act_call(args),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -7032,6 +7033,19 @@ impl ToolRuntime {
         let won = win["won"].as_bool().unwrap_or(false);
         let (hash, n) = world_hash(&self.world, &self.assets.materials);
         Ok(plan_play_reply(won, &hash, n))
+    }
+
+    /// Look (digest stays here), then possess→win. Reply is `{w,h}` only.
+    fn see_act_call(&mut self, args: Value) -> Result<Value, String> {
+        let act = args.get("a").and_then(|v| v.as_str()).unwrap_or("go");
+        if act != "go" {
+            return Err("a must be go".into());
+        }
+        let _seen = self.call("observe", json!({ "digest": true, "limit": 16 }))?;
+        let played = self.plan_play_call(json!({ "s": "demo" }))?;
+        let won = played.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+        let (hash, _) = world_hash(&self.world, &self.assets.materials);
+        Ok(crate::see_act::reply(won, &hash))
     }
 
     fn ensure_play_pair(&mut self) {
