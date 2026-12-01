@@ -254,6 +254,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod moon_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -1105,12 +1106,29 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    "moon_card", // MoonCard: moon|n
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+
+    #[test]
+    fn moon_card_seals_moon() {
+        let mut rt = ToolRuntime::new();
+        assert!(rt.call("bb_get", json!({ "key": "session.moon" })).unwrap()["value"].is_null());
+        assert_eq!(rt.call("moon_card", serde_json::Value::Null).unwrap(), json!({ "moon": 1 }));
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.moon" })).unwrap()["value"], 1);
+        assert_eq!(rt.call("moon_card", json!({ "n": 4 })).unwrap(), json!({ "moon": 4 }));
+        assert!(rt.call("moon_card", json!({ "i": 1 })).is_err());
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.moon" })).unwrap()["value"], 4);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_moon_card"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(crate::moon_card::round_tokens() <= 5.0);
+    }
 
     #[test]
     fn observe_roundtrip() {
