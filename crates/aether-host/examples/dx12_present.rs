@@ -1,5 +1,10 @@
 //! Windows PBR presentation preview.
 //! cargo run --locked --release -p aether-host --example dx12_present -- --frames 60
+//! Add `--temporal-smoke` instead to verify motion, jitter, HDR and depth on DX12.
+
+#[cfg(windows)]
+#[path = "dx12_present/temporal_smoke.rs"]
+mod temporal_smoke;
 
 #[cfg(not(windows))]
 fn main() {
@@ -32,10 +37,12 @@ mod win {
 
     pub fn run() -> Result<(), Box<dyn Error>> {
         let args: Vec<_> = std::env::args().skip(1).collect();
+        let temporal_smoke = args == ["--temporal-smoke"];
         let frames = match args.as_slice() {
             [] => None,
+            [_] if temporal_smoke => None,
             [flag, count] if flag == "--frames" => Some(count.parse::<u32>()?),
-            _ => return Err("usage: dx12_present [--frames COUNT]".into()),
+            _ => return Err("usage: dx12_present [--frames COUNT | --temporal-smoke]".into()),
         };
         if frames == Some(0) {
             return Err("--frames must be positive".into());
@@ -47,17 +54,28 @@ mod win {
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
         let surface = window.surface(&instance)?;
+        if temporal_smoke {
+            let renderer = pollster::block_on(SurfaceRenderer::open_temporal(
+                &instance,
+                surface,
+                width,
+                height,
+                [320, 180],
+            ))?;
+            require_dx12(&renderer)?;
+            unsafe {
+                let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
+            }
+            return Ok(super::temporal_smoke::run(
+                renderer,
+                [width, height],
+                quit_requested,
+            )?);
+        }
         let mut renderer =
             pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?;
+        require_dx12(&renderer)?;
         let adapter = renderer.adapter_info();
-        if adapter.backend != wgpu::Backend::Dx12
-            || !matches!(
-                adapter.device_type,
-                wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu
-            )
-        {
-            return Err(format!("DX12 hardware adapter required, got {:?}", adapter).into());
-        }
         let receipt = json!({
             "backend": format!("{:?}", adapter.backend),
             "adapter": adapter.name,
@@ -103,6 +121,19 @@ mod win {
                 "elapsed_wall_ms": started.elapsed().as_secs_f64() * 1000.0,
             })
         );
+        Ok(())
+    }
+
+    fn require_dx12(renderer: &SurfaceRenderer<'_>) -> Result<(), Box<dyn Error>> {
+        let adapter = renderer.adapter_info();
+        if adapter.backend != wgpu::Backend::Dx12
+            || !matches!(
+                adapter.device_type,
+                wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu
+            )
+        {
+            return Err(format!("DX12 hardware adapter required, got {:?}", adapter).into());
+        }
         Ok(())
     }
 

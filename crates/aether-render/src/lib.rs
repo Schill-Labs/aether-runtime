@@ -14,6 +14,7 @@ mod quality;
 mod rt;
 mod rt_engine;
 mod surface;
+mod temporal;
 mod weave;
 
 pub use knee_frame::KneeFrame;
@@ -30,6 +31,7 @@ pub use quality::{
 pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
 pub use rt_engine::{TraceSealStats, TraceSealer};
 pub use surface::SurfaceRenderer;
+pub use temporal::{TemporalFrame, TemporalInstance};
 pub use weave::{
     demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats,
 };
@@ -40,6 +42,7 @@ use pbr::{
     PBR_WGSL,
 };
 use post::{PostUniformsV2, POST_WGSL_V2};
+use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
 
 /// Which path produced the last frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +99,7 @@ pub enum RenderError {
     RequestDevice(String),
     MapAsync(String),
     Surface(&'static str),
+    Temporal(String),
 }
 
 impl std::fmt::Display for RenderError {
@@ -105,6 +109,7 @@ impl std::fmt::Display for RenderError {
             Self::RequestDevice(e) => write!(f, "request_device: {e}"),
             Self::MapAsync(e) => write!(f, "map_async: {e}"),
             Self::Surface(e) => write!(f, "surface: {e}"),
+            Self::Temporal(e) => write!(f, "temporal: {e}"),
         }
     }
 }
@@ -122,7 +127,7 @@ struct PbrGpu {
     ground_instance: wgpu::Buffer,
     instance_buf: wgpu::Buffer,
     instance_capacity: u32,
-    _depth_tex: wgpu::Texture,
+    depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
     _scene_color: wgpu::Texture,
     scene_color_view: wgpu::TextureView,
@@ -147,6 +152,7 @@ struct GpuState {
     bytes_per_row: u32,
     pbr: PbrGpu,
     post: PostGpu,
+    temporal: Option<TemporalGpu>,
 }
 
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
@@ -219,7 +225,14 @@ impl Renderer {
             .await
             .map_err(|_| RenderError::NoAdapter)?;
 
-        Self::on_adapter(width, height, &adapter, wgpu::TextureFormat::Rgba8UnormSrgb).await
+        Self::on_adapter(
+            width,
+            height,
+            &adapter,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            false,
+        )
+        .await
     }
 
     async fn on_adapter(
@@ -227,6 +240,7 @@ impl Renderer {
         height: u32,
         adapter: &wgpu::Adapter,
         output_format: wgpu::TextureFormat,
+        temporal: bool,
     ) -> Result<Self, RenderError> {
         let width = width.max(1);
         let height = height.max(1);
@@ -294,10 +308,17 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | if temporal {
+                    wgpu::TextureUsages::COPY_SRC
+                } else {
+                    wgpu::TextureUsages::empty()
+                },
             view_formats: &[],
         });
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let temporal = temporal.then(|| TemporalGpu::new(&device, extent));
 
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-readback"),
@@ -347,31 +368,45 @@ impl Renderer {
             immediate_size: 0,
         });
 
+        let mut vertex_buffers = vec![Some(vertex_layout()), Some(instance_layout())];
+        let target = |format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
+        };
+        let mut color_targets = vec![
+            target(wgpu::TextureFormat::Rgba8UnormSrgb),
+            target(wgpu::TextureFormat::Rgba8Unorm),
+        ];
+        let temporal_enabled = temporal.is_some();
+        if temporal_enabled {
+            vertex_buffers.push(Some(prior_instance_layout()));
+            color_targets.extend([target(HDR_FORMAT), target(MOTION_FORMAT)]);
+        }
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("aether-pbr-ibl-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(if temporal_enabled {
+                    "vs_temporal"
+                } else {
+                    "vs_main"
+                }),
                 compilation_options: Default::default(),
-                buffers: &[Some(vertex_layout()), Some(instance_layout())],
+                buffers: &vertex_buffers,
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if temporal_enabled {
+                    "fs_temporal"
+                } else {
+                    "fs_main"
+                }),
                 compilation_options: Default::default(),
-                targets: &[
-                    Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                        blend: Some(wgpu::BlendState::REPLACE),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(wgpu::BlendState::REPLACE),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                ],
+                targets: &color_targets,
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -597,7 +632,7 @@ impl Renderer {
                     ground_instance,
                     instance_buf,
                     instance_capacity,
-                    _depth_tex: depth_tex,
+                    depth_tex,
                     depth_view,
                     _scene_color: scene_color,
                     scene_color_view,
@@ -610,6 +645,7 @@ impl Renderer {
                     uniform_buf: post_uniform_buf,
                     _sampler: sampler,
                 },
+                temporal,
             }),
             stub_rgba: None,
         })
@@ -736,7 +772,26 @@ impl Renderer {
 
     fn upload_and_draw(&mut self, output_view: Option<&wgpu::TextureView>) {
         let aspect = self.width as f32 / self.height.max(1) as f32;
-        let (vp, eye) = self.camera.view_proj(aspect);
+        let (unjittered, eye) = self.camera.view_proj(aspect);
+        let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
+        let (previous, jitter) = gpu
+            .temporal
+            .as_ref()
+            .map_or((unjittered, [0.0; 2]), |temporal| {
+                (
+                    temporal.previous_view_proj.unwrap_or(unjittered),
+                    temporal.jitter,
+                )
+            });
+        let vp = if jitter == [0.0; 2] {
+            unjittered
+        } else {
+            glam::Mat4::from_translation(glam::Vec3::new(
+                2.0 * jitter[0] / self.width as f32,
+                -2.0 * jitter[1] / self.height as f32,
+                0.0,
+            )) * unjittered
+        };
         let inv_vp = vp.inverse();
         let dir = {
             let d = glam::Vec3::from_array(self.light.direction).normalize_or_zero();
@@ -758,6 +813,8 @@ impl Renderer {
             ],
             ibl_sky: [0.35, 0.55, 0.95, self.ibl_intensity],
             ibl_ground: [0.18, 0.14, 0.10, 0.0],
+            previous_view_proj: previous.to_cols_array_2d(),
+            viewport_jitter: [self.width as f32, self.height as f32, jitter[0], jitter[1]],
         };
 
         let post_u = PostUniformsV2 {
@@ -773,7 +830,6 @@ impl Renderer {
             tune: [48.0, 2.0, 12.0, 0.28],
         };
 
-        let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
         gpu.queue
             .write_buffer(&gpu.pbr.uniform_buf, 0, bytes_of(&uniforms));
         gpu.queue
@@ -791,10 +847,13 @@ impl Renderer {
             gpu.pbr.instance_capacity = cap;
         }
 
+        let gpu_inst: Vec<InstanceGpu> = self.instances.iter().map(InstanceGpu::from).collect();
         if count > 0 {
-            let gpu_inst: Vec<InstanceGpu> = self.instances.iter().map(InstanceGpu::from).collect();
             gpu.queue
                 .write_buffer(&gpu.pbr.instance_buf, 0, cast_slice(&gpu_inst));
+        }
+        if let Some(temporal) = &mut gpu.temporal {
+            temporal.prepare(&gpu.queue, &gpu_inst, unjittered);
         }
 
         let mut encoder = gpu
@@ -805,38 +864,47 @@ impl Renderer {
 
         // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth
         {
+            let clear = wgpu::Color {
+                r: self.clear.r,
+                g: self.clear.g,
+                b: self.clear.b,
+                a: self.clear.a,
+            };
+            let target = |view, color| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })
+            };
+            let mut targets = [
+                target(&gpu.pbr.scene_color_view, clear),
+                target(
+                    &gpu.pbr.scene_aux_view,
+                    wgpu::Color {
+                        r: 0.5,
+                        g: 0.5,
+                        b: 1.0,
+                        a: 1.0,
+                    },
+                ),
+                None,
+                None,
+            ];
+            let target_count = if let Some(temporal) = &gpu.temporal {
+                targets[2] = target(&temporal.color_view, clear);
+                targets[3] = target(&temporal.motion_view, wgpu::Color::TRANSPARENT);
+                4
+            } else {
+                2
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-pbr-ibl-pass"),
-                color_attachments: &[
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: &gpu.pbr.scene_color_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: self.clear.r,
-                                g: self.clear.g,
-                                b: self.clear.b,
-                                a: self.clear.a,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                        depth_slice: None,
-                    }),
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: &gpu.pbr.scene_aux_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.5,
-                                g: 0.5,
-                                b: 1.0,
-                                a: 1.0,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                        depth_slice: None,
-                    }),
-                ],
+                color_attachments: &targets[..target_count],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &gpu.pbr.depth_view,
                     depth_ops: Some(wgpu::Operations {
@@ -854,10 +922,16 @@ impl Renderer {
             // Ground plane first (MirrorDepth receiver)
             pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
             pass.set_vertex_buffer(1, gpu.pbr.ground_instance.slice(..));
+            if let Some(temporal) = &gpu.temporal {
+                pass.set_vertex_buffer(2, temporal.ground());
+            }
             pass.draw(0..gpu.pbr.ground_count, 0..1);
             if count > 0 {
                 pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));
                 pass.set_vertex_buffer(1, gpu.pbr.instance_buf.slice(..));
+                if let Some(temporal) = &gpu.temporal {
+                    pass.set_vertex_buffer(2, temporal.prior_buffer.slice(..));
+                }
                 pass.draw(0..gpu.pbr.vertex_count, 0..count);
             }
         }

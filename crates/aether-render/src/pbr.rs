@@ -140,6 +140,9 @@ pub struct FrameUniforms {
     pub ibl_sky: [f32; 4],
     /// xyz = ground / horizon color, w = unused
     pub ibl_ground: [f32; 4],
+    pub previous_view_proj: [[f32; 4]; 4],
+    /// xy = render extent, zw = current jitter in render pixels.
+    pub viewport_jitter: [f32; 4],
 }
 
 /// Unit cube (−0.5…0.5) with flat face normals. 36 verts (no index buffer — lean).
@@ -312,6 +315,8 @@ struct FrameUniforms {
     light_color: vec4<f32>,
     ibl_sky: vec4<f32>,
     ibl_ground: vec4<f32>,
+    previous_view_proj: mat4x4<f32>,
+    viewport_jitter: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -333,6 +338,16 @@ struct VsOut {
     @location(1) normal: vec3<f32>,
     @location(2) albedo_metallic: vec4<f32>,
     @location(3) roughness: f32,
+    @location(4) previous_clip: vec4<f32>,
+    @location(5) @interpolate(flat) history_valid: f32,
+};
+
+struct PriorIn {
+    @location(8) model0: vec4<f32>,
+    @location(9) model1: vec4<f32>,
+    @location(10) model2: vec4<f32>,
+    @location(11) model3: vec4<f32>,
+    @location(12) valid: f32,
 };
 
 struct FsOut {
@@ -340,8 +355,14 @@ struct FsOut {
     @location(1) aux: vec4<f32>,
 };
 
-@vertex
-fn vs_main(in: VsIn) -> VsOut {
+struct TemporalOut {
+    @location(0) color: vec4<f32>,
+    @location(1) aux: vec4<f32>,
+    @location(2) hdr: vec4<f32>,
+    @location(3) motion: vec2<f32>,
+};
+
+fn vertex(in: VsIn) -> VsOut {
     let model = mat4x4<f32>(in.i_model0, in.i_model1, in.i_model2, in.i_model3);
     let world = model * vec4<f32>(in.position, 1.0);
     var out: VsOut;
@@ -350,6 +371,22 @@ fn vs_main(in: VsIn) -> VsOut {
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.albedo_metallic = in.albedo_metallic;
     out.roughness = max(in.roughness_pad.x, 0.04);
+    out.previous_clip = vec4<f32>(0.0);
+    out.history_valid = 0.0;
+    return out;
+}
+
+@vertex
+fn vs_main(in: VsIn) -> VsOut {
+    return vertex(in);
+}
+
+@vertex
+fn vs_temporal(in: VsIn, prior: PriorIn) -> VsOut {
+    var out = vertex(in);
+    let model = mat4x4<f32>(prior.model0, prior.model1, prior.model2, prior.model3);
+    out.previous_clip = frame.previous_view_proj * model * vec4<f32>(in.position, 1.0);
+    out.history_valid = prior.valid;
     return out;
 }
 
@@ -403,8 +440,7 @@ fn env_radiance(n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, ro
     return diffuse_ibl + specular_ibl;
 }
 
-@fragment
-fn fs_main(in: VsOut) -> FsOut {
+fn shade(in: VsOut) -> TemporalOut {
     let n = normalize(in.normal);
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
     let l = normalize(frame.light_dir.xyz);
@@ -431,10 +467,30 @@ fn fs_main(in: VsOut) -> FsOut {
     let color = direct + ibl;
     let mapped = color / (color + vec3<f32>(1.0));
 
-    var out: FsOut;
+    var out: TemporalOut;
     out.color = vec4<f32>(mapped, 1.0);
     // aux: encoded normal + roughness for MirrorDepth / BounceField
     out.aux = vec4<f32>(n * 0.5 + 0.5, roughness);
+    out.hdr = vec4<f32>(color, 1.0);
+    out.motion = vec2<f32>(0.0);
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> FsOut {
+    let shaded = shade(in);
+    return FsOut(shaded.color, shaded.aux);
+}
+
+@fragment
+fn fs_temporal(in: VsOut) -> TemporalOut {
+    var out = shade(in);
+    if (in.history_valid > 0.5 && in.previous_clip.w > 1e-4) {
+        let previous_ndc = in.previous_clip.xy / in.previous_clip.w;
+        let previous_px = (previous_ndc * vec2<f32>(0.5, -0.5) + 0.5) * frame.viewport_jitter.xy;
+        let current_px = in.clip.xy - frame.viewport_jitter.zw;
+        out.motion = clamp(previous_px - current_px, vec2<f32>(-65504.0), vec2<f32>(65504.0));
+    }
     return out;
 }
 "#;
