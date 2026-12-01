@@ -1100,6 +1100,7 @@ export class Game {
         'agent_pan_latch',
         'agent_pot_latch',
         'agent_pitcher_latch',
+        'agent_casein_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
