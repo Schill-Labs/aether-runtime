@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::cook_latch::CookLatch;
 use crate::plant_latch::PlantLatch;
 use crate::quickswap_latch::QuickswapLatch;
 use crate::flinch_latch::FlinchLatch;
@@ -361,6 +362,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    cook_latch: CookLatch,
     snipe_latch: SnipeLatch,
     shield_latch: ShieldLatch,
     plant_latch: PlantLatch,
@@ -592,6 +594,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            cook_latch: CookLatch::default(),
             snipe_latch: SnipeLatch::default(),
             shield_latch: ShieldLatch::default(),
             plant_latch: PlantLatch::default(),
@@ -1124,6 +1127,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.cook_latch.clear();
                     self.breach.clear();
                     self.snipe_latch.clear();
                     self.shield_latch.clear();
@@ -1502,6 +1506,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.cook_latch.clear();
                 self.breach.clear();
                 self.snipe_latch.clear();
                 self.shield_latch.clear();
@@ -2882,6 +2887,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cook_latch" => self.cook_latch_call(args),
             "breach_latch" => self.breach_latch(args),
             "snipe_latch" => self.snipe_latch_call(args),
             "shield_latch" => self.shield_latch_call(args),
@@ -5782,6 +5788,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn cook_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let fuse = args
+            .get("fuse")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "fuse required".to_string())?;
+        let release = args
+            .get("release")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "release required".to_string())?;
+        self.cook_latch.seal(id, fuse, release)
     }
 
     /// BreachLatch — door-breach seal. Not UE/Unity breach panels.
