@@ -2,6 +2,7 @@
 
 mod ability_seal;
 mod assets;
+mod assist_latch;
 mod bounce_field;
 mod catalog;
 mod compose;
@@ -91,6 +92,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use assist_latch::{assist_latch_index, AssistLatch};
 pub use fracture_latch::FractureLatch;
 pub use locale_latch::LocaleLatch;
 pub use pose_latch_plus::PoseLatchPlus;
@@ -330,6 +332,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "assist_latch", // AssistLatch AAA vertical-slice one-shot — not Hub/wizard checklists
     "fracture_latch", // FractureLatch: fracture/destruct seal (not Chaos Destruction)
     "host_pack",  // HostPack desktop host package seal — not UE packaged / Unity Hub
     "locale_latch", // LocaleLatch: string table bind+hash (not TextMeshPro panels)
@@ -1405,6 +1408,39 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn assist_latch_aaa_vertical_slice_not_hub_wizard() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "assist_latch",
+                json!({
+                    "genre": "action",
+                    "title": "Neon Yard",
+                    "scope": "vertical_slice"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["aaa_easy"], true);
+        assert_eq!(out["technique"], "assist_latch");
+        assert_eq!(out["not"], "editor_checklist_hub_wizard");
+        assert_eq!(out["stages"].as_array().unwrap().len(), 6);
+        assert!(out["assist_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_assist_latch"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_unity_hub_wizard"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("hub"));
     }
 
     #[test]

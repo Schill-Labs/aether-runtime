@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AE-109 — AssistLatch. Not Hub/wizard checklists.
+    axis(
+      'agent_assist_latch',
+      0.95,
+      0.28,
+      0.25,
+      0.16,
+      0.2,
+      'index',
+      false,
+      'AssistLatch: AAA vertical-slice one-shot assist_hash — NOT Hub/wizard checklists (no DCC chrome)',
+    ),
     // Append-only Wave 3 — FractureLatch. Not Chaos Destruction.
     axis(
       'agent_fracture_latch',

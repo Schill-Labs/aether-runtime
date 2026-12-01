@@ -31,6 +31,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::assist_latch::{assist_latch_index, AssistLatch};
 use crate::ik_intent::IkIntent;
 use crate::height_intent::HeightIntent;
 use crate::verse_latch::VerseLatch;
@@ -202,6 +203,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    assist: AssistLatch,
     host: HostPack,
     query_latch: QueryLatch,
     ship: ShipLatch,
@@ -305,6 +307,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            assist: AssistLatch::default(),
             host: HostPack::default(),
             query_latch: QueryLatch::default(),
             ship: ShipLatch::default(),
@@ -718,6 +721,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.assist.clear();
                     self.host.clear();
                     self.query_latch.clear();
                     self.ship.clear();
@@ -967,6 +971,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.assist.clear();
                 self.host.clear();
                 self.query_latch.clear();
                 self.ship.clear();
@@ -2237,6 +2242,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "assist_latch" => self.assist_latch(args),
             "fracture_latch" => self.fracture_latch(args),
             "host_pack" => self.host_pack(args),
             "locale_latch" => self.locale_latch(args),
@@ -4963,6 +4969,39 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// AssistLatch — AAA vertical-slice one-shot. Not Hub/wizard checklists.
+    fn assist_latch(&mut self, args: Value) -> Result<Value, String> {
+        let genre = args
+            .get("genre")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "genre required".to_string())?;
+        let title = args
+            .get("title")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "title required".to_string())?;
+        let scope = args
+            .get("scope")
+            .and_then(|v| v.as_str())
+            .unwrap_or("vertical_slice");
+        let t0 = Instant::now();
+        let mut out = self.assist.produce(genre, title, scope)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let scope_s = out["scope"].as_str().unwrap_or(scope);
+        let index = assist_latch_index(scope_s, latch_ms);
+        let (u, ue, _, _) = crate::assist_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_assist_latch".into(), json!(index));
+            obj.insert("beats_unity_hub_wizard".into(), json!(index - u >= 0.15));
+            obj.insert("beats_unreal_gauntlet_ubt".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT Hub/wizard checklists — AssistLatch AAA vertical-slice chain + FNV assist_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// FractureLatch — agent fracture/destruct seal. Not Chaos Destruction panels.

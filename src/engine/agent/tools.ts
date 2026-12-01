@@ -37,6 +37,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'assist_latch',
+      description:
+        'AssistLatch: one-shot AAA vertical-slice assist → assist_hash (plan→gen_ops→prefab→cook→playtest→ship). NOT Hub/wizard checklists — agent chain digest, not DCC chrome.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['genre', 'title'],
+        properties: {
+          genre: { type: 'string', description: 'Game genre (e.g. action, puzzle)' },
+          title: { type: 'string', description: 'Slice title' },
+          scope: {
+            type: 'string',
+            enum: ['vertical_slice', 'prototype', 'ship_stub'],
+            default: 'vertical_slice',
+            description: 'Assist scope',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'fracture_latch',
       description:
         'FractureLatch: fracture/destruct recipe → fracture_hash. NOT Chaos Destruction — agent recipe+hash seal, not destruction panels.',
