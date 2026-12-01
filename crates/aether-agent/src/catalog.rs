@@ -356,6 +356,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — WallLatch: place a wall at xz
+    "agent_wall_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3088,6 +3090,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::wall_latch::literature_token_baselines();
+            let aether = crate::wall_latch::schema_tokens();
+            axis(
+                "agent_wall_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "WallLatch: place a wall at xz, measured schema tokens — NOT a wall prefab + snap + nav block",
             )
         },
     ];
@@ -10118,6 +10135,26 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
+        assert_eq!(wins.get(i + 1).and_then(|v| v.as_str()), Some("agent_wall_latch"));
+        assert_eq!(i + 1, wins.len() - 1);
+    }
+
+    #[test]
+    fn wall_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_wall_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 6.0);
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_wall_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_wall_latch").unwrap();
+        assert!(wins.iter().position(|v| v == "agent_plan_play").unwrap() < i);
         assert_eq!(i, wins.len() - 1);
     }
 }
