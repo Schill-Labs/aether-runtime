@@ -4076,6 +4076,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BarterLatch: spend give and receive take, measured schema tokens — NOT a give script + take script + trade UI',
     ),
+    axis(
+      'agent_fence_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'FenceLatch: two posts at xz, measured schema tokens — NOT a fence prefab + snap + link',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

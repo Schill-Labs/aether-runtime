@@ -381,7 +381,8 @@
     "sleep_latch",
     "wall_latch",
     "repair_latch",
-    "barter_latch"
+    "barter_latch",
+    "fence_latch"
   ],
-  "tool_count": 368
+  "tool_count": 369
 }
