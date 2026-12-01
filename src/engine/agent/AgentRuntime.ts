@@ -9052,6 +9052,27 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, n }).length / 4),
         }
       }
+      case 'chop_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const tree = this.host.world.tagged(tag)[0]
+        if (!tree) throw new Error('tree missing')
+        const treeId = tree.id
+        this.host.world.remove(treeId)
+        return {
+          ok: true,
+          id,
+          tag,
+          tree_id: treeId,
+          technique: 'chop_latch',
+          not: 'tree_prefab_chop_stump',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

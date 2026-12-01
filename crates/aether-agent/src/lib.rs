@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod chop_latch;
 mod fish_latch;
 mod lockpick_latch;
 mod make_latch;
@@ -799,6 +800,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "chop_latch", // ChopLatch: fell a tagged tree into a stump
     "fish_latch", // FishLatch: stay by water to catch; leaving resets
     "lockpick_latch", // LockpickLatch: stay near a lock to open it
     "make_latch", // MakeLatch: spend one ore to craft recipe ax
@@ -8444,6 +8446,30 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_fish_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn chop_latch_fells_tree() {
+        let mut rt = ToolRuntime::new();
+        let tree = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "tree", "x": 4.0, "y": 2.0, "z": 1.0}))
+            .unwrap();
+        let out = rt.call("chop_latch", json!({"id": "k", "tag": "tree"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["tree_id"], tree["id"]);
+        let gone = rt.call("inspect_entity", json!({"id": tree["id"]})).unwrap();
+        assert_eq!(gone["ok"], false);
+        let stump = rt.call("inspect_entity", json!({"id": out["stump_id"]})).unwrap();
+        assert_eq!(stump["position"]["x"].as_f64(), Some(4.0));
+        assert_eq!(stump["position"]["y"].as_f64(), Some(0.0));
+        assert_eq!(stump["position"]["z"].as_f64(), Some(1.0));
+        assert!(stump["tags"].as_array().unwrap().iter().any(|t| t == "stump"));
+        let bb = rt.call("bb_get", json!({"key": "playable.chopped"})).unwrap();
+        assert_eq!(bb["value"], "tree");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_chop_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

@@ -4010,6 +4010,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FishLatch: stay by water to catch, leaving resets, measured schema tokens — NOT a rod + bobber + bite UI',
     ),
+    axis(
+      'agent_chop_latch',
+      6,
+      61,
+      63,
+      43,
+      38,
+      'tokens',
+      true,
+      'ChopLatch: fell a tagged tree into a stump, measured schema tokens — NOT a tree prefab + chop + stump',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

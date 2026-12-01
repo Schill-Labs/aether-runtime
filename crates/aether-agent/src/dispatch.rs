@@ -3424,6 +3424,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "chop_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                crate::chop_latch::seal(&mut self.world, &mut self.blackboard, id, tag)
+            }
             "fish_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);

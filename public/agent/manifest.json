@@ -375,7 +375,8 @@
     "dig_latch",
     "make_latch",
     "lockpick_latch",
-    "fish_latch"
+    "fish_latch",
+    "chop_latch"
   ],
-  "tool_count": 362
+  "tool_count": 363
 }
