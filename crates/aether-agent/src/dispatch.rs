@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::slide_latch::SlideLatch;
 use crate::grapple_latch::GrappleLatch;
 use crate::melee_latch::MeleeLatch;
 use crate::reload_latch::ReloadLatch;
@@ -306,6 +307,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    slide_latch: SlideLatch,
     scan_latch: ScanLatch,
     pierce_latch: PierceLatch,
     crouch_latch: CrouchLatch,
@@ -492,6 +494,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            slide_latch: SlideLatch::default(),
             scan_latch: ScanLatch::default(),
             pierce_latch: PierceLatch::default(),
             crouch_latch: CrouchLatch::default(),
@@ -988,6 +991,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.slide_latch.clear();
                     self.scan_latch.clear();
                     self.pierce_latch.clear();
                     self.crouch_latch.clear();
@@ -1321,6 +1325,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.slide_latch.clear();
                 self.scan_latch.clear();
                 self.pierce_latch.clear();
                 self.crouch_latch.clear();
@@ -2657,6 +2662,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "slide_latch" => self.slide_latch_call(args),
             "scan_latch" => self.scan_latch_call(args),
             "pierce_latch" => self.pierce_latch_call(args),
             "crouch_latch" => self.crouch_latch_call(args),
@@ -5512,6 +5518,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn slide_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let surface = args
+            .get("surface")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "surface required".to_string())?;
+        let length = args
+            .get("length")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "length required".to_string())?;
+        self.slide_latch.seal(id, surface, length)
     }
 
     /// ScanLatch — agent scan/reveal seal. Not UE Scan / Unity reveal panels.
