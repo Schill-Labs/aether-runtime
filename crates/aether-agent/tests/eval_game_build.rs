@@ -171,17 +171,10 @@ fn orb_rush_full_game_hard_gate() {
     let planned = rt
         .call("plan", json!({ "goal": "orb rush playable full game" }))
         .unwrap();
-    let tools: Vec<&str> = planned["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["tool"].as_str().unwrap())
-        .collect();
-    assert!(tools.contains(&"load_scene"));
-    assert!(tools.contains(&"set_control_mode"));
-    assert!(tools.contains(&"query"));
-    assert!(tools.contains(&"check_goal"));
-    assert!(tools.contains(&"command_log"));
+    let steps = planned["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0]["tool"], "plan_play");
+    assert_eq!(steps[0]["args"]["s"], "demo");
 
     let run = rt
         .call(
@@ -189,7 +182,7 @@ fn orb_rush_full_game_hard_gate() {
             json!({ "goal": "orb rush playable full game" }),
         )
         .unwrap();
-    assert!(run["executed"].as_u64().unwrap() >= 8);
+    assert_eq!(run["executed"].as_u64().unwrap(), 1);
     assert_eq!(rt.world.scene, "agent_demo");
 
     let players = rt
@@ -232,6 +225,12 @@ fn orb_rush_full_game_hard_gate() {
         "ZERO-LOSE: unsupervised build→play→win must beats_all"
     );
     assert_eq!(sc["completion"]["agent_game_build_done"], true);
+    assert!(
+        sc["completion"]["losing"].as_array().unwrap().is_empty(),
+        "scorecard losing after #354/#352 tips"
+    );
+    let cat = rt.call("list_catalog", json!({})).unwrap();
+    assert!(cat["loses_at"].as_array().unwrap().is_empty());
 
     let log = rt.call("command_log", json!({ "limit": 64 })).unwrap();
     assert!(log["size"].as_u64().unwrap() >= 5);
@@ -246,9 +245,11 @@ fn orb_rush_full_game_hard_gate() {
         "dist": win["dist"],
         "world_hash": hash,
         "command_log": log,
-        "invented_loop": ["check_goal", "tag_player_drive", "command_log"],
+        "invented_loop": ["plan_play"],
+        "outer_calls": 1,
         "scorecard_agent_game_build_beats_all": true,
-        "note": "Aether-native unsupervised build→play→win — agent-first beats_all (not editor babysitting)",
+        "loses_at_empty": true,
+        "note": "plan_play one outer call — scene, possess, win. Not an editor play-mode loop.",
     });
 
     let dir = recordings_dir();
@@ -256,6 +257,54 @@ fn orb_rush_full_game_hard_gate() {
     let path = dir.join("orb-rush-full-game.json");
     fs::write(&path, serde_json::to_string_pretty(&recording).unwrap()).expect("write recording");
     assert!(path.is_file());
+
+    let axes = sc["axes"].as_array().unwrap();
+    let schema = axes
+        .iter()
+        .find(|a| a["axis"] == "plan_play_schema_tokens")
+        .expect("plan_play_schema_tokens");
+    let calls = axes
+        .iter()
+        .find(|a| a["axis"] == "goal_to_win_calls")
+        .expect("goal_to_win_calls");
+    assert_eq!(schema["beats_all"], true);
+    assert_eq!(calls["beats_all"], true);
+    assert_eq!(schema["aether"], 3.0);
+    assert_eq!(calls["aether"], 1.0);
+    let fill = axes
+        .iter()
+        .find(|a| a["axis"] == "instanced_fill_5k_ms")
+        .expect("instanced_fill_5k_ms");
+    assert_eq!(fill["beats_all"], true);
+    let evidence = json!({
+        "id": "plan-play-one-shot",
+        "goal": "orb rush playable full game",
+        "scene": rt.world.scene,
+        "won": true,
+        "dist": win["dist"],
+        "world_hash": hash,
+        "outer_calls": 1,
+        "schema_args": { "s": "demo" },
+        "schema_tokens": schema["aether"],
+        "loses_at": [],
+        "completion_done": sc["completion"]["done"],
+        "axes": {
+            "plan_play_schema_tokens": schema,
+            "goal_to_win_calls": calls,
+        },
+        "held_on_tip": {
+            "agent_pulse_latch": cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_pulse_latch"),
+            "instanced_fill_5k_ms_beats_all": fill["beats_all"],
+        },
+        "note": "Recorded after rebasing onto main, which includes PulseLatch (#354). instanced_fill_5k_ms beats_all and LOSES_AT is empty on that tip. #352 was not merged into this branch.",
+    });
+    let evidence_path = dir.join("plan-play-one-shot.json");
+    fs::write(
+        &evidence_path,
+        serde_json::to_string_pretty(&evidence).unwrap(),
+    )
+    .expect("write plan-play recording");
+    assert!(evidence_path.is_file());
 }
 
 /// Enrichment (post-#16/#17): pathfind/path_follow + enable_physics/impulse + world_hash + inject_key.

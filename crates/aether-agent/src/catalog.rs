@@ -194,6 +194,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only — plan_play: one schema for scene → possess → win
+    "agent_plan_play",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1936,6 +1938,36 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)",
+            )
+        },
+        // Append-only — plan_play schema. literature_agent_workflow_v1 × one load-scene schema.
+        // Floor: those editor calls reach a scene, not possess + win.
+        {
+            let (u, ue, b, g) = crate::plan_play::schema_literature();
+            axis(
+                "plan_play_schema_tokens",
+                crate::plan_play::plan_play_schema_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "plan_play schema {s} vs literature_agent_workflow_v1 outer calls × {name:agent_demo} — floor, possess+win schemas not included",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::plan_play::outer_literature();
+            axis(
+                "goal_to_win_calls",
+                crate::plan_play::OUTER_CALLS,
+                u,
+                ue,
+                b,
+                g,
+                "calls",
+                true,
+                "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
     ];
@@ -5139,5 +5171,58 @@ mod tests {
         assert_eq!(s["beats_all"], false);
         assert!(WINS_AT.contains(&"agent_pulse_latch"));
         assert!(LOSES_AT.is_empty());
+    }
+
+    #[test]
+    fn plan_play_schema_beats_editor_loops() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["plan_play_schema_tokens", "goal_to_win_calls"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            assert_eq!(axis["lower_is_better"], true, "{name}");
+            let aether = axis["aether"].as_f64().unwrap();
+            let best = [
+                axis["unity"].as_f64().unwrap(),
+                axis["unreal"].as_f64().unwrap(),
+                axis["bevy"].as_f64().unwrap(),
+                axis["godot"].as_f64().unwrap(),
+            ]
+            .into_iter()
+            .fold(f64::MAX, f64::min);
+            assert!(best / aether >= 2.0, "{name} {aether} vs {best}");
+        }
+        assert_eq!(
+            sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == "plan_play_schema_tokens")
+                .unwrap()["aether"],
+            3.0
+        );
+        let cat = list_catalog(&["ping"]);
+        assert!(LOSES_AT.is_empty());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert_eq!(sc["completion"]["done"], true);
+        let losing = sc["completion"]["losing"].as_array().unwrap();
+        assert!(losing.is_empty(), "losing {losing:?}");
+        let fill = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "instanced_fill_5k_ms")
+            .unwrap();
+        assert_eq!(fill["beats_all"], true);
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
+        let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
+        assert!(shade < pulse && pulse < i);
+        assert_eq!(i, wins.len() - 1);
     }
 }

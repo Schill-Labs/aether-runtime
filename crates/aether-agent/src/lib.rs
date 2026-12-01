@@ -61,6 +61,7 @@ mod ship_playable;
 mod rune_latch;
 mod patrol;
 mod plan;
+mod plan_play;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -505,6 +506,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "script_run",
     "script_list",
     "ship_playable",
+    // plan_play — one schema for scene → possess → win (not play-mode / PIE)
+    "plan_play",
 ];
 
 #[cfg(test)]
@@ -3086,6 +3089,48 @@ mod joint_latch_tools {
             .unwrap()
             .to_string();
         assert_eq!(h, latch["world_hash"]);
+    }
+
+    #[test]
+    fn plan_play_wins_in_one_call() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt
+            .call("plan", json!({ "goal": "orb rush playable full game" }))
+            .unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "plan_play");
+        assert_eq!(planned["steps"][0]["args"]["s"], "demo");
+        assert_eq!(estimate_tokens(&planned["steps"][0]["args"]), 3);
+
+        let run = rt
+            .call("run_plan", json!({ "goal": "plan play neon" }))
+            .unwrap();
+        assert_eq!(run["executed"], 1);
+        assert_eq!(rt.world.scene, "neon_yard");
+        let body = &run["results"][0]["result"];
+        assert_eq!(body["w"], 1);
+        assert_eq!(body.as_object().unwrap().len(), 3);
+        assert_eq!(
+            rt.call("check_goal", json!({ "radius": 2.5 })).unwrap()["won"],
+            true
+        );
+
+        let demo = ToolRuntime::new()
+            .call("plan_play", json!({ "s": "demo" }))
+            .unwrap();
+        assert_eq!(demo["w"], 1);
+        assert_eq!(demo["h"].as_str().unwrap().len(), 8);
+        assert!(ToolRuntime::new()
+            .call("plan_play", json!({ "s": "hangar" }))
+            .is_err());
+        let cat = ToolRuntime::new().call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
 

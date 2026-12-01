@@ -94,6 +94,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::ship_playable::{measure_steps_to_playable, phases as ship_phases, schema_tokens, ship_playable_steps};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
+use crate::plan_play::{aim_yaw, plan_play_reply, scene_name};
 use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
@@ -1905,6 +1906,7 @@ impl ToolRuntime {
                     .to_string();
                 Ok(plan_goal(&goal))
             }
+            "plan_play" => self.plan_play_call(args),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -6136,6 +6138,79 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// Scene key in. Possess the tagged player, drive at the goal, reply `{w,h,n}`.
+    fn plan_play_call(&mut self, args: Value) -> Result<Value, String> {
+        let token = args
+            .get("s")
+            .and_then(|v| v.as_str())
+            .or_else(|| args.get("scene").and_then(|v| v.as_str()))
+            .unwrap_or("demo");
+        let scene = scene_name(token)?;
+        self.call("load_scene", json!({ "name": scene }))?;
+        self.ensure_play_pair();
+        let (pid, px, pz, gx, gz) = {
+            let player = self
+                .world
+                .tagged("player")
+                .next()
+                .ok_or_else(|| "no entity tagged 'player'".to_string())?;
+            let goal = self
+                .world
+                .tagged("goal")
+                .next()
+                .ok_or_else(|| "no entity tagged 'goal'".to_string())?;
+            (player.id, player.x, player.z, goal.x, goal.z)
+        };
+        self.call("possess", json!({ "id": pid }))?;
+        self.world.camera.yaw = aim_yaw(px, pz, gx, gz);
+        self.call("inject_key", json!({ "code": "KeyW", "down": true }))?;
+        let mut hops = 0;
+        loop {
+            let probe = self.call("check_goal", json!({ "radius": 2.5 }))?;
+            if probe["won"].as_bool() == Some(true) || hops >= 4 {
+                break;
+            }
+            self.call("sim_step", json!({ "seconds": 2.0 }))?;
+            hops += 1;
+        }
+        let win = self.call(
+            "check_goal",
+            json!({ "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }),
+        )?;
+        let won = win["won"].as_bool().unwrap_or(false);
+        let (hash, n) = world_hash(&self.world, &self.assets.materials);
+        Ok(plan_play_reply(won, &hash, n))
+    }
+
+    fn ensure_play_pair(&mut self) {
+        if self.world.tagged("player").next().is_none() {
+            self.world.spawn(
+                "player_start",
+                [
+                    "crystal".to_string(),
+                    "player".to_string(),
+                    "playable".to_string(),
+                ],
+                0.0,
+                0.0,
+                10.0,
+                0.0,
+                1.0,
+            );
+        }
+        if self.world.tagged("goal").next().is_none() {
+            self.world.spawn(
+                "goal_orb",
+                ["orb".to_string(), "goal".to_string(), "playable".to_string()],
+                0.0,
+                1.0,
+                -8.0,
+                0.0,
+                1.0,
+            );
+        }
     }
 }
 
