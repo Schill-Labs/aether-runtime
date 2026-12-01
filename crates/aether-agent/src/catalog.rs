@@ -681,6 +681,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_chair_latch",
     // Append-only — BedLatch: raised head, lower foot
     "agent_bed_latch",
+    // Append-only: FringeSeal full-res 2-tap chromatic offset (not a lens panel). Measure pending.
+    "agent_fringe_seal",
     "agent_plan_play",
 ];
 
@@ -5531,6 +5533,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "BedLatch: head at y=0.5 and foot at y=0.25 two units on — NOT a bed prefab + headboard + snap",
             )
         },
+        axis(
+            "agent_fringe_frame_ms",
+            crate::fringe_seal::RECORDED_MS,
+            crate::fringe_seal::BUDGET_MS,
+            crate::fringe_seal::BUDGET_MS,
+            crate::fringe_seal::BUDGET_MS,
+            crate::fringe_seal::BUDGET_MS,
+            "ms",
+            true,
+            "FringeSeal: 2-tap chromatic offset at 1280x720. Ceiling 2.10ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a lens panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14977,6 +14990,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let fringe = wins.iter().position(|v| v == "agent_fringe_seal").unwrap();
+        assert!(fringe + 1 == i);
+    }
+
+    #[test]
+    fn fringe_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_fringe_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 2.10);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
