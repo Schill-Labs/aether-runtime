@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'lockdown_latch',
+      description:
+        'LockdownLatch: area lockdown recipe → lockdown_hash. NOT UE/Unity lockdown panels — id+scope+level seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'scope', 'level'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Lockdown context id',
+          },
+          scope: {
+            type: 'string',
+            enum: ['room', 'floor', 'wing'],
+            description: 'Lockdown area scope',
+          },
+          level: {
+            type: 'string',
+            enum: ['soft', 'hard', 'total'],
+            description: 'Lockdown intensity',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'recon_latch',
       description:
         'ReconLatch: recon sweep seal (id+path+stealth → recon_hash). NOT UE/Unity recon panels.',
