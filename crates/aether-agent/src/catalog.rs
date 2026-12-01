@@ -719,6 +719,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_painting_latch",
     // Append-only — VoLatch: recorded clip + timed visemes
     "agent_vo_latch",
+    // Append-only — key_win: which move key was held. plan_play stays the tip.
+    "agent_key_win",
     // Append-only — ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
     "agent_console_host",
     "agent_plan_play",
@@ -5870,6 +5872,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ConsoleHost: input map + safe-area + storage + cert stub in one call — NOT Unity/Unreal console SKU packaging",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::key_win::input_literature();
+            axis(
+                "key_win_tokens",
+                crate::key_win::key_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "key_win schema {g:win} plus {c,w} receipt vs Godot/Unity/Unreal/Bevy input rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

@@ -421,7 +421,8 @@
     "curtain_latch",
     "painting_latch",
     "vo_latch",
-    "console_host"
+    "console_host",
+    "key_win"
   ],
-  "tool_count": 408
+  "tool_count": 409
 }
