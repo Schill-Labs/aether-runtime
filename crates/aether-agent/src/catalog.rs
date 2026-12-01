@@ -721,6 +721,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_vo_latch",
     // Append-only — ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
     "agent_console_host",
+    // Recorded invented-loop length. Tip stays agent_plan_play.
+    "agent_loop_len",
     "agent_plan_play",
 ];
 
@@ -5870,6 +5872,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ConsoleHost: input map + safe-area + storage + cert stub in one call — NOT Unity/Unreal console SKU packaging",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::loop_len::literature();
+            axis(
+                "loop_len_tokens",
+                crate::loop_len::loop_len_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush invented_loop length as {k} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15318,6 +15334,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_loop_len");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "loop_len_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
@@ -17920,7 +17943,7 @@ fn console_host_beats_all_keep_tip() {
         .position(|v| v == "agent_console_host")
         .unwrap();
     let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-    assert_eq!(i + 1, plan);
+    assert!(i < plan);
     assert_eq!(plan + 1, wins.len());
 }
     }
