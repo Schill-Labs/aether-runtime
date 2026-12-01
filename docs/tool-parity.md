@@ -80,21 +80,24 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 
 **Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` / control / scripts still fail at execute until those land.
 
-## Full agent game-build (hard done-gate)
+## Full agent game-build (hard done-gate + enrichment)
 
-Eval: `npm run eval:game-build` · fixtures `evals/fixtures/` · Rust `cargo test -p aether-agent --test eval_game_build` · recording `evals/recordings/orb-rush-full-game.json`.
+Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/evals/agent-game-build.md`](./evals/agent-game-build.md) · Rust `cargo test -p aether-agent --test eval_game_build`.
 
-**Hard gate (market takeover):** `orb-rush-full-game` — `run_plan("orb rush…")` → `agent_demo` → `set_control_mode(character)` → `query` player/goal → `inject_key`+`sim_step` drives tagged pawn → **`check_goal` won** → `command_log` recorded. Invented Aether loop — not a Unity editor Play Mode copy.
+**Hard gate:** `orb-rush-full-game` — `run_plan("orb rush…")` → `agent_demo` → `set_control_mode(character)` → `query` → `inject_key`+`sim_step` → **`check_goal` won** → `command_log` → `evals/recordings/orb-rush-full-game.json`.
 
-**Also proven (smoke):** arena/compose author → `world_hash`/`undo` verify; nav/physics for knockables + path/flow movers.
+**Nav/physics enrichment (AE-29):** `nav-physics-playable` — `rebuild_nav` → `pathfind` / `path_follow` → `enable_physics` / `impulse` → `world_hash` moves → `inject_key` → `evals/recordings/nav-physics-playable.json`. Does **not** flip scorecard `agent_game_build` (stays 0.55 / `loses_at` `agent_game_build_complete`).
 
-**Still enriching for richer games** (not blocking the micro-game done-gate):
+**Also proven (smoke):** arena/compose author → `world_hash`/`undo` verify.
+
+**Still enriching for richer games:**
 
 | Need | Tools | Notes |
 |------|-------|-------|
 | Behavior hooks | `attach_script`, `list_scripts`, `schedule_job`, `attach_patrol` | Non-clip / BT logic |
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
+| Scorecard win | measured unsupervised loop | Fixture pass ≠ `beats_all` on `agent_game_build` |
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`
 

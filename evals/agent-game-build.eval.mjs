@@ -21,6 +21,11 @@ export const cases = [
     tags: ['hard-gate', 'full-game', 'playable'],
   },
   {
+    id: 'nav-physics-playable',
+    fixture: 'nav-physics-playable.json',
+    tags: ['enrichment', 'nav', 'physics', 'game-build'],
+  },
+  {
     id: 'neon-arena-playable',
     fixture: 'neon-arena-playable.json',
     tags: ['smoke', 'game-build', 'playable'],
@@ -37,7 +42,7 @@ export function defineEvalShape() {
     name: 'agent-game-build',
     protocol: 'aether.agent.v1',
     toolsUrl: '/agent/tools.json',
-    loop: 'goal → plan/run_plan|compose → scenes → world_hash/undo → playable criteria',
+    loop: 'goal → plan/run_plan → check_goal hard-gate (+ nav/physics enrichment) → recordings',
     cases: cases.map((c) => ({
       ...c,
       ...loadFixture(c.fixture),

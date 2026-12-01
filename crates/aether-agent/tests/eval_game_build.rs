@@ -233,3 +233,161 @@ fn orb_rush_full_game_hard_gate() {
     fs::write(&path, serde_json::to_string_pretty(&recording).unwrap()).expect("write recording");
     assert!(path.is_file());
 }
+
+/// Enrichment (post-#16/#17): pathfind/path_follow + enable_physics/impulse + world_hash + inject_key.
+/// Not the hard-gate — scorecard `agent_game_build` stays unwon until measured unsupervised proof.
+#[test]
+fn nav_physics_enrichment_loop() {
+    let mut rt = ToolRuntime::new();
+
+    // Skip gracefully if native nav/physics tools vanish (should be present post-#16).
+    let probe = rt.call("rebuild_nav", json!({}));
+    if let Err(msg) = &probe {
+        if msg.contains("not implemented") {
+            eprintln!("skip nav_physics_enrichment_loop: {msg}");
+            return;
+        }
+        panic!("rebuild_nav failed: {msg}");
+    }
+    let rebuild = probe.unwrap();
+    assert!(rebuild["navmesh_polys"].as_u64().unwrap() >= 1);
+
+    let planned = rt
+        .call(
+            "plan",
+            json!({ "goal": "pathfind scout then physics knock impulse" }),
+        )
+        .unwrap();
+    let tools: Vec<&str> = planned["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["tool"].as_str().unwrap())
+        .collect();
+    assert!(
+        tools.iter().any(|t| *t == "pathfind" || *t == "rebuild_nav" || *t == "query"),
+        "plan should emit nav/physics-related steps, got {tools:?}"
+    );
+
+    let sp = rt
+        .call(
+            "spawn",
+            json!({ "kind": "drone", "x": -4.0, "y": 1.0, "z": -4.0, "tag": "ai" }),
+        )
+        .unwrap();
+    let id = sp["id"].as_i64().unwrap();
+
+    let h0 = hash_of(&mut rt);
+
+    let pf = rt
+        .call(
+            "pathfind",
+            json!({ "fx": -4.0, "fz": -4.0, "tx": 4.0, "tz": 4.0 }),
+        )
+        .unwrap();
+    assert!(
+        pf["length"].as_u64().unwrap() >= 2,
+        "pathfind must return a route"
+    );
+
+    let follow = rt
+        .call(
+            "path_follow",
+            json!({
+                "id": id,
+                "fx": -4.0,
+                "fz": -4.0,
+                "tx": 4.0,
+                "tz": 4.0,
+                "speed": 8.0
+            }),
+        )
+        .unwrap();
+    assert_eq!(follow["ok"], true);
+
+    rt.call("enable_physics", json!({ "id": id, "radius": 0.5 }))
+        .unwrap();
+    rt.call("impulse", json!({ "id": id, "y": 3.0, "x": 1.0 }))
+        .unwrap();
+
+    rt.call("sim_pause", json!({ "paused": true })).unwrap();
+    let step = rt
+        .call("sim_step", json!({ "seconds": 0.05 }))
+        .unwrap();
+    assert!(
+        step["physics"].as_u64().unwrap_or(0) >= 1
+            || step["elapsed"].as_f64().unwrap() > 0.0,
+        "sim_step should advance physics/clock"
+    );
+
+    let h1 = hash_of(&mut rt);
+    assert_ne!(
+        h0, h1,
+        "world_hash must move after path_follow/impulse/sim_step"
+    );
+
+    let stats = rt.call("sim_stats", json!({})).unwrap();
+    assert_eq!(stats["physics_backend"], "soa_native");
+    assert!(stats["soa_slots"].as_u64().unwrap() >= 1);
+    assert!(stats["path_followers"].as_u64().unwrap() >= 1 || follow["ok"] == true);
+
+    let key = rt
+        .call("inject_key", json!({ "code": "KeyW", "down": true }))
+        .unwrap();
+    assert_eq!(key["code"], "KeyW");
+
+    // Optional playtools — exercise when present, skip when missing.
+    let _ = rt.call("set_control_mode", json!({ "mode": "character" }));
+    let _ = rt.call(
+        "check_goal",
+        json!({ "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }),
+    );
+
+    let sc = rt.call("scorecard", json!({})).unwrap();
+    let axes = sc["axes"].as_array().expect("scorecard axes");
+    let game_build = axes
+        .iter()
+        .find(|a| a["axis"] == "agent_game_build")
+        .expect("agent_game_build axis");
+    assert_eq!(
+        game_build["beats_all"], false,
+        "honesty: do not mark agent_game_build win from enrichment alone"
+    );
+    assert_eq!(sc["completion"]["agent_game_build_done"], false);
+
+    let recording = json!({
+        "id": "nav-physics-playable",
+        "enrichment": true,
+        "hard_gate": false,
+        "pass": true,
+        "goal": "pathfollow scout with physics knock",
+        "entity_id": id,
+        "path_length": pf["length"],
+        "path_via": pf["via"],
+        "path_follow_ok": true,
+        "soa_slots": stats["soa_slots"],
+        "world_hash_before": h0,
+        "world_hash_after": h1,
+        "inject_key": "KeyW",
+        "scorecard_agent_game_build_beats_all": false,
+        "loop": [
+            "plan",
+            "spawn",
+            "rebuild_nav",
+            "pathfind",
+            "path_follow",
+            "enable_physics",
+            "impulse",
+            "sim_step",
+            "world_hash",
+            "inject_key"
+        ],
+        "note": "Nav/physics enrichment beyond orb-rush — not a scorecard full win",
+    });
+
+    let dir = recordings_dir();
+    fs::create_dir_all(&dir).expect("recordings dir");
+    let path = dir.join("nav-physics-playable.json");
+    fs::write(&path, serde_json::to_string_pretty(&recording).unwrap()).expect("write recording");
+    assert!(path.is_file());
+}
