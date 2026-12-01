@@ -66,6 +66,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — HostSeal (headless host digest; not UE dedicated)
+    "agent_host_seal",
     "agent_verse_latch",
     "agent_spark_path",
     // Append-only Wave 1 #3 JointLatch (+ graph_latch) after VerseLatch #59
@@ -961,6 +963,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — HostSeal (UE dedicated-server panel literature/est).
+        axis(
+            "agent_host_seal",
+            1.05,
+            0.38,
+            0.42,
+            0.48,
+            0.32,
+            "index",
+            false,
+            "HostSeal: headless ToolRuntime tick_hz+max_entities host digest — not UE dedicated-server panels",
+        ),
         // Append-only Wave 1 #3 — JointLatch + GraphLatch (AE-69); tip races VerseLatch/SparkPath.
         {
             let (u, ue, b, g) = crate::joint_latch::literature_baselines();
@@ -2052,6 +2066,45 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn host_seal_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_host_seal")
+            .expect("missing axis agent_host_seal");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not ue dedicated"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_host_seal"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_host_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

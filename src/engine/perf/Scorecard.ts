@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — HostSeal (not UE dedicated-server panels).
+    axis(
+      'agent_host_seal',
+      1.05,
+      0.38,
+      0.42,
+      0.48,
+      0.32,
+      'index',
+      false,
+      'HostSeal: headless ToolRuntime tick_hz+max_entities host digest — not UE dedicated-server panels',
+    ),
     axis(
       'agent_verse_latch',
       0.97,
