@@ -10084,6 +10084,33 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'cover_on',
+      description: 'CoverOn: no args. Seals full cover and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'rank_on',
+      description: 'RankOn: no args. Seals rank 1 and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'weather_on',
+      description: 'WeatherOn: no args. Seals a clear day and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

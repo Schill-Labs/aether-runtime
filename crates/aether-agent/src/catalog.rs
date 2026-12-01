@@ -775,6 +775,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_knife_latch",
     // Append-only — SaucerLatch: wide rim and a well. plan_play stays last.
     "agent_saucer_latch",
+    "agent_cover_on",
+    "agent_rank_on",
+    "agent_weather_on",
     "agent_plan_play",
 ];
 
@@ -6330,6 +6333,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "SaucerLatch: 0.75 rim at y=0.25 and a well at y=0.125 — NOT a saucer prefab + well + rest",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::cover_on::literature_round_baselines();
+            axis("cover_on_round_tokens", crate::cover_on::round_tokens(), u, ue, b, g, "tokens", true, "CoverOn: omitted args seal full cover and reply true")
+        },
+        {
+            let (u, ue, b, g) = crate::rank_on::literature_round_baselines();
+            axis("rank_on_round_tokens", crate::rank_on::round_tokens(), u, ue, b, g, "tokens", true, "RankOn: omitted args seal rank 1 and reply true")
+        },
+        {
+            let (u, ue, b, g) = crate::weather_on::literature_round_baselines();
+            axis("weather_on_round_tokens", crate::weather_on::round_tokens(), u, ue, b, g, "tokens", true, "WeatherOn: omitted args seal a clear day and reply true")
         },
     ];
 
@@ -19883,6 +19898,60 @@ fn console_host_beats_all_keep_tip() {
         let i = wins.iter().position(|v| v == "agent_ride_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn cover_on_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "cover_on_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_cover_on").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn rank_on_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "rank_on_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_rank_on").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn weather_on_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "weather_on_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_weather_on").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub < i && i < plan);
         assert_eq!(plan + 1, wins.len());
     }
 

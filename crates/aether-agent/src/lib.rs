@@ -3,6 +3,9 @@
 mod ability_seal;
 mod assets;
 mod assist_latch;
+mod cover_on;
+mod rank_on;
+mod weather_on;
 mod bounce_field;
 mod catalog;
 mod compose;
@@ -1204,6 +1207,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "post_latch", // PostLatch post recipe+hash — not URP/UE PP volumes
     "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
     "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
+    "cover_on",
+    "rank_on",
+    "weather_on",
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
@@ -1326,6 +1332,48 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn cover_on_seals() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("cover_on", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.cover" })).unwrap();
+        assert_eq!(after["value"], "full");
+        let seal = rt.call("cover_latch", json!({ "id": "player", "stance": "full", "facing": "north" })).unwrap();
+        assert_eq!(seal["stance"], "full");
+        assert!(rt.call("cover_on", json!({ "extra": true })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_cover_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn rank_on_seals() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("rank_on", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.rank" })).unwrap();
+        assert_eq!(after["value"], 1);
+        let seal = rt.call("rank_latch", json!({ "owner": "player", "level": 1, "xp": 0 })).unwrap();
+        assert_eq!(seal["level"], 1);
+        assert!(rt.call("rank_on", json!({ "extra": true })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rank_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn weather_on_seals() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("weather_on", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.weather" })).unwrap();
+        assert_eq!(after["value"], "clear");
+        let seal = rt.call("weather_latch", json!({ "preset": "clear", "intensity": 0.0, "time_of_day": "day" })).unwrap();
+        assert_eq!(seal["preset"], "clear");
+        assert!(rt.call("weather_on", json!({ "extra": true })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_weather_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

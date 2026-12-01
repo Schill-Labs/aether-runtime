@@ -448,7 +448,10 @@
     "spoon_latch",
     "ladle_latch",
     "knife_latch",
-    "saucer_latch"
+    "saucer_latch",
+    "cover_on",
+    "rank_on",
+    "weather_on"
   ],
-  "tool_count": 435
+  "tool_count": 438
 }

@@ -10499,6 +10499,30 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'cover_on': {
+        if (args != null && (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) {
+          throw new Error('cover on takes no args')
+        }
+        this.dispatch('cover_latch', { id: 'player', stance: 'full', facing: 'north' })
+        this.dispatch('bb_set', { key: 'session.cover', value: 'full' })
+        return true
+      }
+      case 'rank_on': {
+        if (args != null && (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) {
+          throw new Error('rank on takes no args')
+        }
+        this.dispatch('rank_latch', { owner: 'player', level: 1, xp: 0 })
+        this.dispatch('bb_set', { key: 'session.rank', value: 1 })
+        return true
+      }
+      case 'weather_on': {
+        if (args != null && (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) {
+          throw new Error('weather on takes no args')
+        }
+        this.dispatch('weather_latch', { preset: 'clear', intensity: 0, time_of_day: 'day' })
+        this.dispatch('bb_set', { key: 'session.weather', value: 'clear' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
