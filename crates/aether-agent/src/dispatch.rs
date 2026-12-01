@@ -52,6 +52,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::foot_latch::FootLatch;
 use crate::scope_latch::ScopeLatch;
 use crate::breath_latch::BreathLatch;
 use crate::flash_latch::FlashLatch;
@@ -305,6 +306,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    foot: FootLatch,
     breath: BreathLatch,
     carry: CarryLatch,
     hack: HackLatch,
@@ -509,6 +511,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            foot: FootLatch::default(),
             breath: BreathLatch::default(),
             carry: CarryLatch::default(),
             hack: HackLatch::default(),
@@ -1042,6 +1045,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.foot.clear();
                     self.distract_latch.clear();
                     self.whistle_latch.clear();
                     self.counter_latch.clear();
@@ -1393,6 +1397,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.foot.clear();
                 self.distract_latch.clear();
                 self.whistle_latch.clear();
                 self.counter_latch.clear();
@@ -2747,6 +2752,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "foot_latch" => self.foot_latch(args),
             "distract_latch" => self.distract_latch_call(args),
             "whistle_latch" => self.whistle_latch_call(args),
             "counter_latch" => self.counter_latch_call(args),
@@ -5620,6 +5626,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FootLatch — footstep/surface seal. Not UE Footstep / Unity surface panels.
+    fn foot_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let surface = args
+            .get("surface")
+            .and_then(|v| v.as_str())
+            .unwrap_or("stone");
+        let weight = args
+            .get("weight")
+            .and_then(|v| v.as_str())
+            .unwrap_or("normal");
+        self.foot.seal(id, surface, weight)
     }
 
     fn distract_latch_call(&mut self, args: Value) -> Result<Value, String> {

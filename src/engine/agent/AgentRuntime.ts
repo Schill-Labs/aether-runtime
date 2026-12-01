@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'foot_latch': {
+        // FootLatch — NOT UE Footstep / Unity surface panels.
+        const id = String(args.id ?? '').trim()
+        const surface = String(args.surface ?? 'stone').trim().toLowerCase()
+        const weight = String(args.weight ?? 'normal').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['stone', 'dirt', 'metal', 'wood', 'water'].includes(surface)) {
+          throw new Error('surface must be stone|dirt|metal|wood|water')
+        }
+        if (!['light', 'normal', 'heavy'].includes(weight)) {
+          throw new Error('weight must be light|normal|heavy')
+        }
+        const payload = `foot|${id}|${surface}|${weight}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const foot_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _footHash?: string })._footHash = foot_hash
+        return {
+          ok: true,
+          foot_hash,
+          id,
+          surface,
+          weight,
+          technique: 'foot_latch',
+          not: 'ue_footstep_unity_surface_panels',
+          one_shot: true,
+        }
+      }
       case 'whistle_latch': {
         // WhistleLatch — NOT UE Whistle / Unity callout panels.
         const id = String(args.id ?? '').trim()
