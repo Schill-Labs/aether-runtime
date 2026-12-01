@@ -749,6 +749,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_plate_latch",
     // Append-only — KettleLatch: body, spout, lid
     "agent_kettle_latch",
+    // Append-only — tint_win: accent color at the win. plan_play stays the tip.
+    "agent_tint_win",
     "agent_plan_play",
 ];
 
@@ -6108,6 +6110,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "KettleLatch: body at y=0.25, spout aside at y=0.375, lid at y=0.5 — NOT a kettle prefab + spout + boil",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::tint_win::tint_literature();
+            axis(
+                "tint_win_tokens",
+                crate::tint_win::tint_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "tint_win schema {g:win} plus {u,w} receipt vs Godot/Unity/Unreal/Bevy material rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

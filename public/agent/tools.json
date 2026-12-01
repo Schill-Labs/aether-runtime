@@ -14360,5 +14360,23 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "tint_win",
+      "description": "Play to a win and return {u,w} only. u is the accent color.",
+      "x_aether_tip": "g is win.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
+
 ]

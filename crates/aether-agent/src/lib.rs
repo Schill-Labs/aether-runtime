@@ -142,6 +142,7 @@ mod switch_latch;
 mod key_latch;
 mod reach_latch;
 mod play_loop;
+mod tint_win;
 mod build_round;
 mod ship_act;
 mod plan_act;
@@ -1273,6 +1274,7 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "tint_win", // accent hex + win; the material row stays inside
 ];
 
 #[cfg(test)]

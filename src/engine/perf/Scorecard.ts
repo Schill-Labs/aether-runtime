@@ -4637,6 +4637,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'KettleLatch: body at y=0.25, spout aside at y=0.375, lid at y=0.5 — NOT a kettle prefab + spout + boil',
     ),
+    axis(
+      'tint_win_tokens',
+      9,
+      19,
+      21,
+      18,
+      19,
+      'tokens',
+      true,
+      'tint_win schema {g:win} plus {u,w} receipt vs material rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
