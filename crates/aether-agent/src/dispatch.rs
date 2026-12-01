@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::kick_latch::KickLatch;
 use crate::push_latch::PushLatch;
 use crate::roll_latch::RollLatch;
 use crate::slide_latch::SlideLatch;
@@ -322,6 +323,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    kick_latch: KickLatch,
     mantle_latch: MantleLatch,
     dual_latch: DualLatch,
     push_latch: PushLatch,
@@ -521,6 +523,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            kick_latch: KickLatch::default(),
             mantle_latch: MantleLatch::default(),
             dual_latch: DualLatch::default(),
             push_latch: PushLatch::default(),
@@ -1027,6 +1030,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.kick_latch.clear();
                     self.breath.clear();
                     self.mantle_latch.clear();
                     self.dual_latch.clear();
@@ -1373,6 +1377,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.kick_latch.clear();
                 self.breath.clear();
                 self.mantle_latch.clear();
                 self.dual_latch.clear();
@@ -2722,6 +2727,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "kick_latch" => self.kick_latch_call(args),
             "breath_latch" => self.breath_latch(args),
             "mantle_latch" => self.mantle_latch_call(args),
             "dual_latch" => self.dual_latch_call(args),
@@ -5590,6 +5596,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn kick_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let style = args
+            .get("style")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "style required".to_string())?;
+        let power = args
+            .get("power")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "power required".to_string())?;
+        self.kick_latch.seal(id, style, power)
     }
 
     /// BreathLatch — breath-hold seal. Not UE Breath / Unity stamina panels.
