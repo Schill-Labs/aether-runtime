@@ -462,6 +462,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'Measured editor_apply one-RTT authoring vs Unity/Unreal/Godot DCC+MCP script loops (bench:dcc)',
     ),
+    // Append-only — avoid mid-list fights with open netcode/RT PRs.
+    axis(
+      'agent_paid_asset_pipeline',
+      1.0,
+      0.35,
+      0.25,
+      0.45,
+      0.4,
+      'index',
+      false,
+      'Agent-callable legal export→catalog (glTF/FBX/textures); refuses .uasset/.unitypackage — no DRM crack',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

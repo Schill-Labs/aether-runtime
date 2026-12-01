@@ -1467,6 +1467,111 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'convert_unity_pack',
+      description:
+        'Register a Unity Asset Store pack from user-exported glTF/FBX/textures into Aether prefab catalog. Refuses .unitypackage/AssetBundles — use official Unity export. No DRM crack.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          prefab: { type: 'string', description: 'Catalog prefab id' },
+          mesh: { type: 'string', description: 'Exported .gltf/.glb/.fbx path or stub://clips' },
+          url: { type: 'string' },
+          fbx: { type: 'string' },
+          gltf: { type: 'string' },
+          textures: { type: 'array', items: { type: 'string' } },
+          clips: { type: 'array', items: { type: 'string' } },
+          assets: {
+            type: 'array',
+            items: {
+              oneOf: [
+                { type: 'string' },
+                {
+                  type: 'object',
+                  properties: { path: { type: 'string' }, url: { type: 'string' } },
+                },
+              ],
+            },
+          },
+          spawn: { type: 'boolean', default: false },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          scale: { type: 'number', minimum: 0.01, maximum: 100, default: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'convert_unreal_export',
+      description:
+        'Register an Unreal Marketplace pack from official editor export (glTF/FBX/textures). Refuses encrypted .uasset/.umap/.pak — never cracked.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          prefab: { type: 'string' },
+          mesh: { type: 'string' },
+          url: { type: 'string' },
+          fbx: { type: 'string' },
+          gltf: { type: 'string' },
+          textures: { type: 'array', items: { type: 'string' } },
+          clips: { type: 'array', items: { type: 'string' } },
+          assets: {
+            type: 'array',
+            items: {
+              oneOf: [
+                { type: 'string' },
+                {
+                  type: 'object',
+                  properties: { path: { type: 'string' }, url: { type: 'string' } },
+                },
+              ],
+            },
+          },
+          spawn: { type: 'boolean', default: false },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          scale: { type: 'number', minimum: 0.01, maximum: 100, default: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'import_paid_pack',
+      description:
+        'Generic paid-store import: source=unity|unreal + exported mesh/textures → catalog. Legal export only; DRM formats return official export recipes.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          source: {
+            type: 'string',
+            description: 'unity_asset_store | unreal_marketplace | paid_pack',
+          },
+          prefab: { type: 'string' },
+          mesh: { type: 'string' },
+          url: { type: 'string' },
+          textures: { type: 'array', items: { type: 'string' } },
+          clips: { type: 'array', items: { type: 'string' } },
+          assets: { type: 'array' },
+          spawn: { type: 'boolean', default: false },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          scale: { type: 'number', minimum: 0.01, maximum: 100, default: 1 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -214,6 +214,41 @@ pub fn plan_goal(goal: &str) -> Value {
             "Closed-loop verify: checkpoint + world_hash (prefer over capture_frame).".into(),
         );
         efficiency_notes.push("Hash after mutate; undo restores prior hash.".into());
+    } else if regex_any(
+        &g,
+        &[
+            "unity pack",
+            "unity asset",
+            "asset store",
+            "unreal market",
+            "marketplace pack",
+            "paid pack",
+            "import paid",
+            "convert unity",
+            "convert unreal",
+        ],
+    ) {
+        let unreal = regex_any(&g, &["unreal", "marketplace", "uasset"]);
+        if unreal {
+            steps.push(json!({
+                "tool": "convert_unreal_export",
+                "args": { "prefab": "paid_unreal", "mesh": "stub://idle,walk", "textures": [] }
+            }));
+        } else {
+            steps.push(json!({
+                "tool": "convert_unity_pack",
+                "args": { "prefab": "paid_unity", "mesh": "stub://idle,walk", "textures": [] }
+            }));
+        }
+        steps.push(json!({ "tool": "list_catalog", "args": {} }));
+        steps.push(json!({ "tool": "scorecard", "args": {} }));
+        rationale.push(
+            "Paid store recipe: legal export (glTF/FBX) → convert_*/import_paid_pack → catalog. Never crack .uasset/.unitypackage."
+                .into(),
+        );
+        efficiency_notes.push(
+            "User must export via Unity/Unreal editors first; agents only register exports.".into(),
+        );
     } else if regex_any(&g, &["scorecard", "compare", "vs unreal", "vs bevy"]) {
         steps.push(json!({ "tool": "benchmark", "args": { "instances": 2000 } }));
         steps.push(json!({ "tool": "scorecard", "args": {} }));

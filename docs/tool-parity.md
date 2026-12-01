@@ -89,6 +89,9 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | attach_patrol | done | A↔B via path_follow legs + straight-line fallback |
 | patrol_route | done | **agent-native** — N waypoints + loop/wait/speed |
 | schedule_job | done | defer tool N frames; fires inside `sim_step` |
+| convert_unity_pack | done | Legal Unity Asset Store export → prefab catalog; refuses .unitypackage/AssetBundle |
+| convert_unreal_export | done | Legal Unreal Marketplace export → catalog; refuses .uasset/.umap/.pak |
+| import_paid_pack | done | Generic paid-store register (+ optional spawn); DRM → official export recipe |
 | set_ssr / set_exposure | missing | |
 | enable_worker_physics | missing | browser worker only |
 

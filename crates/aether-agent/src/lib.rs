@@ -9,6 +9,7 @@ mod hash;
 mod jobs;
 mod net;
 mod observe;
+mod paid_pack;
 mod patrol;
 mod plan;
 mod play;
@@ -266,6 +267,10 @@ pub const NATIVE_DONE: &[&str] = &[
     "stability_soak", // invention: twin ToolRuntime world_hash lockstep soak
     "set_weave",      // Intent Weave latch/present Hz (not DLSS/FSR FG)
     "weave_stats",    // weave add-latency + present FPS
+    // Paid store legal-export pipeline (append-only; sibling to cross-engine bridge)
+    "convert_unity_pack",
+    "convert_unreal_export",
+    "import_paid_pack",
 ];
 
 #[cfg(test)]
@@ -748,6 +753,52 @@ mod tests {
         assert_eq!(seal["beats_unreal_095"], true);
         assert!(seal["pose_seal_index"].as_f64().unwrap() >= 0.96);
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
+    }
+
+
+    #[test]
+    fn paid_store_register_and_refuse_drm() {
+        let mut rt = ToolRuntime::new();
+        let ok = rt
+            .call(
+                "convert_unity_pack",
+                json!({
+                    "prefab": "Store Tree",
+                    "mesh": "/exports/tree.glb",
+                    "textures": ["/exports/albedo.png"],
+                }),
+            )
+            .unwrap();
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["prefab"], "store_tree");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["prefabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "store_tree"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_paid_asset_pipeline"));
+        let bad = rt
+            .call(
+                "convert_unreal_export",
+                json!({ "mesh": "/Content/Hero.uasset" }),
+            )
+            .unwrap();
+        assert_eq!(bad["ok"], false);
+        assert_eq!(bad["error"], "drm_or_editor_format");
+        assert!(bad["recipe"]["official_export"].as_array().unwrap().len() >= 3);
+        let sc = rt.call("scorecard", json!({})).unwrap();
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_paid_asset_pipeline")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
     }
 
     #[test]

@@ -140,6 +140,31 @@ export function planGoal(goal: string): Plan {
     steps.push({ tool: 'query', args: { tag: 'prop', limit: 5 } })
     rationale.push('Query targets, then enable_physics + impulse on chosen ids.')
     efficiency_notes.push('Plan returns query first — bind impulse ids from query results.')
+  } else if (
+    /unity pack|unity asset|asset store|unreal market|marketplace pack|paid pack|import paid|convert unity|convert unreal/.test(
+      g,
+    )
+  ) {
+    const unreal = /unreal|marketplace|uasset/.test(g)
+    if (unreal) {
+      steps.push({
+        tool: 'convert_unreal_export',
+        args: { prefab: 'paid_unreal', mesh: 'stub://idle,walk', textures: [] },
+      })
+    } else {
+      steps.push({
+        tool: 'convert_unity_pack',
+        args: { prefab: 'paid_unity', mesh: 'stub://idle,walk', textures: [] },
+      })
+    }
+    steps.push({ tool: 'list_catalog', args: {} })
+    steps.push({ tool: 'scorecard', args: {} })
+    rationale.push(
+      'Paid store recipe: legal export (glTF/FBX) → convert_*/import_paid_pack → catalog. Never crack .uasset/.unitypackage.',
+    )
+    efficiency_notes.push(
+      'User must export via Unity/Unreal editors first; agents only register exports.',
+    )
   } else if (/scorecard|compare|vs unreal|vs bevy/.test(g)) {
     steps.push({ tool: 'benchmark', args: { instances: 2000 } })
     steps.push({ tool: 'scorecard', args: {} })
