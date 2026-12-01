@@ -146,6 +146,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod bridge_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -697,6 +698,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "bridge_latch", // BridgeLatch: span from xz to x+4
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -808,6 +810,26 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn bridge_latch_places_span() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("bridge_latch", json!({"id": "b", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["span"].as_f64(), Some(4.0));
+        let a = rt.call("inspect_entity", json!({"id": out["end_a"]})).unwrap();
+        let b = rt.call("inspect_entity", json!({"id": out["end_b"]})).unwrap();
+        assert_eq!(a["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(b["position"]["x"].as_f64(), Some(6.0));
+        assert_eq!(a["position"]["y"].as_f64(), Some(0.5));
+        assert!(a["tags"].as_array().unwrap().iter().any(|t| t == "bridge"));
+        let bb = rt.call("bb_get", json!({"key": "playable.bridged"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_bridge_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

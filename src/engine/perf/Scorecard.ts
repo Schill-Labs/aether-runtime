@@ -2585,6 +2585,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_bridge_latch',
+      6,
+      63,
+      66,
+      43,
+      40,
+      'tokens',
+      true,
+      'BridgeLatch: span from xz to x+4, measured schema tokens — NOT a bridge prefab + deck + nav',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
