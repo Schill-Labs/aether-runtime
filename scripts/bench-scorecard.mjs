@@ -357,6 +357,7 @@ const result = {
     agent_hangar_latch: 'wins_at',
     agent_scripting: 'wins_at',
     rune_latch: 'wins_at',
+    agent_shelf_latch: 'wins_at',
     agent_chest_latch: 'wins_at',
     agent_lamp_latch: 'wins_at',
     agent_crate_latch: 'wins_at',

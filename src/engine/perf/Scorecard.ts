@@ -4219,6 +4219,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ChestLatch: storage chest, base y=0.25 and lid y=0.5 — NOT a chest prefab + lid + store script',
     ),
+    axis(
+      'agent_shelf_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'ShelfLatch: board at y=1.25 from xz to x+1, measured schema tokens — NOT a shelf prefab + snap + slot',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

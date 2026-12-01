@@ -9067,6 +9067,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'shelf_latch',
+      description:
+        'ShelfLatch: place a shelf board at y=1.25 from x,z to x+1 and set playable.shelved. NOT a shelf prefab + snap + slot.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63 so the far end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
