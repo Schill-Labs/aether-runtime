@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — BountyLatch. Not bounty/contract panels.
+    axis(
+      'agent_bounty_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'BountyLatch: bounty/contract seal→bounty_hash — NOT UE Bounty / Unity contract panels (agent target+reward seal)',
+    ),
     // Append-only Wave 4 — StealthLatch. Not stealth/detection panels.
     axis(
       'agent_stealth_latch',

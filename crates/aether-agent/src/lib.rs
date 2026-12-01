@@ -40,6 +40,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod bounty_latch;
 mod stealth_latch;
 mod travel_latch;
 mod shop_latch;
@@ -163,6 +164,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use bounty_latch::BountyLatch;
 pub use stealth_latch::StealthLatch;
 pub use travel_latch::TravelLatch;
 pub use shop_latch::ShopLatch;
@@ -450,6 +452,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bounty_latch", // BountyLatch: bounty/contract seal (not bounty panels)
     "stealth_latch", // StealthLatch: stealth seal (not stealth/detection panels)
     "travel_latch", // TravelLatch: fast-travel seal (not warp panels)
     "shop_latch", // ShopLatch vendor/shop seal — not shop/IAP panels
@@ -1103,6 +1106,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn bounty_latch_contract_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "bounty_latch",
+                json!({
+                    "id": "orb_hunter",
+                    "target_key": "npc.thief",
+                    "reward_key": "reward.gem"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "bounty_latch");
+        assert_eq!(out["not"], "ue_bounty_unity_contract_panels");
+        assert!(out["bounty_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_bounty_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn travel_latch_seal() {
         let mut rt = ToolRuntime::new();

@@ -37,6 +37,32 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'bounty_latch',
+      description:
+        'BountyLatch: bounty/contract seal → bounty_hash. NOT UE Bounty / Unity contract panels — agent id+target_key+reward_key seal.',
+      x_aether_tip:
+        'One-shot bounty — id + target_key + reward_key; verify bounty_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key', 'reward_key'],
+        properties: {
+          id: { type: 'string', description: 'Bounty id (e.g. orb_hunter)' },
+          target_key: {
+            type: 'string',
+            description: 'Target key (e.g. npc.thief)',
+          },
+          reward_key: {
+            type: 'string',
+            description: 'Reward key (e.g. reward.gem)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'stealth_latch',
       description:
         'StealthLatch: stealth recipe → stealth_hash. NOT UE Stealth / Unity detection panels — id+posture+noise seal.',
