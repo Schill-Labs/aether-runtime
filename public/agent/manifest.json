@@ -319,7 +319,8 @@
     "mirror_latch",
     "threshold_latch",
     "roomdominate_latch",
-    "deliberate_latch"
+    "deliberate_latch",
+    "strongwall_latch"
   ],
-  "tool_count": 306
+  "tool_count": 307
 }

@@ -7050,6 +7050,41 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'strongwall_latch': {
+        // StrongwallLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? '')
+          .trim()
+          .toLowerCase()
+        const hold = String(args.hold ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'center'].includes(side)) {
+          throw new Error('side must be left|right|center')
+        }
+        if (!['brief', 'firm', 'long'].includes(hold)) {
+          throw new Error('hold must be brief|firm|long')
+        }
+        const payload = `strongwall|${id}|${side}|${hold}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const strongwall_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _strongwallHash?: string })._strongwallHash = strongwall_hash
+        return {
+          ok: true,
+          strongwall_hash,
+          id,
+          side,
+          hold,
+          technique: 'strongwall_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

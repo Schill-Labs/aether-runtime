@@ -982,6 +982,7 @@ export class Game {
         'agent_threshold_latch', // ThresholdLatch — not threshold panels
         'agent_roomdominate_latch', // RoomdominateLatch — not CQB panels
         'agent_deliberate_latch', // DeliberateLatch — not CQB panels
+        'agent_strongwall_latch', // StrongwallLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

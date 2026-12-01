@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::strongwall_latch::StrongwallLatch;
 use crate::deliberate_latch::DeliberateLatch;
 use crate::roomdominate_latch::RoomdominateLatch;
 use crate::threshold_latch::ThresholdLatch;
@@ -389,6 +390,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    strongwall_latch: StrongwallLatch,
     deliberate_latch: DeliberateLatch,
     roomdominate: RoomdominateLatch,
     threshold_latch: ThresholdLatch,
@@ -674,6 +676,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            strongwall_latch: StrongwallLatch::default(),
             deliberate_latch: DeliberateLatch::default(),
             roomdominate: RoomdominateLatch::default(),
             threshold_latch: ThresholdLatch::default(),
@@ -1291,6 +1294,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.strongwall_latch.clear();
                     self.deliberate_latch.clear();
                     self.roomdominate.clear();
                     self.threshold_latch.clear();
@@ -1725,6 +1729,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.strongwall_latch.clear();
                     self.deliberate_latch.clear();
                     self.roomdominate.clear();
                     self.threshold_latch.clear();
@@ -3157,6 +3162,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "strongwall_latch" => self.strongwall_latch_call(args),
             "deliberate_latch" => self.deliberate_latch_call(args),
             "roomdominate_latch" => self.roomdominate_latch(args),
             "threshold_latch" => self.threshold_latch_call(args),
@@ -10597,6 +10603,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "pace required".to_string())?;
         self.deliberate_latch.seal(id, sector, pace)
+    }
+
+    /// StrongwallLatch — agent strong-wall seal. Not CQB panels.
+    fn strongwall_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "side required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        self.strongwall_latch.seal(id, side, hold)
     }
 
 }

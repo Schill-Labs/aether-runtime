@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod strongwall_latch;
 mod deliberate_latch;
 mod roomdominate_latch;
 mod threshold_latch;
@@ -268,6 +269,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use strongwall_latch::StrongwallLatch;
 pub use deliberate_latch::DeliberateLatch;
 pub use roomdominate_latch::RoomdominateLatch;
 pub use threshold_latch::ThresholdLatch;
@@ -702,6 +704,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "strongwall_latch",  // StrongwallLatch strong-wall seal — not CQB panels
     "deliberate_latch", // DeliberateLatch: deliberate-clear seal (not CQB panels)
     "roomdominate_latch", // RoomdominateLatch: room-dominate seal (not CQB panels)
     "threshold_latch", // ThresholdLatch: door-threshold seal (not threshold panels)
@@ -7096,6 +7099,24 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_deliberate_latch"));
+    }
+
+    #[test]
+    fn strongwall_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "strongwall_latch",
+                json!({ "id": "s1", "side": "left", "hold": "firm" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["technique"], "strongwall_latch");
+        assert!(out["strongwall_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_strongwall_latch"));
     }
 
 }

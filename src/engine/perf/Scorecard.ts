@@ -3388,6 +3388,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'DeliberateLatch: deliberate-clear recipe→deliberate_hash — NOT UE/Unity CQB panels',
     ),
+    // Append-only AAA easy — StrongwallLatch. Not CQB panels.
+    axis(
+      'agent_strongwall_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'StrongwallLatch: id+side+hold → strongwall_hash — NOT UE/Unity CQB panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

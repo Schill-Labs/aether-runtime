@@ -7357,6 +7357,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'strongwall_latch',
+      description:
+        'StrongwallLatch: strong-wall seal (id+side+hold → strongwall_hash). NOT UE/Unity CQB panels.',
+      x_aether_tip:
+        'One-shot strongwall_hash seal — beats UE/Unity CQB panels (agent_strongwall_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'hold'],
+        properties: {
+          id: { type: 'string', description: 'Strongwall action id' },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'center'],
+            description: 'Side left|right|center',
+          },
+          hold: {
+            type: 'string',
+            enum: ['brief', 'firm', 'long'],
+            description: 'Hold brief|firm|long',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
