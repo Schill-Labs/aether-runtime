@@ -656,6 +656,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    ssr_seal: crate::ssr_seal::SsrSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -977,6 +978,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            ssr_seal: crate::ssr_seal::SsrSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1608,6 +1610,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.ssr_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -2091,6 +2094,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.ssr_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3356,6 +3360,10 @@ impl ToolRuntime {
             "attic_latch" => self.attic_latch(args),
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
+            "ssr_seal" => {
+                let steps = args.get("steps").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+                self.ssr_seal.seal(steps)
+            }
             "exfil_latch" => self.exfil_latch(args),
             "checkpoint_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");

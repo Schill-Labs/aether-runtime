@@ -281,6 +281,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod ssr_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -567,6 +568,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use ssr_seal::SsrSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -792,6 +794,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "collect_latch", // CollectLatch: spawn pickups + overlap win (not trigger/score/UI)
     "jetway_latch", // JetwayLatch: one-shot jet-bridge seal (not spline panels)
     "hangar_latch", // HangarLatch: one-shot hangar bay seal (not CQB panels)
+    "ssr_seal", // SsrSeal: half-res 8-step screen-space march (not an SSR panel)
     "alley_latch", // AlleyLatch: alley seal (not UE/Unity CQB panels)
     "courtyard_latch", // CourtyardLatch: courtyard seal (not UE/Unity CQB panels)
     "attic_latch", // AtticLatch: attic seal (not UE/Unity CQB panels)
