@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod oven_latch;
 mod fridge_latch;
 mod sink_latch;
 mod cabinet_latch;
@@ -829,6 +830,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "oven_latch", // OvenLatch: box y=0.5 and vent y=1.5
     "fridge_latch", // FridgeLatch: y=0, freezer split y=1.25, top y=1.75
     "sink_latch", // SinkLatch: rim y=1 and bowl y=0.75
     "cabinet_latch", // CabinetLatch: shelves at y=0, y=1, y=2
@@ -9116,6 +9118,25 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_fridge_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn oven_latch_places_box() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("oven_latch", json!({"id": "w", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let box_e = rt.call("inspect_entity", json!({"id": out["box"]})).unwrap();
+        let vent = rt.call("inspect_entity", json!({"id": out["vent"]})).unwrap();
+        assert_eq!(box_e["position"]["y"].as_f64(), Some(0.5));
+        assert_eq!(vent["position"]["y"].as_f64(), Some(1.5));
+        assert_eq!(box_e["position"]["x"].as_f64(), Some(2.0));
+        assert!(box_e["tags"].as_array().unwrap().iter().any(|t| t == "oven"));
+        let bb = rt.call("bb_get", json!({"key": "playable.heated"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_oven_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

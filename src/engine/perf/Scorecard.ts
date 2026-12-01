@@ -4340,6 +4340,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FridgeLatch: base, freezer split, and top at y=0, y=1.25, y=1.75 — NOT a fridge prefab + door + cooler',
     ),
+    axis(
+      'agent_oven_latch',
+      6,
+      62,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'OvenLatch: box at y=0.5 and vent at y=1.5 — NOT an oven prefab + rack + heat',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
