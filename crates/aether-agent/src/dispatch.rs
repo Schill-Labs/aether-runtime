@@ -61,6 +61,9 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::host_connect::{
+    adapters_catalog, export_schemas, format_host_result, parse_host_call, HostConnect, HostKind,
+};
 use crate::lockdown_latch::LockdownLatch;
 use crate::escort_latch::EscortLatch;
 use crate::fortify_latch::FortifyLatch;
@@ -380,6 +383,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    host_connect: HostConnect,
     signal_latch: SignalLatch,
     lockdown_latch: LockdownLatch,
     recon_latch: ReconLatch,
@@ -628,6 +632,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            host_connect: HostConnect::default(),
             signal_latch: SignalLatch::default(),
             lockdown_latch: LockdownLatch::default(),
             recon_latch: ReconLatch::default(),
@@ -1175,6 +1180,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.host_connect.clear();
                     self.signal_latch.clear();
                     self.lockdown_latch.clear();
                     self.recon_latch.clear();
@@ -1570,6 +1576,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.host_connect.clear();
                 self.signal_latch.clear();
                 self.lockdown_latch.clear();
                 self.recon_latch.clear();
@@ -2967,6 +2974,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "host_connect" => self.host_connect_tool(args),
             "signal_latch" => self.signal_latch_call(args),
             "lockdown_latch" => self.lockdown_latch_call(args),
             "recon_latch" => self.recon_latch_call(args),
@@ -5884,6 +5892,69 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HostConnect — seal / schemas / invoke / adapters. Not Unity/Unreal Hub AI plugins.
+    fn host_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let host = args
+                    .get("host")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "host required".to_string())?;
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("both");
+                self.host_connect.seal(id, host, mode)
+            }
+            "schemas" => {
+                let host = args
+                    .get("host")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "host required".to_string())?;
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("both");
+                export_schemas(HostKind::parse(host)?, mode)
+            }
+            "adapters" => Ok(adapters_catalog()),
+            "invoke" => {
+                let host = args
+                    .get("host")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "host required".to_string())?;
+                let kind = HostKind::parse(host)?;
+                let envelope = args
+                    .get("call")
+                    .or_else(|| args.get("envelope"))
+                    .ok_or_else(|| "call/envelope required".to_string())?;
+                let (tool, tool_args, call_id) = parse_host_call(kind, envelope)?;
+                let result = self.call(&tool, tool_args)?;
+                let formatted = format_host_result(kind, &call_id, &result);
+                Ok(json!({
+                    "ok": true,
+                    "host": kind.as_str(),
+                    "tool": tool,
+                    "call_id": call_id,
+                    "result": result,
+                    "host_result": formatted,
+                    "technique": "host_connect",
+                    "not": "unity_unreal_hub_ai_plugins",
+                }))
+            }
+            other => Err(format!("unknown host_connect op: {other} (seal|schemas|invoke|adapters)")),
+        }
     }
 
     fn signal_latch_call(&mut self, args: Value) -> Result<Value, String> {

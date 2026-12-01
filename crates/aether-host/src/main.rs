@@ -97,4 +97,38 @@ fn main() {
         "weave_stats tool latch_hz={} present_hz={}",
         weave_tool["latch_hz"], weave_tool["present_hz"]
     );
+
+    // HostConnect — Claude/Codex/Cursor bridge (not Hub AI plugins).
+    let hc = rt
+        .call(
+            "host_connect",
+            json!({ "op": "seal", "id": "smoke", "host": "claude", "mode": "both" }),
+        )
+        .expect("host_connect seal");
+    let schemas = rt
+        .call(
+            "host_connect",
+            json!({ "op": "schemas", "host": "cursor", "mode": "mcp" }),
+        )
+        .expect("host_connect schemas");
+    let invoked = rt
+        .call(
+            "host_connect",
+            json!({
+                "op": "invoke",
+                "host": "codex",
+                "call": {
+                    "id": "call_smoke",
+                    "type": "function",
+                    "function": { "name": "ping", "arguments": "{}" }
+                }
+            }),
+        )
+        .expect("host_connect invoke");
+    println!(
+        "host_connect hash={} cursor_tools={} invoke_ok={}",
+        hc["host_connect_hash"],
+        schemas["tool_count"],
+        invoked["ok"]
+    );
 }
