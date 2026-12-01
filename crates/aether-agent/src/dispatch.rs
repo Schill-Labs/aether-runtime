@@ -25,6 +25,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::gltf_latch::GltfLatch;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -151,6 +152,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    gltf_latch: GltfLatch,
     gens: GenStore,
     net: NetState,
     physics: SoaStore,
@@ -216,6 +218,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
@@ -591,6 +594,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.gltf_latch.clear();
                     self.gens.clear();
                 }
                 self.physics.clear();
@@ -802,6 +806,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.gltf_latch.clear();
                 self.gens.clear();
                 self.scripts.clear();
                 self.patrols.clear();
@@ -1783,6 +1788,33 @@ impl ToolRuntime {
                     .import(source, format, engine, content, license_ack)
             }
             "list_imported" => Ok(self.pack_latch.list()),
+            "gltf_latch" => {
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "url required".to_string())?;
+                let spawn = args
+                    .get("spawn")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                self.gltf_latch.latch(
+                    &mut self.world,
+                    &self.assets.materials,
+                    url,
+                    spawn,
+                    x,
+                    y,
+                    z,
+                )
+            }
+            "gltf_seal" => {
+                let expected = args.get("mesh_hash").and_then(|v| v.as_str());
+                self.gltf_latch
+                    .seal(&self.world, &self.assets.materials, expected)
+            }
             "pack_latch" => {
                 let source = args
                     .get("source")

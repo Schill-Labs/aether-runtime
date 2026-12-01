@@ -13,6 +13,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod gltf_latch;
 mod gen_ops;
 mod patrol;
 mod plan;
@@ -41,6 +42,7 @@ pub use ease::{
 };
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -234,6 +236,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "set_material",
     "play_anim",
     "load_gltf", // stub: entity + optional stub:// clips; no decoder
+    "gltf_latch", // GltfLatch: mesh digest + optional spawn bind
+    "gltf_seal",  // GltfLatch: mesh_hash + world_hash verify
     "import_asset",  // PackLatch: cross-engine latch (glTF/FBX/export recipes)
     "list_imported",
     "bind_prefab",

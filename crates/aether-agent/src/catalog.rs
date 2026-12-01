@@ -66,6 +66,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 2 — GltfLatch
+    "agent_gltf_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -929,6 +931,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 2 — GltfLatch (deepens load_gltf stub).
+        axis(
+            "agent_gltf_latch",
+            0.97,
+            0.30,
+            0.26,
+            0.16,
+            0.20,
+            "index",
+            false,
+            "GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (not full decoder)",
+        ),
     ];
 
     let losing: Vec<&str> = axes
