@@ -54,6 +54,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod takedown_latch;
 mod cook_latch;
 mod snipe_latch;
 mod shield_latch;
@@ -247,6 +248,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use takedown_latch::TakedownLatch;
 pub use cook_latch::CookLatch;
 pub use snipe_latch::SnipeLatch;
 pub use shield_latch::ShieldLatch;
@@ -590,6 +592,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "takedown_latch", // TakedownLatch: stealth takedown seal (not stealth-kill panels)
     "cook_latch", // CookLatch: grenade cook seal (not grenade panels)
     "breach_latch", // BreachLatch: door breach seal (not breach panels)
     "snipe_latch", // SnipeLatch: long-range aim seal (not sniper panels)
@@ -3806,6 +3809,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn takedown_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "takedown_latch",
+                json!({ "id": "guard_3", "approach": "rear", "lethal": "nonlethal" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "takedown_latch");
+        assert_eq!(out["not"], "ue_unity_stealth_kill_panels");
+        assert_eq!(out["approach"], "rear");
+        assert!(out["takedown_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_takedown_latch"));
     }
 
     #[test]
