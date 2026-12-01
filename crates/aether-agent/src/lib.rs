@@ -56,6 +56,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod interrogate_latch;
 mod fortify_latch;
 mod holdout_latch;
 mod trap_latch;
@@ -261,6 +262,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use interrogate_latch::InterrogateLatch;
 pub use fortify_latch::FortifyLatch;
 pub use holdout_latch::HoldoutLatch;
 pub use trap_latch::TrapLatch;
@@ -614,6 +616,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "interrogate_latch", // InterrogateLatch: interrogate seal (not dialogue-force panels)
     "escort_latch", // EscortLatch: escort/protect seal (not escort panels)
     "fortify_latch", // FortifyLatch: barricade seal (not fortify panels)
     "holdout_latch", // HoldoutLatch: defend-wave seal (not holdout panels)
@@ -1349,6 +1352,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn interrogate_latch_interrogate_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "interrogate_latch",
+                json!({
+                    "id": "captive_2",
+                    "tone": "calm",
+                    "leverage": "evidence"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "interrogate_latch");
+        assert_eq!(out["not"], "ue_unity_dialogue_force_panels");
+        assert!(out["interrogate_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_interrogate_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn escort_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

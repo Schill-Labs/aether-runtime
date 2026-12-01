@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'interrogate_latch',
+      description:
+        'InterrogateLatch: interrogate seal → interrogate_hash. NOT UE/Unity dialogue-force panels — agent id+tone+leverage seal.',
+      x_aether_tip:
+        'One-shot interrogate — id + tone + leverage; verify interrogate_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tone', 'leverage'],
+        properties: {
+          id: { type: 'string', description: 'Interrogate id (e.g. captive_2)' },
+          tone: {
+            type: 'string',
+            enum: ['calm', 'harsh', 'bluff'],
+            description: 'Interrogation tone',
+          },
+          leverage: {
+            type: 'string',
+            enum: ['evidence', 'threat', 'deal'],
+            description: 'Leverage type',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'escort_latch',
       description:
         'EscortLatch: escort/protect seal → escort_hash. NOT UE/Unity escort panels — agent escort without escort UI.',

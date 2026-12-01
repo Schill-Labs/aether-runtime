@@ -115,6 +115,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::interrogate_latch::InterrogateLatch;
 use crate::trap_latch::TrapLatch;
 use crate::ambush_latch::AmbushLatch;
 use crate::rally_latch::RallyLatch;
@@ -376,6 +377,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    interrogate_latch: InterrogateLatch,
     fortify_latch: FortifyLatch,
     holdout_latch: HoldoutLatch,
     trap_latch: TrapLatch,
@@ -620,6 +622,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            interrogate_latch: InterrogateLatch::default(),
             fortify_latch: FortifyLatch::default(),
             holdout_latch: HoldoutLatch::default(),
             trap_latch: TrapLatch::default(),
@@ -1163,6 +1166,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.interrogate_latch.clear();
                     self.escort.clear();
                     self.fortify_latch.clear();
                     self.holdout_latch.clear();
@@ -1554,6 +1558,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.interrogate_latch.clear();
                 self.escort.clear();
                 self.fortify_latch.clear();
                 self.holdout_latch.clear();
@@ -2947,6 +2952,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "interrogate_latch" => self.interrogate_latch_call(args),
             "escort_latch" => self.escort_latch(args),
             "fortify_latch" => self.fortify_latch_call(args),
             "holdout_latch" => self.holdout_latch_call(args),
@@ -5860,6 +5866,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// InterrogateLatch — agent interrogate seal. Not UE/Unity dialogue-force panels.
+    fn interrogate_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let tone = args
+            .get("tone")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "tone required".to_string())?;
+        let leverage = args
+            .get("leverage")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "leverage required".to_string())?;
+        self.interrogate_latch.seal(id, tone, leverage)
     }
 
     /// EscortLatch — escort/protect seal. Not UE/Unity escort panels.

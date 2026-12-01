@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (InterrogateLatch Wave 4)
+- Invented InterrogateLatch: interrogate_latch seals id + tone + leverage → FNV interrogate_hash
+- Append-only wins_at/scorecard axis agent_interrogate_latch; tip beats_all kept
+- Not UE/Unity dialogue-force panels; left Ambush #235 alone
+- Branch cursor/interrogate-latch-938d
+
 ## 2026-12-01 (AmbushLatch Wave 4)
 - Invented AmbushLatch: ambush_latch seals id + setup + trigger → FNV ambush_hash
 - Append-only wins_at/scorecard axis agent_ambush_latch; tip beats_all kept
