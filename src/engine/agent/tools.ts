@@ -7056,6 +7056,37 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'hallclear_latch',
+      description:
+        'HallclearLatch: hallway-clear seal → hallclear_hash. NOT UE/Unity CQB panels — agent hall clear without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Hallclear context id (e.g. hall1)',
+          },
+          width: {
+            type: 'string',
+            enum: ['narrow', 'wide', 't'],
+            default: 'narrow',
+            description: 'Hall width',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            default: 'flow',
+            description: 'Clear pace',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

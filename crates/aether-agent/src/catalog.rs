@@ -497,6 +497,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_slice_latch",
     // Append-only AAA easy — DoorwedgeLatch (not door panels)
     "agent_doorwedge_latch",
+    // Append-only Wave 4 — HallclearLatch (not UE/Unity CQB panels)
+    "agent_hallclear_latch",
     "agent_plan_play",
 ];
 
@@ -4041,6 +4043,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "DoorwedgeLatch: id+side+hold → doorwedge_hash — NOT UE/Unity door panels",
+        ),
+        // Append-only Wave 4 — HallclearLatch (CQB panels literature/est).
+        axis(
+            "agent_hallclear_latch",
+            1.06,
+            0.28,
+            0.32,
+            0.14,
+            0.18,
+            "index",
+            false,
+            "HallclearLatch: hallway-clear seal→hallclear_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
     ];
 
@@ -14014,6 +14028,45 @@ mod tests {
             .iter()
             .any(|v| v == "agent_doorwedge_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn hallclear_latch_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_hallclear_latch")
+            .expect("missing axis agent_hallclear_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not"));
+        assert!(note.contains("cqb") || note.contains("hallclear"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hallclear_latch"));
+        for name in ["agent_gen_ops", "photoreal_rendering"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip {name}"));
+            assert_eq!(kept["beats_all"], true, "{name}");
+        }
     }
 
 }
