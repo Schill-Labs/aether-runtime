@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-17 inventions)
+- Novel opcodes: budget_observe / probe / seal (not Unreal/Unity/Bevy ports)
+- Bench probe_seal: budget digests ≪ full observe tokens; probe accounts rollback_us
+- Docs: Project store docs/inventions.md · branch cursor/agent-probe-invention-df14 on main@d81462c
+
 ## 2026-12-01 (P2 wgpu render)
 - MSRV 1.87 via rust-toolchain.toml; docs/msrv.md; pin ordered-float 5.1.0 (5.5 wants 1.90)
 - aether-render: real wgpu offscreen clear+RGBA readback; Stub fallback; MIT/Apache (wgpu+bytemuck+pollster)
