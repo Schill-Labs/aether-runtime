@@ -37,6 +37,53 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'morph_latch',
+      description:
+        'MorphLatch: morph/blendshape weight seal → morph_hash. NOT Mecanim BlendShapes — agent weight channels + hash, not Unity BlendShapes panels.',
+      x_aether_tip:
+        'One-shot morph weights — id + name→0..1 map (1..64); verify morph_hash; keeps pose_seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'weights'],
+        properties: {
+          id: { type: 'string', description: 'Morph target set id' },
+          weights: {
+            description:
+              'Morph name → weight 0..1 (object map), or array of {name, weight}',
+            oneOf: [
+              {
+                type: 'object',
+                additionalProperties: {
+                  type: 'number',
+                  minimum: 0,
+                  maximum: 1,
+                },
+              },
+              {
+                type: 'array',
+                minItems: 1,
+                maxItems: 64,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['name', 'weight'],
+                  properties: {
+                    name: { type: 'string' },
+                    weight: { type: 'number', minimum: 0, maximum: 1 },
+                    w: { type: 'number', minimum: 0, maximum: 1 },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'cook_seal',
       description:
         'CookSeal: seal an asset cook/addressable pack digest (pack_id + entries) → cook_hash. Not Addressables/IoStore panels.',
