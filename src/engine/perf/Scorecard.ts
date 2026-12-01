@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — TrapLatch. Not trap panels.
+    axis(
+      'agent_trap_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'TrapLatch: id+kind+arm → trap_hash — NOT UE/Unity trap panels',
+    ),
     // Append-only Wave 4 — AmbushLatch. Not ambush AI panels.
     axis(
       'agent_ambush_latch',

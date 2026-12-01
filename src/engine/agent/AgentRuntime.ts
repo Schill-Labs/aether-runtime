@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'trap_latch': {
+        // TrapLatch — NOT UE/Unity trap panels.
+        const id = String(args.id ?? '').trim()
+        const kind = String(args.kind ?? '')
+          .trim()
+          .toLowerCase()
+        const arm = String(args.arm ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['mine', 'snare', 'claymore'].includes(kind)) {
+          throw new Error('kind must be mine|snare|claymore')
+        }
+        if (!['instant', 'delay', 'trip'].includes(arm)) {
+          throw new Error('arm must be instant|delay|trip')
+        }
+        const payload = `trap|${id}|${kind}|${arm}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const trap_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _trapHash?: string })._trapHash = trap_hash
+        return {
+          ok: true,
+          trap_hash,
+          id,
+          kind,
+          arm,
+          technique: 'trap_latch',
+          not: 'ue_unity_trap_panels',
+          one_shot: true,
+        }
+      }
       case 'ambush_latch': {
         // AmbushLatch — NOT UE/Unity ambush AI panels.
         const id = String(args.id ?? '').trim()
