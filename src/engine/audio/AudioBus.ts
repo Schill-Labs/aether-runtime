@@ -1,6 +1,6 @@
 import { Synth } from './Synth'
 
-export type BusChannel = 'master' | 'sfx' | 'ui' | 'music'
+export type BusChannel = 'master' | 'sfx' | 'ui' | 'music' | 'ambience'
 
 /** Gain graph + spatial one-shots via PannerNode. */
 export class AudioBus {
@@ -10,6 +10,7 @@ export class AudioBus {
     sfx: 1,
     ui: 0.8,
     music: 0.6,
+    ambience: 0.5,
   }
   private listenerPos = { x: 0, y: 0, z: 0 }
 

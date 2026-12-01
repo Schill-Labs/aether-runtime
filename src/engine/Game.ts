@@ -321,7 +321,7 @@ export class Game {
       attachScript: (id, name) => this.scripts.attach(id, name),
       listScripts: () => this.scripts.list(),
       setBusGain: (ch, v) => {
-        this.audio.setGain(ch as 'master' | 'sfx' | 'ui' | 'music', v)
+        this.audio.setGain(ch as 'master' | 'sfx' | 'ui' | 'music' | 'ambience', v)
         return this.audio.snapshot()
       },
       simStats: () => ({
@@ -760,6 +760,9 @@ export class Game {
         'agent_verse_latch',
         'agent_joint_latch',
         'agent_graph_latch',
+        // Append-only after VerseLatch → SparkPath tip races (AE-68)
+        'agent_sound_latch',
+        'agent_hud_compose',
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -801,6 +801,98 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'sound_op',
+      description:
+        'SoundLatch: spatial cue on a mixer bus (not Wwise/FMOD/AudioMixer panels). Optional gain mutates bus.',
+      x_aether_tip: 'Prefer sound_seal({ops:[…]}) for closed-loop world_hash verify.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cue: {
+            type: 'string',
+            enum: ['blip', 'thump', 'chime', 'whoosh', 'hit'],
+          },
+          sound: { type: 'string', description: 'Alias for cue' },
+          bus: {
+            type: 'string',
+            enum: ['master', 'sfx', 'ui', 'music', 'ambience'],
+            default: 'sfx',
+          },
+          x: { type: 'number' },
+          y: { type: 'number' },
+          z: { type: 'number' },
+          rolloff: { type: 'number', default: 1 },
+          gain: { type: 'number', minimum: 0, maximum: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'sound_seal',
+      description:
+        'Seal spatial cues + mixer/listener → sound_hash + world_hash. Optional ops[] batch first.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ops: {
+            type: 'array',
+            items: { type: 'object', additionalProperties: true },
+          },
+          listener_x: { type: 'number' },
+          listener_y: { type: 'number' },
+          listener_z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'hud_op',
+      description:
+        'HudCompose: set HUD widget state (not UMG/uGUI/Control editor panels).',
+      x_aether_tip: 'Prefer hud_seal({ops:[…]}) for closed-loop world_hash verify.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          widget: {
+            type: 'string',
+            enum: ['health', 'score', 'crosshair', 'prompt', 'meter', 'toast', 'minimap'],
+          },
+          recipe: { type: 'string', description: 'Alias for widget' },
+          value: { type: 'number' },
+          visible: { type: 'boolean', default: true },
+          anchor: { type: 'string' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'hud_seal',
+      description:
+        'Seal HUD widgets → hud_hash + world_hash closed-loop verify. Optional ops[] batch first.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ops: {
+            type: 'array',
+            items: { type: 'object', additionalProperties: true },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
@@ -1597,7 +1689,7 @@ export const AGENT_TOOLS = [
         additionalProperties: false,
         required: ['channel', 'value'],
         properties: {
-          channel: { type: 'string', enum: ['master', 'sfx', 'ui', 'music'] },
+          channel: { type: 'string', enum: ['master', 'sfx', 'ui', 'music', 'ambience'] },
           value: { type: 'number', minimum: 0, maximum: 1 },
         },
       },

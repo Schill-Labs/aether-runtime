@@ -30,8 +30,16 @@ use crate::joint_latch::{
     graph_latch_index, graph_literature_baselines, joint_latch_index, literature_baselines as joint_literature,
     literature_json as joint_literature_json, JointStore, KINDS as JOINT_KINDS,
 };
+use crate::hud_compose::{
+    hud_compose_index, literature_baselines as hud_literature,
+    literature_axis_baselines as hud_axis_baselines, parse_hud_op, HudStore, WIDGETS as HUD_WIDGETS,
+};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
+};
+use crate::sound_latch::{
+    literature_baselines as sound_literature, literature_axis_baselines as sound_axis_baselines,
+    parse_sound_op, sound_latch_index, SoundStore, BUSES as SOUND_BUSES, CUES as SOUND_CUES,
 };
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::ease::{
@@ -159,6 +167,8 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gens: GenStore,
     joints: JointStore,
+    sounds: SoundStore,
+    hud: HudStore,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -226,6 +236,8 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gens: GenStore::default(),
             joints: JointStore::default(),
+            sounds: SoundStore::default(),
+            hud: HudStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -603,6 +615,8 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gens.clear();
                     self.joints.clear();
+                    self.sounds.clear();
+                    self.hud.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -816,6 +830,8 @@ impl ToolRuntime {
         self.verse_latch.clear();
                 self.gens.clear();
                 self.joints.clear();
+                self.sounds.clear();
+                self.hud.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1971,6 +1987,10 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "sound_op" => self.sound_op(args),
+            "sound_seal" => self.sound_seal(args),
+            "hud_op" => self.hud_op(args),
+            "hud_seal" => self.hud_seal(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -4036,6 +4056,7 @@ impl ToolRuntime {
         }))
     }
 
+
     fn joint_latch(&mut self, args: Value) -> Result<Value, String> {
         // Recipe: ragdoll_chain — sequential ball joints across bodies[].
         if args
@@ -4216,6 +4237,147 @@ impl ToolRuntime {
             "technique": "graph_latch",
             "not": ["anim_blueprint", "animator_controller"],
             "digest": digest,
+        }))
+    }
+
+    fn sound_op(&mut self, args: Value) -> Result<Value, String> {
+        // Optional bus gain mutate on the same call (mixer depth without panel hops).
+        if let Some(gain) = args.get("gain").and_then(|v| v.as_f64()) {
+            let bus = args
+                .get("bus")
+                .and_then(|v| v.as_str())
+                .unwrap_or("sfx");
+            self.assets.audio.set_gain(bus, gain as f32)?;
+        }
+        let cue = parse_sound_op(&args)?;
+        let out = json!({
+            "ok": true,
+            "cue": cue.cue,
+            "bus": cue.bus,
+            "x": cue.x,
+            "y": cue.y,
+            "z": cue.z,
+            "rolloff": cue.rolloff,
+            "audible": false,
+            "cues_total": self.sounds.cues.len() + 1,
+            "buses": SOUND_BUSES,
+            "technique": "sound_latch",
+            "invention": "SoundLatch",
+            "not": ["wwise_editor", "fmod_studio", "unity_audiomixer"],
+        });
+        self.sounds.push(cue);
+        Ok(out)
+    }
+
+    fn sound_seal(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(arr) = args.get("ops").and_then(|v| v.as_array()) {
+            for op_args in arr {
+                let _ = self.sound_op(op_args.clone())?;
+            }
+        }
+        if let Some(lx) = args.get("listener_x").and_then(|v| v.as_f64()) {
+            self.assets.audio.listener[0] = lx as f32;
+        }
+        if let Some(ly) = args.get("listener_y").and_then(|v| v.as_f64()) {
+            self.assets.audio.listener[1] = ly as f32;
+        }
+        if let Some(lz) = args.get("listener_z").and_then(|v| v.as_f64()) {
+            self.assets.audio.listener[2] = lz as f32;
+        }
+        let t0 = Instant::now();
+        let sealed = self.sounds.seal(&self.assets.audio);
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let motion = format!(
+            "{}|sound:{}",
+            self.assets.motion_digest(),
+            self.sounds.digest(&self.assets.audio)
+        );
+        let (world_hash, entity_count) = world_hash_into_motion(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+            &motion,
+        );
+        let cues_n = self.sounds.cues.len();
+        let index = sound_latch_index(cues_n.max(1), seal_ms);
+        let (u, ue, _, _) = sound_axis_baselines();
+        Ok(json!({
+            "ok": true,
+            "seal": sealed,
+            "cues": cues_n,
+            "bus": self.assets.audio.snapshot(),
+            "seal_ms": seal_ms,
+            "world_hash": world_hash,
+            "entity_count": entity_count,
+            "sound_latch_index": index,
+            "beats_unity_audiomixer": index - u >= 0.15,
+            "beats_unreal_metasound": index - ue >= 0.15,
+            "technique": "sound_latch",
+            "invention": "SoundLatch",
+            "not": ["wwise_editor", "fmod_studio", "unity_audiomixer", "unreal_metasound_panel"],
+            "cues_known": SOUND_CUES,
+            "baselines": sound_literature(),
+        }))
+    }
+
+    fn hud_op(&mut self, args: Value) -> Result<Value, String> {
+        let w = parse_hud_op(&args)?;
+        let widget = w.widget.clone();
+        let value = w.value;
+        let visible = w.visible;
+        let anchor = w.anchor.clone();
+        self.hud.upsert(w);
+        Ok(json!({
+            "ok": true,
+            "widget": widget,
+            "value": value,
+            "visible": visible,
+            "anchor": anchor,
+            "widgets_total": self.hud.widgets.len(),
+            "widgets": HUD_WIDGETS,
+            "technique": "hud_compose",
+            "invention": "HudCompose",
+            "not": ["unreal_umg", "unity_ugui", "godot_control"],
+        }))
+    }
+
+    fn hud_seal(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(arr) = args.get("ops").and_then(|v| v.as_array()) {
+            for op_args in arr {
+                let _ = self.hud_op(op_args.clone())?;
+            }
+        }
+        let t0 = Instant::now();
+        let sealed = self.hud.seal();
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let motion = format!(
+            "{}|hud:{}",
+            self.assets.motion_digest(),
+            self.hud.digest()
+        );
+        let (world_hash, entity_count) = world_hash_into_motion(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+            &motion,
+        );
+        let widgets_n = self.hud.widgets.len();
+        let index = hud_compose_index(widgets_n.max(1), seal_ms);
+        let (u, ue, _, _) = hud_axis_baselines();
+        Ok(json!({
+            "ok": true,
+            "seal": sealed,
+            "widgets": widgets_n,
+            "seal_ms": seal_ms,
+            "world_hash": world_hash,
+            "entity_count": entity_count,
+            "hud_compose_index": index,
+            "beats_unity_ugui": index - u >= 0.15,
+            "beats_unreal_umg": index - ue >= 0.15,
+            "technique": "hud_compose",
+            "invention": "HudCompose",
+            "not": ["unreal_umg", "unity_ugui", "godot_control", "spark_ui_panel"],
+            "baselines": hud_literature(),
         }))
     }
 

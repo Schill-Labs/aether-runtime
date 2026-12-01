@@ -17,6 +17,7 @@ pub struct AudioBus {
     pub sfx: f32,
     pub ui: f32,
     pub music: f32,
+    pub ambience: f32,
     pub listener: [f32; 3],
 }
 
@@ -27,6 +28,7 @@ impl Default for AudioBus {
             sfx: 1.0,
             ui: 0.8,
             music: 0.6,
+            ambience: 0.5,
             listener: [0.0, 0.0, 0.0],
         }
     }
@@ -40,6 +42,7 @@ impl AudioBus {
             "sfx" => self.sfx = v,
             "ui" => self.ui = v,
             "music" => self.music = v,
+            "ambience" => self.ambience = v,
             other => return Err(format!("unknown bus channel: {other}")),
         }
         Ok(())
@@ -51,6 +54,7 @@ impl AudioBus {
             "sfx": self.sfx,
             "ui": self.ui,
             "music": self.music,
+            "ambience": self.ambience,
             "listener": {
                 "x": self.listener[0],
                 "y": self.listener[1],

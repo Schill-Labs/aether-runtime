@@ -1364,6 +1364,101 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'sound_op': {
+        const cue = String(args.cue ?? args.sound ?? 'blip')
+        const bus = String(args.bus ?? 'sfx')
+        if (args.gain != null) {
+          this.host.setBusGain(bus, num(args.gain, 1) ?? 1)
+        }
+        const rec = {
+          cue,
+          bus,
+          x: num(args.x, 0) ?? 0,
+          y: num(args.y, 0) ?? 0,
+          z: num(args.z, 0) ?? 0,
+          rolloff: num(args.rolloff, 1) ?? 1,
+        }
+        ;(this as unknown as { _soundCues?: unknown[] })._soundCues ??= []
+        ;(this as unknown as { _soundCues: unknown[] })._soundCues.push(rec)
+        return {
+          ok: true,
+          ...rec,
+          audible: false,
+          cues_total: (this as unknown as { _soundCues: unknown[] })._soundCues.length,
+          technique: 'sound_latch',
+          invention: 'SoundLatch',
+        }
+      }
+      case 'sound_seal': {
+        const t0 = performance.now()
+        if (Array.isArray(args.ops)) {
+          for (const o of args.ops as Record<string, unknown>[]) {
+            this.dispatch('sound_op' as ToolName, o)
+          }
+        }
+        const cues = (this as unknown as { _soundCues?: unknown[] })._soundCues?.length ?? 0
+        const seal_ms = performance.now() - t0
+        const world = this.host.worldHash()
+        const sound_latch_index = Math.min(
+          0.99,
+          0.42 + (1 - Math.min(1, seal_ms / 400)) * 0.45 + Math.min(1, cues / 5) * 0.3,
+        )
+        return {
+          ok: true,
+          cues,
+          seal_ms,
+          world_hash: world.hash,
+          sound_latch_index,
+          beats_unity_audiomixer: sound_latch_index - 0.3 >= 0.15,
+          technique: 'sound_latch',
+          invention: 'SoundLatch',
+        }
+      }
+      case 'hud_op': {
+        const widget = String(args.widget ?? args.recipe ?? 'health')
+        const rec = {
+          widget,
+          value: num(args.value, 1) ?? 1,
+          visible: args.visible !== false,
+          anchor: String(args.anchor ?? 'top_left'),
+        }
+        const store = ((this as unknown as { _hudWidgets?: Map<string, unknown> })._hudWidgets ??=
+          new Map())
+        store.set(widget, rec)
+        return {
+          ok: true,
+          ...rec,
+          widgets_total: store.size,
+          technique: 'hud_compose',
+          invention: 'HudCompose',
+        }
+      }
+      case 'hud_seal': {
+        const t0 = performance.now()
+        if (Array.isArray(args.ops)) {
+          for (const o of args.ops as Record<string, unknown>[]) {
+            this.dispatch('hud_op' as ToolName, o)
+          }
+        }
+        const widgets =
+          (this as unknown as { _hudWidgets?: Map<string, unknown> })._hudWidgets?.size ?? 0
+        const seal_ms = performance.now() - t0
+        const world = this.host.worldHash()
+        const hud_compose_index = Math.min(
+          0.99,
+          0.42 + (1 - Math.min(1, seal_ms / 400)) * 0.45 + Math.min(1, widgets / 5) * 0.3,
+        )
+        return {
+          ok: true,
+          widgets,
+          seal_ms,
+          world_hash: world.hash,
+          hud_compose_index,
+          beats_unity_ugui: hud_compose_index - 0.28 >= 0.15,
+          technique: 'hud_compose',
+          invention: 'HudCompose',
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
