@@ -18,8 +18,8 @@ preview, or Play Orb Rush.cmd to play the game with WASD.
 Use a Windows display session and a Direct3D 12-capable GPU.
 Close the preview window to exit.
 
-This preview draws the Lantern GLB with opaque base color, metallic-roughness,
-and emissive maps using the authored camera and HDR environment lighting.
+This preview draws the Lantern GLB with opaque base color, metallic-roughness, normal,
+and emissive maps using the authored camera, HDR environment, and floor visibility.
 The Studio Small 08 panorama is by Sergej Majboroda, via Poly Haven, CC0-1.0.
 See assets/scenes/photoreal-studio/ASSETS.md for the source and license.
 
@@ -42,6 +42,7 @@ def main():
         "scenes/photoreal-studio/Lantern.glb",
         "scenes/photoreal-studio/Lantern-LICENSE.md",
         "scenes/photoreal-studio/studio_small_08_2k.hdr",
+        "scenes/photoreal-studio/ground-visibility.r8",
         "scenes/photoreal-studio/ASSETS.md",
     ):
         files[f"assets/{scene_file}"] = ROOT / "public" / scene_file

@@ -353,17 +353,24 @@ mod win {
             require_dx12(&renderer)?;
         }
         let mut scene = if let Some(studio) = studio {
-            Scene::Studio(Box::new(studio))
+            let instances = [studio.instance, studio.floor.instance];
+            Scene::Studio(Box::new(studio), instances)
         } else {
             Scene::load(options.orb_rush)?
         };
-        if let Scene::Studio(studio) = &scene {
+        if let Scene::Studio(studio, _) = &scene {
             renderer.set_indexed_materials(
-                std::slice::from_ref(&studio.geometry),
-                &[Some(studio.indexed_material())],
+                &[studio.geometry.clone(), studio.floor.geometry.clone()],
+                &[
+                    Some(studio.indexed_material()),
+                    Some(studio.floor.material(true).into()),
+                ],
             )?;
             renderer.set_clear(studio.clear);
-            renderer.set_light(Light { intensity: 0.0, ..Light::default() });
+            renderer.set_light(Light {
+                intensity: 0.0,
+                ..Light::default()
+            });
             renderer.set_hdr_environment(Some(studio.hdr_environment()))?;
             renderer.set_environment_yaw(options.environment_yaw.unwrap_or(0.0))?;
             renderer.set_ibl_intensity(studio.environment_intensity);
@@ -377,8 +384,10 @@ mod win {
         let mut geometry = scene.geometry_receipt();
         if options.studio {
             if let Some(geometry) = &mut geometry {
+                geometry["indexed_draws"] = json!(2);
                 geometry["unique_gpu_textures"] = json!(renderer.indexed_texture_count());
-                geometry["environment"]["yaw_degrees"] = json!(options.environment_yaw.unwrap_or(0.0));
+                geometry["environment"]["yaw_degrees"] =
+                    json!(options.environment_yaw.unwrap_or(0.0));
             }
         }
         let adapter = renderer.adapter_info();

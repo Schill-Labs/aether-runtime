@@ -1,4 +1,8 @@
 //! Authored Lantern scene shared by the native preview and capture probe.
+mod floor;
+
+pub use floor::StudioFloor;
+
 use aether_render::{
     Camera, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, MeshInstance,
     OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap, TemporalInstance, Vertex,
@@ -22,6 +26,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub struct StudioScene {
     pub geometry: IndexedMesh,
+    pub floor: StudioFloor,
     pub instance: TemporalInstance,
     pub camera: Camera,
     pub clear: ClearColor,
@@ -50,6 +55,7 @@ impl StudioScene {
         let manifest: Value = serde_json::from_slice(&read_asset(&path)?)?;
         let studio = &manifest["studio"];
         let environment = &studio["environment"];
+        let floor = StudioFloor::load(asset_root, &environment["ground"])?;
         if environment["hdri"] != STUDIO_HDR_URL {
             return Err("the studio manifest must point to the bundled HDR panorama".into());
         }
@@ -239,6 +245,7 @@ impl StudioScene {
         let [r, g, b, _] = pbr.base_color_factor();
         Ok(Self {
             geometry,
+            floor,
             instance: TemporalInstance {
                 id: 1,
                 mesh: MeshInstance {
@@ -336,6 +343,7 @@ impl StudioScene {
             "asset": LANTERN_URL,
             "authored_primitives": self.primitive_count,
             "indexed_draws": 1,
+            "floor": self.floor.receipt(),
             "base_color_slot_count": 1,
             "metallic_roughness_slot_count": usize::from(self.texture_ids[1].is_some()),
             "emissive_slot_count": usize::from(self.texture_ids[2].is_some()),

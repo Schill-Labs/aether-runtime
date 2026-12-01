@@ -152,6 +152,7 @@ impl std::fmt::Display for RenderError {
 impl std::error::Error for RenderError {}
 
 /// One indexed draw and its scene-linear emissive color, in scene instance order.
+#[derive(Clone)]
 pub struct IndexedMesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,

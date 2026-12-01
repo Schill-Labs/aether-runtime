@@ -1,4 +1,7 @@
 //! Offscreen validation of the shared studio's opaque Lantern material maps.
+#[path = "textured_studio/floor.rs"]
+mod floor;
+
 #[path = "textured_studio/hdr.rs"]
 mod hdr;
 #[path = "textured_studio/normal.rs"]
@@ -46,6 +49,7 @@ enum Probe {
     Material,
     Hdr,
     Normal,
+    Floor,
 }
 
 async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()> {
@@ -74,6 +78,7 @@ async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()>
     match probe {
         Probe::Hdr => return hdr::run(&mut renderer, &fixture, &info, output).await,
         Probe::Normal => return normal::run(&mut renderer, &fixture, &info, output).await,
+        Probe::Floor => return floor::run(&mut renderer, &fixture, &info, output).await,
         Probe::Material => {}
     }
     let geometry = &fixture.geometry;
@@ -298,14 +303,15 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [backend, output, flags @ ..] = args.as_slice() else {
         return Err(
-            "usage: textured_studio <vulkan|dx12> <output directory> [--hdr | --normal]".into(),
+            "usage: textured_studio <vulkan|dx12> <output directory> [--hdr | --normal | --floor]".into(),
         );
     };
     let probe = match flags {
         [] => Probe::Material,
         [flag] if flag == "--hdr" => Probe::Hdr,
         [flag] if flag == "--normal" => Probe::Normal,
-        _ => return Err("expected optional --hdr or --normal".into()),
+        [flag] if flag == "--floor" => Probe::Floor,
+        _ => return Err("expected optional --hdr, --normal, or --floor".into()),
     };
     let backend = match backend.to_str() {
         Some("vulkan") => wgpu::Backends::VULKAN,
