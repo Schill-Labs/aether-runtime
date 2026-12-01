@@ -43,6 +43,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod seal_cut;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -261,6 +262,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "benchmark", // helper for scorecard metrics; fill = InstanceSoa
     "plan",      // offline regex compile (TS planGoal)
     "compose",   // offline intent parser
+    "compose_seal", // pack key → {h,n} only
+    "play_seal", // scene key → boot, reply is {h,n} only
     "burst_spawn", // lean InstanceSoa fill; no GPU InstancedField
     "set_mood",
     "set_camera",
@@ -419,6 +422,42 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn seal_cut_replies_are_hash_and_count() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let fat = rt
+            .call("compose", json!({ "prompt": "12 golden monoliths" }))
+            .unwrap();
+        let mut rt = ToolRuntime::new();
+        let seal = rt.call("compose_seal", json!({ "pack": "yard" })).unwrap();
+        assert_eq!(seal.as_object().unwrap().len(), 2);
+        assert_eq!(seal["n"], 12);
+        assert_eq!(seal["h"].as_str().unwrap().len(), 8);
+        assert!(
+            estimate_tokens(&seal) * 2 < estimate_tokens(&fat),
+            "seal reply should be under half the compose reply"
+        );
+        let play = rt.call("play_seal", json!({ "scene": "neon" })).unwrap();
+        assert_eq!(play.as_object().unwrap().len(), 2);
+        assert_eq!(rt.world.scene, "neon_yard");
+        let boot = ToolRuntime::new()
+            .call("boot_playable", json!({ "goal": "neon yard" }))
+            .unwrap();
+        assert!(estimate_tokens(&play) * 2 < estimate_tokens(&boot));
+        assert!(rt.call("compose_seal", json!({ "pack": "nope" })).is_err());
+        assert!(rt.call("play_seal", json!({ "scene": "hangar" })).is_err());
+        let plan = rt.call("plan", json!({ "goal": "compose seal yard" })).unwrap();
+        assert_eq!(plan["steps"][0]["tool"], "compose_seal");
+        let plan_play = rt.call("plan", json!({ "goal": "play seal neon" })).unwrap();
+        assert_eq!(plan_play["steps"][0]["tool"], "play_seal");
+        assert_eq!(plan_play["steps"][0]["args"]["scene"], "neon");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        for key in ["agent_compose_seal", "agent_play_seal"] {
+            assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == key));
+        }
     }
 
     #[test]

@@ -1044,6 +1044,28 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'compose_seal_tokens',
+      6,
+      84,
+      98,
+      70,
+      56,
+      'tokens',
+      true,
+      'compose_seal reply {h,n} vs N spawn replies (same estimator). Call schema {"pack":"yard"} is 4 tokens.',
+    ),
+    axis(
+      'play_seal_tokens',
+      6,
+      64,
+      72,
+      56,
+      48,
+      'tokens',
+      true,
+      'play_seal reply {h,n} vs boot/publish step replies (same estimator). Call schema {"scene":"neon"} is 4 tokens.',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

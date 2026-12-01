@@ -29,6 +29,35 @@ export function planGoal(goal: string): Plan {
     }
   }
 
+  if (g.startsWith('compose seal') || g.startsWith('seal pack')) {
+    const pack = g.includes('arena') ? 'arena' : g.includes('vault') ? 'vault' : 'yard'
+    return {
+      goal,
+      rationale: ['compose_seal — pack key in, hash and count out.'],
+      steps: [{ tool: 'compose_seal', args: { pack } }],
+      efficiency_notes: ['Reply is {h,n}, not a compose message.'],
+    }
+  }
+  if (g.startsWith('play seal') || g.startsWith('seal play')) {
+    const scene = g.includes('ember')
+      ? 'ember'
+      : g.includes('vault')
+        ? 'vault'
+        : g.includes('arena')
+          ? 'arena'
+          : g.includes('atrium')
+            ? 'atrium'
+            : g.includes('demo')
+              ? 'demo'
+              : 'neon'
+    return {
+      goal,
+      rationale: ['play_seal — scene key in, hash and count out.'],
+      steps: [{ tool: 'play_seal', args: { scene } }],
+      efficiency_notes: ['Reply is {h,n}, not boot_playable results.'],
+    }
+  }
+
   steps.push({ tool: 'observe', args: { limit: 16, digest: true } })
   rationale.push('Sense world before acting (digest).')
 

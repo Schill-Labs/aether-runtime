@@ -65,6 +65,7 @@ use crate::ease::{
 use crate::playtest_critic::playtest_critic;
 use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
+use crate::seal_cut::{pack_prompt, scene_goal, seal_body};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::ability_seal::AbilitySeal;
@@ -569,6 +570,8 @@ impl ToolRuntime {
                 self.world.accent = accent;
                 Ok(result)
             }
+            "compose_seal" => self.compose_seal_call(args),
+            "play_seal" => self.play_seal_call(args),
             "spawn" => {
                 let a: SpawnArgs = serde_json::from_value(args)
                     .map_err(|e| format!("spawn args: {e}"))?;
@@ -4670,6 +4673,34 @@ self.wire_latch.clear();
             "invention": "HudCompose",
             "not": ["unreal_umg", "unity_ugui", "godot_control"],
         }))
+    }
+
+    fn compose_seal_call(&mut self, args: Value) -> Result<Value, String> {
+        let pack = args
+            .get("pack")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pack required".to_string())?;
+        let prompt = pack_prompt(pack)?;
+        let mut accent = self.world.accent.clone();
+        compose(prompt, &mut self.world, &mut accent)?;
+        self.world.accent = accent;
+        let (hash, n) = world_hash(&self.world, &self.assets.materials);
+        Ok(seal_body(&hash, n))
+    }
+
+    fn play_seal_call(&mut self, args: Value) -> Result<Value, String> {
+        let scene = args
+            .get("scene")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "scene required".to_string())?;
+        let goal = scene_goal(scene)?;
+        for step in boot_playable_steps(goal) {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+        }
+        let (hash, n) = world_hash(&self.world, &self.assets.materials);
+        Ok(seal_body(&hash, n))
     }
 
     fn hud_seal(&mut self, args: Value) -> Result<Value, String> {

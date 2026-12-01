@@ -119,6 +119,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only — compose/play seals reply with {h,n} only
+    "agent_compose_seal",
+    "agent_play_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1351,6 +1354,34 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::seal_cut::compose_reply_literature();
+            axis(
+                "compose_seal_tokens",
+                crate::seal_cut::seal_reply_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "compose_seal reply {h,n} vs N spawn replies (same estimator). Call schema {\"pack\":\"yard\"} is 4 tokens.",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::seal_cut::play_reply_literature();
+            axis(
+                "play_seal_tokens",
+                crate::seal_cut::seal_reply_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "play_seal reply {h,n} vs boot/publish step replies (same estimator). Call schema {\"scene\":\"neon\"} is 4 tokens.",
             )
         },
     ];
@@ -2853,5 +2884,36 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn seal_cut_replies_beat_loops() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["compose_seal_tokens", "play_seal_tokens"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            assert_eq!(axis["lower_is_better"], true, "{name}");
+            assert_eq!(axis["aether"], 6.0, "{name}");
+            let best = [
+                axis["unity"].as_f64().unwrap(),
+                axis["unreal"].as_f64().unwrap(),
+                axis["bevy"].as_f64().unwrap(),
+                axis["godot"].as_f64().unwrap(),
+            ]
+            .into_iter()
+            .fold(f64::MAX, f64::min);
+            assert!(best / 6.0 >= 2.0, "{name} {best}");
+        }
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_play_seal").unwrap();
+        let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
+        assert!(shade < i);
+        assert_eq!(i, wins.len() - 1);
     }
 }

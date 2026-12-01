@@ -25,6 +25,43 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("compose seal") || g.starts_with("seal pack") {
+        let pack = if g.contains("arena") {
+            "arena"
+        } else if g.contains("vault") {
+            "vault"
+        } else {
+            "yard"
+        };
+        return json!({
+            "goal": goal,
+            "rationale": ["compose_seal — pack key in, hash and count out."],
+            "steps": [{ "tool": "compose_seal", "args": { "pack": pack } }],
+            "efficiency_notes": ["Reply is {h,n}, not a compose message."],
+        });
+    }
+    if g.starts_with("play seal") || g.starts_with("seal play") {
+        let scene = if g.contains("ember") {
+            "ember"
+        } else if g.contains("vault") {
+            "vault"
+        } else if g.contains("arena") {
+            "arena"
+        } else if g.contains("atrium") {
+            "atrium"
+        } else if g.contains("demo") {
+            "demo"
+        } else {
+            "neon"
+        };
+        return json!({
+            "goal": goal,
+            "rationale": ["play_seal — scene key in, hash and count out."],
+            "steps": [{ "tool": "play_seal", "args": { "scene": scene } }],
+            "efficiency_notes": ["Reply is {h,n}, not boot_playable results."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

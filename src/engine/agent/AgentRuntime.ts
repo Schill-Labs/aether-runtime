@@ -635,6 +635,50 @@ export class AgentRuntime {
           objects,
         }
       }
+      case 'compose_seal': {
+        const pack = String(args.pack ?? '')
+          .trim()
+          .toLowerCase()
+        const prompt =
+          pack === 'yard'
+            ? '12 golden monoliths'
+            : pack === 'arena'
+              ? '8 orbs'
+              : pack === 'vault'
+                ? '6 crystals'
+                : ''
+        if (!prompt) throw new Error('pack must be yard|arena|vault')
+        this.dispatch('compose', { prompt })
+        const { hash, entity_count } = this.host.worldHash()
+        return { h: hash, n: entity_count }
+      }
+      case 'play_seal': {
+        const scene = String(args.scene ?? '')
+          .trim()
+          .toLowerCase()
+        const goal =
+          scene === 'ember' || scene === 'ember_field'
+            ? 'ember field'
+            : scene === 'vault'
+              ? 'vault'
+              : scene === 'arena'
+                ? 'arena'
+                : scene === 'atrium'
+                  ? 'atrium'
+                  : scene === 'demo' || scene === 'agent_demo'
+                    ? 'agent demo'
+                    : scene === 'neon' || scene === 'neon_yard'
+                      ? 'neon yard'
+                      : ''
+        if (!goal) throw new Error('scene must be neon|ember|vault|arena|atrium|demo')
+        const steps = bootPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          () => {
+            const { hash, entity_count } = this.host.worldHash()
+            return { h: hash, n: entity_count }
+          },
+        )
+      }
       case 'compose': {
         const prompt = String(args.prompt ?? '').trim()
         if (!prompt) throw new Error('prompt required')

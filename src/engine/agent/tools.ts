@@ -241,6 +241,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'compose_seal',
+      description: 'Compose a pack (yard|arena|vault) and return only {h,n}. Schema 4 tokens, reply 6.',
+      x_aether_tip: 'Prefer over compose when you do not need the message. Reply has no entity rows.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['pack'],
+        properties: { pack: { type: 'string', enum: ['yard', 'arena', 'vault'] } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'play_seal',
+      description:
+        'Boot a scene and return only {h,n}. Schema 4 tokens. Not the boot_playable results array.',
+      x_aether_tip: 'scene key only. Use when the hash and count are enough.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['scene'],
+        properties: {
+          scene: { type: 'string', enum: ['neon', 'ember', 'vault', 'arena', 'atrium', 'demo'] },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'spawn',
       description: 'Spawn a typed prefab at a world position.',
       x_aether_tip: 'Prefer burst_spawn for crowds; tag entities you will query later.',
