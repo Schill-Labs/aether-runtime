@@ -2602,15 +2602,15 @@
     "semantic_hash": "49310227a0fe6a24d99a4948a65b5700"
   },
   "crates/aether-host/Cargo.toml": {
-    "mtime": 1796148868.1649597,
-    "seen": 1796150151.6020644,
-    "ast_hash": "524977e9e97aa72e717ff68fba55c699",
+    "mtime": 1796152866.3138008,
+    "seen": 1796152908.965304,
+    "ast_hash": "b7e5622da9b3943ac9d076dea1280c3e",
     "semantic_hash": ""
   },
   "crates/aether-host/examples/dx12_present.rs": {
-    "mtime": 1796151749.567677,
-    "seen": 1796152377.9568455,
-    "ast_hash": "c974d631b20fb28a809a7f0cc88f856b",
+    "mtime": 1796152866.3159282,
+    "seen": 1796152908.965304,
+    "ast_hash": "db00bbf912194dc9dfc0d68cc4670eb3",
     "semantic_hash": ""
   },
   "crates/aether-host/examples/dx12_present/display.rs": {
@@ -2675,9 +2675,9 @@
     "semantic_hash": "18796609e5cfc569231f66f3456db0d6"
   },
   "crates/aether-render/Cargo.toml": {
-    "mtime": 1796151893.699529,
-    "seen": 1796152377.9568455,
-    "ast_hash": "024a2bad878a73435963a197dde9a538",
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "7ec71e80f287f5fa433194986e386ff7",
     "semantic_hash": ""
   },
   "crates/aether-render/benches/density_fps.rs": {
@@ -2819,9 +2819,9 @@
     "semantic_hash": "226cb9cabf9c350eebcdf720bc06b34e"
   },
   "crates/aether-render/src/lib.rs": {
-    "mtime": 1796151749.5696757,
-    "seen": 1796152377.9568455,
-    "ast_hash": "46241add930bf6df6b5524cf5a5fb3fe",
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "7799092ae884b699ba88972fd53a66a4",
     "semantic_hash": ""
   },
   "crates/aether-render/src/nvidia_dlss.rs": {
@@ -2831,9 +2831,9 @@
     "semantic_hash": "e6d4b5df83e0123fc620d36c646f9154"
   },
   "crates/aether-render/src/pbr.rs": {
-    "mtime": 1796151163.2913523,
-    "seen": 1796152377.9568455,
-    "ast_hash": "adba567001b8a0f0665535668f7aaf74",
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "a0e4c730efd4dccafe3d6a503dccd523",
     "semantic_hash": ""
   },
   "crates/aether-render/src/post.rs": {
@@ -2849,9 +2849,9 @@
     "semantic_hash": "dca14c11d4fe3519c7b9ccf71eb412a9"
   },
   "crates/aether-render/src/ray_shadows.rs": {
-    "mtime": 1796151749.570676,
-    "seen": 1796152377.9568455,
-    "ast_hash": "1a53cfa40ad5903737b9f031a1075143",
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "46de804ddc4148dc2c2b458e24849ba0",
     "semantic_hash": ""
   },
   "crates/aether-render/src/rt.rs": {
@@ -2867,9 +2867,9 @@
     "semantic_hash": "92dd57f4e87375b588a9777148405c57"
   },
   "crates/aether-render/src/surface.rs": {
-    "mtime": 1796151749.570676,
-    "seen": 1796152377.9568455,
-    "ast_hash": "29fd8dbec9baf412c1ce6bdefee94eb0",
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "c084bc4db2676255d6648c07a4f047b2",
     "semantic_hash": ""
   },
   "crates/aether-render/src/temporal.rs": {
@@ -4413,9 +4413,9 @@
     "semantic_hash": ""
   },
   "docs/rendering-benchmarks.md": {
-    "mtime": 1796152338.2935371,
-    "seen": 1796152377.9568455,
-    "ast_hash": "8d5f06a23ec8789a35e2f715431cced2",
+    "mtime": 1796152674.1500657,
+    "seen": 1796152908.965304,
+    "ast_hash": "2242e56391a42e1c1d559cbeadb23c81",
     "semantic_hash": ""
   },
   "docs/replay-latch.md": {
@@ -4713,15 +4713,15 @@
     "semantic_hash": ""
   },
   "crates/aether-host/examples/textured_studio.rs": {
-    "mtime": 1796151163.2893474,
-    "seen": 1796152377.9568455,
-    "ast_hash": "424c0777b60d4e0e462ac095361987e5",
+    "mtime": 1796152866.3159282,
+    "seen": 1796152908.965304,
+    "ast_hash": "3bfcd25ccc456c5e58790932c5294e93",
     "semantic_hash": ""
   },
   "crates/aether-host/src/studio.rs": {
-    "mtime": 1796151163.2903504,
-    "seen": 1796152377.9568455,
-    "ast_hash": "009de0230e5b88cc9dbbcf29e8e37dac",
+    "mtime": 1796152866.3159282,
+    "seen": 1796152908.965304,
+    "ast_hash": "082b6dfbcacfb029a379098a9eb726d3",
     "semantic_hash": ""
   },
   "crates/aether-render/src/texture.rs": {
@@ -4827,9 +4827,9 @@
     "semantic_hash": ""
   },
   "scripts/package-native-studio.py": {
-    "mtime": 1796151801.2551994,
-    "seen": 1796152377.9568455,
-    "ast_hash": "e45ec215e09345c14772ffd05843a11a",
+    "mtime": 1796152866.3222935,
+    "seen": 1796152908.965304,
+    "ast_hash": "e9bee17af3afdb1c4b9cc53a8d67afe0",
     "semantic_hash": ""
   },
   "scripts/prepare-sponza.mjs": {
@@ -4863,15 +4863,15 @@
     "semantic_hash": ""
   },
   "docs/native-studio-preview.md": {
-    "mtime": 1796152093.5971954,
-    "seen": 1796152377.9568455,
-    "ast_hash": "c7624d05017fa00ebd464a3282cf67ee",
+    "mtime": 1796152892.2941158,
+    "seen": 1796152908.965304,
+    "ast_hash": "1c3515c663e877d7a452ca464332ed5f",
     "semantic_hash": ""
   },
   "docs/native-textured-studio.md": {
-    "mtime": 1796151163.2933514,
-    "seen": 1796152377.9568455,
-    "ast_hash": "2de4c3a74802fb0d13b70b5b3340ab3e",
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "f5db88be623209a1ca360cbf53054b27",
     "semantic_hash": ""
   },
   "scripts/bench-unreal-lantern/README.md": {
@@ -4926,6 +4926,30 @@
     "mtime": 1796151749.571676,
     "seen": 1796152377.9568455,
     "ast_hash": "7126a66bd0c72518a5626357d1cd96cb",
+    "semantic_hash": ""
+  },
+  "crates/aether-host/examples/textured_studio/hdr.rs": {
+    "mtime": 1796152866.3159282,
+    "seen": 1796152908.965304,
+    "ast_hash": "0277fcb02aa7a199327a83a6b9fed5d4",
+    "semantic_hash": ""
+  },
+  "crates/aether-render/src/environment.rs": {
+    "mtime": 1796152866.3179326,
+    "seen": 1796152908.965304,
+    "ast_hash": "14327c82e714ff81ddb1755d620ab36d",
+    "semantic_hash": ""
+  },
+  "scripts/bench-studio-startup.mjs": {
+    "mtime": 1796152674.1375012,
+    "seen": 1796152908.965304,
+    "ast_hash": "48e3dfbd1241eb3700911498edb9b7d7",
+    "semantic_hash": ""
+  },
+  "scripts/optimize-studio-model.py": {
+    "mtime": 1796152607.079844,
+    "seen": 1796152908.965304,
+    "ast_hash": "8f2496e7eb2816f0682f77c716fbba65",
     "semantic_hash": ""
   },
   "package-lock.json": {
