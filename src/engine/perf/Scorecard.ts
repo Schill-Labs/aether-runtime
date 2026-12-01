@@ -4703,6 +4703,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set',
     ),
+    axis(
+      'lane_win_tokens',
+      7,
+      17,
+      20,
+      14,
+      17,
+      'tokens',
+      true,
+      'lane_win schema {g:win} plus {w,x} receipt vs lane rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

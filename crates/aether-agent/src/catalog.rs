@@ -759,6 +759,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pitcher_latch",
     // Append-only — TrayLatch. plan_play stays last.
     "agent_tray_latch",
+    // Append-only — lane_win: which lane the pawn stopped in. plan_play stays the tip.
+    "agent_lane_win",
     // Append-only — CoasterLatch: 0.25 pad. plan_play stays last.
     "agent_coaster_latch",
     "agent_plan_play",
@@ -6210,6 +6212,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::lane_win::lane_literature();
+            axis(
+                "lane_win_tokens",
+                crate::lane_win::lane_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "lane_win schema {g:win} plus {w,x} receipt vs Godot/Unity/Unreal/Bevy lane rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];
