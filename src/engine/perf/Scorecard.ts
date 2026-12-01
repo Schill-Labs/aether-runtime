@@ -4615,6 +4615,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CupLatch: bowl at y=0.125 and a handle a quarter unit aside at y=0.25 — NOT a cup prefab + handle + fill',
     ),
+    axis('vault_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'VaultOn: omitted args seal a low vault and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

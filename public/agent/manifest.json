@@ -433,7 +433,8 @@
     "basket_latch",
     "candle_latch",
     "book_latch",
-    "cup_latch"
+    "cup_latch",
+    "vault_on"
   ],
-  "tool_count": 420
+  "tool_count": 421
 }

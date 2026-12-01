@@ -10209,6 +10209,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'vault_on': {
+        if (args.i != null) throw new Error('vault on takes no args')
+        this.dispatch('vault_latch', { id: 'player', obstacle_key: 'wall.low', height: 'low' })
+        this.dispatch('bb_set', { key: 'session.vault', value: 'low' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
