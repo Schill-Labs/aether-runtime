@@ -97,6 +97,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::peek_latch::PeekLatch;
 use crate::prone_latch::ProneLatch;
 use crate::ragdoll_latch::RagdollLatch;
 use crate::finisher_latch::FinisherLatch;
@@ -315,6 +316,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    peek: PeekLatch,
     blind: BlindLatch,
     foot: FootLatch,
     breath: BreathLatch,
@@ -529,6 +531,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            peek: PeekLatch::default(),
             blind: BlindLatch::default(),
             foot: FootLatch::default(),
             breath: BreathLatch::default(),
@@ -1053,6 +1056,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.peek.clear();
                     self.trail_latch.clear();
                     self.emote_latch.clear();
                     self.perk_latch.clear();
@@ -1413,6 +1417,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.peek.clear();
                 self.trail_latch.clear();
                 self.emote_latch.clear();
                 self.perk_latch.clear();
@@ -2797,6 +2802,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "peek_latch" => self.peek_latch(args),
             "bait_latch" => self.bait_latch_call(args),
             "prone_latch" => self.prone_latch_call(args),
             "holster_latch" => self.holster_latch_call(args),
@@ -5680,6 +5686,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PeekLatch — lean/peek seal. Not UE/Unity peek panels.
+    fn peek_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .unwrap_or("left");
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_str())
+            .unwrap_or("shallow");
+        self.peek.seal(id, side, depth)
     }
 
     fn bait_latch_call(&mut self, args: Value) -> Result<Value, String> {
