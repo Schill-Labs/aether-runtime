@@ -1568,6 +1568,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'intercept_latch': {
+        // InterceptLatch — NOT UE/Unity intercept panels.
+        const id = String(args.id ?? '').trim()
+        const vector = String(args.vector ?? 'cut').trim().toLowerCase()
+        const speed = String(args.speed ?? 'run').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['cut', 'pinch', 'chase'].includes(vector)) {
+          throw new Error('vector must be cut|pinch|chase')
+        }
+        if (!['walk', 'run', 'sprint'].includes(speed)) {
+          throw new Error('speed must be walk|run|sprint')
+        }
+        const payload = `intercept|${id}|${vector}|${speed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const intercept_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _interceptHash?: string })._interceptHash = intercept_hash
+        return {
+          ok: true,
+          intercept_hash,
+          id,
+          vector,
+          speed,
+          technique: 'intercept_latch',
+          not: 'ue_unity_intercept_panels',
+          one_shot: true,
+        }
+      }
       case 'hackdoor_latch': {
         // HackdoorLatch — NOT UE/Unity hack panels.
         const id = String(args.id ?? '').trim()

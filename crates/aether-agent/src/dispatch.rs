@@ -61,6 +61,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::intercept_latch::InterceptLatch;
 use crate::blender_connect::{BlenderConnect, OPS as BLENDER_OPS};
 use crate::evac_latch::EvacLatch;
 use crate::host_connect::{
@@ -356,6 +357,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    intercept: InterceptLatch,
     evac: EvacLatch,
     escort: EscortLatch,
     clear_lt: ClearLatch,
@@ -609,6 +611,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            intercept: InterceptLatch::default(),
             evac: EvacLatch::default(),
             escort: EscortLatch::default(),
             clear_lt: ClearLatch::default(),
@@ -1193,6 +1196,7 @@ impl ToolRuntime {
                     self.gltf_latch.clear();
                     self.blender_connect.clear();
                     self.gens.clear();
+                    self.intercept.clear();
                     self.hackdoor_latch.clear();
                     self.evac.clear();
                     self.drone_latch.clear();
@@ -1593,6 +1597,7 @@ impl ToolRuntime {
                 self.gltf_latch.clear();
                 self.blender_connect.clear();
                 self.gens.clear();
+                self.intercept.clear();
                 self.hackdoor_latch.clear();
                 self.evac.clear();
                 self.drone_latch.clear();
@@ -2994,6 +2999,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "intercept_latch" => self.intercept_latch(args),
             "blender_connect" => self.blender_connect_tool(args),
             "blender_export" => self.blender_export_oneshot(args),
             "hackdoor_latch" => self.hackdoor_latch_call(args),
@@ -5917,6 +5923,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// InterceptLatch — intercept/cut-off seal. Not UE/Unity intercept panels.
+    fn intercept_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let vector = args
+            .get("vector")
+            .and_then(|v| v.as_str())
+            .unwrap_or("cut");
+        let speed = args
+            .get("speed")
+            .and_then(|v| v.as_str())
+            .unwrap_or("run");
+        self.intercept.seal(id, vector, speed)
     }
 
     /// BlenderConnect — HostConnect-style ops. Not Unity/Unreal DCC sync panels.
