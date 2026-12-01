@@ -4439,6 +4439,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'NightstandLatch: top at y=0.625 and one drawer at y=0.375 — NOT a stand prefab + drawer + lamp',
     ),
+    axis(
+      'agent_wardrobe_latch',
+      6,
+      63,
+      65,
+      43,
+      41,
+      'tokens',
+      true,
+      'WardrobeLatch: two doors at y=1 spanning 0.75 and a rail at y=1.75 — NOT a wardrobe prefab + door + rail',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

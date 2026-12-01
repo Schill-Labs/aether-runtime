@@ -9447,6 +9447,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'wardrobe_latch',
+      description:
+        'WardrobeLatch: place two doors at y=1 spanning 0.75 and a rail at y=1.75, and set playable.hung. NOT a wardrobe prefab + door + rail.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.25 so the right door stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
