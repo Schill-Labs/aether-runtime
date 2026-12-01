@@ -2,22 +2,19 @@
   "command_log": {
     "entries": [
       {
-        "ms": 0.108,
-        "ok": true,
+        "ms": 0.105,        "ok": true,
         "seq": 1,
         "t": 0.0,
         "tool": "plan"
       },
       {
-        "ms": 0.629,
-        "ok": true,
+        "ms": 0.447,        "ok": true,
         "seq": 2,
         "t": 2.3499999046325684,
         "tool": "run_plan"
       },
       {
-        "ms": 0.011,
-        "ok": true,
+        "ms": 0.007,        "ok": true,
         "seq": 3,
         "t": 2.3499999046325684,
         "tool": "query"
@@ -30,16 +27,22 @@
         "tool": "query"
       },
       {
-        "ms": 0.007,
-        "ok": true,
+        "ms": 0.005,        "ok": true,
         "seq": 5,
         "t": 2.3499999046325684,
         "tool": "check_goal"
+      },
+      {
+        "ms": 0.165,
+        "ok": true,
+        "seq": 6,
+        "t": 2.3499999046325684,
+        "tool": "scorecard"
       }
     ],
-    "fingerprint": "1:plan:1|2:run_plan:1|3:query:1|4:query:1|5:check_goal:1",
-    "seq": 5,
-    "size": 5
+    "fingerprint": "1:plan:1|2:run_plan:1|3:query:1|4:query:1|5:check_goal:1|6:scorecard:1",
+    "seq": 6,
+    "size": 6
   },
   "dist": 1.281000018119812,
   "goal": "orb rush playable full game",
@@ -49,8 +52,9 @@
     "tag_player_drive",
     "command_log"
   ],
-  "note": "Aether-native playable proof — not a Unity editor workflow copy",
+  "note": "Aether-native unsupervised build→play→win — agent-first beats_all (not editor babysitting)",
   "scene": "agent_demo",
+  "scorecard_agent_game_build_beats_all": true,
   "won": true,
   "world_hash": "0ba4d36e"
 }

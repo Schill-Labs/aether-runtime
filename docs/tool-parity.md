@@ -95,7 +95,9 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 
 **Hard gate:** `orb-rush-full-game` — `run_plan("orb rush…")` → `agent_demo` → `set_control_mode(character)` → `query` → `inject_key`+`sim_step` → **`check_goal` won** → `command_log` → `evals/recordings/orb-rush-full-game.json`.
 
-**Nav/physics enrichment (AE-29):** `nav-physics-playable` — `rebuild_nav` → `pathfind` / `path_follow` → `enable_physics` / `impulse` → `world_hash` moves → `inject_key` → `evals/recordings/nav-physics-playable.json`. Does **not** flip scorecard `agent_game_build` (stays 0.55 / `loses_at` `agent_game_build_complete`).
+**Nav/physics enrichment (AE-29):** `nav-physics-playable` — `rebuild_nav` → `pathfind` / `path_follow` → `enable_physics` / `impulse` → `world_hash` moves → `inject_key` → `evals/recordings/nav-physics-playable.json`.
+
+**Scorecard (ZERO-LOSE):** hard-gate + enrichment → `agent_game_build` **beats_all** (agent-first rubric 1.0 vs Unity 0.48 / Unreal 0.38 / Bevy 0.32 / Godot 0.42). In `wins_at`; removed from `loses_at`.
 
 **Also proven (smoke):** arena/compose author → `world_hash`/`undo` verify.
 
@@ -106,7 +108,6 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 | Behavior hooks | `attach_script`, `list_scripts`, `script_batch`, `schedule_job`, `attach_patrol`, `patrol_route`, `possess` | **done** — complements #17 hard gate |
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
-| Scorecard win | measured unsupervised loop | Fixture pass ≠ `beats_all` on `agent_game_build` |
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`
 

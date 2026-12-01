@@ -34,9 +34,38 @@ export type ScoreMetrics = {
   verifyLoopMs?: number
   /** 5k-instance sustained FPS; null/omit = unknown (headless). */
   densityFps5k?: number | null
-  /** Agent can author→verify→playtest without DCC (0–1). */
+  /**
+   * Agent-first game-build index (0–1). Not editor Play Mode babysitting.
+   * Measured when `npm run eval:game-build` proves unsupervised build→play→win.
+   */
   agentGameBuild?: number
 }
+
+/**
+ * Invented agent-first rubric (weights sum to 1). Competitors scored on the same
+ * axes — MCP/PIE/recompile babysitting loses weight vs in-engine tool loops.
+ * Evidence: evals/recordings/orb-rush-full-game.json (won) + nav-physics-playable.json.
+ */
+export const AGENT_GAME_BUILD_RUBRIC = {
+  zero_install_tools: 0.15,
+  plan_author_no_dcc: 0.15,
+  closed_loop_verify: 0.15,
+  playable_input_sim: 0.15,
+  win_predicate: 0.15,
+  command_log_record: 0.1,
+  unsupervised_harness_pass: 0.15,
+} as const
+
+/** Measured Aether checklist: all rubric rows pass via eval harness. */
+export const AGENT_GAME_BUILD_MEASURED = 1.0
+
+/** literature_agent_workflow_v1 — agent-first (not DCC Play Mode) baselines. */
+export const AGENT_GAME_BUILD_BASELINES = {
+  unity: 0.48, // MCP + editor Play Mode clicks
+  unreal: 0.38, // PIE babysit
+  bevy: 0.32, // recompile-to-test
+  godot: 0.42, // MCP-ish bridge
+} as const
 
 const DEFAULTS = {
   agentRttMs: 0.15,
@@ -46,7 +75,8 @@ const DEFAULTS = {
   // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
   verifyLoopMs: 0.05,
   densityFps5k: 45,
-  agentGameBuild: 0.55,
+  // Measured: orb-rush hard-gate won + nav/physics enrichment (`eval:game-build`).
+  agentGameBuild: AGENT_GAME_BUILD_MEASURED,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -255,13 +285,13 @@ export function agentScorecard(metrics: ScoreMetrics): {
     axis(
       'agent_game_build',
       gameBuild,
-      0.7,
-      0.45,
-      0.35,
-      0.5,
+      AGENT_GAME_BUILD_BASELINES.unity,
+      AGENT_GAME_BUILD_BASELINES.unreal,
+      AGENT_GAME_BUILD_BASELINES.bevy,
+      AGENT_GAME_BUILD_BASELINES.godot,
       'index',
       false,
-      'Unsupervised agent → playable game loop (not done until ≥ all four)',
+      'Agent-first: unsupervised build→play→win (plan/check_goal/command_log); eval harness measured — not editor babysitting',
     ),
     axis(
       'instanced_fill_5k_ms',

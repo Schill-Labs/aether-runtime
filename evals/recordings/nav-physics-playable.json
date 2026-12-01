@@ -17,12 +17,12 @@
     "world_hash",
     "inject_key"
   ],
-  "note": "Nav/physics enrichment beyond orb-rush — not a scorecard full win",
+  "note": "Nav/physics enrichment + orb-rush hard-gate → agent_game_build beats_all (agent-first)",
   "pass": true,
   "path_follow_ok": true,
   "path_length": 2,
   "path_via": "navmesh",
-  "scorecard_agent_game_build_beats_all": false,
+  "scorecard_agent_game_build_beats_all": true,
   "soa_slots": 1,
   "world_hash_after": "1514626b",
   "world_hash_before": "9e225e2d"

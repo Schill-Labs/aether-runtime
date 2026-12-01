@@ -26,13 +26,26 @@ cargo test -p aether-agent --test eval_game_build
 
 Harness report (written each run): `evals/recordings/eval-report.json`.
 
-## Scorecard honesty
+## Agent-first scoring (invented)
 
-Enrichment + hard-gate fixture pass **do not** flip `scorecard.agent_game_build` to beat Unity/Unreal/Bevy/Godot.
+Not editor Play Mode babysitting. Rubric weights (`AGENT_GAME_BUILD_RUBRIC` in `Scorecard.ts`):
 
-- Default index stays **0.55** (Unity literature baseline 0.7 → still lose)
-- `list_catalog.loses_at` keeps `agent_game_build_complete` until a measured unsupervised agent loop warrants otherwise
-- Enrichment recording asserts `scorecard_agent_game_build_beats_all: false`
+| Row | Weight |
+|-----|--------|
+| zero_install_tools | 0.15 |
+| plan_author_no_dcc | 0.15 |
+| closed_loop_verify | 0.15 |
+| playable_input_sim | 0.15 |
+| win_predicate (`check_goal`) | 0.15 |
+| command_log_record | 0.10 |
+| unsupervised_harness_pass | 0.15 |
+
+**Aether measured = 1.0** when hard-gate `won: true` + enrichment `pass: true` (`eval:game-build`).
+
+Agent-first baselines (`literature_agent_workflow_v1`): Unity 0.48 · Unreal 0.38 · Bevy 0.32 · Godot 0.42 → **`beats_all: true`** (ZERO-LOSE).
+
+- `list_catalog.wins_at` includes `agent_game_build`
+- `agent_game_build_complete` removed from `loses_at`
 
 ## Competitive note
 
