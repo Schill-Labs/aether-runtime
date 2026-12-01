@@ -103,6 +103,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::burst_latch::BurstLatch;
 use crate::dive_latch::DiveLatch;
 use crate::cover_fire_latch::CoverFireLatch;
 use crate::vault_up_latch::VaultUpLatch;
@@ -353,6 +354,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    burst_latch: BurstLatch,
     dive_latch: DiveLatch,
     jam_latch: JamLatch,
     quickswap_latch: QuickswapLatch,
@@ -578,6 +580,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            burst_latch: BurstLatch::default(),
             dive_latch: DiveLatch::default(),
             jam_latch: JamLatch::default(),
             quickswap_latch: QuickswapLatch::default(),
@@ -1106,6 +1109,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.burst_latch.clear();
                     self.dive_latch.clear();
                     self.jam_latch.clear();
                     self.recover.clear();
@@ -1478,6 +1482,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.burst_latch.clear();
                 self.dive_latch.clear();
                 self.jam_latch.clear();
                 self.recover.clear();
@@ -2852,6 +2857,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "burst_latch" => self.burst_latch_call(args),
             "dive_latch" => self.dive_latch_call(args),
             "jam_latch" => self.jam_latch_call(args),
             "recover_latch" => self.recover_latch(args),
@@ -5746,6 +5752,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// BurstLatch — agent burst-fire seal. Not firemode panels.
+    fn burst_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let count = args
+            .get("count")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "count required".to_string())?;
+        let cadence = args
+            .get("cadence")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cadence required".to_string())?;
+        self.burst_latch.seal(id, count, cadence)
     }
 
     /// DiveLatch — agent combat dive seal. Not UE Dive / Unity dive panels.

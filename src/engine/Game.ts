@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_burst_latch', // BurstLatch — not firemode panels
         'agent_dive_latch', // DiveLatch — not dive panels
         'agent_jam_latch', // JamLatch — not malfunction panels
         'agent_recover_latch', // RecoverLatch — not stun panels

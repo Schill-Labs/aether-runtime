@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'burst_latch',
+      description:
+        'BurstLatch: burst-fire seal (id+count+cadence → burst_hash). NOT UE Burst / Unity firemode panels.',
+      x_aether_tip:
+        'One-shot burst_hash seal — beats UE Burst / Unity firemode panels (agent_burst_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'count', 'cadence'],
+        properties: {
+          id: { type: 'string', description: 'Burst action id' },
+          count: {
+            type: 'string',
+            enum: ['2', '3', '5'],
+            description: 'Burst count 2|3|5',
+          },
+          cadence: {
+            type: 'string',
+            enum: ['tight', 'normal', 'loose'],
+            description: 'Cadence tight|normal|loose',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'dive_latch',
       description:
         'DiveLatch: combat dive seal → dive_hash. NOT UE Dive / Unity dive panels — agent id+direction+land seal.',
