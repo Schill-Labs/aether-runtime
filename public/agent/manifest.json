@@ -388,7 +388,8 @@
     "ladder_latch",
     "ramp_latch",
     "roof_latch",
-    "pillar_latch"
+    "pillar_latch",
+    "floor_latch"
   ],
-  "tool_count": 375
+  "tool_count": 376
 }
