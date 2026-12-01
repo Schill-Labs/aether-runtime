@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::frame_seal::FrameSeal;
 use crate::path_latch::PathLatch;
 use crate::loop_latch::LoopLatch;
 use crate::fold_latch::FoldLatch;
@@ -428,6 +429,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    frame_seal: FrameSeal,
     path_latch: PathLatch,
     game_loop: LoopLatch,
     fold: FoldLatch,
@@ -745,6 +747,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            frame_seal: FrameSeal::default(),
             path_latch: PathLatch::default(),
             game_loop: LoopLatch::default(),
             fold: FoldLatch::default(),
@@ -1387,6 +1390,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.frame_seal.clear();
                     self.path_latch.clear();
                     self.timer.clear();
                     self.score.clear();
@@ -1862,6 +1866,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.frame_seal.clear();
                     self.path_latch.clear();
                     self.timer.clear();
                     self.score.clear();
@@ -3331,6 +3336,21 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "frame_seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let base_fps = args
+                    .get("base_fps")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| "base_fps required".to_string())? as u32;
+                let factor = args
+                    .get("factor")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| "factor required".to_string())? as u32;
+                self.frame_seal.seal(id, base_fps, factor)
+            }
             "path_latch" => {
                 let id = args
                     .get("id")

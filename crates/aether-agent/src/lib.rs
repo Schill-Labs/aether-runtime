@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod frame_seal;
 mod path_latch;
 mod loop_latch;
 mod fold_latch;
@@ -309,6 +310,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use frame_seal::FrameSeal;
 pub use path_latch::PathLatch;
 pub use loop_latch::LoopLatch;
 pub use fold_latch::FoldLatch;
@@ -768,6 +770,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "frame_seal", // FrameSeal: one-shot frame-gen recipe (not DLSS/FSR/XeSS)
     "path_latch", // PathLatch: one-shot path-trace recipe (not Lumen / UE path tracer)
     "loop_latch", // LoopLatch: verb+win+fail → playable loop (not an editor game-mode)
     "fold_schema", // FoldLatch: one schema in context → playable (not an MCP tool catalog)

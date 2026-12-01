@@ -583,6 +583,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_loop_latch",
     // Append-only: PathLatch one-shot path-trace recipe (not Lumen / UE path tracer)
     "agent_path_latch",
+    // Append-only: FrameSeal one-shot frame-gen recipe (not DLSS/FSR/XeSS)
+    "agent_frame_seal",
     "agent_plan_play",
 ];
 
@@ -4694,6 +4696,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "PathLatch: 1 call seals spp+bounces. schema_tokens measured (ceil chars/4). Competitor steps are literature editor/MCP claims — not Lumen or a GPU path tracer. TraceSeal keeps agent_rt_verify_ms.",
+        ),
+        // Append-only: FrameSeal agent-loop index. Not a present-FPS bench (Intent Weave keeps that).
+        axis(
+            "agent_frame_seal",
+            crate::frame_seal::agent_index(),
+            crate::frame_seal::lit_index(crate::frame_seal::UNITY),
+            crate::frame_seal::lit_index(crate::frame_seal::UNREAL),
+            crate::frame_seal::lit_index(crate::frame_seal::BEVY),
+            crate::frame_seal::lit_index(crate::frame_seal::GODOT),
+            "index",
+            false,
+            "FrameSeal: 1 call seals base_fps*factor. schema_tokens measured. Competitor steps are literature plugin/settings claims — not DLSS/FSR/XeSS. Intent Weave keeps present-latency benches.",
         ),
     ];
 
@@ -16306,5 +16320,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_path_latch"));
+    }
+
+    #[test]
+    fn frame_seal_agent_loop_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let a = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["axis"] == "agent_frame_seal")
+            .unwrap();
+        assert_eq!(a["beats_all"], true);
+        let best = ["unity", "unreal", "bevy", "godot"]
+            .into_iter()
+            .map(|k| a[k].as_f64().unwrap())
+            .fold(0.0, f64::max);
+        let margin = a["aether"].as_f64().unwrap() - best;
+        assert!(margin >= 0.15, "margin {margin}");
+        assert!(crate::frame_seal::step_advantage() >= 2.0);
+        assert!(crate::frame_seal::schema_tokens() <= 16);
+        assert!(WINS_AT.contains(&"agent_frame_seal"));
+        assert!(LOSES_AT.is_empty());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_frame_seal"));
     }
 }
