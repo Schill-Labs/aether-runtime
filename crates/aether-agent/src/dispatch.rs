@@ -51,6 +51,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::grow_latch::GrowLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
@@ -295,6 +296,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    grow: GrowLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -424,6 +426,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            grow: GrowLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -863,6 +866,7 @@ impl ToolRuntime {
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.grow.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -941,6 +945,7 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.grow.tick(&mut self.world, &mut self.blackboard, secs);
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
                 let frames = ((secs * 60.0).round() as u32).max(1);
@@ -1137,6 +1142,7 @@ impl ToolRuntime {
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                self.grow.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2429,6 +2435,11 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "grow_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                self.grow.seal(&mut self.world, &mut self.blackboard, id, tag)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

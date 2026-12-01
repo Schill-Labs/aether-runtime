@@ -2230,6 +2230,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'grow_latch',
+      description:
+        'GrowLatch: the first entity with this tag grows to scale 2 on sim_step, then gains tag ripe and playable.ripe. NOT a grow script + stage + harvest.',
+      x_aether_tip: 'Spawn the crop first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Crop tag (e.g. crop)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

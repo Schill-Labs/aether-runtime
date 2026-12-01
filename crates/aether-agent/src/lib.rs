@@ -63,6 +63,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod grow_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -436,6 +437,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "grow_latch", // GrowLatch: crop scales to 2 and marks ripe
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -547,6 +549,34 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn grow_latch_ripens() {
+        let mut rt = ToolRuntime::new();
+        let crop = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "crop", "scale": 1.0}))
+            .unwrap();
+        let out = rt.call("grow_latch", json!({"id": "g1", "tag": "crop"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["ripe"], false);
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let mid = rt.call("inspect_entity", json!({"id": crop["id"]})).unwrap();
+        let mid_s = mid["scale"].as_f64().unwrap();
+        assert!(mid_s > 1.2 && mid_s < 2.0, "growing {mid_s}");
+        rt.call("sim_step", json!({"seconds": 0.7})).unwrap();
+        let ripe = rt.call("inspect_entity", json!({"id": crop["id"]})).unwrap();
+        assert_eq!(ripe["scale"].as_f64(), Some(2.0));
+        assert!(ripe["tags"].as_array().unwrap().iter().any(|t| t == "ripe"));
+        let bb = rt.call("bb_get", json!({"key": "playable.ripe"})).unwrap();
+        assert_eq!(bb["value"], true);
+        rt.call("sim_step", json!({"seconds": 1.0})).unwrap();
+        let held = rt.call("inspect_entity", json!({"id": crop["id"]})).unwrap();
+        assert_eq!(held["scale"].as_f64(), Some(2.0));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_grow_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
