@@ -8663,6 +8663,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
+      case 'scope_on': {
+        if (args.i != null) throw new Error('scope on takes no args')
+        this.dispatch('aim_latch', { id: 'player', zoom: 'scope', stance: 'stand' })
+        this.dispatch('bb_set', { key: 'session.aim', value: 'scope' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

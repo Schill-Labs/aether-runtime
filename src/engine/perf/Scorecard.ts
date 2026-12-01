@@ -3900,6 +3900,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script',
     ),
+    axis('scope_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'ScopeOn: omitted args seal a scope zoom and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
