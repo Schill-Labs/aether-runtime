@@ -173,6 +173,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only — ChargeLatch: stock n, later calls spend one
+    "agent_charge_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1771,6 +1773,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::charge_latch::literature_token_baselines();
+            let aether = crate::charge_latch::schema_tokens();
+            axis(
+                "agent_charge_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ChargeLatch: one-shot limited uses, measured schema tokens — NOT counter script/spend script/HUD",
             )
         },
     ];
@@ -4482,5 +4499,23 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn charge_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_charge_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_charge_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_charge_latch").unwrap();
+        assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
+        assert_eq!(i, wins.len() - 1);
     }
 }

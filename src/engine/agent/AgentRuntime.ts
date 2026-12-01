@@ -1063,6 +1063,38 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'charge_latch': {
+        const id = String(args.id ?? '').trim()
+        const n = num(args.n)
+        if (!id) throw new Error('id required')
+        if (n == null || n < 1 || n > 9) throw new Error('n must be 1..=9')
+        const count = Math.floor(n)
+        const box = (this as unknown as { _charge?: { id: string; left: number } | null })
+        const cur = box._charge
+        let left = count
+        let spent = false
+        if (!cur || cur.id !== id) {
+          box._charge = { id, left: count }
+        } else if (cur.left <= 0) {
+          throw new Error('empty')
+        } else {
+          cur.left -= 1
+          left = cur.left
+          spent = true
+        }
+        return {
+          ok: true,
+          id,
+          n: count,
+          left,
+          spent,
+          technique: 'charge_latch',
+          not: 'counter_script_spend_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, n: count }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

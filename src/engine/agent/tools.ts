@@ -1951,6 +1951,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'charge_latch',
+      description:
+        'ChargeLatch: one-shot limited uses. First call stocks n. Later calls with the same id spend one, and fail at zero. NOT a counter script + spend script + HUD.',
+      x_aether_tip: 'One schema: id + n (1..9). Repeat the call to spend.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'n'],
+        properties: {
+          id: { type: 'string' },
+          n: { type: 'integer', minimum: 1, maximum: 9 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
