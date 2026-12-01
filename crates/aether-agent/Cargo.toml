@@ -72,3 +72,7 @@ harness = false
 [[bench]]
 name = "rune_latch"
 harness = false
+
+[[bench]]
+name = "gltf_latch"
+harness = false
