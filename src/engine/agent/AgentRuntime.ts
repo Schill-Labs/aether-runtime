@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'resupply_latch': {
+        // ResupplyLatch — NOT UE/Unity resupply panels.
+        const id = String(args.id ?? '').trim()
+        const kit = String(args.kit ?? '').trim().toLowerCase()
+        const source = String(args.source ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['ammo', 'med', 'full'].includes(kit)) {
+          throw new Error('kit must be ammo|med|full')
+        }
+        if (!['crate', 'ally', 'cache'].includes(source)) {
+          throw new Error('source must be crate|ally|cache')
+        }
+        const payload = `resupply|${id}|${kit}|${source}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const resupply_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _resupplyHash?: string })._resupplyHash = resupply_hash
+        return {
+          ok: true,
+          resupply_hash,
+          id,
+          kit,
+          source,
+          technique: 'resupply_latch',
+          not: 'ue_unity_resupply_panels',
+          one_shot: true,
+        }
+      }
       case 'rally_latch': {
         // RallyLatch — NOT UE/Unity rally panels.
         const id = String(args.id ?? '').trim()

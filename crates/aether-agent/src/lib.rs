@@ -55,6 +55,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod resupply_latch;
 mod rally_latch;
 mod extract_latch;
 mod overwatch_latch;
@@ -254,6 +255,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use resupply_latch::ResupplyLatch;
 pub use rally_latch::RallyLatch;
 pub use extract_latch::ExtractLatch;
 pub use overwatch_latch::OverwatchLatch;
@@ -602,6 +604,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "resupply_latch", // ResupplyLatch: kit resupply seal (not resupply panels)
     "rally_latch",  // RallyLatch squad rally seal — not rally panels
     "extract_latch", // ExtractLatch: exfil seal (not extraction panels)
     "clear_latch", // ClearLatch: room clear seal (not CQB panels)
@@ -3898,6 +3901,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn resupply_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "resupply_latch",
+                json!({ "id": "box_2", "kit": "ammo", "source": "crate" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "resupply_latch");
+        assert_eq!(out["not"], "ue_unity_resupply_panels");
+        assert_eq!(out["kit"], "ammo");
+        assert!(out["resupply_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_resupply_latch"));
     }
 
     #[test]
