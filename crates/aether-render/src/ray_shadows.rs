@@ -4,8 +4,11 @@ pub(crate) const SUN_VISIBILITY: &str = "
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
     return 1.0;
 }
-fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f) -> vec3f {
+fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
     return vec3f(1.0);
+}
+fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
+    return 1.0;
 }
 
 ";
@@ -18,6 +21,14 @@ fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+
+fn ign_phase(screen_xy: vec2f, frame_index: f32) -> f32 {
+    if frame_index == 0.0 {
+        return 0.0;
+    }
+    let p = screen_xy + vec2f(5.588238 * frame_index, 7.123456 * frame_index);
+    return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
 }
 
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
@@ -44,20 +55,25 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
     return visible / 16.0;
 }
 // Estimate incident sky visibility relative to the unoccluded irradiance cube.
-// A cosine-distributed hemisphere puts more rays near the diffuse lobe.
-fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f) -> vec3f {
-    if frame.ibl_ground.w == 0.0 {
+// A cosine-distributed hemisphere puts more rays near the diffuse lobe; when TAA is active,
+// screen-space IGN + per-frame golden rotation lets 4-8 rays/frame converge cleanly.
+fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
+    let count = u32(frame.rt_params.x);
+    if count == 0u {
         return vec3f(1.0);
     }
     let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(normal.y) > 0.9);
     let tangent = normalize(cross(axis, normal));
     let bitangent = cross(normal, tangent);
     let origin = position + 0.01 * geometric;
+    let phase = ign_phase(screen_xy, frame.rt_params.z);
+    let radial_offset = select(0.5, fract(phase + 0.5), frame.rt_params.z != 0.0);
+    let phi_offset = phase * 6.2831853;
     var unoccluded = vec3f(0.0);
     var visible = vec3f(0.0);
-    for (var i = 0u; i < 32u; i++) {
-        let radial_sq = (f32(i) + 0.5) / 32.0;
-        let phi = f32(i) * 2.39996323;
+    for (var i = 0u; i < count; i++) {
+        let radial_sq = (f32(i) + radial_offset) / f32(count);
+        let phi = f32(i) * 2.39996323 + phi_offset;
         let direction = sqrt(1.0 - radial_sq) * normal
             + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
         var sample: vec3f;
@@ -73,6 +89,39 @@ fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f) -> vec3
         }
     }
     return clamp((visible + vec3f(1.0e-6)) / (unoccluded + vec3f(1.0e-6)), vec3f(0.0), vec3f(1.0));
+}
+
+fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
+    let count = u32(frame.rt_params.y);
+    if count == 0u {
+        return 1.0;
+    }
+    let refl = reflect(-view, normal);
+    if dot(refl, geometric) <= 0.0 {
+        return 0.0;
+    }
+    let origin = position + 0.01 * geometric;
+    let spread = roughness * roughness * 0.5;
+    if count == 1u && spread < 0.01 {
+        return trace_visibility(origin, refl);
+    }
+    let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(refl.y) > 0.9);
+    let tangent = normalize(cross(axis, refl));
+    let bitangent = cross(refl, tangent);
+    let phase = ign_phase(screen_xy + vec2f(17.0, 31.0), frame.rt_params.z);
+    let radial_offset = select(0.5, fract(phase + 0.5), frame.rt_params.z != 0.0);
+    let phi_offset = phase * 6.2831853;
+    var visible = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let u = (f32(i) + radial_offset) / f32(count);
+        let angle = f32(i) * 2.39996323 + phi_offset;
+        let cone = sqrt(u) * spread;
+        let dir = normalize(refl + cone * (cos(angle) * tangent + sin(angle) * bitangent));
+        if dot(dir, geometric) > 0.0 {
+            visible += trace_visibility(origin, dir);
+        }
+    }
+    return visible / f32(count);
 }
 
 ";

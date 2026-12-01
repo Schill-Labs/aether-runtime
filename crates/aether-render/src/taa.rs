@@ -86,6 +86,10 @@ impl TaaGpu {
         self.previous_jitter = [0.0; 2];
     }
 
+    pub fn frame_index(&self) -> usize {
+        self.frame
+    }
+
     pub fn jitter(&self) -> [f32; 2] {
         if self.frame == 0 {
             [0.0; 2]

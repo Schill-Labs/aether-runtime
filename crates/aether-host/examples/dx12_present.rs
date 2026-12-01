@@ -437,7 +437,13 @@ mod win {
             renderer.set_hdr_environment(Some(studio.hdr_environment()))?;
             renderer.set_environment_yaw(options.environment_yaw.unwrap_or(0.0))?;
             renderer.set_ibl_intensity(studio.environment_intensity);
-            renderer.set_ray_traced_skylight(options.ray_shadows)?;
+            if options.ray_shadows {
+                renderer.set_ray_traced_skylight_samples(if options.taa { 4 } else { 32 })?;
+                renderer.set_ray_traced_reflections(1)?;
+            } else {
+                renderer.set_ray_traced_skylight(false)?;
+                renderer.set_ray_traced_reflections(0)?;
+            }
             renderer.set_ssr(false);
             renderer.set_bounce_field(false);
         } else if let Some(geometry) = scene.geometry() {

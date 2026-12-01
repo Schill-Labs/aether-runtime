@@ -125,11 +125,17 @@ pub async fn run(
     // Controlled moving-blocker verification on an unobstructed receiver under the HDR sky.
     let moving_blocker = verify_moving_blocker(&mut traced).await?;
 
+    // Verify hardware ray-traced specular reflections occlude mirror reflections behind a blocker,
+    // and benchmark 4-ray temporal skylight + 1-ray RT reflections + TAA vs 32-ray static skylight.
+    let (temporal_rt_report, studio_temporal_rt) =
+        verify_temporal_rt_and_reflections(adapter, studio).await?;
+
     fs::create_dir_all(output)?;
     write_png(&output.join("studio-skylight-off.png"), &traced_off)?;
     write_png(&output.join("studio-skylight-on.png"), &traced_on)?;
     write_png(&output.join("studio-skylight-left.png"), &studio_left)?;
     write_png(&output.join("studio-skylight-right.png"), &studio_right)?;
+    write_png(&output.join("studio-temporal-rt-taa.png"), &studio_temporal_rt)?;
     let (index, delta) = largest_darkening;
     let report = json!({
         "backend": format!("{:?}", info.backend),
@@ -148,6 +154,7 @@ pub async fn run(
         "studio_moved_pixels_at_3_codes": studio_moved_pixels,
         "moving_blocker_floor_luma": moving_blocker,
         "gpu_timings": timing_runs,
+        "temporal_rt_and_reflections": temporal_rt_report,
     });
     let text = serde_json::to_string_pretty(&report)?;
     fs::write(output.join("skylight-report.json"), &text)?;
@@ -219,4 +226,101 @@ fn quad([x0, x1, z0, z1]: [f32; 4], y: f32) -> IndexedMesh {
         indices: vec![0, 1, 2, 0, 2, 3],
         emission: [0.0; 3],
     }
+}
+
+async fn verify_temporal_rt_and_reflections(
+    adapter: &wgpu::Adapter,
+    studio: &StudioScene,
+) -> Result<(serde_json::Value, Vec<u8>)> {
+    let mut rt_taa =
+        Renderer::open_offscreen_taa_on_adapter(WIDTH, HEIGHT, adapter, true).await?;
+    rt_taa.set_ssr(false);
+    rt_taa.set_bounce_field(false);
+    rt_taa.set_light(Light {
+        intensity: 0.0,
+        ..Light::default()
+    });
+    let uniform_sky = [[1.5f32; 3]; 4];
+    rt_taa.set_hdr_environment(Some(HdrEnvironment {
+        width: 2,
+        height: 2,
+        rgb: &uniform_sky,
+    }))?;
+    rt_taa.set_ibl_intensity(1.0);
+
+    // Mirror floor (metallic 1.0, roughness 0.05) + overhead blocker right along the reflection ray!
+    // Camera at (0, 2, 4) looking at (0, 0, 0): view ray to origin has reflection vector (0, 2, -4) normalized.
+    // At y = 1.0, reflection ray passes through (0, 1.0, -2.0). Place a blocker there!
+    let camera = Camera {
+        eye: [0.0, 2.0, 4.0],
+        target: [0.0, 0.0, 0.0],
+        fovy_deg: 40.0,
+        ..Camera::default()
+    };
+    let floor = quad([-6.0, 6.0, -6.0, 6.0], 0.0);
+    let blocker = quad([-1.5, 1.5, -1.5, 1.5], 0.0);
+    rt_taa.set_indexed_meshes(&[floor, blocker])?;
+    let mirror = MeshInstance::metal_cube([0.0; 3], 1.0, [0.95; 3]);
+    let mirror = MeshInstance {
+        metallic: 1.0,
+        roughness: 0.05,
+        ..mirror
+    };
+    let overhead = MeshInstance::dielectric([0.0, 1.0, -2.0], 1.0, [0.1; 3], 0.9);
+    rt_taa.set_temporal_aa(false)?;
+    rt_taa.set_camera(camera);
+    rt_taa.set_instances(&[mirror, overhead]);
+
+    let center = 4 * ((HEIGHT as usize / 2) * WIDTH as usize + WIDTH as usize / 2);
+    rt_taa.set_ray_traced_reflections(0)?;
+    let refl_off = capture(&mut rt_taa).await?;
+    rt_taa.set_ray_traced_reflections(1)?;
+    let refl_on = capture(&mut rt_taa).await?;
+    let off_luma = u16::from(refl_off[center]) + u16::from(refl_off[center + 1]) + u16::from(refl_off[center + 2]);
+    let on_luma = u16::from(refl_on[center]) + u16::from(refl_on[center + 1]) + u16::from(refl_on[center + 2]);
+    assert!(
+        on_luma + 200 < off_luma,
+        "hardware RT reflection did not occlude mirror sky reflection behind blocker: off={off_luma}, on={on_luma}"
+    );
+
+    // Benchmark 4-ray temporal skylight + 1-ray RT specular reflections + TAA on Photoreal Studio.
+    let meshes = [studio.geometry.clone(), studio.floor.geometry.clone()];
+    let materials = [
+        Some(studio.indexed_material()),
+        Some(studio.floor.material(false).into()),
+    ];
+    let instances = [studio.instance, studio.floor.instance];
+    rt_taa.set_clear(studio.clear);
+    rt_taa.set_hdr_environment(Some(studio.hdr_environment()))?;
+    rt_taa.set_ibl_intensity(studio.environment_intensity);
+    rt_taa.set_indexed_materials(&meshes, &materials)?;
+    rt_taa.set_temporal_aa(true)?;
+    rt_taa.set_ray_traced_skylight_samples(4)?;
+    rt_taa.set_ray_traced_reflections(1)?;
+    rt_taa.reset_temporal_history();
+    for _ in 0..16 {
+        rt_taa.set_temporal_scene(studio.camera, &instances)?;
+        assert!(rt_taa.frame());
+    }
+    let converged = rt_taa.capture_rgba().await?;
+    let samples = rt_taa.profile_gpu_frames(60, |_, _, _| Ok(()))?;
+    let mut pbr: Vec<f64> = samples.iter().map(|s| s.pbr_ms).collect();
+    let mut total: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
+    pbr.sort_by(f64::total_cmp);
+    total.sort_by(f64::total_cmp);
+    let report = json!({
+        "mirror_reflection_occlusion": {
+            "center_rgb_sum_off": off_luma,
+            "center_rgb_sum_on": on_luma,
+        },
+        "studio_temporal_4ray_skylight_1ray_refl_taa": {
+            "skylight_rays_per_frame": 4,
+            "reflection_rays_per_frame": 1,
+            "taa_enabled": true,
+            "frames": samples.len(),
+            "pbr_median_ms": pbr[pbr.len() / 2],
+            "total_median_ms": total[total.len() / 2],
+        }
+    });
+    Ok((report, converged))
 }

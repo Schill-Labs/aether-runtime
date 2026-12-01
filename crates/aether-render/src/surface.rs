@@ -170,6 +170,14 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_ray_traced_skylight(enabled)
     }
 
+    pub fn set_ray_traced_skylight_samples(&mut self, samples: u32) -> Result<(), RenderError> {
+        self.renderer.set_ray_traced_skylight_samples(samples)
+    }
+
+    pub fn set_ray_traced_reflections(&mut self, samples: u32) -> Result<(), RenderError> {
+        self.renderer.set_ray_traced_reflections(samples)
+    }
+
     pub fn set_clear(&mut self, clear: ClearColor) {
         self.renderer.set_clear(clear);
     }

@@ -232,7 +232,8 @@ pub struct Renderer {
     bounce_enabled: bool,
     ibl_intensity: f32,
     sun_half_angle_sin_sq: f32,
-    ray_traced_skylight: bool,
+    ray_traced_skylight_samples: u32,
+    ray_traced_reflection_samples: u32,
     taa_enabled: bool,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
@@ -260,7 +261,8 @@ impl Renderer {
             bounce_enabled: true,
             ibl_intensity: 1.0,
             sun_half_angle_sin_sq: 0.0,
-            ray_traced_skylight: false,
+            ray_traced_skylight_samples: 0,
+            ray_traced_reflection_samples: 0,
             taa_enabled: false,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
@@ -782,7 +784,8 @@ impl Renderer {
             bounce_enabled: true,
             ibl_intensity: 1.15,
             sun_half_angle_sin_sq: 0.0,
-            ray_traced_skylight: false,
+            ray_traced_skylight_samples: 0,
+            ray_traced_reflection_samples: 0,
             taa_enabled: false,
             gpu: Some(GpuState {
                 device,
@@ -1028,7 +1031,17 @@ impl Renderer {
 
     /// Enable or disable hardware ray-traced diffuse skylight visibility on indexed meshes.
     pub fn set_ray_traced_skylight(&mut self, enabled: bool) -> Result<(), RenderError> {
-        if enabled
+        self.set_ray_traced_skylight_samples(if enabled { 32 } else { 0 })
+    }
+
+    /// Set the number of hardware ray-traced diffuse skylight rays per fragment (0 disables, max 64).
+    pub fn set_ray_traced_skylight_samples(&mut self, samples: u32) -> Result<(), RenderError> {
+        if samples > 64 {
+            return Err(RenderError::Lighting(
+                "ray-traced skylight samples must be between 0 and 64",
+            ));
+        }
+        if samples > 0
             && self
                 .gpu
                 .as_ref()
@@ -1039,12 +1052,42 @@ impl Renderer {
                 "ray-traced skylight requires the ray-shadow renderer",
             ));
         }
-        self.ray_traced_skylight = enabled;
+        self.ray_traced_skylight_samples = samples;
         Ok(())
     }
 
     pub fn ray_traced_skylight(&self) -> bool {
-        self.ray_traced_skylight
+        self.ray_traced_skylight_samples > 0
+    }
+
+    pub fn ray_traced_skylight_samples(&self) -> u32 {
+        self.ray_traced_skylight_samples
+    }
+
+    /// Set the number of hardware ray-traced specular reflection rays per fragment (0 disables, max 8).
+    pub fn set_ray_traced_reflections(&mut self, samples: u32) -> Result<(), RenderError> {
+        if samples > 8 {
+            return Err(RenderError::Lighting(
+                "ray-traced reflection samples must be between 0 and 8",
+            ));
+        }
+        if samples > 0
+            && self
+                .gpu
+                .as_ref()
+                .and_then(|gpu| gpu.pbr.ray_shadows.as_ref())
+                .is_none()
+        {
+            return Err(RenderError::Lighting(
+                "ray-traced reflections require the ray-shadow renderer",
+            ));
+        }
+        self.ray_traced_reflection_samples = samples;
+        Ok(())
+    }
+
+    pub fn ray_traced_reflection_samples(&self) -> u32 {
+        self.ray_traced_reflection_samples
     }
 
     /// Upload static geometry once. Subsequent scene updates supply one pose per mesh in this order.
@@ -1365,6 +1408,13 @@ impl Renderer {
                 d
             }
         };
+        let rt_phase = if self.taa_enabled {
+            gpu.taa
+                .as_ref()
+                .map_or(0.0, |taa| (taa.frame_index() % 64) as f32 + 1.0)
+        } else {
+            0.0
+        };
         let uniforms = FrameUniforms {
             view_proj: vp.to_cols_array_2d(),
             camera_pos: [eye.x, eye.y, eye.z, 1.0],
@@ -1376,15 +1426,16 @@ impl Renderer {
                 self.sun_half_angle_sin_sq,
             ],
             ibl_sky: [0.35, 0.55, 0.95, self.ibl_intensity],
-            ibl_ground: [
-                0.18,
-                0.14,
-                0.10,
-                if self.ray_traced_skylight { 1.0 } else { 0.0 },
-            ],
+            ibl_ground: [0.18, 0.14, 0.10, 0.0],
             environment: gpu.pbr.environment.uniforms(),
             previous_view_proj: previous.to_cols_array_2d(),
             viewport_jitter: [self.width as f32, self.height as f32, jitter[0], jitter[1]],
+            rt_params: [
+                self.ray_traced_skylight_samples as f32,
+                self.ray_traced_reflection_samples as f32,
+                rt_phase,
+                0.0,
+            ],
         };
 
         let post_u = PostUniformsV2 {
@@ -1739,8 +1790,14 @@ mod tests {
     fn ray_traced_skylight_requires_ray_shadow_renderer() {
         let mut r = Renderer::stub(4, 2);
         assert!(!r.ray_traced_skylight());
+        assert_eq!(r.ray_traced_skylight_samples(), 0);
+        assert_eq!(r.ray_traced_reflection_samples(), 0);
         assert!(r.set_ray_traced_skylight(false).is_ok());
         assert!(r.set_ray_traced_skylight(true).is_err());
+        assert!(r.set_ray_traced_skylight_samples(65).is_err());
+        assert!(r.set_ray_traced_reflections(0).is_ok());
+        assert!(r.set_ray_traced_reflections(1).is_err());
+        assert!(r.set_ray_traced_reflections(9).is_err());
         assert!(!r.ray_traced_skylight());
     }
 
