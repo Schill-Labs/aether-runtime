@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'pin_latch': {
+        // PinLatch — NOT UE Pin / Unity grapple panels.
+        const id = String(args.id ?? '').trim()
+        const hold = String(args.hold ?? '')
+          .trim()
+          .toLowerCase()
+        const escape = String(args.escape ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['ground', 'wall', 'choke'].includes(hold)) {
+          throw new Error('hold must be ground|wall|choke')
+        }
+        if (!['mash', 'timing', 'strength'].includes(escape)) {
+          throw new Error('escape must be mash|timing|strength')
+        }
+        const payload = `pin|${id}|${hold}|${escape}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const pin_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _pinHash?: string })._pinHash = pin_hash
+        return {
+          ok: true,
+          pin_hash,
+          id,
+          hold,
+          escape,
+          technique: 'pin_latch',
+          not: 'ue_pin_unity_grapple_panels',
+          one_shot: true,
+        }
+      }
       case 'foot_latch': {
         // FootLatch — NOT UE Footstep / Unity surface panels.
         const id = String(args.id ?? '').trim()

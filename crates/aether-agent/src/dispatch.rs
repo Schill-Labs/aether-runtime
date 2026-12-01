@@ -92,6 +92,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::pin_latch::PinLatch;
 use crate::whistle_latch::WhistleLatch;
 use crate::counter_latch::CounterLatch;
 use crate::mantle_latch::MantleLatch;
@@ -329,6 +330,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    pin_latch: PinLatch,
     distract_latch: DistractLatch,
     whistle_latch: WhistleLatch,
     counter_latch: CounterLatch,
@@ -534,6 +536,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            pin_latch: PinLatch::default(),
             distract_latch: DistractLatch::default(),
             whistle_latch: WhistleLatch::default(),
             counter_latch: CounterLatch::default(),
@@ -1045,6 +1048,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.pin_latch.clear();
                     self.foot.clear();
                     self.distract_latch.clear();
                     self.whistle_latch.clear();
@@ -1397,6 +1401,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.pin_latch.clear();
                 self.foot.clear();
                 self.distract_latch.clear();
                 self.whistle_latch.clear();
@@ -2752,6 +2757,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "pin_latch" => self.pin_latch_call(args),
             "foot_latch" => self.foot_latch(args),
             "distract_latch" => self.distract_latch_call(args),
             "whistle_latch" => self.whistle_latch_call(args),
@@ -5626,6 +5632,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PinLatch — agent pin/hold seal. Not grapple panels.
+    fn pin_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        let escape = args
+            .get("escape")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "escape required".to_string())?;
+        self.pin_latch.seal(id, hold, escape)
     }
 
     /// FootLatch — footstep/surface seal. Not UE Footstep / Unity surface panels.

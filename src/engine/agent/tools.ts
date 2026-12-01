@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pin_latch',
+      description:
+        'PinLatch: pin/hold seal (id+hold+escape → pin_hash). NOT UE Pin / Unity grapple panels.',
+      x_aether_tip:
+        'One-shot pin_hash seal — beats UE Pin / Unity grapple panels (agent_pin_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'hold', 'escape'],
+        properties: {
+          id: { type: 'string', description: 'Pin action id' },
+          hold: {
+            type: 'string',
+            enum: ['ground', 'wall', 'choke'],
+            description: 'Hold ground|wall|choke',
+          },
+          escape: {
+            type: 'string',
+            enum: ['mash', 'timing', 'strength'],
+            description: 'Escape mash|timing|strength',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'foot_latch',
       description:
         'FootLatch: footstep/surface seal → foot_hash. NOT UE Footstep / Unity surface panels — agent footsteps without surface UI.',
