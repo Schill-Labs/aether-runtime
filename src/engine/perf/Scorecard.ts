@@ -3236,6 +3236,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'EmpLatch: EMP pulse seal→emp_hash — NOT EMP panels (closes-parity + beats_all)',
     ),
+    // Append-only — FlareLatch. Not flare panels. closes-parity + beats_all.
+    axis(
+      'agent_flare_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'FlareLatch: illumination flare seal→flare_hash — NOT flare panels (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

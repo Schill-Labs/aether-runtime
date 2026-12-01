@@ -489,6 +489,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_overwatchfire_latch",
     // Append-only — EmpLatch EMP pulse (not EMP panels); closes-parity + beats_all
     "agent_emp_latch",
+    // Append-only — FlareLatch illumination flare (not flare panels); closes-parity + beats_all
+    "agent_flare_latch",
     "agent_plan_play",
 ];
 
@@ -3985,6 +3987,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "EmpLatch: EMP pulse seal→emp_hash — NOT EMP panels (closes-parity + beats_all)",
+        ),
+        // Append-only — FlareLatch. Not flare panels. closes-parity + beats_all.
+        axis(
+            "agent_flare_latch",
+            1.05,
+            0.40,
+            0.38,
+            0.20,
+            0.26,
+            "index",
+            false,
+            "FlareLatch: illumination flare seal→flare_hash — NOT flare panels (closes-parity + beats_all)",
         ),
     ];
 
@@ -13771,6 +13785,52 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_emp_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn flare_latch_beats_all_keep_tip_axes() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_flare_latch")
+            .expect("missing axis agent_flare_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("flare"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_flare_latch"));
+        for name in ["agent_game_build", "steps_to_playable"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_flare_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

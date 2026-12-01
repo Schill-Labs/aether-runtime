@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::flare_latch::FlareLatch;
 use crate::emp_latch::EmpLatch;
 use crate::overwatchfire_latch::OverwatchfireLatch;
 use crate::breachhold_latch::BreachholdLatch;
@@ -376,6 +377,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    flare_latch: FlareLatch,
     emp_latch: EmpLatch,
     overwatchfire_latch: OverwatchfireLatch,
     breachhold_latch: BreachholdLatch,
@@ -648,6 +650,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            flare_latch: FlareLatch::default(),
             emp_latch: EmpLatch::default(),
             overwatchfire_latch: OverwatchfireLatch::default(),
             breachhold_latch: BreachholdLatch::default(),
@@ -1252,6 +1255,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.flare_latch.clear();
                     self.emp_latch.clear();
                     self.overwatchfire_latch.clear();
                     self.breachhold_latch.clear();
@@ -1673,6 +1677,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.flare_latch.clear();
                     self.emp_latch.clear();
                     self.overwatchfire_latch.clear();
                     self.breachhold_latch.clear();
@@ -3092,6 +3097,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "flare_latch" => self.flare_latch_call(args),
             "emp_latch" => self.emp_latch_call(args),
             "overwatchfire_latch" => self.overwatchfire_latch_call(args),
             "breachhold_latch" => self.breachhold_latch_call(args),
@@ -10161,6 +10167,22 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "radius required".to_string())?;
         self.emp_latch.seal(id, yield_, radius)
+    }
+
+    fn flare_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let color = args
+            .get("color")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "color required".to_string())?;
+        let burn = args
+            .get("burn")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "burn required".to_string())?;
+        self.flare_latch.seal(id, color, burn)
     }
 
 }
