@@ -4494,6 +4494,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ClockLatch: face at y=1.75 and a pendulum at y=1.25 — NOT a clock prefab + hands + chime',
     ),
+    axis(
+      'agent_fork_latch',
+      6,
+      62,
+      64,
+      43,
+      39,
+      'tokens',
+      true,
+      'ForkLatch: handle at y=0.125 and two tines at y=0.25 — NOT a fork prefab + tine + set',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

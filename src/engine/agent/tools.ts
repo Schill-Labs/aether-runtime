@@ -5270,6 +5270,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'fork_latch',
+      description:
+        'ForkLatch: place a handle at y=0.125 and two tines at y=0.25, and set playable.tined. NOT a fork prefab + tine + set.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.25 and z in -64..63.875 so the tines stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

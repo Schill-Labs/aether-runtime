@@ -217,6 +217,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "fork_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -424,5 +425,5 @@
     "console_host",
     "clock_latch"
   ],
-  "tool_count": 409
+  "tool_count": 410
 }
