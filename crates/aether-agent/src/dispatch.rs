@@ -54,6 +54,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::strafe_latch::StrafeLatch;
 use crate::holster_latch::HolsterLatch;
 use crate::blind_latch::BlindLatch;
 use crate::charge_latch::ChargeLatch;
@@ -343,6 +344,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    strafe_latch: StrafeLatch,
     vault_up_latch: VaultUpLatch,
     stance_latch: StanceLatch,
     bait_latch: BaitLatch,
@@ -560,6 +562,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            strafe_latch: StrafeLatch::default(),
             vault_up_latch: VaultUpLatch::default(),
             stance_latch: StanceLatch::default(),
             bait_latch: BaitLatch::default(),
@@ -1082,6 +1085,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.strafe_latch.clear();
                     self.vault_up_latch.clear();
                     self.stance_latch.clear();
                     self.bait_latch.clear();
@@ -1446,6 +1450,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.strafe_latch.clear();
                 self.vault_up_latch.clear();
                 self.stance_latch.clear();
                 self.bait_latch.clear();
@@ -2812,6 +2817,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "strafe_latch" => self.strafe_latch_call(args),
             "vault_up_latch" => self.vault_up_latch_call(args),
             "stance_latch" => self.stance_latch_call(args),
             "peek_latch" => self.peek_latch(args),
@@ -5698,6 +5704,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// StrafeLatch — agent strafe seal. Not move panels.
+    fn strafe_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "side required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.strafe_latch.seal(id, side, pace)
     }
 
     /// VaultUpLatch — agent vault-up seal. Not climb panels.

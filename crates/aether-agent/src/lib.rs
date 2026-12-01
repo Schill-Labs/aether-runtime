@@ -50,6 +50,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod strafe_latch;
 mod vault_up_latch;
 mod stance_latch;
 mod bait_latch;
@@ -228,6 +229,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use strafe_latch::StrafeLatch;
 pub use vault_up_latch::VaultUpLatch;
 pub use stance_latch::StanceLatch;
 pub use bait_latch::BaitLatch;
@@ -560,6 +562,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "strafe_latch", // StrafeLatch: strafe seal (not move panels)
     "vault_up_latch",  // VaultUpLatch vault-up seal — not climb panels
     "stance_latch", // StanceLatch: combat stance seal (not pose panels)
     "peek_latch", // PeekLatch: lean/peek seal (not peek panels)
@@ -3523,6 +3526,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn strafe_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "strafe_latch",
+                json!({ "id": "yard_strafe", "side": "left", "pace": "run" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "strafe_latch");
+        assert_eq!(out["not"], "ue_strafe_unity_move_panels");
+        assert_eq!(out["side"], "left");
+        assert!(out["strafe_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_strafe_latch"));
     }
 
     #[test]

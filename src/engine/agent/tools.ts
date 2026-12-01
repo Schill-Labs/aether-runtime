@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'strafe_latch',
+      description:
+        'StrafeLatch: strafe recipe → strafe_hash. NOT UE Strafe / Unity move panels — id+side+pace seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'pace'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Strafe context id',
+          },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'both'],
+            description: 'Strafe side',
+          },
+          pace: {
+            type: 'string',
+            enum: ['walk', 'run', 'sprint'],
+            description: 'Strafe pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'vault_up_latch',
       description:
         'VaultUpLatch: vault-up seal (id+ledge_key+speed → vault_up_hash). NOT UE Vault / Unity climb panels. Distinct from vault_latch.',
