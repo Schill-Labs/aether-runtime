@@ -109,6 +109,11 @@
 - Append-only wins_at/scorecard agent_combo_latch; tip beats_all; left Ping #137 / Dialog #132 alone
 - Branch cursor/combo-latch-938d; store docs/combo-latch.md
 
+## 2026-12-01 (LoadLatch)
+- Invented LoadLatch: load_latch id+tips+style → load_hash (NOT loading/splash panels)
+- Append-only wins_at/scorecard agent_load_latch; tip beats_all; left Combo #142 / Ping #137 alone
+- Branch cursor/load-latch-938d; store docs/load-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

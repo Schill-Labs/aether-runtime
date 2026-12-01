@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'load_latch',
+      description:
+        'LoadLatch: loading screen seal → load_hash. NOT UE Loading Screen / Unity splash panels — agent id+tips+style seal.',
+      x_aether_tip:
+        'One-shot load screen — id + tips CSV + style bar|spinner|cinematic|minimal; verify load_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'Load screen id (e.g. boot)' },
+          tips: {
+            type: 'string',
+            description: 'Tips CSV e.g. tip_move,tip_ping',
+            default: '',
+          },
+          style: {
+            type: 'string',
+            enum: ['bar', 'spinner', 'cinematic', 'minimal'],
+            default: 'minimal',
+            description: 'Load screen style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'gate_latch',
       description:
         'GateLatch: progress gate recipe → gate_hash. NOT UE Gate / Unity checkpoint panels — id+requires+state seal.',
