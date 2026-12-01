@@ -302,7 +302,11 @@
     "breachseal_latch",
     "coverfire_latch",
     "houdini_connect",
-    "houdini_export"
+    "houdini_export",
+    "rappel_latch",
+    "flashbang_latch",
+    "substance_connect",
+    "substance_export"
   ],
-  "tool_count": 289
+  "tool_count": 293
 }
