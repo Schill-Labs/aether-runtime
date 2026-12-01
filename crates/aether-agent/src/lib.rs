@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod vase_latch;
 mod fireplace_latch;
 mod clock_latch;
 mod console_host;
@@ -846,6 +847,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "vase_latch", // VaseLatch: base y=0.125, lip y=0.75
     "fireplace_latch", // FireplaceLatch: hearth y=0.125 span 1.5, mantel y=1.25
     "clock_latch", // ClockLatch: face y=1.75, pendulum y=1.25
     "console_host", // ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
@@ -9467,6 +9469,24 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_fireplace_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn vase_latch_places_lip() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("vase_latch", json!({"id": "v", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let base = rt.call("inspect_entity", json!({"id": out["base"]})).unwrap();
+        let lip = rt.call("inspect_entity", json!({"id": out["lip"]})).unwrap();
+        assert_eq!(base["position"]["y"].as_f64(), Some(0.125));
+        assert_eq!(lip["position"]["y"].as_f64(), Some(0.75));
+        assert!(lip["tags"].as_array().unwrap().iter().any(|t| t == "vase"));
+        let bb = rt.call("bb_get", json!({"key": "playable.arranged"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_vase_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

@@ -4505,6 +4505,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FireplaceLatch: hearth at y=0.125 spanning 1.5 and a mantel at y=1.25 — NOT a hearth prefab + mantel + fire',
     ),
+    axis(
+      'agent_vase_latch',
+      6,
+      62,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'VaseLatch: base at y=0.125 and a lip at y=0.75 — NOT a vase prefab + lip + stem',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

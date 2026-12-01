@@ -423,7 +423,8 @@
     "vo_latch",
     "console_host",
     "clock_latch",
-    "fireplace_latch"
+    "fireplace_latch",
+    "vase_latch"
   ],
-  "tool_count": 410
+  "tool_count": 411
 }

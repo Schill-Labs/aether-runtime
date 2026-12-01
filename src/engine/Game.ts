@@ -1084,6 +1084,7 @@ export class Game {
         'agent_vo_latch',
         'agent_clock_latch',
         'agent_fireplace_latch',
+        'agent_vase_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
