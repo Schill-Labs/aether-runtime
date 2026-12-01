@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::distract_latch::DistractLatch;
 use crate::kick_latch::KickLatch;
 use crate::push_latch::PushLatch;
 use crate::roll_latch::RollLatch;
@@ -326,6 +327,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    distract_latch: DistractLatch,
     whistle_latch: WhistleLatch,
     counter_latch: CounterLatch,
     scope_latch: ScopeLatch,
@@ -529,6 +531,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            distract_latch: DistractLatch::default(),
             whistle_latch: WhistleLatch::default(),
             counter_latch: CounterLatch::default(),
             scope_latch: ScopeLatch::default(),
@@ -1039,6 +1042,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.distract_latch.clear();
                     self.whistle_latch.clear();
                     self.counter_latch.clear();
                     self.scope_latch.clear();
@@ -1389,6 +1393,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.distract_latch.clear();
                 self.whistle_latch.clear();
                 self.counter_latch.clear();
                 self.scope_latch.clear();
@@ -2742,6 +2747,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "distract_latch" => self.distract_latch_call(args),
             "whistle_latch" => self.whistle_latch_call(args),
             "counter_latch" => self.counter_latch_call(args),
             "scope_latch" => self.scope_latch_call(args),
@@ -5614,6 +5620,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn distract_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let bait = args
+            .get("bait")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "bait required".to_string())?;
+        let radius = args
+            .get("radius")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "radius required".to_string())?;
+        self.distract_latch.seal(id, bait, radius)
     }
 
     /// WhistleLatch — agent whistle/call seal. Not callout panels.

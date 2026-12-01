@@ -47,6 +47,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod distract_latch;
 mod whistle_latch;
 mod counter_latch;
 mod scope_latch;
@@ -211,6 +212,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use distract_latch::DistractLatch;
 pub use whistle_latch::WhistleLatch;
 pub use counter_latch::CounterLatch;
 pub use scope_latch::ScopeLatch;
@@ -532,6 +534,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "distract_latch", // DistractLatch: distraction seal (not AI bait panels)
     "whistle_latch", // WhistleLatch whistle/call seal — not callout panels
     "counter_latch", // CounterLatch: counter/riposte seal (not combat panels)
     "scope_latch", // ScopeLatch: optic/scope seal (not optic panels)
@@ -1226,6 +1229,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn distract_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "distract_latch",
+                json!({
+                    "id": "yard_bait",
+                    "bait": "noise",
+                    "radius": "medium",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "distract_latch");
+        assert_eq!(out["not"], "ue_distract_unity_ai_bait_panels");
+        assert_eq!(out["bait"], "noise");
+        assert!(out["distract_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_distract_latch"));
+    }
     #[test]
     fn counter_latch_counter_seal() {
         let mut rt = ToolRuntime::new();
