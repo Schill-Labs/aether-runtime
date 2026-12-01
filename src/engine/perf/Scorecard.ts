@@ -4769,6 +4769,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'KnifeLatch: handle at y=0.25 and a blade tip at y=0.125 — NOT a knife prefab + blade + cut',
     ),
+    axis(
+      'agent_saucer_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'SaucerLatch: 0.75 rim at y=0.25 and a well at y=0.125 — NOT a saucer prefab + well + rest',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

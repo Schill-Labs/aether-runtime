@@ -10018,6 +10018,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'saucer_latch',
+      description:
+        'SaucerLatch: place a 0.75 rim at y=0.25 and a well at y=0.125, and set playable.welled. NOT a saucer prefab + well + rest.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..63.25 so the far rim stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

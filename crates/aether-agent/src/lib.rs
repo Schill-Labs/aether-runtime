@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod saucer_latch;
 mod knife_latch;
 mod ladle_latch;
 mod spoon_latch;
@@ -870,6 +871,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "saucer_latch", // SaucerLatch: 0.75 rim and a well
     "knife_latch", // KnifeLatch: handle and dropping blade
     "ladle_latch", // LadleLatch: cup and long grip
     "spoon_latch", // SpoonLatch: bowl and rising handle
@@ -9982,6 +9984,28 @@ mod tests {
         let cat = rt.call("list_catalog", json!({})).unwrap();
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_knife_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn saucer_latch_places_well() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("saucer_latch", json!({"id": "a", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let well = rt.call("inspect_entity", json!({"id": out["parts"][4]})).unwrap();
+        assert_eq!(well["position"]["y"].as_f64(), Some(0.125));
+        assert_eq!(well["position"]["x"].as_f64(), Some(2.375));
+        assert_eq!(well["position"]["z"].as_f64(), Some(0.375));
+        assert!(well["tags"].as_array().unwrap().iter().any(|t| t == "saucer"));
+        let bb = rt.call("bb_get", json!({"key": "playable.welled"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_saucer_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
