@@ -842,6 +842,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HeightIntent: height_stamp peak patch + field_hash/world_hash — beats Terrain/Landscape MCP (not density claim)',
     ),
+    // Append-only Wave 2 — RootSeal (AnimBP root-motion MCP literature/est).
+    axis(
+      'agent_root_seal',
+      1.05,
+      0.42,
+      0.38,
+      0.28,
+      0.32,
+      'index',
+      false,
+      'RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

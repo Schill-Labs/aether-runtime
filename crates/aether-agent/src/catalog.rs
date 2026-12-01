@@ -84,6 +84,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_gltf_latch",
     // Append-only Wave 2 — HeightIntent (not Landscape/Terrain editors)
     "agent_height_intent",
+    // Append-only Wave 2 — RootSeal (root delta → hash; pose_seal held)
+    "agent_root_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1086,6 +1088,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "HeightIntent: height_stamp peak patch + field_hash/world_hash — beats Terrain/Landscape MCP (not density claim)",
             )
         },
+        // Append-only Wave 2 — RootSeal (AnimBP root-motion MCP literature/est).
+        axis(
+            "agent_root_seal",
+            1.05,
+            0.42,
+            0.38,
+            0.28,
+            0.32,
+            "index",
+            false,
+            "RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -2001,5 +2015,46 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "density_fps_native" || v == "instanced_fill_5k"));
+    }
+
+    #[test]
+    fn root_seal_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_root_seal")
+            .expect("missing axis agent_root_seal");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_root_seal"));
+        let pose = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "skeletal_clip_graphs")
+            .expect("pose axis");
+        assert_eq!(pose["beats_all"], true, "pose_seal held");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_root_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

@@ -28,6 +28,7 @@ mod plan;
 mod play;
 mod pose_seal;
 mod probe;
+mod root_seal;
 mod scripts;
 mod stability;
 mod undo;
@@ -63,6 +64,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
@@ -277,6 +279,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "skeleton_bind",
     "clip_recipe",
     "pose_seal",
+    "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
     "publish_replica", // CAL recovery delta (in-process bus)
     "net_sync",        // CAL production: command batch + checksum + interest delta
@@ -924,6 +927,33 @@ mod tests {
         assert!(!listed["scripts"].as_array().unwrap().is_empty());
     }
 
+
+    #[test]
+    fn root_seal_delta_hash() {
+        let mut rt = ToolRuntime::new();
+        let id = rt
+            .call("spawn", json!({ "kind": "orb", "x": 0.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap() as i32;
+        let out = rt
+            .call(
+                "root_seal",
+                json!({ "id": id, "dx": 1.0, "dz": 0.5, "dyaw": 0.1 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "root_seal");
+        assert_eq!(out["not"], "anim_blueprint_root_motion");
+        assert!(out["root_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_root_seal"));
+    }
 
     #[test]
     fn pack_seal_multi_engine_and_gen_ops() {
