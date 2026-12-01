@@ -466,6 +466,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — eval recording receipt (won, hash, one outer call)
+    "agent_game_receipt",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3842,6 +3844,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        // Append-only — measured from evals/recordings/orb-rush-full-game.json.
+        {
+            let (u, ue, b, g) = crate::round_receipt::literature();
+            axis(
+                "game_build_receipt_tokens",
+                crate::round_receipt::receipt_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "Eval recording receipt {c,h,w} (orb-rush won, one outer call) vs steps_literature × one editor_play payload",
             )
         },
     ];
@@ -13289,6 +13306,12 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i + 1], "agent_game_receipt");
+        assert_eq!(i + 1, wins.len() - 1);
+        let rec = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "game_build_receipt_tokens").unwrap();
+        assert_eq!(rec["beats_all"], true);
+        assert_eq!(rec["aether"], crate::round_receipt::receipt_tokens());
+        let godot = rec["godot"].as_f64().unwrap();
+        assert!(godot / rec["aether"].as_f64().unwrap() >= 2.0, "{godot}");
     }
 }
