@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'lean_latch',
+      description:
+        'LeanLatch: cover lean seal (id+side+amount → lean_hash). NOT UE Lean / Unity peek panels.',
+      x_aether_tip:
+        'One-shot lean_hash seal — beats UE Lean / Unity peek panels (agent_lean_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'amount'],
+        properties: {
+          id: { type: 'string', description: 'Lean action id' },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'up'],
+            description: 'Side left|right|up',
+          },
+          amount: {
+            type: 'string',
+            enum: ['peek', 'half', 'full'],
+            description: 'Amount peek|half|full',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'scan_latch',
       description:
         'ScanLatch: scan/reveal seal → scan_hash. NOT UE Scan / Unity reveal panels — agent id+radius_key+filter seal.',
