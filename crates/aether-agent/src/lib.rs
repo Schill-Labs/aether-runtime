@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod sleep_latch;
 mod water_latch;
 mod chop_latch;
 mod fish_latch;
@@ -801,6 +802,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "sleep_latch", // SleepLatch: rest n seconds, then playable.rested
     "water_latch", // WaterLatch: fill from the first water
     "chop_latch", // ChopLatch: fell a tagged tree into a stump
     "fish_latch", // FishLatch: stay by water to catch; leaving resets
@@ -8488,6 +8490,24 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_water_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sleep_latch_rests() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("sleep_latch", json!({"n": 1})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 2);
+        assert_eq!(out["rested"], false);
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let mid = rt.call("bb_get", json!({"key": "playable.rested"})).unwrap();
+        assert!(mid["value"].is_null());
+        rt.call("sim_step", json!({"seconds": 0.7})).unwrap();
+        let bb = rt.call("bb_get", json!({"key": "playable.rested"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_sleep_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

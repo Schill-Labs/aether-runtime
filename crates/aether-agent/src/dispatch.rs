@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::sleep_latch::SleepLatch;
 use crate::fish_latch::FishLatch;
 use crate::lockpick_latch::LockpickLatch;
 use crate::toss_latch::TossLatch;
@@ -441,6 +442,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    sleep: SleepLatch,
     fish: FishLatch,
     lockpick: LockpickLatch,
     toss: TossLatch,
@@ -772,6 +774,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            sleep: SleepLatch::default(),
             fish: FishLatch::default(),
             lockpick: LockpickLatch::default(),
             toss: TossLatch::default(),
@@ -1428,6 +1431,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.sleep.clear();
                     self.fish.clear();
                     self.lockpick.clear();
                     self.toss.clear();
@@ -1761,6 +1765,7 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.sleep.tick(&mut self.blackboard, secs);
                 self.fish.tick(&mut self.world, &mut self.blackboard, secs);
                 self.lockpick.tick(&mut self.world, &mut self.blackboard, secs);
                 self.toss.tick(&mut self.world, &mut self.blackboard, secs);
@@ -1941,6 +1946,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.sleep.clear();
                     self.fish.clear();
                     self.lockpick.clear();
                     self.toss.clear();
@@ -3424,6 +3430,10 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "sleep_latch" => {
+                let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);
+                self.sleep.seal(n)
+            }
             "water_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 crate::water_latch::seal(&self.world, &mut self.blackboard, id)

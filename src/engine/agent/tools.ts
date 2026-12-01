@@ -8749,6 +8749,21 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'sleep_latch',
+      description:
+        'SleepLatch: rest n seconds (1..9). sim_step counts it down, then sets playable.rested. NOT a bed + sleep script + fade.',
+      x_aether_tip: 'One call: n. Then sim_step until the rest ends.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['n'],
+        properties: { n: { type: 'integer', minimum: 1, maximum: 9 } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

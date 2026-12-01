@@ -9090,6 +9090,32 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id }).length / 4),
         }
       }
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const sleep = (this as unknown as { _sleep?: { left: number; done: boolean } | null })._sleep
+        if (sleep && !sleep.done) {
+          sleep.left = Math.max(0, sleep.left - Math.max(0, seconds))
+          if (sleep.left <= 1e-4) sleep.done = true
+        }
+        return step
+      }
+      case 'sleep_latch': {
+        const n = Number(args.n)
+        if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error('n must be 1..=9')
+        ;(this as unknown as { _sleep?: { left: number; done: boolean } | null })._sleep = { left: n, done: false }
+        return {
+          ok: true,
+          n,
+          left: n,
+          rested: false,
+          technique: 'sleep_latch',
+          not: 'bed_sleep_fade',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ n }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

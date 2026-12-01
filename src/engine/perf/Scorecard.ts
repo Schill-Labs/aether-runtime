@@ -4032,6 +4032,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WaterLatch: fill from the first water, measured schema tokens — NOT a well + fill script + bottle',
     ),
+    axis(
+      'agent_sleep_latch',
+      2,
+      61,
+      65,
+      43,
+      38,
+      'tokens',
+      true,
+      'SleepLatch: rest n seconds then playable.rested, measured schema tokens — NOT a bed + sleep script + fade',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
