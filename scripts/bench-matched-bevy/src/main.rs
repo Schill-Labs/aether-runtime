@@ -31,6 +31,7 @@ struct Bench {
     render_cpu_ms: Vec<f64>,
     last_gpu: Option<Instant>,
     warmed: usize,
+    started: Instant,
     frame: usize,
     view: usize,
     pending: bool,
@@ -90,6 +91,7 @@ fn main() {
             render_cpu_ms: Vec::new(),
             last_gpu: None,
             warmed: 0,
+            started: Instant::now(),
             frame: 0,
             view: 0,
             pending: false,
@@ -162,7 +164,24 @@ fn advance(
     }
 
     if bench.warmed < 60 {
-        bench.warmed += 1;
+        let primitives = diagnostics
+            .iter()
+            .find(|metric| {
+                metric
+                    .path()
+                    .as_str()
+                    .ends_with("main_opaque_pass_3d/clipper_primitives_out")
+            })
+            .and_then(|metric| metric.value())
+            .unwrap_or(0.0);
+        if primitives > 0.0 {
+            bench.warmed += 1;
+        } else {
+            assert!(
+                bench.started.elapsed().as_secs() < 15,
+                "Bevy opaque pipeline drew no primitives in 15 seconds"
+            );
+        }
         return;
     }
     let mode = bench.job["mode"].as_str().expect("mode");
