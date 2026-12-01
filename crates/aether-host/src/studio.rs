@@ -1,7 +1,7 @@
 //! Authored Lantern scene shared by the native preview and capture probe.
 use aether_render::{
-    Camera, ClearColor, HdrEnvironment, IndexedMesh, MeshInstance, OpaqueBaseColor, PbrTextureSet,
-    RgbaMap, TemporalInstance, Vertex,
+    Camera, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, MeshInstance,
+    OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap, TemporalInstance, Vertex,
 };
 use glam::{Mat4, Vec3};
 use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
@@ -31,7 +31,9 @@ pub struct StudioScene {
     primitive_count: usize,
     texcoords: Vec<[f32; 2]>,
     images: HashMap<usize, (Vec<u8>, [u32; 2])>,
-    texture_ids: [Option<usize>; 3],
+    texture_ids: [Option<usize>; 4],
+    tangents: Vec<[f32; 4]>,
+    normal_scale: f32,
 }
 
 impl StudioScene {
@@ -81,6 +83,7 @@ impl StudioScene {
             emission: [0.0; 3],
         };
         let mut texcoords = Vec::new();
+        let mut tangents = Vec::new();
         let mut material = None::<gltf::Material<'_>>;
         let mut primitive_count = 0;
         let scene = asset
@@ -118,6 +121,10 @@ impl StudioScene {
                     .base_color_texture()
                     .ok_or("missing Lantern base-color map")?;
                 let uv = color.tex_coord();
+                let normal_map = props.normal_texture();
+                if normal_map.as_ref().is_some_and(|map| map.tex_coord() != uv) {
+                    return Err("the native studio normal map requires the shared UV set".into());
+                }
                 for map in [
                     props.pbr_metallic_roughness().metallic_roughness_texture(),
                     props.emissive_texture(),
@@ -136,7 +143,7 @@ impl StudioScene {
                 let positions = read.read_positions().ok_or("missing Lantern positions")?;
                 let normals = read.read_normals().ok_or("missing Lantern normals")?;
                 let uvs = read
-                    .read_tex_coords(color.tex_coord())
+                    .read_tex_coords(uv)
                     .ok_or("missing Lantern UVs")?
                     .into_f32();
                 let indices = read
@@ -155,6 +162,22 @@ impl StudioScene {
                     return Err("invalid Lantern primitive counts".into());
                 }
 
+                if normal_map.is_some() {
+                    let authored = read.read_tangents().ok_or("missing Lantern tangents")?;
+                    if authored.len() != positions.len() {
+                        return Err("Lantern tangents do not match its vertices".into());
+                    }
+                    for [x, y, z, w] in authored {
+                        if w.abs() != 1.0 {
+                            return Err("invalid Lantern tangent handedness".into());
+                        }
+                        let tangent = world
+                            .transform_vector3(Vec3::new(x, y, z))
+                            .try_normalize()
+                            .ok_or("invalid Lantern tangent direction")?;
+                        tangents.push([tangent.x, tangent.y, tangent.z, w * determinant.signum()]);
+                    }
+                }
                 geometry
                     .vertices
                     .extend(positions.zip(normals).map(|(p, n)| {
@@ -185,18 +208,23 @@ impl StudioScene {
         }
         let material = material.ok_or("missing Lantern primitives")?;
         let pbr = material.pbr_metallic_roughness();
+        let normal_map = material.normal_texture();
+        let normal_scale = normal_map.as_ref().map_or(1.0, |map| map.scale());
+        if !normal_scale.is_finite() {
+            return Err("invalid Lantern normal scale".into());
+        }
         let mut images = HashMap::new();
-        let mut texture_ids = [None; 3];
-        for (slot, info) in [
-            pbr.base_color_texture(),
-            pbr.metallic_roughness_texture(),
-            material.emissive_texture(),
+        let mut texture_ids = [None; 4];
+        for (slot, texture) in [
+            pbr.base_color_texture().map(|info| info.texture()),
+            pbr.metallic_roughness_texture().map(|info| info.texture()),
+            material.emissive_texture().map(|info| info.texture()),
+            normal_map.map(|info| info.texture()),
         ]
         .into_iter()
         .enumerate()
         {
-            if let Some(info) = info {
-                let texture = info.texture();
+            if let Some(texture) = texture {
                 if texture.sampler().index().is_some() {
                     return Err("the fixture requires the default glTF sampler".into());
                 }
@@ -241,6 +269,8 @@ impl StudioScene {
             texcoords,
             images,
             texture_ids,
+            tangents,
+            normal_scale,
         })
     }
 
@@ -267,22 +297,38 @@ impl StudioScene {
     }
 
     pub fn material_textures(&self) -> PbrTextureSet<'_> {
-        let [base_color, metallic_roughness, emissive] = self.texture_ids.map(|id| {
-            id.map(|id| {
-                let (rgba, [width, height]) = &self.images[&id];
-                RgbaMap {
-                    width: *width,
-                    height: *height,
-                    rgba,
-                }
-            })
-        });
+        let [base_color, metallic_roughness, emissive, _] =
+            self.texture_ids.map(|id| self.texture(id));
         PbrTextureSet {
             texcoords: &self.texcoords,
             base_color,
             metallic_roughness,
             emissive,
         }
+    }
+
+    pub fn indexed_material(&self) -> IndexedMaterial<'_> {
+        IndexedMaterial {
+            textures: self.material_textures(),
+            normal_map: self
+                .texture(self.texture_ids[3])
+                .map(|map| TangentNormalMap {
+                    map,
+                    tangents: &self.tangents,
+                    scale: self.normal_scale,
+                }),
+        }
+    }
+
+    fn texture(&self, id: Option<usize>) -> Option<RgbaMap<'_>> {
+        id.map(|id| {
+            let (rgba, [width, height]) = &self.images[&id];
+            RgbaMap {
+                width: *width,
+                height: *height,
+                rgba,
+            }
+        })
     }
 
     pub fn geometry_receipt(&self) -> Value {
@@ -293,6 +339,9 @@ impl StudioScene {
             "base_color_slot_count": 1,
             "metallic_roughness_slot_count": usize::from(self.texture_ids[1].is_some()),
             "emissive_slot_count": usize::from(self.texture_ids[2].is_some()),
+            "normal_slot_count": usize::from(self.texture_ids[3].is_some()),
+            "normal_scale": self.normal_scale,
+            "tangent_vertices": self.tangents.len(),
             "decoded_images": self.images.len(),
             "environment": { "radiance_source": STUDIO_HDR_URL, "extent": self.panorama_extent,
                 "intensity": self.environment_intensity },
@@ -391,7 +440,25 @@ mod tests {
         assert_eq!(scene.geometry.indices.len(), 16182);
         assert_eq!(scene.geometry.vertices.len(), scene.texcoords.len());
         assert!(scene.texcoords.windows(2).any(|uv| uv[0] != uv[1]));
-        assert_eq!(scene.images.len(), 3);
+        assert_eq!(scene.images.len(), 4);
+        let normals = scene.indexed_material().normal_map.unwrap();
+        assert_eq!(normals.tangents.len(), scene.geometry.vertices.len());
+        assert_eq!(normals.scale, 1.0);
+        assert!(normals
+            .map
+            .rgba
+            .chunks_exact(4)
+            .any(|p| p[..3] != [128, 128, 255]));
+        assert!(normals
+            .tangents
+            .iter()
+            .zip(&scene.geometry.vertices)
+            .all(|(t, v)| {
+                let tangent = Vec3::new(t[0], t[1], t[2]);
+                t[3].abs() == 1.0
+                    && (tangent.length() - 1.0).abs() < 0.0001
+                    && tangent.dot(Vec3::from_array(v.normal)).abs() < 0.001
+            }));
         assert_eq!(scene.panorama_extent, [2048, 1024]);
         assert_eq!(scene.environment_intensity, 1.0);
         assert!(scene.panorama.iter().flatten().any(|value| *value > 1.0));

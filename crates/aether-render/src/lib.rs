@@ -56,7 +56,7 @@ pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
 pub use rt_engine::{TraceSealStats, TraceSealer};
 pub use surface::SurfaceRenderer;
 pub use temporal::{TemporalFrame, TemporalInstance};
-pub use texture::{OpaqueBaseColor, PbrTextureSet, RgbaMap};
+pub use texture::{IndexedMaterial, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 
 use bytemuck::{cast_slice, Pod};
@@ -972,6 +972,19 @@ impl Renderer {
         if materials.len() != meshes.len() {
             return Err(RenderError::Geometry("material count must match meshes"));
         }
+        let indexed: Vec<_> = materials.iter().map(|map| map.map(IndexedMaterial::from)).collect();
+        self.set_indexed_materials(meshes, &indexed)
+    }
+
+    /// Attach indexed materials with optional tangent-space normal maps.
+    pub fn set_indexed_materials(
+        &mut self,
+        meshes: &[IndexedMesh],
+        materials: &[Option<IndexedMaterial<'_>>],
+    ) -> Result<(), RenderError> {
+        if materials.len() != meshes.len() {
+            return Err(RenderError::Geometry("material count must match meshes"));
+        }
         self.replace_indexed_meshes(meshes, Some(materials))
     }
 
@@ -984,7 +997,7 @@ impl Renderer {
     fn replace_indexed_meshes(
         &mut self,
         meshes: &[IndexedMesh],
-        materials: Option<&[Option<PbrTextureSet<'_>>]>,
+        materials: Option<&[Option<IndexedMaterial<'_>>]>,
     ) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         if meshes.is_empty() {
@@ -1054,7 +1067,8 @@ impl Renderer {
             vertices.extend(mesh.vertices.iter().copied().enumerate().map(|(i, vertex)| {
                 DrawVertex {
                     vertex,
-                    uv: material.map_or([0.0; 2], |map| map.texcoords[i]),
+                    uv: material.map_or([0.0; 2], |map| map.textures.texcoords[i]),
+                    tangent: material.and_then(|map| map.normal_map).map_or([0.0; 4], |normal| normal.tangents[i]),
                 }
             }));
         }

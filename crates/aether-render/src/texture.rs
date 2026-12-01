@@ -1,5 +1,6 @@
 use crate::RenderError;
 use std::{collections::HashMap, sync::OnceLock};
+use wgpu::util::DeviceExt;
 
 /// Borrowed RGBA8 texels. The material slot determines the transfer function.
 #[derive(Clone, Copy)]
@@ -7,6 +8,19 @@ pub struct RgbaMap<'a> {
     pub width: u32,
     pub height: u32,
     pub rgba: &'a [u8],
+}
+
+impl RgbaMap<'_> {
+    fn validate(self, max: u32) -> Result<(), RenderError> {
+        if self.width == 0 || self.height == 0 || self.width > max || self.height > max {
+            return Err(RenderError::Geometry("invalid material texture size"));
+        }
+        let pixels = u64::from(self.width) * u64::from(self.height);
+        if pixels.checked_mul(4) != Some(self.rgba.len() as u64) {
+            return Err(RenderError::Geometry("invalid material RGBA byte count"));
+        }
+        Ok(())
+    }
 }
 
 /// Opaque glTF maps sharing one UV stream in vertex order.
@@ -31,12 +45,52 @@ impl PbrTextureSet<'_> {
             .into_iter()
             .flatten()
         {
-            if map.width == 0 || map.height == 0 || map.width > max || map.height > max {
-                return Err(RenderError::Geometry("invalid material texture size"));
-            }
-            let pixels = u64::from(map.width) * u64::from(map.height);
-            if pixels.checked_mul(4) != Some(map.rgba.len() as u64) {
-                return Err(RenderError::Geometry("invalid material RGBA byte count"));
+            map.validate(max)?;
+        }
+        Ok(())
+    }
+}
+
+/// A linear tangent-space map using the material's UVs and one authored tangent per vertex.
+#[derive(Clone, Copy)]
+pub struct TangentNormalMap<'a> {
+    pub map: RgbaMap<'a>,
+    pub tangents: &'a [[f32; 4]],
+    pub scale: f32,
+}
+
+/// Indexed PBR material with optional glTF tangent-space normals.
+#[derive(Clone, Copy)]
+pub struct IndexedMaterial<'a> {
+    pub textures: PbrTextureSet<'a>,
+    pub normal_map: Option<TangentNormalMap<'a>>,
+}
+
+impl<'a> From<PbrTextureSet<'a>> for IndexedMaterial<'a> {
+    fn from(textures: PbrTextureSet<'a>) -> Self {
+        Self {
+            textures,
+            normal_map: None,
+        }
+    }
+}
+
+impl IndexedMaterial<'_> {
+    pub(crate) fn validate(self, vertices: usize, max: u32) -> Result<(), RenderError> {
+        self.textures.validate(vertices, max)?;
+        if let Some(normal) = self.normal_map {
+            normal.map.validate(max)?;
+            if !normal.scale.is_finite()
+                || normal.tangents.len() != vertices
+                || normal.tangents.iter().any(|t| {
+                    t[3].abs() != 1.0
+                        || t[..3].iter().any(|v| !v.is_finite())
+                        || t[..3].iter().map(|v| v * v).sum::<f32>() <= 1.0e-12
+                })
+            {
+                return Err(RenderError::Geometry(
+                    "normal mapping requires finite scale and valid signed tangents",
+                ));
             }
         }
         Ok(())
@@ -74,6 +128,8 @@ pub(crate) struct MaterialGpu {
     pub layout: wgpu::BindGroupLayout,
     pub white: wgpu::BindGroup,
     white_view: wgpu::TextureView,
+    neutral_normal: wgpu::TextureView,
+    default_normal_scale: wgpu::Buffer,
     sampler: wgpu::Sampler,
     srgb_mips: OnceLock<wgpu::RenderPipeline>,
     linear_mips: OnceLock<wgpu::RenderPipeline>,
@@ -103,6 +159,17 @@ impl MaterialGpu {
                 },
                 texture_binding(2),
                 texture_binding(3),
+                texture_binding(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -125,14 +192,35 @@ impl MaterialGpu {
             },
             wgpu::TextureFormat::Rgba8UnormSrgb,
         );
-        let white = bind_material(device, &layout, &sampler, [&white_view; 3]);
+        let linear_mips = OnceLock::new();
+        let neutral_normal = upload_texture(
+            device,
+            queue,
+            &linear_mips,
+            RgbaMap {
+                width: 1,
+                height: 1,
+                rgba: &[128, 128, 255, 255],
+            },
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        let default_normal_scale = normal_scale_buffer(device, 1.0);
+        let white = bind_material(
+            device,
+            &layout,
+            &sampler,
+            [&white_view, &white_view, &white_view, &neutral_normal],
+            &default_normal_scale,
+        );
         Self {
             layout,
             white,
             white_view,
+            neutral_normal,
+            default_normal_scale,
             sampler,
             srgb_mips,
-            linear_mips: OnceLock::new(),
+            linear_mips,
         }
     }
 
@@ -141,24 +229,42 @@ impl MaterialGpu {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         uploaded: &mut UploadedMaps,
-        maps: PbrTextureSet<'_>,
+        material: IndexedMaterial<'_>,
     ) -> wgpu::BindGroup {
-        let mut view = |map: Option<RgbaMap<'_>>, format, pipeline| match map {
-            Some(map) => uploaded
-                .entry((map.rgba.as_ptr() as usize, map.width, map.height, format))
-                .or_insert_with(|| upload_texture(device, queue, pipeline, map, format))
-                .clone(),
-            None => self.white_view.clone(),
-        };
+        let maps = material.textures;
+        let mut view =
+            |map: Option<RgbaMap<'_>>, format, pipeline, fallback: &wgpu::TextureView| match map {
+                Some(map) => uploaded
+                    .entry((map.rgba.as_ptr() as usize, map.width, map.height, format))
+                    .or_insert_with(|| upload_texture(device, queue, pipeline, map, format))
+                    .clone(),
+                None => fallback.clone(),
+            };
         let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let base = view(maps.base_color, srgb, &self.srgb_mips);
+        let base = view(maps.base_color, srgb, &self.srgb_mips, &self.white_view);
         let mr = view(
             maps.metallic_roughness,
             wgpu::TextureFormat::Rgba8Unorm,
             &self.linear_mips,
+            &self.white_view,
         );
-        let emissive = view(maps.emissive, srgb, &self.srgb_mips);
-        bind_material(device, &self.layout, &self.sampler, [&base, &mr, &emissive])
+        let emissive = view(maps.emissive, srgb, &self.srgb_mips, &self.white_view);
+        let normal = view(
+            material.normal_map.map(|normal| normal.map),
+            wgpu::TextureFormat::Rgba8Unorm,
+            &self.linear_mips,
+            &self.neutral_normal,
+        );
+        let scale = material
+            .normal_map
+            .map(|normal| normal_scale_buffer(device, normal.scale));
+        bind_material(
+            device,
+            &self.layout,
+            &self.sampler,
+            [&base, &mr, &emissive, &normal],
+            scale.as_ref().unwrap_or(&self.default_normal_scale),
+        )
     }
 }
 
@@ -166,7 +272,8 @@ fn bind_material(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
-    [base, mr, emissive]: [&wgpu::TextureView; 3],
+    [base, mr, emissive, normal]: [&wgpu::TextureView; 4],
+    scale: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     let texture = |binding, view| wgpu::BindGroupEntry {
         binding,
@@ -183,7 +290,20 @@ fn bind_material(
             },
             texture(2, mr),
             texture(3, emissive),
+            texture(4, normal),
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: scale.as_entire_binding(),
+            },
         ],
+    })
+}
+
+fn normal_scale_buffer(device: &wgpu::Device, scale: f32) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("aether-normal-map-scale"),
+        contents: bytemuck::bytes_of(&[scale, 0.0, 0.0, 0.0]),
+        usage: wgpu::BufferUsages::UNIFORM,
     })
 }
 
@@ -453,5 +573,54 @@ mod tests {
         }
         .validate(3, 2048)
         .is_err());
+    }
+
+    #[test]
+    fn normal_material_requires_signed_tangents_in_vertex_order() {
+        let map = RgbaMap {
+            width: 1,
+            height: 1,
+            rgba: &[128, 128, 255, 255],
+        };
+        let material = IndexedMaterial {
+            textures: PbrTextureSet {
+                texcoords: &[[0.0; 2]; 3],
+                base_color: None,
+                metallic_roughness: None,
+                emissive: None,
+            },
+            normal_map: Some(TangentNormalMap {
+                map,
+                tangents: &[[1.0, 0.0, 0.0, -1.0]; 3],
+                scale: 1.0,
+            }),
+        };
+        assert!(material.validate(3, 2048).is_ok());
+        let normal = material.normal_map.unwrap();
+        for invalid in [
+            TangentNormalMap {
+                tangents: &[],
+                ..normal
+            },
+            TangentNormalMap {
+                tangents: &[[1.0, 0.0, 0.0, 0.0]; 3],
+                ..normal
+            },
+            TangentNormalMap {
+                tangents: &[[0.0, 0.0, 0.0, 1.0]; 3],
+                ..normal
+            },
+            TangentNormalMap {
+                scale: f32::NAN,
+                ..normal
+            },
+        ] {
+            assert!(IndexedMaterial {
+                normal_map: Some(invalid),
+                ..material
+            }
+            .validate(3, 2048)
+            .is_err());
+        }
     }
 }

@@ -21,11 +21,12 @@ pub struct Vertex {
 pub(crate) struct DrawVertex {
     pub vertex: Vertex,
     pub uv: [f32; 2],
+    pub tangent: [f32; 4],
 }
 
 impl From<Vertex> for DrawVertex {
     fn from(vertex: Vertex) -> Self {
-        Self { vertex, uv: [0.0; 2] }
+        Self { vertex, uv: [0.0; 2], tangent: [0.0; 4] }
     }
 }
 
@@ -347,6 +348,8 @@ struct FrameUniforms {
 @group(1) @binding(1) var material_sampler: sampler;
 @group(1) @binding(2) var metallic_roughness_map: texture_2d<f32>;
 @group(1) @binding(3) var emissive_map: texture_2d<f32>;
+@group(1) @binding(4) var normal_map: texture_2d<f32>;
+@group(1) @binding(5) var<uniform> normal_settings: vec4<f32>;
 @group(2) @binding(0) var environment_diffuse: texture_cube<f32>;
 @group(2) @binding(1) var environment_reflection: texture_cube<f32>;
 @group(2) @binding(2) var environment_sampler: sampler;
@@ -361,6 +364,7 @@ struct VsIn {
     @location(6) albedo_metallic: vec4<f32>,
     @location(7) roughness_pad: vec4<f32>,
     @location(13) uv: vec2<f32>,
+    @location(14) tangent: vec4<f32>,
 };
 
 struct VsOut {
@@ -373,6 +377,8 @@ struct VsOut {
     @location(5) @interpolate(flat) history_valid: f32,
     @location(6) @interpolate(flat) emission: vec3<f32>,
     @location(7) uv: vec2<f32>,
+    @location(8) tangent: vec3<f32>,
+    @location(9) @interpolate(flat) tangent_sign: f32,
 };
 
 struct PriorIn {
@@ -404,6 +410,12 @@ fn vertex(in: VsIn) -> VsOut {
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.albedo_metallic = in.albedo_metallic;
     out.uv = in.uv;
+    out.tangent = (model * vec4<f32>(in.tangent.xyz, 0.0)).xyz;
+    out.tangent_sign = in.tangent.w;
+    if in.tangent.w != 0.0 {
+        let handedness = dot(cross(in.i_model0.xyz, in.i_model1.xyz), in.i_model2.xyz);
+        out.tangent_sign *= sign(handedness);
+    }
     out.roughness = in.roughness_pad.x;
     out.emission = in.roughness_pad.yzw;
     out.previous_clip = vec4<f32>(0.0);
@@ -491,7 +503,26 @@ fn env_radiance(n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, ro
 }
 
 fn shade(in: VsOut) -> TemporalOut {
-    let n = normalize(in.normal);
+    let geometric = normalize(in.normal);
+    var n = geometric;
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    if in.tangent_sign != 0.0 {
+        let t = in.tangent - geometric * dot(in.tangent, geometric);
+        if dot(t, t) > 1.0e-12 {
+            let tangent = normalize(t);
+            let bitangent = cross(geometric, tangent) * in.tangent_sign;
+            let encoded = textureSampleGrad(normal_map, material_sampler, in.uv, uv_dx, uv_dy).xyz;
+            let local = encoded * 2.0 - vec3f(1.0);
+            let scale = normal_settings.x;
+            let divisor = max(1.0, abs(scale));
+            let mapped = (tangent * local.x + bitangent * local.y) * (scale / divisor)
+                + geometric * (local.z / divisor);
+            if dot(mapped, mapped) > 1.0e-12 {
+                n = normalize(mapped);
+            }
+        }
+    }
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
     let l = normalize(frame.light_dir.xyz);
     let h = normalize(v + l);
@@ -514,7 +545,7 @@ fn shade(in: VsOut) -> TemporalOut {
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
     let diffuse = kd * albedo / PI;
     let radiance = frame.light_color.xyz * frame.light_dir.w;
-    let direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, n, l);
+    let direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l);
     let ibl = env_radiance(n, v, albedo, metallic, roughness);
     let emission = in.emission * textureSample(emissive_map, material_sampler, in.uv).rgb;
     let color = direct + ibl + emission;
@@ -563,6 +594,11 @@ const VERTEX_ATTRS: &[wgpu::VertexAttribute] = &[
         offset: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
         shader_location: 13,
         format: wgpu::VertexFormat::Float32x2,
+    },
+    wgpu::VertexAttribute {
+        offset: std::mem::size_of::<Vertex>() as wgpu::BufferAddress + 8,
+        shader_location: 14,
+        format: wgpu::VertexFormat::Float32x4,
     },
 ];
 

@@ -15,7 +15,7 @@ emissive sample multiplies the linear emissive factor before tone mapping.
 Absent maps multiply by one, and repeated uses of the same source and transfer
 function reuse a single upload. The
 [native studio preview](native-studio-preview.md) also loads the authored HDR.
-The browser studio additionally uses a normal map and baked ground visibility.
+The browser studio additionally uses baked ground visibility.
 
 The transfer functions and channel assignments follow the
 [glTF 2.0 material specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials).
@@ -56,3 +56,31 @@ rejection, opaque alpha, and one upload per shared source and transfer function.
 
 Reports and five captures per API are in `evidence/aether-native-lantern-materials`
 on MikeTest.
+
+
+## Tangent-space normal mapping
+
+The native Studio imports the Lantern's signed tangent at each vertex, samples
+its normal map as linear RGB, and applies the author's scale to tangent-space
+X and Y. The same shading normal drives direct and environment lighting. The
+geometric normal still controls the ray origin and surface orientation.
+The scale and UV rules follow the
+[glTF normal texture schema](https://raw.githubusercontent.com/KhronosGroup/glTF/main/specification/2.0/schema/material.normalTextureInfo.schema.json).
+
+```powershell
+cargo run --release --locked -p aether-host --example textured_studio -- vulkan evidence/normal/vulkan --normal
+cargo run --release --locked -p aether-host --example textured_studio -- dx12 evidence/normal/dx12 --normal
+```
+
+Both MikeTest RTX 5060 Ti backends matched the independently calculated
+geometric normals exactly in four pixel controls. The controls cover positive
+and negative tangent handedness, a rotated and scaled frame, and zero strength.
+The real 2048 x 2048 map changed 13,842 Vulkan pixels and 13,781 Direct3D 12
+pixels at a threshold of three 8-bit codes when tested against geometric
+normals on the same 1280 x 720 view. Native DX12 Studio presented 180 frames
+with 4,145 authored tangents and four GPU texture uploads. The Vulkan
+finite-sun ray-query fixture also passed.
+
+Each API recorded 360 frame timestamps with the authored normal map and HDR
+enabled. MikeTest preserves the images, reports, and timestamp rows under
+`evidence/aether-native-normal-maps`.

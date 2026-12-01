@@ -14,11 +14,11 @@ Close the window to exit. `--frames COUNT` bounds automated runs.
 The presentation is 1280 x 720. It uses the browser fixture's 40-degree vertical
 field of view, eye, target, and model transform. The importer applies the glTF
 node hierarchy to the body, chain, and lamp. All three authored primitives use
-the same material and occupy one indexed draw. Three shared GPU textures supply
-base color, metallic-roughness, and emissive data. The authored Radiance HDR
+the same material and occupy one indexed draw. Four shared GPU textures supply
+base color, metallic-roughness, emissive data, and tangent-space normals. The authored Radiance HDR
 lights the model with cosine-weighted diffuse irradiance and GGX-prefiltered
 reflections. Fresnel weights the reflected light before tone mapping. The
-browser scene also uses a normal map and baked ground visibility.
+browser scene also uses baked ground visibility.
 
 ## Portable package
 

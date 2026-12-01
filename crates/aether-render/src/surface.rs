@@ -1,6 +1,6 @@
 use crate::{
-    Camera, ClearColor, HdrEnvironment, IndexedMesh, Light, MeshInstance, OpaqueBaseColor,
-    PbrTextureSet, RenderError, Renderer, TemporalFrame, TemporalInstance,
+    Camera, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, Light, MeshInstance,
+    OpaqueBaseColor, PbrTextureSet, RenderError, Renderer, TemporalFrame, TemporalInstance,
 };
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
@@ -191,6 +191,14 @@ impl<'window> SurfaceRenderer<'window> {
         materials: &[Option<PbrTextureSet<'_>>],
     ) -> Result<(), RenderError> {
         self.renderer.set_material_indexed_meshes(meshes, materials)
+    }
+
+    pub fn set_indexed_materials(
+        &mut self,
+        meshes: &[IndexedMesh],
+        materials: &[Option<IndexedMaterial<'_>>],
+    ) -> Result<(), RenderError> {
+        self.renderer.set_indexed_materials(meshes, materials)
     }
 
     pub fn indexed_texture_count(&self) -> usize {

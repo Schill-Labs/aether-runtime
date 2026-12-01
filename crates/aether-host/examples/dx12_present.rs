@@ -358,9 +358,9 @@ mod win {
             Scene::load(options.orb_rush)?
         };
         if let Scene::Studio(studio) = &scene {
-            renderer.set_material_indexed_meshes(
+            renderer.set_indexed_materials(
                 std::slice::from_ref(&studio.geometry),
-                &[Some(studio.material_textures())],
+                &[Some(studio.indexed_material())],
             )?;
             renderer.set_clear(studio.clear);
             renderer.set_light(Light { intensity: 0.0, ..Light::default() });
