@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-32 agent ECS catalog)
+- Invented `ecs_catalog` + `list_catalog.ecs` (SoA schemas + skill snippets)
+- shipping_not_winning: agent_ecs_catalog; ecs_ecosystem_maturity still loses (not Bevy parity)
+- Skill: .agents/skills/aether-ecs; tests in ecs_catalog.rs + catalog honesty
+
 ## 2026-12-01 (AE-24 soa_step_ms)
 - aether-core: direct 2D grid + counting-sort buckets + AVX2 integrate + ground sleep
 - cargo bench soa_step ≈ 0.026ms/2k sustained (beats Bevy lit. 0.25); scorecard prefers native

@@ -286,14 +286,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'ecs_ecosystem_maturity',
-      0.25,
+      0.28,
       0.9,
       0.85,
       1,
       0.55,
       'index',
       false,
-      'Bevy/Unity win ECS culture; TS SoA + Rust track early',
+      'Honest lose vs Bevy/Unity plugin culture; agent SoA catalog+skills ship (shipping_not_winning) — not Bevy parity',
     ),
     axis(
       'agent_command_replay',

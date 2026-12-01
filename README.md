@@ -25,9 +25,10 @@ npm run dev   # http://localhost:3847
 ```
 
 1. Wait for `aether:ready`
-2. `await aether.call('list_catalog')` — wins_at / loses_at honesty
-3. `await aether.call('run_plan', { goal: '4000 neon crowd' })`
-4. `await aether.call('benchmark')` + `scorecard`
+2. `await aether.call('list_catalog')` — wins_at / loses_at / `ecs` summary honesty
+3. `await aether.call('ecs_catalog', { section: 'skills', id: 'knockable' })` — SoA recipes (not Bevy parity; shipping_not_winning)
+4. `await aether.call('run_plan', { goal: '4000 neon crowd' })`
+5. `await aether.call('benchmark')` + `scorecard`
 
 Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
 
@@ -40,6 +41,7 @@ Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
 | Deterministic clock | `sim_pause` / `sim_step` |
 | Closed-loop verify | `undo_checkpoint` / `undo` · `world_hash` · `inject_key` |
 | Hot scenes | `list_scenes` / `load_scene` (+ `/scenes/*.json`) |
+| Agent SoA ECS catalog | `ecs_catalog` / `list_catalog.ecs` (shipping_not_winning) |
 | Nav | mesh triangle raster → heightfield → watershed → contour → `path_follow` / `flow_*` |
 | Net foundation | lockstep + delta replica + predict/interp |
 | Editor for agents | `editor_*` select/translate/rotate/scale/export |
