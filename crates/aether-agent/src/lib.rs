@@ -39,6 +39,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod slot_latch;
 mod toast_latch;
 mod rank_latch;
 mod load_latch;
@@ -156,6 +157,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use slot_latch::SlotLatch;
 pub use toast_latch::ToastLatch;
 pub use rank_latch::RankLatch;
 pub use load_latch::LoadLatch;
@@ -438,6 +440,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "slot_latch", // SlotLatch: equipment slot seal (not equip panels)
     "toast_latch", // ToastLatch: toast seal (not notification/toast panels)
     "rank_latch", // RankLatch XP/rank seal — not progression panels
     "dock_latch",  // DockLatch: vehicle dock seal (not hangar/garage panels)
@@ -1085,6 +1088,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn slot_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "slot_latch",
+                json!({
+                    "owner": "player",
+                    "slot": "weapon",
+                    "item": "neon_blade",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "slot_latch");
+        assert_eq!(out["not"], "ue_equipment_unity_equip_panels");
+        assert_eq!(out["slot"], "weapon");
+        assert!(out["slot_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slot_latch"));
+    }
     #[test]
     fn load_latch_screen_seal() {
         let mut rt = ToolRuntime::new();
