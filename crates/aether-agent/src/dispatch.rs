@@ -57,6 +57,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::breach_latch::BreachLatch;
 use crate::shield_latch::ShieldLatch;
 use crate::spot_latch::SpotLatch;
 use crate::jam_latch::JamLatch;
@@ -331,6 +332,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    breach: BreachLatch,
     spot: SpotLatch,
     recover: RecoverLatch,
     steady: SteadyLatch,
@@ -561,6 +563,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            breach: BreachLatch::default(),
             spot: SpotLatch::default(),
             recover: RecoverLatch::default(),
             steady: SteadyLatch::default(),
@@ -1121,6 +1124,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.breach.clear();
                     self.snipe_latch.clear();
                     self.shield_latch.clear();
                     self.plant_latch.clear();
@@ -1498,6 +1502,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.breach.clear();
                 self.snipe_latch.clear();
                 self.shield_latch.clear();
                 self.plant_latch.clear();
@@ -2877,6 +2882,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "breach_latch" => self.breach_latch(args),
             "snipe_latch" => self.snipe_latch_call(args),
             "shield_latch" => self.shield_latch_call(args),
             "plant_latch" => self.plant_latch_call(args),
@@ -5776,6 +5782,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// BreachLatch — door-breach seal. Not UE/Unity breach panels.
+    fn breach_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let method = args
+            .get("method")
+            .and_then(|v| v.as_str())
+            .unwrap_or("kick");
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .unwrap_or("latch");
+        self.breach.seal(id, method, side)
     }
 
     /// SnipeLatch — agent long-range aim seal. Not UE Sniper / Unity scope panels.
