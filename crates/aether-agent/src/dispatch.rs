@@ -120,6 +120,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::drone_latch::DroneLatch;
 use crate::recon_latch::ReconLatch;
 use crate::interrogate_latch::InterrogateLatch;
 use crate::trap_latch::TrapLatch;
@@ -383,6 +384,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    drone_latch: DroneLatch,
     host_connect: HostConnect,
     signal_latch: SignalLatch,
     lockdown_latch: LockdownLatch,
@@ -632,6 +634,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            drone_latch: DroneLatch::default(),
             host_connect: HostConnect::default(),
             signal_latch: SignalLatch::default(),
             lockdown_latch: LockdownLatch::default(),
@@ -1180,6 +1183,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.drone_latch.clear();
                     self.host_connect.clear();
                     self.signal_latch.clear();
                     self.lockdown_latch.clear();
@@ -1576,6 +1580,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.drone_latch.clear();
                 self.host_connect.clear();
                 self.signal_latch.clear();
                 self.lockdown_latch.clear();
@@ -2974,6 +2979,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "drone_latch" => self.drone_latch_call(args),
             "host_connect" => self.host_connect_tool(args),
             "signal_latch" => self.signal_latch_call(args),
             "lockdown_latch" => self.lockdown_latch_call(args),
@@ -5892,6 +5898,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// DroneLatch — agent recon-drone seal. Not drone panels.
+    fn drone_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let flight = args
+            .get("flight")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "flight required".to_string())?;
+        let feed = args
+            .get("feed")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "feed required".to_string())?;
+        self.drone_latch.seal(id, flight, feed)
     }
 
     /// HostConnect — seal / schemas / invoke / adapters. Not Unity/Unreal Hub AI plugins.
