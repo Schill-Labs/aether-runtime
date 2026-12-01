@@ -3503,6 +3503,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'CornerclearLatch: corner-clear seal→cornerclear_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_highlow_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

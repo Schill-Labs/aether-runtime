@@ -993,6 +993,7 @@ export class Game {
         'agent_bounding_latch', // BoundingLatch — not CQB panels
         'agent_serpentine_latch', // SerpentineLatch — not UE/Unity CQB panels
         'agent_cornerclear_latch', // CornerclearLatch — not CQB panels
+        'agent_highlow_latch', // HighlowLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

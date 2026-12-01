@@ -328,7 +328,8 @@
     "squeeze_latch",
     "bounding_latch",
     "serpentine_latch",
-    "cornerclear_latch"
+    "cornerclear_latch",
+    "highlow_latch"
   ],
-  "tool_count": 315
+  "tool_count": 316
 }

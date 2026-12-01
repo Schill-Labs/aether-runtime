@@ -7454,6 +7454,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'highlow_latch': {
+        // HighlowLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const high = String(args.high ?? 'left').trim().toLowerCase()
+        const low = String(args.low ?? 'right').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right'].includes(high)) {
+          throw new Error('high must be left|right')
+        }
+        if (!['left', 'right'].includes(low)) {
+          throw new Error('low must be left|right')
+        }
+        const payload = `highlow|${id}|${high}|${low}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const highlow_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _highlowHash?: string })._highlowHash = highlow_hash
+        return {
+          ok: true,
+          highlow_hash,
+          id,
+          high,
+          low,
+          technique: 'highlow_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
