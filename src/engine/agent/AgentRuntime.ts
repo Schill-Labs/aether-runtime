@@ -22,6 +22,7 @@ import type { QueryArgs } from '../ai/Query'
 import type { Blackboard } from './Blackboard'
 import type { CommandLog } from './CommandLog'
 import { sequentialLockstepSoak } from './StabilitySoak'
+import { PackLatch } from '../assets/PackLatch'
 
 export type AgentHost = {
   scene: THREE.Scene
@@ -208,6 +209,7 @@ export type AgentHost = {
     lockstepChecksumMs?: number
     replicaBandwidthBytes?: number
     agentReplayFidelity?: number
+    crossEngineImportRttMs?: number
   }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
@@ -328,6 +330,7 @@ export class AgentRuntime {
   readonly log: AgentResult[] = []
   private readonly host: AgentHost
   private readonly observeTrack = new ObserveDeltaTrack()
+  private readonly packLatch = new PackLatch()
 
   constructor(host: AgentHost) {
     this.host = host
@@ -1120,6 +1123,53 @@ export class AgentRuntime {
         const source = String(args.source ?? 'paid_pack')
         return this.dispatchPaidImport(source, args)
       }
+      case 'import_asset':
+        return this.packLatch.importAsset({
+          source: String(args.source ?? ''),
+          format: typeof args.format === 'string' ? args.format : undefined,
+          engine: typeof args.engine === 'string' ? args.engine : undefined,
+          license_ack: Boolean(args.license_ack),
+        })
+      case 'list_imported':
+        return this.packLatch.list()
+      case 'bind_prefab': {
+        const assetId = String(args.asset_id ?? '')
+        if (!assetId) throw new Error('asset_id required')
+        const prefab = typeof args.prefab === 'string' ? args.prefab : 'gltf'
+        let entityId = num(args.id)
+        if (entityId == null && args.spawn) {
+          entityId = this.spawnPackProxy(
+            prefab,
+            num(args.x, 0) ?? 0,
+            num(args.y, 0) ?? 0,
+            num(args.z, 0) ?? 0,
+            num(args.scale, 1) ?? 1,
+          )
+        }
+        return this.packLatch.bindPrefab(assetId, prefab, entityId ?? undefined)
+      }
+      case 'pack_latch': {
+        const out = this.packLatch.latchOneShot({
+          source: String(args.source ?? ''),
+          format: typeof args.format === 'string' ? args.format : undefined,
+          engine: typeof args.engine === 'string' ? args.engine : undefined,
+          license_ack: Boolean(args.license_ack),
+          prefab: typeof args.prefab === 'string' ? args.prefab : 'gltf',
+        })
+        if (args.spawn && out.ok === true) {
+          const prefab = typeof args.prefab === 'string' ? args.prefab : 'gltf'
+          const id = this.spawnPackProxy(
+            prefab,
+            num(args.x, 0) ?? 0,
+            num(args.y, 0) ?? 0,
+            num(args.z, 0) ?? 0,
+            num(args.scale, 1) ?? 1,
+          )
+          this.packLatch.bindPrefab(out.asset_id, prefab, id)
+          return { ...out, id, spawned: true }
+        }
+        return out
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
@@ -1246,6 +1296,20 @@ export class AgentRuntime {
         }
         const dccAuthorRttMs = dccSamples.length ? round(mean(dccSamples)) : 0.05
 
+        // PackLatch one-shot import+bind adoption bar.
+        const packSamples: number[] = []
+        for (let i = 0; i < 32; i++) {
+          const t0 = performance.now()
+          this.call('pack_latch', {
+            source: `pack://gltf/bench_${i}`,
+            format: 'gltf',
+            prefab: 'gltf',
+            license_ack: true,
+          })
+          packSamples.push(performance.now() - t0)
+        }
+        const crossEngineImportRttMs = packSamples.length ? round(mean(packSamples)) : 0.05
+
         const observeMs = round(mean(observeSamples))
         const pingMs = round(mean(pingSamples))
         const observeTokens = Math.ceil(observeBytes / 4)
@@ -1263,6 +1327,7 @@ export class AgentRuntime {
           verifyLoopMs,
           densityFps5k,
           dccAuthorRttMs,
+          crossEngineImportRttMs,
         })
         // Beat literature Bevy 2ms — lean SoA fill target for beats_all.
         const targets = {
@@ -1272,6 +1337,7 @@ export class AgentRuntime {
           verify_loop_ms: 5,
           observe_tokens: 120,
           dcc_author_rtt_ms: 1,
+          cross_engine_import_rtt_ms: 1,
         }
         return {
           observe_ms: observeMs,
@@ -1289,6 +1355,7 @@ export class AgentRuntime {
           world_hash_after_undo: h2.hash,
           density_fps_sample: densityFps5k,
           dcc_author_rtt_ms: dccAuthorRttMs,
+          cross_engine_import_rtt_ms: crossEngineImportRttMs,
           instanced_fill: fill,
           measured_via: 'call',
           observe_mode: 'digest',
@@ -1300,14 +1367,35 @@ export class AgentRuntime {
             verify_loop: verifyLoopMs <= targets.verify_loop_ms,
             observe_tokens: observeTokens <= targets.observe_tokens,
             dcc_author: dccAuthorRttMs <= targets.dcc_author_rtt_ms,
+            pack_latch: crossEngineImportRttMs <= targets.cross_engine_import_rtt_ms,
           },
           scorecard: this.host.scorecard(),
-          note: 'Digest observe tokens (schema-min + world_hash). dcc_author = editor_apply RTT. Prefer burst_spawn + plan/run_plan.',
+          note: 'Digest observe + dcc_author + PackLatch one-shot import RTT. Prefer burst_spawn + plan/run_plan.',
         }
       }
       default:
         throw new Error(`unknown tool: ${String(tool)}`)
     }
+  }
+
+  /** Placeholder mesh for PackLatch binds until URL decode (glTF path uses load_gltf). */
+  private spawnPackProxy(
+    prefab: string,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+  ): number {
+    const kind = (KINDS.has(prefab as PrefabKind) ? prefab : 'orb') as PrefabKind
+    const object = createPrefab(kind, this.host.accent, scale)
+    object.position.set(x, y, z)
+    this.host.scene.add(object)
+    const entity = this.host.world.add({
+      name: 'gltf',
+      tags: new Set(['prop', 'ai', 'gltf', 'pack_latch']),
+      object,
+    })
+    return entity.id
   }
 
   private pushLog(result: AgentResult): void {

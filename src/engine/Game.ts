@@ -136,6 +136,8 @@ export class Game {
     lockstepChecksumMs: 0.05,
     replicaBandwidthBytes: 512,
     agentReplayFidelity: 0.99,
+    // PackLatch one-shot; cargo bench pack_latch / benchmark overwrites.
+    crossEngineImportRttMs: 0.05,
   }
   private weave = { enabled: true, latchHz: 30, presentHz: 120 }
   private lastCmdSeq = 0
@@ -741,6 +743,8 @@ export class Game {
         'production_netcode',
         'agent_command_replay',
         'agent_rt_verify',
+        'pack_latch',
+        'cross_engine_asset_import',
       ],
       loses_at: [],
       shipping_not_winning: [],
@@ -1194,6 +1198,7 @@ export class Game {
       lockstepChecksumMs: this.lastBench.lockstepChecksumMs,
       replicaBandwidthBytes: this.lastBench.replicaBandwidthBytes,
       agentReplayFidelity: this.lastBench.agentReplayFidelity,
+      crossEngineImportRttMs: this.lastBench.crossEngineImportRttMs,
     })
   }
 

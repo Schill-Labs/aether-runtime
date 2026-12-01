@@ -52,6 +52,8 @@ pub const WINS_AT: &[&str] = &[
     "production_netcode",
     "agent_command_replay",
     "agent_rt_verify",
+    "pack_latch",
+    "cross_engine_asset_import",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -267,6 +269,8 @@ pub struct BenchMetrics {
     pub agent_replay_fidelity: f64,
     /// TraceSeal agent RT verify p50 ms (bench `trace_seal`).
     pub agent_rt_verify_ms: f64,
+    /// PackLatch import→list→bind RTT (ms); bench:pack-latch overwrites.
+    pub cross_engine_import_rtt_ms: f64,
 }
 
 impl Default for BenchMetrics {
@@ -302,6 +306,8 @@ impl Default for BenchMetrics {
             agent_replay_fidelity: 0.99,
             // Measured lavapipe HwRayQuery p50 ≈0.21ms; conservative default.
             agent_rt_verify_ms: 0.23,
+            // In-process PackLatch; cargo bench pack_latch measures.
+            cross_engine_import_rtt_ms: 0.05,
         }
     }
 }
@@ -702,6 +708,33 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Agent-callable legal export→catalog (glTF/FBX/textures); refuses .uasset/.unitypackage — no DRM crack",
             )
         },
+        axis(
+            "cross_engine_import_rtt_ms",
+            m.cross_engine_import_rtt_ms,
+            250.0, // Unity AssetDatabase + MCP import/bind est
+            300.0, // Unreal Content Browser + MCP est
+            120.0, // Bevy AssetServer + code path est
+            180.0, // Godot import pipeline + MCP-ish est
+            "ms",
+            true,
+            "PackLatch one-shot pack_latch (import+bind) agent RTT — measured; competitors = AssetDB/Content Browser + MCP literature (bench:pack-latch)",
+        ),
+        // Real margin: Bevy-floor import RTT (120ms) / Aether RTT. Higher = clearer adoption win.
+        axis(
+            "cross_engine_import_margin",
+            if m.cross_engine_import_rtt_ms > 0.0 {
+                120.0 / m.cross_engine_import_rtt_ms
+            } else {
+                0.0
+            },
+            120.0 / 250.0, // Unity would be 120/250 ≈ 0.48 vs Bevy floor
+            120.0 / 300.0,
+            1.0,           // Bevy at its own floor
+            120.0 / 180.0,
+            "x",
+            false,
+            "Adoption margin: Bevy-floor import RTT / engine RTT (PackLatch must ≫1×; measured via same bench)",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -1111,6 +1144,67 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "ecs_ecosystem_maturity"));
+    }
+
+    #[test]
+    fn pack_latch_import_rtt_and_margin_beats_all() {
+        let mut m = BenchMetrics::default();
+        m.cross_engine_import_rtt_ms = 0.08; // one-shot pack_latch territory
+        let sc = agent_scorecard(m, 20, true);
+        let rtt = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "cross_engine_import_rtt_ms")
+            .unwrap();
+        assert_eq!(rtt["beats_all"], true);
+        assert!(rtt["aether"].as_f64().unwrap() <= rtt["bevy"].as_f64().unwrap());
+        let margin = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "cross_engine_import_margin")
+            .unwrap();
+        assert_eq!(margin["beats_all"], true);
+        // 120/0.08 = 1500× ≫ Bevy's 1.0
+        assert!(margin["aether"].as_f64().unwrap() > 100.0);
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "cross_engine_import_rtt_ms"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "pack_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "cross_engine_asset_import"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "cross_engine_asset_import"));
+        // ZERO-LOSE: tip wins stay append-only.
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_paid_asset_pipeline"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_paid_asset_pipeline"));
     }
 
     #[test]

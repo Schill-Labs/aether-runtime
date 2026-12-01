@@ -516,6 +516,110 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'import_asset',
+      description:
+        'PackLatch: latch a user-owned cross-engine asset (glTF/GLB/FBX/extracted Unity). Raw .uasset/.unitypackage → needs_export recipe. Paid licenses stay with user; no DRM strip.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          format: {
+            type: 'string',
+            enum: [
+              'gltf',
+              'glb',
+              'fbx',
+              'unity_extract',
+              'unitypackage',
+              'uasset',
+              'godot',
+              'bevy',
+            ],
+          },
+          engine: { type: 'string', enum: ['unity', 'unreal', 'godot', 'bevy', 'generic'] },
+          content: { type: 'string', description: 'Optional inline bytes/text for sniff' },
+          license_ack: {
+            type: 'boolean',
+            default: false,
+            description: 'Required for marketplace-sourced imports',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'list_imported',
+      description: 'PackLatch: list latched assets, prefab binds, and supported formats.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'bind_prefab',
+      description:
+        'PackLatch: bind a latched asset to a prefab name and/or entity (spawn=true creates entity).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['asset_id'],
+        properties: {
+          asset_id: { type: 'string' },
+          prefab: { type: 'string', default: 'gltf' },
+          id: { type: 'number' },
+          spawn: { type: 'boolean', default: false },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          scale: { type: 'number', minimum: 0.01, maximum: 100, default: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'pack_latch',
+      description:
+        'PackLatch one-shot: import+bind in one RTT (adoption bar vs Unity/Unreal AssetDB+MCP). Prefer over multi-tool import loops.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          format: {
+            type: 'string',
+            enum: [
+              'gltf',
+              'glb',
+              'fbx',
+              'unity_extract',
+              'unitypackage',
+              'uasset',
+              'godot',
+              'bevy',
+            ],
+          },
+          engine: { type: 'string', enum: ['unity', 'unreal', 'godot', 'bevy', 'generic'] },
+          license_ack: { type: 'boolean', default: false },
+          prefab: { type: 'string', default: 'gltf' },
+          spawn: { type: 'boolean', default: false },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          scale: { type: 'number', minimum: 0.01, maximum: 100, default: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

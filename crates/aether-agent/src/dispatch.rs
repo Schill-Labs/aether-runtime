@@ -20,6 +20,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::pack_latch::PackLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
@@ -138,6 +139,7 @@ pub struct ToolRuntime {
     look_dx: f32,
     look_dy: f32,
     assets: AssetStore,
+    pack_latch: PackLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -197,6 +199,7 @@ impl ToolRuntime {
             weave_latch_hz: 30.0,
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
+            pack_latch: PackLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -517,6 +520,7 @@ impl ToolRuntime {
                         return Err(format!("entity {id} not found"));
                     }
                     self.assets.scrub_id(id);
+                    self.pack_latch.scrub_entity(id);
                     self.detach_entity(id);
                     return Ok(json!({ "removed": 1, "id": id }));
                 }
@@ -525,6 +529,7 @@ impl ToolRuntime {
                     let n = ids.len();
                     for id in &ids {
                         self.world.remove(*id);
+                        self.pack_latch.scrub_entity(*id);
                         self.detach_entity(*id);
                     }
                     self.assets.scrub_ids(&ids);
@@ -559,6 +564,12 @@ impl ToolRuntime {
                     self.world.clear_ai()
                 };
                 self.assets.scrub_ids(&ids);
+                for id in &ids {
+                    self.pack_latch.scrub_entity(*id);
+                }
+                if all {
+                    self.pack_latch.clear();
+                }
                 self.physics.clear();
                 self.paths.clear(None);
                 self.flow_followers.clear();
@@ -767,6 +778,7 @@ impl ToolRuntime {
                     .ok_or_else(|| "name required".to_string())?;
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
+                self.pack_latch.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -894,6 +906,23 @@ impl ToolRuntime {
                     .unwrap_or(self.last_bench.replica_bandwidth_bytes);
                 let agent_replay_fidelity = self.last_bench.agent_replay_fidelity;
 
+                // PackLatch one-shot import+bind RTT (adoption bar vs AssetDB+MCP).
+                let mut pack_samples = Vec::with_capacity(64);
+                for i in 0..64 {
+                    let t0 = Instant::now();
+                    let _ = self.call(
+                        "pack_latch",
+                        json!({
+                            "source": format!("pack://gltf/bench_{i}"),
+                            "format": "gltf",
+                            "prefab": "gltf",
+                            "license_ack": true
+                        }),
+                    )?;
+                    pack_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+                }
+                let cross_engine_import_rtt_ms = round3_f64(mean(&pack_samples));
+
                 self.last_bench = BenchMetrics {
                     observe_ms,
                     ping_ms,
@@ -915,6 +944,7 @@ impl ToolRuntime {
                     replica_bandwidth_bytes,
                     agent_replay_fidelity,
                     agent_rt_verify_ms: self.last_bench.agent_rt_verify_ms,
+                    cross_engine_import_rtt_ms,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -926,6 +956,7 @@ impl ToolRuntime {
                     "verify_loop_ms": 5,
                     "observe_tokens": 120,
                     "dcc_author_rtt_ms": 1.0,
+                    "cross_engine_import_rtt_ms": 1.0,
                 });
                 let obs_p50 = round3_f64(percentile(&observe_samples, 0.5));
                 let ping_p50 = round3_f64(percentile(&ping_samples, 0.5));
@@ -943,6 +974,7 @@ impl ToolRuntime {
                     "verify_loop_ms": verify_loop_ms,
                     "verify_hash_match_after_undo": h1.get("hash") == h2.get("hash"),
                     "dcc_author_rtt_ms": dcc_author_rtt_ms,
+                    "cross_engine_import_rtt_ms": cross_engine_import_rtt_ms,
                     "instanced_fill": {
                         "count": filled,
                         "drawCalls": 0,
@@ -959,6 +991,7 @@ impl ToolRuntime {
                         "verify_loop": verify_loop_ms <= 5.0,
                         "observe_tokens": observe_tokens <= 120.0,
                         "dcc_author": dcc_author_rtt_ms <= 1.0,
+                        "pack_latch": cross_engine_import_rtt_ms <= 1.0,
                     },
                     "scorecard": agent_scorecard(
                         self.last_bench,
@@ -1700,6 +1733,125 @@ impl ToolRuntime {
                     "clips": clips,
                     "decoded": false,
                     "note": "no glTF decoder on native — entity registered; use stub://clipA,clipB for placeholder clips",
+                }))
+            }
+            "import_asset" => {
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "source required".to_string())?;
+                let format = args.get("format").and_then(|v| v.as_str());
+                let engine = args.get("engine").and_then(|v| v.as_str());
+                let content = args.get("content").and_then(|v| v.as_str());
+                let license_ack = args
+                    .get("license_ack")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                self.pack_latch
+                    .import(source, format, engine, content, license_ack)
+            }
+            "list_imported" => Ok(self.pack_latch.list()),
+            "pack_latch" => {
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "source required".to_string())?;
+                let format = args.get("format").and_then(|v| v.as_str());
+                let engine = args.get("engine").and_then(|v| v.as_str());
+                let content = args.get("content").and_then(|v| v.as_str());
+                let license_ack = args
+                    .get("license_ack")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let prefab = args.get("prefab").and_then(|v| v.as_str());
+                let spawn = args
+                    .get("spawn")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let mut out = self.pack_latch.latch_one_shot(
+                    source, format, engine, content, license_ack, prefab,
+                )?;
+                if spawn && out["ok"].as_bool() == Some(true) {
+                    let asset_id = out["asset_id"].as_str().unwrap_or("").to_string();
+                    let kind = prefab.unwrap_or("gltf");
+                    let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let scale = args
+                        .get("scale")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0) as f32;
+                    let id = self.world.spawn(
+                        kind,
+                        ["gltf".into(), "pack_latch".into()],
+                        x,
+                        y,
+                        z,
+                        0.0,
+                        scale.clamp(0.01, 100.0),
+                    );
+                    if let Some(a) = self.pack_latch.assets.get(&asset_id) {
+                        self.assets.gltf_urls.insert(id, a.source.clone());
+                        self.assets.gltf_clips.insert(id, a.clips.clone());
+                    }
+                    let _ = self.pack_latch.bind_prefab(&asset_id, prefab, Some(id));
+                    if let Some(obj) = out.as_object_mut() {
+                        obj.insert("id".into(), json!(id));
+                        obj.insert("spawned".into(), json!(true));
+                    }
+                }
+                Ok(out)
+            }
+            "bind_prefab" => {
+                let asset_id = args
+                    .get("asset_id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "asset_id required".to_string())?;
+                let prefab = args.get("prefab").and_then(|v| v.as_str());
+                let entity_id = args.get("id").and_then(|v| v.as_i64()).map(|i| i as i32);
+                // Optional spawn when id omitted and spawn=true.
+                let spawn = args
+                    .get("spawn")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let mut eid = entity_id;
+                if eid.is_none() && spawn {
+                    let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                    let scale = args
+                        .get("scale")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1.0) as f32;
+                    let kind = prefab.unwrap_or("gltf");
+                    let id = self.world.spawn(
+                        kind,
+                        ["gltf".into(), "pack_latch".into()],
+                        x,
+                        y,
+                        z,
+                        0.0,
+                        scale.clamp(0.01, 100.0),
+                    );
+                    if let Some(a) = self.pack_latch.assets.get(asset_id) {
+                        self.assets.gltf_urls.insert(id, a.source.clone());
+                        self.assets.gltf_clips.insert(id, a.clips.clone());
+                    }
+                    eid = Some(id);
+                }
+                if let Some(id) = eid {
+                    if self.world.get(id).is_none() {
+                        return Err(format!("entity {id} not found"));
+                    }
+                }
+                let (aid, pref, bound_id) =
+                    self.pack_latch.bind_prefab(asset_id, prefab, eid)?;
+                Ok(json!({
+                    "asset_id": aid,
+                    "prefab": pref,
+                    "id": bound_id,
+                    "invention": "PackLatch",
+                    "ok": true,
                 }))
             }
             "play_gltf_clip" => {
