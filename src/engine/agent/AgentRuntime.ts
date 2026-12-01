@@ -1451,6 +1451,35 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'crowd_latch': {
+        // CrowdLatch — NOT UE Mass Crowd / Unity crowd panels.
+        const zone = String(args.zone ?? '').trim()
+        const count = Math.floor(Number(args.count ?? 200))
+        const habit = String(args.habit ?? 'wander').trim().toLowerCase()
+        if (!zone) throw new Error('zone required')
+        if (!(count >= 1 && count <= 10000)) throw new Error('count must be 1..=10000')
+        if (!['wander', 'gather', 'flee', 'cheer', 'work'].includes(habit)) {
+          throw new Error('habit must be wander|gather|flee|cheer|work')
+        }
+        const payload = `crowd|${zone}|${count}|${habit}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const crowd_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _crowdHash?: string })._crowdHash = crowd_hash
+        return {
+          ok: true,
+          crowd_hash,
+          zone,
+          count,
+          habit,
+          technique: 'crowd_latch',
+          not: 'ue_mass_unity_crowd_panels',
+          one_shot: true,
+        }
+      }
       case 'match_latch': {
         // MatchLatch — NOT UE Online Subsystem / Unity Lobby panels.
         const mode = String(args.mode ?? '').trim().toLowerCase()

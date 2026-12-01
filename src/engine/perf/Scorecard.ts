@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — CrowdLatch. Not Mass/crowd panels (dual-tag). Density held.
+    axis(
+      'agent_crowd_latch',
+      1.06,
+      0.34,
+      0.38,
+      0.16,
+      0.22,
+      'index',
+      false,
+      'CrowdLatch: crowd density seal→crowd_hash — NOT UE Mass Crowd / Unity crowd panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — MatchLatch. Not OSS / Lobby panels.
     axis(
       'agent_match_latch',

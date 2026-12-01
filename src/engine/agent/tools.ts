@@ -37,6 +37,38 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'crowd_latch',
+      description:
+        'CrowdLatch: crowd/NPC density seal → crowd_hash. NOT UE Mass Crowd / Unity crowd panels — agent crowds without Mass/crowd UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['zone'],
+        properties: {
+          zone: {
+            type: 'string',
+            description: 'Crowd zone id (e.g. plaza)',
+          },
+          count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 10000,
+            default: 200,
+            description: 'Agent count 1..=10000',
+          },
+          habit: {
+            type: 'string',
+            enum: ['wander', 'gather', 'flee', 'cheer', 'work'],
+            default: 'wander',
+            description: 'Crowd habit',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'match_latch',
       description:
         'MatchLatch: match session recipe → match_hash. NOT UE Online Subsystem / Unity Lobby — mode+seats+region seal.',

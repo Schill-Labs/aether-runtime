@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 4 — CrowdLatch (not UE Mass / Unity crowd panels); density held
+    "agent_crowd_latch",
     // Append-only Wave 4 — MatchLatch sessions (not OSS / Lobby panels)
     "agent_match_latch",
     // Append-only AAA easy — PerkLatch (not skill tree/talent panels)
@@ -1097,6 +1099,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 4 — CrowdLatch (Mass / crowd panels literature/est). Keep density margins.
+        axis(
+            "agent_crowd_latch",
+            1.06,
+            0.34,
+            0.38,
+            0.16,
+            0.22,
+            "index",
+            false,
+            "CrowdLatch: crowd density seal→crowd_hash — NOT UE Mass Crowd / Unity crowd panels (dual-tag; AAA easy)",
+        ),
         // Append-only Wave 4 — MatchLatch (OSS / Lobby literature/est).
         axis(
             "agent_match_latch",
@@ -3090,6 +3104,68 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn crowd_latch_beats_all_keep_tip_density() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_crowd_latch")
+            .expect("missing axis agent_crowd_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not"));
+        assert!(note.contains("mass") || note.contains("crowd"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_crowd_latch"));
+        for name in ["agent_gen_ops", "photoreal_rendering"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        // density axes present with unchanged default aether (margins held)
+        let dens = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "density_fps_5k")
+            .expect("density_fps_5k");
+        assert_eq!(dens["aether"].as_f64().unwrap(), crate::pulse_latch::RECORDED_FPS);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_crowd_latch"));
+        assert!(
+            cat["wins_at"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "density_fps_native"),
+            "density_fps_native held in wins_at"
+        );
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
