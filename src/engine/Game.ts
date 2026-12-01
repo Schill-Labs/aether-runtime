@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_exfil_latch', // ExfilLatch — not exfil panels
         'agent_medevac_latch', // MedevacLatch — not medevac panels
         'agent_suppress_latch', // SuppressLatch — not suppress panels
         'agent_decoy_latch', // DecoyLatch — not decoy panels

@@ -727,6 +727,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_exfil_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'ExfilLatch: extraction-route seal→exfil_hash — NOT UE/Unity exfil panels (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — MedevacLatch. Not medevac panels.
     axis(
       'agent_medevac_latch',
