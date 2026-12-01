@@ -1,0 +1,8 @@
+{
+  "FileVersion":3, "EngineAssociation":"5.8", "Description":"Isolated Aether photoreal comparator",
+  "Plugins":[
+    {"Name":"PythonScriptPlugin","Enabled":true}, {"Name":"EditorScriptingUtilities","Enabled":true},
+    {"Name":"Interchange","Enabled":true}, {"Name":"InterchangeEditor","Enabled":true},
+    {"Name":"MovieRenderPipeline","Enabled":true}
+  ]
+}

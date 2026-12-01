@@ -1,0 +1,36 @@
+{
+    "lanternTranslation":  [
+                               -0.4587785052,
+                               -0.02207046,
+                               0
+                           ],
+    "cameraEye":  [
+                      2.4,
+                      2.16,
+                      4.07
+                  ],
+    "environmentIntensity":  1,
+    "height":  720,
+    "environmentYaw":  0,
+    "backdropSRGB":  "#252b35",
+    "groundRoughness":  0.82,
+    "cameraTarget":  [
+                         0.12,
+                         1.52,
+                         0
+                     ],
+    "gltfAxes":  "Y up, meters, authored orientation",
+    "groundMetallic":  0,
+    "lanternScale":  0.12,
+    "verticalFov":  40,
+    "exposureMultiplier":  1,
+    "cameraFar":  400,
+    "cameraNear":  0.1,
+    "assets":  {
+                   "studio_small_08_2k.hdr":  "6e677b7421f4a14f0844dece04243c4ab3f4bf1a05bf4bb79e29368b3ecc7746",
+                   "Lantern.glb":  "a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1"
+               },
+    "groundSRGB":  "#565e69",
+    "ddcBudgetBytes":  6442450944,
+    "width":  1280
+}
