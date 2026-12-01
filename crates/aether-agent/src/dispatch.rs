@@ -671,6 +671,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    exposure_seal: crate::exposure_seal::ExposureSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -1000,6 +1001,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            exposure_seal: crate::exposure_seal::ExposureSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1639,6 +1641,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.exposure_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -2146,6 +2149,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.exposure_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3438,6 +3442,10 @@ impl ToolRuntime {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
                 self.grow.seal(&mut self.world, &mut self.blackboard, id, tag)
+            }
+            "exposure_seal" => {
+                let levels = args.get("levels").and_then(|v| v.as_u64()).unwrap_or(4) as u32;
+                self.exposure_seal.seal(levels)
             }
             "stamina_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");

@@ -297,6 +297,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod exposure_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -585,6 +586,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use exposure_seal::ExposureSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -800,6 +802,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "mine_latch", // MineLatch: pull a tagged ore off the ground
     "hook_latch", // HookLatch: pull the player to one xz point
     "grow_latch", // GrowLatch: crop scales to 2 and marks ripe
+    "exposure_seal", // ExposureSeal: 4-level luminance pyramid then full-res scale (not bloom)
     "stamina_latch", // StaminaLatch: move-key spends a meter; empty pawn stays put
     "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
