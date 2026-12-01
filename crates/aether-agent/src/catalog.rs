@@ -383,6 +383,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pulse_latch",
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
+    // Append-only: SkinSeal 64 characters, 30 bones (not Animation Blueprint).
+    "agent_skin_seal",
     "agent_plan_play",
 ];
 
@@ -3286,6 +3288,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_skin_frame_ms",
+            crate::skin_seal::RECORDED_MS,
+            crate::skin_seal::BUDGET_MS,
+            crate::skin_seal::BUDGET_MS,
+            crate::skin_seal::BUDGET_MS,
+            crate::skin_seal::BUDGET_MS,
+            "ms",
+            true,
+            "SkinSeal: 64 characters, 30 bones, two influences, at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.12ms over measured worst 0.1050. Baselines are 16ms frame budgets, not competitor GPU benches. Not an Animation Blueprint.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
