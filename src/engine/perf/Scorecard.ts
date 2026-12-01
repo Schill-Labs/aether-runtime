@@ -4164,6 +4164,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FloorLatch: 1x1 tile at y=0, measured schema tokens — NOT a floor prefab + grid + snap',
     ),
+    axis('slag_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'SlagCard: slag|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

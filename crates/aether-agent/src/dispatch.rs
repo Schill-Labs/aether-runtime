@@ -4700,6 +4700,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "slag_card" => {
+                let n = crate::slag_card::level(&args)?;
+                self.blackboard.insert("session.slag".into(), json!(n));
+                Ok(crate::slag_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
