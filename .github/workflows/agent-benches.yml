@@ -1,0 +1,28 @@
+name: agent-loop benches
+
+on:
+  push:
+    branches: [main, 'cursor/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  js-benches:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run bench:agent
+      - run: npm run bench:verify
+
+  native-tool-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.87.0'
+      - run: cargo bench-agent
+      - run: cargo test -p aether-agent --lib

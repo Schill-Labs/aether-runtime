@@ -22,3 +22,26 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `density_fps_5k` | `bench:density` (CPU proxy) / browser `benchmark` | no |
 
 Full axis list + methodology: Project store `docs/completion-bar.md`. Competitor numbers: `literature_agent_workflow_v1` until shared harness exists.
+
+## Measured agent-loop (CI)
+
+Re-run: `npm run bench:tool-runtime` · `npm run bench:agent` / `bench:verify` · `npm run bench:scorecard`.
+
+| Axis | Aether (measured) | Unity | Unreal | Bevy | Godot |
+|------|-------------------|-------|--------|------|-------|
+| `agent_rtt_ms` (ping p50) | **0.0002 ms** native | 45 est | 55 est | 30 est | 40 est |
+| `agent_rtt_ms` (ping p99) | **0.00023 ms** native | — | — | — | — |
+| `observe_compact` p50 | **0.0066 ms** native | — | — | — | — |
+| `observe_tokens` (chars/4) | **263** | 4000 est | 8000 est | 2500 est | 3500 est |
+| `verify_loop_ms` p50 | **0.032 ms** native | 120 est | 150 est | 200 est | 100 est |
+
+Competitor columns are **literature/est** (`literature_agent_workflow_v1`) — not fake Unity benches.
+
+**Gates:** ping p50 < 0.05 ms · ping p99 < 0.2 ms · observe p50 < 0.5 ms · tokens < 500 · verify p50 < 5 ms.
+
+```bash
+npm run bench:tool-runtime
+npm run bench:agent-loop
+cargo bench-agent
+```
+

@@ -17,13 +17,13 @@ pub fn plan_goal(goal: &str) -> Value {
         return json!({
             "goal": goal,
             "rationale": ["Empty goal — observe only."],
-            "steps": [{ "tool": "observe", "args": { "limit": 16 } }],
-            "efficiency_notes": ["Always observe before mutating."],
+            "steps": [{ "tool": "observe", "args": { "limit": 16, "compact": true } }],
+            "efficiency_notes": ["Always observe before mutating.", "compact observe for token-light loops."],
         });
     }
 
-    steps.push(json!({ "tool": "observe", "args": { "limit": 16 } }));
-    rationale.push("Sense world before acting.".into());
+    steps.push(json!({ "tool": "observe", "args": { "limit": 16, "compact": true } }));
+    rationale.push("Sense world before acting (compact).".into());
 
     // Aether-native playable loop (not an editor workflow): scene → possess → drive → check_goal.
     if regex_any(
@@ -189,6 +189,16 @@ pub fn plan_goal(goal: &str) -> Value {
         rationale.push("Query targets, then enable_physics + impulse on chosen ids.".into());
         efficiency_notes
             .push("Plan returns query first — bind impulse ids from query results.".into());
+    } else if regex_any(
+        &g,
+        &["verify", "checkpoint", "world hash", "world_hash", "closed loop", "closed-loop", "undo"],
+    ) {
+        steps.push(json!({ "tool": "undo_checkpoint", "args": { "label": "agent_verify" } }));
+        steps.push(json!({ "tool": "world_hash", "args": {} }));
+        rationale.push(
+            "Closed-loop verify: checkpoint + world_hash (prefer over capture_frame).".into(),
+        );
+        efficiency_notes.push("Hash after mutate; undo restores prior hash.".into());
     } else if regex_any(&g, &["scorecard", "compare", "vs unreal", "vs bevy"]) {
         steps.push(json!({ "tool": "benchmark", "args": { "instances": 2000 } }));
         steps.push(json!({ "tool": "scorecard", "args": {} }));
@@ -225,8 +235,9 @@ pub fn plan_goal(goal: &str) -> Value {
         rationale.push("Camera framing pass.".into());
     }
 
-    steps.push(json!({ "tool": "observe", "args": { "limit": 16 } }));
-    rationale.push("Re-observe to verify.".into());
+    steps.push(json!({ "tool": "observe", "args": { "limit": 16, "compact": true } }));
+    rationale.push("Re-observe compact to verify.".into());
+    efficiency_notes.push("compact observe for tool-loop tokens.".into());
     efficiency_notes.push(
         "Unreal/Bevy win native sim; Aether wins agent tool-loop latency + zero-install.".into(),
     );
@@ -282,6 +293,23 @@ mod tests {
         let p = plan_goal("");
         assert_eq!(p["steps"].as_array().unwrap().len(), 1);
         assert_eq!(p["steps"][0]["tool"], "observe");
+        assert_eq!(p["steps"][0]["args"]["compact"], true);
+    }
+
+    #[test]
+    fn verify_plan_uses_world_hash() {
+        let p = plan_goal("closed loop verify world hash");
+        let tools: Vec<&str> = p["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["tool"].as_str().unwrap())
+            .collect();
+        assert!(tools.contains(&"undo_checkpoint"));
+        assert!(tools.contains(&"world_hash"));
+        assert!(p["steps"].as_array().unwrap().iter().all(|s| {
+            s["tool"] != "observe" || s["args"]["compact"].as_bool() == Some(true)
+        }));
     }
 
     #[test]

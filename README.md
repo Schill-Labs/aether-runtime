@@ -55,7 +55,9 @@ npm run bench:scorecard   # RTT / soa / cold / tokens / verify / density
 npm run bench:soa
 npm run bench:navmesh
 npm run bench:raster
-npm run bench:agent
+npm run bench:agent          # JS RTT p50/p99 + observe tokens
+npm run bench:tool-runtime   # native ToolRuntime JSON (cargo bench-agent)
+npm run bench:agent-loop     # agent + verify + tool-runtime
 npm run bench:verify
 npm run bench:cold
 npm run bench:density
@@ -63,11 +65,11 @@ npm run eval:game-build      # hard-gate + nav/physics enrichment
 npm run ci:eval-game-build   # CI wrapper → evals/recordings/*
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
-cargo bench -p aether-agent --bench tool_dispatch # in-process tool RTT
+cargo bench-agent                            # tool_dispatch p50/p99 JSON
 cargo bench -p aether-render --bench frame_smoke     # clear + PBR smoke
 cargo bench -p aether-render --bench pbr_instances   # 1/256/1k/4k GGX instances
 ```
 
-Completion: beat Unity/Unreal/Bevy/Godot on every published `scorecard` axis + unsupervised agent game build. No fake Lumen/Nanite.
+Completion: beat Unity/Unreal/Bevy/Godot on every published `scorecard` axis + unsupervised agent game build. No fake Lumen/Nanite. Competitor latency/token numbers are **literature/est**.
 
 Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu GGX MR PBR mesh/GPU instancing (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).
