@@ -1062,6 +1062,7 @@ export class Game {
         'agent_sign_latch',
         'agent_table_latch',
         'agent_chair_latch',
+        'agent_tongs_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
