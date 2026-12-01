@@ -14,7 +14,9 @@ struct Frame {
 };
 
 struct Surface {
-    float4 positionAndGround;
+    float4x4 model;
+    float4x4 previousModel;
+    float4 flags;
     float4 colorAndRoughness;
     float4 emissionAndMetalness;
 };
@@ -32,11 +34,12 @@ vertex Varyings sceneVertex(
     constant Frame &frame [[buffer(1)]], constant Surface &surface [[buffer(2)]])
 {
     Varyings result;
-    result.world = float3(vertices[index].position) + surface.positionAndGround.xyz;
-    result.normal = float3(vertices[index].normal);
-    const float4 world = float4(result.world, 1.0);
+    const float4 local = float4(float3(vertices[index].position), 1.0);
+    const float4 world = surface.model * local;
+    result.world = world.xyz;
+    result.normal = (surface.model * float4(float3(vertices[index].normal), 0.0)).xyz;
     result.current = frame.viewProjection * world;
-    result.previous = frame.previousViewProjection * world;
+    result.previous = frame.previousViewProjection * surface.previousModel * local;
     result.position = result.current;
     result.position.xy += frame.jitterAndSize.xy * float2(2.0, -2.0)
         / frame.jitterAndSize.zw * result.position.w;
@@ -62,7 +65,7 @@ fragment RenderTargets sceneFragment(Varyings point [[stage_in]],
     float3 color = base * (0.23 + diffuse * sunlight)
         + specular * sunlight * mix(float3(0.07), base, surface.emissionAndMetalness.a)
         + surface.emissionAndMetalness.rgb;
-    if (surface.positionAndGround.w > 0.0) {
+    if (surface.flags.x > 0.0) {
         const float2 grid = point.world.xz / 2.0;
         const float2 dist = abs(fract(grid + 0.5) - 0.5);
         const float2 width = min(fwidth(grid), float2(0.25));

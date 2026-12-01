@@ -61,15 +61,84 @@ func require<T>(_ value: T?, _ message: String) -> T {
     return value
 }
 
+struct LiveFrame {
+    struct Pose {
+        let id: Int32
+        let matrix: simd_float4x4
+    }
+    let camera: Camera
+    let poses: [String: Pose]
+    let distance: Float
+    let playerID, goalID: Int32
+    let won: Bool
+}
+
+private final class NativeOrbRush {
+    private let session: OpaquePointer
+    private let names: [String]
+    private var entities: [AetherOrbRushEntity]
+    private let base: [AetherOrbRushEntity]
+
+    init(scene: Scene) throws {
+        guard let session = aether_orb_rush_create() else { throw CocoaError(.fileReadCorruptFile) }
+        let count = aether_orb_rush_entity_count(session)
+        let names = (0..<count).compactMap { aether_orb_rush_entity_name(session, $0).map { String(cString: $0) } }
+        var entities = Array(repeating: AetherOrbRushEntity(), count: count)
+        var frame = AetherOrbRushFrame()
+        let loaded = entities.withUnsafeMutableBufferPointer {
+            aether_orb_rush_step(session, 0, 0, 0, 0, &frame, $0.baseAddress, $0.count)
+        }
+        let authored = Set(scene.objects.lazy.filter { $0.name != "ground" }.map(\.name))
+        guard loaded, names.count == count, authored.count == count, authored == Set(names),
+              entities.allSatisfy({ $0.id > 0 && $0.scale > 0 }),
+              Set(entities.map(\.id)).count == count else {
+            aether_orb_rush_destroy(session)
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.session = session
+        self.names = names
+        self.entities = entities
+        self.base = entities
+    }
+
+    deinit { aether_orb_rush_destroy(session) }
+
+    func step(keys: UInt8 = 0, seconds: Float = 0, look: SIMD2<Float> = .zero) throws -> LiveFrame {
+        var frame = AetherOrbRushFrame()
+        let completed = entities.withUnsafeMutableBufferPointer {
+            aether_orb_rush_step(session, keys, seconds, look.x, look.y, &frame, $0.baseAddress, $0.count)
+        }
+        guard completed else { throw CocoaError(.fileReadCorruptFile) }
+        var poses: [String: LiveFrame.Pose] = [:]
+        for (index, entity) in entities.enumerated() {
+            let original = base[index]
+            guard original.id == entity.id else { throw CocoaError(.fileReadCorruptFile) }
+            let rotation = simd_quatf(angle: entity.yaw - original.yaw, axis: Vec3(0, 1, 0))
+            let scale = entity.scale / original.scale
+            var matrix = simd_float4x4(rotation)
+            matrix.columns.0 *= scale
+            matrix.columns.1 *= scale
+            matrix.columns.2 *= scale
+            matrix.columns.3 = Vec4(entity.x, entity.y, entity.z, 1)
+            poses[names[index]] = LiveFrame.Pose(id: entity.id, matrix: matrix)
+        }
+        return LiveFrame(camera: Camera(x: frame.x, y: frame.y, z: frame.z, yaw: frame.yaw, pitch: frame.pitch),
+                         poses: poses, distance: frame.distance, playerID: frame.player_id, goalID: frame.goal_id,
+                         won: frame.won)
+    }
+}
+
 final class OrbRushRenderer {
     private struct Frame {
         var viewProjection, previousViewProjection: simd_float4x4
         var eye, sky, sun, accent, jitterAndSize: Vec4
     }
     private struct Surface {
-        var positionAndGround, colorAndRoughness, emissionAndMetalness: Vec4
+        var model, previousModel: simd_float4x4
+        var flags, colorAndRoughness, emissionAndMetalness: Vec4
     }
     private struct Mesh {
+        let object: String
         let vertices, indices: any MTLBuffer
         let indexCount: Int
         var surface: Surface
@@ -88,6 +157,7 @@ final class OrbRushRenderer {
     private let depthState: any MTLDepthStencilState
     private let meshes: [Mesh]
     private var previousProjection: simd_float4x4?
+    private var previousModels: [Int32: simd_float4x4] = [:]
     private var frameIndex = 0
 
     init(scene: Scene, shader: String) throws {
@@ -161,9 +231,11 @@ final class OrbRushRenderer {
                       mesh.indices.allSatisfy({ $0 < mesh.vertices.count / 6 }) else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
-                let surface = Surface(positionAndGround: Vec4(object.position, object.name == "ground" ? 1 : 0),
+                var model = matrix_identity_float4x4
+                model.columns.3 = Vec4(object.position, 1)
+                let surface = Surface(model: model, previousModel: model, flags: Vec4(object.name == "ground" ? 1 : 0, 0, 0, 0),
                                       colorAndRoughness: mesh.color, emissionAndMetalness: mesh.emission)
-                return Mesh(vertices: buffer(mesh.vertices), indices: buffer(mesh.indices),
+                return Mesh(object: object.name, vertices: buffer(mesh.vertices), indices: buffer(mesh.indices),
                             indexCount: mesh.indices.count, surface: surface)
             }
         }
@@ -177,13 +249,15 @@ final class OrbRushRenderer {
         return require(device.makeTexture(descriptor: descriptor), "Could not allocate \(format) texture")
     }
 
-    func encode(camera: Camera, target: any MTLTexture) -> any MTLCommandBuffer {
+    func encode(camera: Camera, target: any MTLTexture, live: LiveFrame? = nil) -> any MTLCommandBuffer {
         let command = require(queue.makeCommandBuffer(), "Could not allocate frame command")
         let projection = camera.viewProjection(aspect: Float(width) / Float(height))
         let sequence: [SIMD2<Float>] = [SIMD2(-0.25, 0.25), SIMD2(0.25, -0.25),
                                         SIMD2(-0.375, -0.125), SIMD2(0.375, 0.125)]
         let jitter = sequence[frameIndex % sequence.count]
-        var frame = Frame(viewProjection: projection, previousViewProjection: previousProjection ?? projection,
+        let currentModels = Dictionary(uniqueKeysWithValues: (live?.poses.values.map { ($0.id, $0.matrix) }) ?? [])
+        let reset = previousProjection == nil || Set(currentModels.keys) != Set(previousModels.keys)
+        var frame = Frame(viewProjection: projection, previousViewProjection: reset ? projection : (previousProjection ?? projection),
                           eye: Vec4(camera.eye, 0), sky: Vec4(scene.background, 1),
                           sun: scene.sun, accent: Vec4(scene.accent, 1),
                           jitterAndSize: Vec4(jitter.x, jitter.y, Float(renderWidth), Float(renderHeight)))
@@ -208,6 +282,12 @@ final class OrbRushRenderer {
         raster.setFragmentBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
         for mesh in meshes {
             var surface = mesh.surface
+            if let pose = live?.poses[mesh.object] {
+                // The player mesh is at the first-person camera.
+                if pose.id == live?.playerID { continue }
+                surface.model = pose.matrix
+                surface.previousModel = reset ? pose.matrix : (previousModels[pose.id] ?? pose.matrix)
+            }
             raster.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
             raster.setVertexBytes(&surface, length: MemoryLayout<Surface>.stride, index: 2)
             raster.setFragmentBytes(&surface, length: MemoryLayout<Surface>.stride, index: 2)
@@ -216,11 +296,12 @@ final class OrbRushRenderer {
         }
         raster.endEncoding()
 
-        scaler.reset = previousProjection == nil
+        scaler.reset = reset
         scaler.jitterOffsetX = jitter.x
         scaler.jitterOffsetY = jitter.y
         scaler.encode(commandBuffer: command)
         previousProjection = projection
+        previousModels = currentModels
         frameIndex += 1
 
         let output = MTLRenderPassDescriptor()
@@ -252,6 +333,18 @@ private struct Readback {
                   sourceSize: size, to: buffer, destinationOffset: 0, destinationBytesPerRow: stride,
                   destinationBytesPerImage: buffer.length)
     }
+}
+
+private func writePNG(_ image: Readback, width: Int, height: Int, to url: URL) throws {
+    let pixels = Data(bytes: image.buffer.contents(), count: image.buffer.length)
+    let provider = require(CGDataProvider(data: pixels as CFData), "Could not create image provider")
+    let colors = require(CGColorSpace(name: CGColorSpace.sRGB), "Could not create color space")
+    let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue))
+    let graphic = require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                 bytesPerRow: image.stride, space: colors, bitmapInfo: bitmap, provider: provider,
+                                 decode: nil, shouldInterpolate: false, intent: .defaultIntent), "Could not render capture")
+    let png = NSBitmapImageRep(cgImage: graphic).representation(using: .png, properties: [:])
+    try require(png, "Could not encode PNG").write(to: url)
 }
 
 func capture(_ renderer: OrbRushRenderer, to url: URL) throws {
@@ -305,15 +398,7 @@ func capture(_ renderer: OrbRushRenderer, to url: URL) throws {
     }
     guard depthPixels > 100, movingPixels > 100, maximumHDR > 1 else { throw CocoaError(.fileReadCorruptFile) }
 
-    let pixels = Data(bytes: screen.buffer.contents(), count: screen.buffer.length)
-    let provider = require(CGDataProvider(data: pixels as CFData), "Could not create image provider")
-    let colors = require(CGColorSpace(name: CGColorSpace.sRGB), "Could not create color space")
-    let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue))
-    let image = require(CGImage(width: renderer.width, height: renderer.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                               bytesPerRow: screen.stride, space: colors, bitmapInfo: bitmap, provider: provider,
-                               decode: nil, shouldInterpolate: false, intent: .defaultIntent), "Could not render capture")
-    let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-    try require(png, "Could not encode PNG").write(to: url)
+    try writePNG(screen, width: renderer.width, height: renderer.height, to: url)
     print("GPU=\(renderer.device.name) scene=\(renderer.scene.name) sourceSHA256=\(renderer.scene.sha256)")
     print("MetalFX temporal: \(renderer.renderWidth)x\(renderer.renderHeight) -> \(renderer.width)x\(renderer.height), 4 frames")
     print("Depth-covered pixels=\(depthPixels) nonzero-motion pixels=\(movingPixels) finite HDR peak=\(maximumHDR)")
@@ -343,27 +428,34 @@ private final class PreviewView: MTKView {
 private final class WindowPreview: NSObject, NSApplicationDelegate, MTKViewDelegate {
     let renderer: OrbRushRenderer
     let smoke: Bool
+    private let smokeCapture: URL?
     private let preview: PreviewView
-    private var camera: Camera
+    private let game: NativeOrbRush
+    private let initial: LiveFrame
     private var window: NSWindow?
     private var frames = 0
     private var lastFrame = CACurrentMediaTime()
+    private var submittedWin = false
 
-    init(renderer: OrbRushRenderer, smoke: Bool) {
+    init(renderer: OrbRushRenderer, smoke: Bool, capture: URL?) throws {
         self.renderer = renderer
         self.smoke = smoke
-        self.camera = renderer.scene.camera
+        self.smokeCapture = capture
+        let game = try NativeOrbRush(scene: renderer.scene)
+        self.game = game
+        self.initial = try game.step()
         self.preview = PreviewView(frame: NSRect(x: 0, y: 0, width: 960, height: 540), device: renderer.device)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preview.colorPixelFormat = .bgra8Unorm
+        preview.framebufferOnly = smokeCapture == nil
         preview.autoResizeDrawable = false
         preview.drawableSize = CGSize(width: renderer.width, height: renderer.height)
         preview.preferredFramesPerSecond = 60
         let window = NSWindow(contentRect: preview.frame, styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
-        window.title = "Aether Orb Rush · MetalFX · WASD and arrow keys"
+        window.title = "Aether Orb Rush · WASD to move · arrows to look"
         window.contentView = preview
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -372,8 +464,13 @@ private final class WindowPreview: NSObject, NSApplicationDelegate, MTKViewDeleg
         if !smoke { NSApp.activate(ignoringOtherApps: true) }
         preview.delegate = self
         if smoke {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-                FileHandle.standardError.write(Data("Timed out waiting for a presented Metal drawable\n".utf8))
+            let forward = require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                    timestamp: CACurrentMediaTime(), windowNumber: window.windowNumber,
+                                                    context: nil, characters: "w", charactersIgnoringModifiers: "w",
+                                                    isARepeat: false, keyCode: 13), "Could not synthesize preview WASD input")
+            preview.keyDown(with: forward)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+                FileHandle.standardError.write(Data("Timed out waiting for a presented Orb Rush win\n".utf8))
                 exit(1)
             }
         }
@@ -384,28 +481,50 @@ private final class WindowPreview: NSObject, NSApplicationDelegate, MTKViewDeleg
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard let drawable = view.currentDrawable else { return }
+        guard !submittedWin, let drawable = view.currentDrawable else { return }
         let now = CACurrentMediaTime()
         let delta = min(Float(now - lastFrame), 0.05)
         lastFrame = now
         let keys = preview.pressed
-        if keys.contains(123) { camera.yaw += delta }
-        if keys.contains(124) { camera.yaw -= delta }
-        if keys.contains(125) { camera.pitch = max(-1.4, camera.pitch - delta) }
-        if keys.contains(126) { camera.pitch = min(1.4, camera.pitch + delta) }
-        let forward: Float = (keys.contains(13) ? 1 : 0) - (keys.contains(1) ? 1 : 0)
-        let sideways: Float = (keys.contains(2) ? 1 : 0) - (keys.contains(0) ? 1 : 0)
-        let speed = 6 * delta
-        camera.x += (sideways * cos(camera.yaw) - forward * sin(camera.yaw)) * speed
-        camera.z -= (sideways * sin(camera.yaw) + forward * cos(camera.yaw)) * speed
-        if smoke { camera.x += 0.12 }
-        let command = renderer.encode(camera: camera, target: drawable.texture)
+        let down: UInt8 = (keys.contains(13) ? 1 : 0) | (keys.contains(0) ? 2 : 0)
+            | (keys.contains(1) ? 4 : 0) | (keys.contains(2) ? 8 : 0)
+        let lookX: Float = (keys.contains(124) ? 1 : 0) - (keys.contains(123) ? 1 : 0)
+        let lookY: Float = (keys.contains(125) ? 1 : 0) - (keys.contains(126) ? 1 : 0)
+        let state: LiveFrame
+        do {
+            state = try game.step(keys: down, seconds: delta, look: SIMD2(lookX, lookY) * (delta * 450))
+        } catch {
+            fatalError("Native Orb Rush step failed: \(error)")
+        }
+        let title = state.won ? "Aether Orb Rush · Goal reached"
+            : String(format: "Aether Orb Rush · %.1f m to goal · WASD and arrows", state.distance)
+        if window?.title != title { window?.title = title }
+        let command = renderer.encode(camera: state.camera, target: drawable.texture, live: state)
         frames += 1
-        if smoke && frames == 4 {
+        var proof: Readback?
+        if smoke && state.won {
+            let player = state.poses.values.first { $0.id == state.playerID }
+            guard state.playerID == initial.playerID, state.goalID == initial.goalID,
+                  let player, state.distance <= 2.5, state.camera.z < initial.camera.z - 10,
+                  abs(player.matrix.columns.3.z - state.camera.z) < 0.001 else {
+                fatalError("Orb Rush reached the goal without the expected live transform")
+            }
+            submittedWin = true
+            if smokeCapture != nil {
+                let image = Readback(renderer.device, drawable.texture, 4)
+                let blit = require(command.makeBlitCommandEncoder(), "Could not encode gameplay capture")
+                image.copy(drawable.texture, using: blit)
+                blit.endEncoding()
+                proof = image
+            }
+            let report = "Orb Rush won via Rust ToolRuntime after \(frames) native frames. player=\(state.playerID) goal=\(state.goalID) distance=\(initial.distance)->\(state.distance) cameraZ=\(initial.camera.z)->\(state.camera.z)"
             drawable.addPresentedHandler { shown in
                 let time = shown.presentedTime
-                print("MTKView presented Orb Rush at \(time)")
-                exit(time > 0 ? 0 : 1)
+                DispatchQueue.main.async {
+                    print(report)
+                    print("MTKView presented the winning MetalFX frame at \(time)")
+                    exit(time > 0 ? 0 : 1)
+                }
             }
         }
         command.present(drawable)
@@ -413,6 +532,13 @@ private final class WindowPreview: NSObject, NSApplicationDelegate, MTKViewDeleg
         command.waitUntilCompleted()
         if command.status != .completed {
             fatalError("Metal presentation command failed: \(String(describing: command.error))")
+        }
+        if let proof, let smokeCapture {
+            do {
+                try writePNG(proof, width: drawable.texture.width, height: drawable.texture.height, to: smokeCapture)
+            } catch {
+                fatalError("Could not save gameplay frame: \(error)")
+            }
         }
     }
 }
@@ -422,8 +548,8 @@ struct OrbRush {
     @MainActor
     static func main() throws {
         let arguments = CommandLine.arguments
-        guard arguments.count == 4 else {
-            print("Usage: AetherMetalOrbRush scene.json Scene.metal <capture.png | --window | --window-smoke>")
+        guard arguments.count == 4 || (arguments.count == 5 && arguments[3] == "--window-smoke") else {
+            print("Usage: AetherMetalOrbRush scene.json Scene.metal <capture.png | --window | --window-smoke [win.png]>")
             exit(2)
         }
         let scene = try JSONDecoder().decode(Scene.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
@@ -436,7 +562,8 @@ struct OrbRush {
         if arguments[3] == "--window" || arguments[3] == "--window-smoke" {
             let application = NSApplication.shared
             application.setActivationPolicy(.regular)
-            let preview = WindowPreview(renderer: renderer, smoke: arguments[3] == "--window-smoke")
+            let winCapture = arguments.count == 5 ? URL(fileURLWithPath: arguments[4]) : nil
+            let preview = try WindowPreview(renderer: renderer, smoke: arguments[3] == "--window-smoke", capture: winCapture)
             application.delegate = preview
             withExtendedLifetime(preview) { application.run() }
         } else {

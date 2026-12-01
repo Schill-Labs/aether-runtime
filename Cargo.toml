@@ -5,6 +5,7 @@ members = [
   "crates/aether-agent",
   "crates/aether-render",
   "crates/aether-host",
+  "platforms/apple/macos/metal/bridge",
 ]
 
 [workspace.package]
