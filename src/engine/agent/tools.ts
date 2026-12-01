@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'recover_latch',
+      description:
+        'RecoverLatch: get-up/recover seal → recover_hash. NOT UE Recover / Unity stun panels — agent recover without stun UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Recover context id (e.g. yard_rec)',
+          },
+          from: {
+            type: 'string',
+            enum: ['prone', 'stun', 'ragdoll'],
+            default: 'stun',
+            description: 'State to recover from',
+          },
+          speed: {
+            type: 'string',
+            enum: ['slow', 'normal', 'fast'],
+            default: 'normal',
+            description: 'Recover speed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'cover_fire_latch',
       description:
         'CoverFireLatch: suppressing fire seal (id+zone_key+density → cover_fire_hash). NOT UE Suppress / Unity cover-fire panels.',

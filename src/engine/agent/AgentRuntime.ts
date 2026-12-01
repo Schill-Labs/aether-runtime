@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'recover_latch': {
+        // RecoverLatch — NOT UE Recover / Unity stun panels.
+        const id = String(args.id ?? '').trim()
+        const from = String(args.from ?? 'stun').trim().toLowerCase()
+        const speed = String(args.speed ?? 'normal').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['prone', 'stun', 'ragdoll'].includes(from)) {
+          throw new Error('from must be prone|stun|ragdoll')
+        }
+        if (!['slow', 'normal', 'fast'].includes(speed)) {
+          throw new Error('speed must be slow|normal|fast')
+        }
+        const payload = `recover|${id}|${from}|${speed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const recover_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _recoverHash?: string })._recoverHash = recover_hash
+        return {
+          ok: true,
+          recover_hash,
+          id,
+          from,
+          speed,
+          technique: 'recover_latch',
+          not: 'ue_recover_unity_stun_panels',
+          one_shot: true,
+        }
+      }
       case 'cover_fire_latch': {
         // CoverFireLatch — NOT UE Suppress / Unity cover-fire panels.
         const id = String(args.id ?? '').trim()

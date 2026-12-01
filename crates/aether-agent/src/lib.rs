@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod recover_latch;
 mod steady_latch;
 mod peek_latch;
 mod blind_latch;
@@ -204,6 +205,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use recover_latch::RecoverLatch;
 pub use steady_latch::SteadyLatch;
 pub use peek_latch::PeekLatch;
 pub use blind_latch::BlindLatch;
@@ -570,6 +572,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "recover_latch", // RecoverLatch: get-up/recover seal (not stun panels)
     "quickswap_latch", // QuickswapLatch: quick-swap seal (not weapon-switch panels)
     "cover_fire_latch",  // CoverFireLatch suppress seal — not cover-fire panels
     "steady_latch", // SteadyLatch: steady-aim seal (not breath panels)
@@ -1283,6 +1286,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn recover_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "recover_latch",
+                json!({ "id": "yard_rec", "from": "stun", "speed": "fast" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "recover_latch");
+        assert_eq!(out["not"], "ue_recover_unity_stun_panels");
+        assert!(out["recover_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_recover_latch"));
+    }
     #[test]
     fn quickswap_latch_seal() {
         let mut rt = ToolRuntime::new();
