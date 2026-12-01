@@ -15768,8 +15768,9 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_hangar_latch").unwrap();
         let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
-        assert!(hud_i < i);
-        assert_eq!(i, wins.len() - 1);
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(hud_i < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
