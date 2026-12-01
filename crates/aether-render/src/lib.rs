@@ -4,6 +4,8 @@
 //! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.
 //! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
+#[cfg(all(windows, feature = "amd-fsr"))]
+pub mod amd_fsr;
 mod density;
 mod knee_frame;
 mod pbr;
