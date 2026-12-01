@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-26 observe digests)
+- observe({digest:true}): schema-min rows + coupled world_hash `h`; delta for loops
+- before/after: compact 173 tok → digest 94 tok (delta idle 15); beats_all vs Bevy 2500
+- PR #21 cursor/observe-token-digests-bc31; reconciles with budget_observe/probe/seal
+
 ## 2026-12-01 (AE-23 agent-loop RTT benches)
 - ToolRuntime p50/p99 + observe_tokens + verify_loop; `npm run bench:agent-loop` / `cargo bench-agent`; competitors literature/est
 
