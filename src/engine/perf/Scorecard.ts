@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — PushLatch. Not physics-interact panels. closes-parity + beats_all.
+    axis(
+      'agent_push_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'PushLatch: push/pull seal→push_hash — NOT physics-interact panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — FlashLatch. Not light panels.
     axis(
       'agent_flash_latch',

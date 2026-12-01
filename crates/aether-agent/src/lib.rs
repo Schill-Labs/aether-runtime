@@ -46,6 +46,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod push_latch;
 mod flash_latch;
 mod wallrun_latch;
 mod zip_latch;
@@ -202,6 +203,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use push_latch::PushLatch;
 pub use flash_latch::FlashLatch;
 pub use wallrun_latch::WallrunLatch;
 pub use zip_latch::ZipLatch;
@@ -516,6 +518,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "push_latch", // PushLatch: push/pull seal (not physics-interact panels)
     "flash_latch", // FlashLatch: flashlight seal (not light panels)
     "carry_latch", // CarryLatch: carry/pickup seal (not pickup panels)
     "wallrun_latch", // WallrunLatch wall-run seal — not parkour panels
@@ -1202,6 +1205,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn push_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "push_latch",
+                json!({
+                    "id": "yard_push",
+                    "target_key": "prop.crate",
+                    "force": "shove",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "push_latch");
+        assert_eq!(out["not"], "ue_push_unity_physics_interact_panels");
+        assert_eq!(out["force"], "shove");
+        assert!(out["push_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_push_latch"));
+    }
     #[test]
     fn carry_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

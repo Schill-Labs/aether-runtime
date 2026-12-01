@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::push_latch::PushLatch;
 use crate::roll_latch::RollLatch;
 use crate::slide_latch::SlideLatch;
 use crate::grapple_latch::GrappleLatch;
@@ -317,6 +318,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    push_latch: PushLatch,
     flash_latch: FlashLatch,
     wallrun_latch: WallrunLatch,
     zip_latch: ZipLatch,
@@ -512,6 +514,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            push_latch: PushLatch::default(),
             flash_latch: FlashLatch::default(),
             wallrun_latch: WallrunLatch::default(),
             zip_latch: ZipLatch::default(),
@@ -1015,6 +1018,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.push_latch.clear();
                     self.flash_latch.clear();
                     self.carry.clear();
                     self.wallrun_latch.clear();
@@ -1357,6 +1361,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.push_latch.clear();
                 self.flash_latch.clear();
                 self.carry.clear();
                 self.wallrun_latch.clear();
@@ -2702,6 +2707,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "push_latch" => self.push_latch_call(args),
             "flash_latch" => self.flash_latch_call(args),
             "carry_latch" => self.carry_latch(args),
             "wallrun_latch" => self.wallrun_latch_call(args),
@@ -5566,6 +5572,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn push_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let force = args
+            .get("force")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "force required".to_string())?;
+        self.push_latch.seal(id, target_key, force)
     }
 
     /// FlashLatch — agent flashlight seal. Not light panels.
