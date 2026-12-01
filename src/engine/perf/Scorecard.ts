@@ -2998,6 +2998,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis('hud_off_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'HudOff: omitted args hide the HUD and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
