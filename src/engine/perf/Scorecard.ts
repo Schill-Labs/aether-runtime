@@ -3699,6 +3699,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CollectLatch: one-shot spawn+overlap win, measured schema tokens — NOT Unity trigger/score/UI',
     ),
+    axis(
+      'agent_life_latch',
+      9,
+      95,
+      102,
+      72,
+      72,
+      'tokens',
+      true,
+      'LifeLatch: one-shot hp + hazard fail, measured schema tokens — NOT health component/damage UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

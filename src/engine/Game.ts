@@ -1011,6 +1011,7 @@ export class Game {
         'agent_token_spend',
         'agent_jetway_latch',
         'agent_collect_latch',
+        'agent_life_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

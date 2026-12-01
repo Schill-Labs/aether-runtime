@@ -346,7 +346,8 @@
     "alley_latch",
     "hangar_latch",
     "jetway_latch",
-    "collect_latch"
+    "collect_latch",
+    "life_latch"
   ],
-  "tool_count": 333
+  "tool_count": 334
 }

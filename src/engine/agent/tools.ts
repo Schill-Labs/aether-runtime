@@ -8207,6 +8207,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'life_latch',
+      description:
+        'LifeLatch: one-shot health and hazard fail. Spawns a hurt volume and sets playable.lost when the player overlaps it at 0 hp. NOT a health component + damage UI loop.',
+      x_aether_tip: 'One call: id + hp (1..20) + hurt tag. sim_step drains 1 hp per overlap.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'hp', 'hurt'],
+        properties: {
+          id: { type: 'string', description: 'Rule id (e.g. p1)' },
+          hp: { type: 'integer', minimum: 1, maximum: 20 },
+          hurt: { type: 'string', description: 'Hazard tag (e.g. hazard)' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

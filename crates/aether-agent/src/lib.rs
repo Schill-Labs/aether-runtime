@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod life_latch;
 mod collect_latch;
 mod jetway_latch;
 mod token_spend;
@@ -302,6 +303,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use life_latch::LifeLatch;
 pub use collect_latch::CollectLatch;
 pub use jetway_latch::JetwayLatch;
 pub use hangar_latch::HangarLatch;
@@ -755,6 +757,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "life_latch", // LifeLatch: hp + hazard overlap fail (not health component/UI)
     "collect_latch", // CollectLatch: spawn pickups + overlap win (not trigger/score/UI)
     "jetway_latch", // JetwayLatch: one-shot jet-bridge seal (not spline panels)
     "hangar_latch", // HangarLatch: one-shot hangar bay seal (not CQB panels)
@@ -7723,6 +7726,29 @@ mod tests {
         assert_eq!(won["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_collect_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn life_latch_overlap_sets_lost() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("life_latch", json!({"id": "p1", "hp": 1, "hurt": "hazard"}))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 9);
+        assert_eq!(out["not"], "health_component_damage_ui");
+        rt.call(
+            "spawn",
+            json!({"kind": "monolith", "tag": "player", "x": 6.0, "y": 0.0, "z": 0.0}),
+        )
+        .unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let lost = rt.call("bb_get", json!({"key": "playable.lost"})).unwrap();
+        assert_eq!(lost["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_life_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
