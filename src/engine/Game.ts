@@ -1073,6 +1073,7 @@ export class Game {
         'agent_toilet_latch',
         'agent_shower_latch',
         'agent_washer_latch',
+        'agent_bathtub_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
