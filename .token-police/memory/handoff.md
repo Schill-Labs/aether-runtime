@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-24 soa_step_ms)
+- aether-core: direct 2D grid + counting-sort buckets + AVX2 integrate + ground sleep
+- cargo bench soa_step ≈ 0.026ms/2k sustained (beats Bevy lit. 0.25); scorecard prefers native
+- JS SoA still ~1ms — not the published win path
+
 ## 2026-12-01 (AE-23 agent-loop RTT benches)
 - ToolRuntime p50/p99 + observe_tokens + verify_loop; `npm run bench:agent-loop` / `cargo bench-agent`; competitors literature/est
 

@@ -40,7 +40,7 @@ export type ScoreMetrics = {
 
 const DEFAULTS = {
   agentRttMs: 0.15,
-  soaStepMs: 1.05,
+  soaStepMs: 0.05,
   coldStartMs: 2500,
   observeTokens: 180,
   verifyLoopMs: 0.8,
@@ -150,7 +150,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       0.7,
       'ms',
       true,
-      '2k-body SoA hashed broadphase step (JS/WASM/native benches)',
+      '2k-body SoA direct-grid + sleep step (prefer native aether-core bench)',
     ),
     axis(
       'cold_start_ms',

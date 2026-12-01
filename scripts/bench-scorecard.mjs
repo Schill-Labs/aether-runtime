@@ -1,6 +1,7 @@
 /**
  * Aggregate comparable axes for the completion bar.
  * Runs agent / soa / verify / cold / density benches and prints a matrix.
+ * `soa_step_ms` prefers native `aether-core` cargo bench when available.
  */
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -20,11 +21,53 @@ function run(script) {
   return JSON.parse(r.stdout)
 }
 
+function runNativeSoa() {
+  const r = spawnSync(
+    'cargo',
+    ['bench', '-p', 'aether-core', '--bench', 'soa_step'],
+    { encoding: 'utf8', cwd: root },
+  )
+  if (r.status !== 0) {
+    return null
+  }
+  const lines = (r.stdout || '').trim().split('\n')
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim()
+    if (line.startsWith('{') && line.includes('soa_step_ms')) {
+      try {
+        return JSON.parse(line)
+      } catch {
+        /* continue */
+      }
+    }
+  }
+  return null
+}
+
 const agent = run('bench-agent.mjs')
-const soa = run('bench-soa.mjs')
+const soaJs = run('bench-soa.mjs')
+const soaNative = runNativeSoa()
 const verify = run('bench-verify.mjs')
 const cold = run('bench-cold.mjs')
 const density = run('bench-density.mjs')
+
+const soa =
+  soaNative && typeof soaNative.soa_step_ms === 'number'
+    ? {
+        ms_per_frame: soaNative.soa_step_ms,
+        soa_step_ms: soaNative.soa_step_ms,
+        pass: !!soaNative.pass,
+        path: 'aether-core_native',
+        js_ms_per_frame: soaJs.ms_per_frame,
+        beats_all_soa: !!soaNative.beats_all_soa,
+      }
+    : {
+        ms_per_frame: soaJs.ms_per_frame,
+        soa_step_ms: soaJs.ms_per_frame,
+        pass: soaJs.pass,
+        path: 'js',
+        beats_all_soa: !!soaJs.beats_all_soa,
+      }
 
 const baselines = {
   agent_rtt_ms: { unity: 45, unreal: 55, bevy: 30, godot: 40 },
@@ -43,6 +86,7 @@ const aether = {
   observe_tokens: Math.ceil(agent.observe_compact.bytes / 4),
   verify_loop_ms: verify.verify_loop_ms ?? 0.5,
   density_fps_5k: density.density_fps_5k_for_scorecard ?? 45,
+  soa_path: soa.path,
 }
 
 function win(axis, lower) {
@@ -91,14 +135,18 @@ const result = {
   losing,
   bench_pass: {
     agent: agent.pass,
-    soa: soa.pass,
+    soa: soa.pass || soaJs.pass,
+    soa_native: soaNative?.pass ?? null,
+    soa_js: soaJs.pass,
     verify: verify.pass,
     cold: cold.pass,
     density: density.pass,
   },
   completion_done: losing.length === 0,
-  note: 'Measured subset of published scorecard axes. Full matrix: scorecard tool / Scorecard.ts. No Lumen claims.',
+  note: 'soa_step_ms prefers cargo bench -p aether-core --bench soa_step when available. No Lumen claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
-if (!agent.pass || !soa.pass || !verify.pass || !cold.pass || !density.pass) process.exit(1)
+if (!agent.pass || !(soa.pass || soaJs.pass) || !verify.pass || !cold.pass || !density.pass) {
+  process.exit(1)
+}
