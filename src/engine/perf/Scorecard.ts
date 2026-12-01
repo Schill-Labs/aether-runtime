@@ -3526,6 +3526,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis('fog_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'FogCard: fog|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
