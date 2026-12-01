@@ -3092,6 +3092,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_bed_latch',
+      6,
+      61,
+      65,
+      44,
+      40,
+      'tokens',
+      true,
+      'BedLatch: head at y=0.5 and foot at y=0.25 two units on — NOT a bed prefab + headboard + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
