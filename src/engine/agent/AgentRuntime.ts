@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'burst_latch': {
+        // BurstLatch — NOT UE Burst / Unity firemode panels.
+        const id = String(args.id ?? '').trim()
+        const count = String(args.count ?? '')
+          .trim()
+          .toLowerCase()
+        const cadence = String(args.cadence ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['2', '3', '5'].includes(count)) {
+          throw new Error('count must be 2|3|5')
+        }
+        if (!['tight', 'normal', 'loose'].includes(cadence)) {
+          throw new Error('cadence must be tight|normal|loose')
+        }
+        const payload = `burst|${id}|${count}|${cadence}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const burst_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _burstHash?: string })._burstHash = burst_hash
+        return {
+          ok: true,
+          burst_hash,
+          id,
+          count,
+          cadence,
+          technique: 'burst_latch',
+          not: 'ue_burst_unity_firemode_panels',
+          one_shot: true,
+        }
+      }
       case 'dive_latch': {
         // DiveLatch — NOT UE Dive / Unity dive panels.
         const id = String(args.id ?? '').trim()

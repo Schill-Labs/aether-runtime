@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — BurstLatch. Not firemode panels.
+    axis(
+      'agent_burst_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'BurstLatch: id+count+cadence → burst_hash — NOT UE Burst / Unity firemode panels',
+    ),
     // Append-only Wave 4 — DiveLatch. Not dive panels.
     axis(
       'agent_dive_latch',
