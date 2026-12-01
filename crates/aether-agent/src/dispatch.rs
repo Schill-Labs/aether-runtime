@@ -58,6 +58,7 @@ use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
     skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
 };
+use crate::playtest_critic::playtest_critic;
 use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
@@ -2550,6 +2551,14 @@ self.wire_latch.clear();
                     out["executed_ok"] = json!(results.iter().all(|r| r["ok"] == true));
                 }
                 Ok(out)
+            }
+            "playtest_critic" => {
+                let failures = args
+                    .get("failures")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                Ok(playtest_critic(&failures))
             }
             "ease_measure" => {
                 let tipped = args.get("tipped").and_then(|v| v.as_u64()).map(|n| n as usize);

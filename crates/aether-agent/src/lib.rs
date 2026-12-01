@@ -30,6 +30,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod play;
+mod playtest_critic;
 mod pose_seal;
 mod post_latch;
 mod prefab_seal;
@@ -355,6 +356,7 @@ pub const NATIVE_DONE: &[&str] = &[
     // Agent Ease Kit (append-only)
     "boot_playable",
     "repair_from_error",
+    "playtest_critic",
     "ease_measure",
     "prompt_seal",
     "skill_graph",
