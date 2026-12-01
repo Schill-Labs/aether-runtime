@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::mat_latch::MatLatch;
 use crate::job_latch::JobLatch;
 use crate::mobile_host::MobileHost;
 use crate::content_weave::ContentWeave;
@@ -225,6 +226,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    mat_latch: MatLatch,
     job_latch: JobLatch,
     mobile_host: MobileHost,
     content_weave: ContentWeave,
@@ -339,6 +341,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            mat_latch: MatLatch::default(),
             job_latch: JobLatch::default(),
             mobile_host: MobileHost::default(),
             content_weave: ContentWeave::default(),
@@ -763,6 +766,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.mat_latch.clear();
                     self.job_latch.clear();
                     self.mobile_host.clear();
                     self.content_weave.clear();
@@ -1023,6 +1027,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.mat_latch.clear();
                 self.job_latch.clear();
                 self.mobile_host.clear();
                 self.content_weave.clear();
@@ -2292,6 +2297,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "mat_latch" => self.mat_latch_call(args),
             "line_latch" => self.line_latch(args),
             "job_latch" => self.job_latch_call(args),
             "xr_latch" => self.xr_latch(args),
@@ -5029,6 +5035,27 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MatLatch — agent PBR material recipe seal. Not Shader Graph / Material Editor.
+    fn mat_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let base_color = args
+            .get("base_color")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "base_color required".to_string())?;
+        let roughness = args
+            .get("roughness")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.5) as f32;
+        let metallic = args
+            .get("metallic")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32;
+        self.mat_latch.bind(id, base_color, roughness, metallic)
     }
 
     /// LineLatch — agent dialogue/VO line bind+hash. Not MetaHuman/Wave panels.

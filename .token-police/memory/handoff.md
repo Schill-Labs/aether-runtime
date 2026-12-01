@@ -59,6 +59,11 @@
 - Catalog append agent_job_latch; scorecard; LOSES=[]; keep soa_step_ms
 - NOT Unity Job / UE TaskGraph; branch cursor/job-latch-ee96; store docs/job-latch.md
 
+## 2026-12-01 (AE-121 MatLatch)
+- Invented MatLatch: mat_latch tool (id+base_color+roughness+metallic → mat_hash)
+- Catalog append agent_mat_latch; scorecard; LOSES=[]; keep gen_ops/photoreal
+- NOT Shader Graph / Material Editor; branch cursor/mat-latch-ee96; store docs/mat-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

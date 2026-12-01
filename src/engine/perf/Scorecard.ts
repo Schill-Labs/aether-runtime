@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — MatLatch. Not Shader Graph / Material Editor.
+    axis(
+      'agent_mat_latch',
+      1.05,
+      0.45,
+      0.50,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'MatLatch: PBR material recipe→mat_hash — NOT Shader Graph / Material Editor panels',
+    ),
     // Append-only — LineLatch. Not MetaHuman/Wave panels.
     axis(
       'agent_line_latch',
