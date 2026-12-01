@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_dialog_latch', // DialogLatch — not Dialogue System panels
         'agent_crowd_latch', // CrowdLatch — not Mass/crowd panels; density held
         'agent_match_latch', // MatchLatch — not OSS / Lobby panels
         'agent_perk_latch', // PerkLatch — not skill tree/talent panels

@@ -94,6 +94,11 @@
 - Append-only wins_at/scorecard agent_cover_latch; tip beats_all; left LootLatch #122 / InputLatch #117 alone
 - Branch cursor/cover-latch-938d; store docs/cover-latch.md
 
+## 2026-12-01 (DialogLatch)
+- Invented DialogLatch: dialog_latch id+nodes+start → dialog_hash (NOT Dialogue System panels)
+- Append-only wins_at/scorecard agent_dialog_latch; tip beats_all; left Cover #127 / Loot #122 / Input #117 alone
+- Branch cursor/dialog-latch-938d; store docs/dialog-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

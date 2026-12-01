@@ -59,6 +59,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::dialog_latch::DialogLatch;
 use crate::crowd_latch::CrowdLatch;
 use crate::cover_latch::CoverLatch;
 use crate::weather_latch::WeatherLatch;
@@ -254,6 +255,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    dialog_latch: DialogLatch,
     crowd: CrowdLatch,
     match_latch: MatchLatch,
     replay_latch: ReplayLatch,
@@ -390,6 +392,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            dialog_latch: DialogLatch::default(),
             crowd: CrowdLatch::default(),
             match_latch: MatchLatch::default(),
             replay_latch: ReplayLatch::default(),
@@ -836,6 +839,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.dialog_latch.clear();
                     self.crowd.clear();
                     self.match_latch.clear();
                     self.replay_latch.clear();
@@ -1119,6 +1123,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.dialog_latch.clear();
                 self.crowd.clear();
                 self.match_latch.clear();
                 self.replay_latch.clear();
@@ -2407,6 +2412,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "dialog_latch" => self.dialog_latch_call(args),
             "crowd_latch" => self.crowd_latch(args),
             "match_latch" => self.match_latch_call(args),
             "perk_latch" => self.perk_latch_call(args),
@@ -5212,6 +5218,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// DialogLatch — agent branching dialogue seal. Not Dialogue System panels.
+    fn dialog_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let nodes = args
+            .get("nodes")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "nodes required".to_string())?;
+        let start = args
+            .get("start")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "start required".to_string())?;
+        self.dialog_latch.seal(id, nodes, start)
     }
 
     /// CrowdLatch — crowd seal. Not UE Mass / Unity crowd panels.

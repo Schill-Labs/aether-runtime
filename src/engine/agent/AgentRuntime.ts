@@ -1451,6 +1451,30 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'dialog_latch': {
+        // DialogLatch — NOT UE Dialogue / Unity Dialogue System panels.
+        const id = String(args.id ?? '').trim()
+        const nodes = String(args.nodes ?? '').trim()
+        const start = String(args.start ?? '').trim()
+        if (!id || !nodes || !start) throw new Error('id, nodes, and start required')
+        const payload = `dialog|${id}|${nodes}|${start}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const dialog_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _dialogHash?: string })._dialogHash = dialog_hash
+        return {
+          ok: true,
+          dialog_hash,
+          id,
+          start,
+          technique: 'dialog_latch',
+          not: 'ue_unity_dialogue_panels',
+          one_shot: true,
+        }
+      }
       case 'crowd_latch': {
         // CrowdLatch — NOT UE Mass Crowd / Unity crowd panels.
         const zone = String(args.zone ?? '').trim()
