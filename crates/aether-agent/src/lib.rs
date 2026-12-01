@@ -44,6 +44,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod switch_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -114,6 +115,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use switch_latch::SwitchLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use host_pack::{host_pack_index, HostPack};
@@ -362,6 +364,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -470,6 +473,21 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn switch_latch_flips_prop() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "lamp", "y": 0.0})).unwrap();
+        let up = rt.call("switch_latch", json!({"id": "sw", "tag": "lamp"})).unwrap();
+        assert_eq!(up["on"], true);
+        assert_eq!(up["y"].as_f64(), Some(3.0));
+        assert_eq!(up["schema_tokens"], 6);
+        let down = rt.call("switch_latch", json!({"id": "sw", "tag": "lamp"})).unwrap();
+        assert_eq!(down["on"], false);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_switch_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

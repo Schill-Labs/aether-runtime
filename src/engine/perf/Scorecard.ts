@@ -1249,6 +1249,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'agent_switch_latch',
+      6,
+      62,
+      64,
+      44,
+      39,
+      'tokens',
+      true,
+      'SwitchLatch: one-shot toggle a tagged prop, measured schema tokens — NOT lamp prefab/toggle script/HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

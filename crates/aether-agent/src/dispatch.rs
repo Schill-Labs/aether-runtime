@@ -47,6 +47,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::switch_latch::SwitchLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
@@ -245,6 +246,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    switch: SwitchLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -350,6 +352,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            switch: SwitchLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -765,6 +768,7 @@ self.wire_latch.clear();
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.switch.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -1014,6 +1018,7 @@ self.wire_latch.clear();
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                    self.switch.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2281,6 +2286,11 @@ self.wire_latch.clear();
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "switch_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                self.switch.flip(&mut self.world, id, tag)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

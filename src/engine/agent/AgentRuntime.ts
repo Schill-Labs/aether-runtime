@@ -1063,6 +1063,31 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'switch_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const hits = this.host.world.tagged(tag)
+        if (hits.length === 0) throw new Error('tag missing')
+        const box = (this as unknown as { _switchOn?: boolean })
+        box._switchOn = !box._switchOn
+        const y = box._switchOn ? 3 : 0
+        for (const e of hits) e.object.position.y = y
+        return {
+          ok: true,
+          id,
+          tag,
+          on: box._switchOn,
+          y,
+          flipped: hits.length,
+          technique: 'switch_latch',
+          not: 'lamp_prefab_toggle_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
