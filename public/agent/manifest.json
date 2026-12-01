@@ -316,7 +316,8 @@
     "crisscross_latch",
     "buttonhook_latch",
     "limitedpen_latch",
-    "mirror_latch"
+    "mirror_latch",
+    "threshold_latch"
   ],
-  "tool_count": 303
+  "tool_count": 304
 }

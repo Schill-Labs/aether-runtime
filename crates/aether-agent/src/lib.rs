@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod threshold_latch;
 mod mirror_latch;
 mod fbx_connect;
 mod limitedpen_latch;
@@ -265,6 +266,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use threshold_latch::ThresholdLatch;
 pub use mirror_latch::MirrorLatch;
 pub use fbx_connect::{FbxConnect, FIXTURE_GLTF_URL as FBX_FIXTURE_GLTF_URL};
 pub use limitedpen_latch::LimitedpenLatch;
@@ -696,6 +698,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "threshold_latch", // ThresholdLatch: door-threshold seal (not threshold panels)
     "mirror_latch", // MirrorLatch: mirror-corner seal (not UE/Unity mirror panels)
     "fbx_connect", // FbxConnect: seal|export|invoke|verify (not Unity/UE FBX docks)
     "fbx_export",  // one-shot stub/fbx → glTF → GltfLatch + hash verify
@@ -7025,6 +7028,28 @@ mod tests {
             .iter()
             .any(|v| v == "agent_mirror_latch"));
     }
+    #[test]
+    fn threshold_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "threshold_latch",
+                json!({ "id": "t1", "cross": "step", "cover": "hard" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "threshold_latch");
+        assert_eq!(out["not"], "ue_unity_threshold_panels");
+        assert_eq!(out["cross"], "step");
+        assert!(out["threshold_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_threshold_latch"));
+    }
+
 }
 
 #[cfg(test)]
