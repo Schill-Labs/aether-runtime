@@ -2251,6 +2251,7 @@ self.wire_latch.clear();
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "out_seal" => self.out_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -3638,6 +3639,58 @@ self.wire_latch.clear();
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    /// OutSeal — ship path + publish_replica. Reply is `{h,n}` only.
+    fn out_seal(&mut self, args: Value) -> Result<Value, String> {
+        let g = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("neon");
+        let phrase = crate::out_seal::goal_phrase(g)?;
+        let (verb, win, _fail) = crate::out_seal::loop_kind(
+            args.get("v").and_then(|v| v.as_str()),
+            args.get("w").and_then(|v| v.as_str()),
+            args.get("f").and_then(|v| v.as_str()),
+        )?;
+        let steps = boot_playable_steps(phrase);
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+        }
+        self.control_mode = if verb == "shoot" {
+            "fly".into()
+        } else {
+            "character".into()
+        };
+        let _player = self.world.spawn(
+            "player",
+            ["player".into()],
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        );
+        let gx = if win == "time" { 40.0 } else { 1.0 };
+        let _goal = self
+            .world
+            .spawn("goal", ["goal".into(), win.clone()], gx, 0.0, 0.0, 0.0, 1.0);
+        let check = check_goal(&self.world, "player", "goal", 2.5)?;
+        if win != "time" && check["won"] != true {
+            return Err("loop did not win".into());
+        }
+        self.publish_replica_cal(json!({ "radius": 40 }))?;
+        let motion = self.motion_with_joints();
+        let (hash, n) = world_hash_into_motion(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+            &motion,
+        );
+        Ok(crate::out_seal::seal_reply(&hash, n))
     }
 
     fn detach_entity(&mut self, id: i32) {

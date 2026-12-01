@@ -3031,6 +3031,28 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'out_seal',
+      description:
+        'OutSeal: ship path (boot + loop) then publish_replica. Reply is only {h,n}. Not ship_playable and not compose_seal/play_seal.',
+      x_aether_tip: 'One field: {g:"neon"}. Read h and n. Do not call publish_replica or observe after this.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          g: {
+            type: 'string',
+            enum: ['neon', 'ember', 'vault', 'arena', 'atrium', 'demo'],
+          },
+          v: { type: 'string', enum: ['move', 'jump', 'shoot'] },
+          w: { type: 'string', enum: ['orb', 'goal', 'time'] },
+          f: { type: 'string', enum: ['void', 'hit', 'time'] },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

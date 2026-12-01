@@ -1930,6 +1930,61 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'out_seal': {
+        const g = String(args.g ?? args.goal ?? 'neon')
+          .trim()
+          .toLowerCase()
+        const phrase =
+          g === 'neon'
+            ? 'neon yard'
+            : g === 'ember'
+              ? 'ember field'
+              : g === 'vault' || g === 'arena' || g === 'atrium'
+                ? g
+                : g === 'demo'
+                  ? 'agent demo'
+                  : ''
+        if (!phrase) throw new Error('g must be neon|ember|vault|arena|atrium|demo')
+        const v = String(args.v ?? 'move')
+          .trim()
+          .toLowerCase()
+        const w = String(args.w ?? 'orb')
+          .trim()
+          .toLowerCase()
+        const f = String(args.f ?? 'void')
+          .trim()
+          .toLowerCase()
+        if (!['move', 'jump', 'shoot'].includes(v)) throw new Error('v must be move|jump|shoot')
+        if (!['orb', 'goal', 'time'].includes(w)) throw new Error('w must be orb|goal|time')
+        if (!['void', 'hit', 'time'].includes(f)) throw new Error('f must be void|hit|time')
+        const steps = bootPlayableSteps(phrase)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          () => {
+            this.dispatch('spawn', {
+              kind: 'orb',
+              x: 0,
+              y: 0,
+              z: 0,
+              tag: 'player',
+              spin: false,
+            })
+            this.dispatch('spawn', {
+              kind: 'crystal',
+              x: w === 'time' ? 40 : 1,
+              y: 0,
+              z: 0,
+              tag: 'goal',
+              spin: false,
+            })
+            this.dispatch('set_control_mode', { mode: v === 'shoot' ? 'fly' : 'character' })
+            const check = this.dispatch('check_goal', { radius: 2.5 }) as { won?: boolean }
+            if (w !== 'time' && check.won !== true) throw new Error('loop did not win')
+            this.host.publishReplica(40)
+            const world = this.host.worldHash()
+            return { h: world.hash, n: world.entity_count }
+          },
+        )
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
