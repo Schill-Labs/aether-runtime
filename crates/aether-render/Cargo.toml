@@ -1,0 +1,10 @@
+[package]
+name = "aether-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Render surface stub — wgpu deferred until rustc MSRV allows"
+
+[dependencies]
+# wgpu 30 needs rustc ≥1.87; keep stub until toolchain upgrade (see docs/free-stack-research.md)

@@ -56,4 +56,8 @@ npm run bench:navmesh
 npm run bench:raster
 npm run bench:agent
 npm run bench:verify
+cargo test --workspace
+cargo bench -p aether-core --bench soa_step   # Rust SoA (glam)
 ```
+
+Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — custom SoA + agent schemas; wgpu deferred.
