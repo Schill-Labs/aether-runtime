@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ambush_latch',
+      description:
+        'AmbushLatch: ambush setup seal → ambush_hash. NOT UE/Unity ambush AI panels — agent id+setup+trigger seal.',
+      x_aether_tip:
+        'One-shot ambush — id + setup + trigger; verify ambush_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'setup', 'trigger'],
+        properties: {
+          id: { type: 'string', description: 'Ambush id (e.g. choke_1)' },
+          setup: {
+            type: 'string',
+            enum: ['L', 'V', 'linear'],
+            description: 'Ambush setup shape',
+          },
+          trigger: {
+            type: 'string',
+            enum: ['contact', 'timer', 'signal'],
+            description: 'Fire trigger',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'resupply_latch',
       description:
         'ResupplyLatch: kit resupply recipe → resupply_hash. NOT UE/Unity resupply panels — id+kit+source seal.',

@@ -262,6 +262,13 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (AmbushLatch Wave 4)
+- Invented AmbushLatch: ambush_latch seals id + setup + trigger → FNV ambush_hash
+- Append-only wins_at/scorecard axis agent_ambush_latch; tip beats_all kept
+- Not UE/Unity ambush AI panels; left Overwatch #230 alone
+- Branch cursor/ambush-latch-938d
+- shortcut: paste lowercased L|V before match — normalized in seal, when paste ships fixed drop local normalize
+
 ## 2026-12-01 (OverwatchLatch Wave 4)
 - Invented OverwatchLatch: overwatch_latch seals id + arc + trigger → FNV overwatch_hash
 - Append-only wins_at/scorecard axis agent_overwatch_latch; tip beats_all kept
