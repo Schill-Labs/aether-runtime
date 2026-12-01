@@ -717,6 +717,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'stairwell_latch',
+      description:
+        'StairwellLatch: stairwell recipe → stairwell_hash. NOT UE/Unity CQB panels — id+direction+cover seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'direction', 'cover'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Stairwell context id',
+          },
+          direction: {
+            type: 'string',
+            enum: ['up', 'down', 'both'],
+            description: 'Stair travel direction',
+          },
+          cover: {
+            type: 'string',
+            enum: ['open', 'rail', 'solid'],
+            description: 'Stair cover type',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
