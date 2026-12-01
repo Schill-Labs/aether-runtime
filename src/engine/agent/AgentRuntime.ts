@@ -1568,6 +1568,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'exfil_latch': {
+        // ExfilLatch — NOT UE/Unity exfil panels.
+        const id = String(args.id ?? '').trim()
+        const route = String(args.route ?? 'street').trim().toLowerCase()
+        const cover = String(args.cover ?? 'none').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['roof', 'sewer', 'street'].includes(route)) {
+          throw new Error('route must be roof|sewer|street')
+        }
+        if (!['none', 'smoke', 'dark'].includes(cover)) {
+          throw new Error('cover must be none|smoke|dark')
+        }
+        const payload = `exfil|${id}|${route}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const exfil_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _exfilHash?: string })._exfilHash = exfil_hash
+        return {
+          ok: true,
+          exfil_hash,
+          id,
+          route,
+          cover,
+          technique: 'exfil_latch',
+          not: 'ue_unity_exfil_panels',
+          one_shot: true,
+        }
+      }
       case 'medevac_latch': {
         // MedevacLatch — NOT UE/Unity medevac panels.
         const id = String(args.id ?? '').trim()

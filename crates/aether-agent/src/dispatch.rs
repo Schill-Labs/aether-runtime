@@ -62,6 +62,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::exfil_latch::ExfilLatch;
 use crate::suppress_latch::SuppressLatch;
 use crate::intercept_latch::InterceptLatch;
 use crate::blender_connect::{BlenderConnect, OPS as BLENDER_OPS};
@@ -361,6 +362,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    exfil: ExfilLatch,
     intercept: InterceptLatch,
     evac: EvacLatch,
     escort: EscortLatch,
@@ -619,6 +621,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            exfil: ExfilLatch::default(),
             intercept: InterceptLatch::default(),
             evac: EvacLatch::default(),
             escort: EscortLatch::default(),
@@ -1208,6 +1211,7 @@ impl ToolRuntime {
                     self.gltf_latch.clear();
                     self.blender_connect.clear();
                     self.gens.clear();
+                    self.exfil.clear();
                     self.medevac_latch.clear();
                     self.suppress_latch.clear();
                     self.decoy_latch.clear();
@@ -1613,6 +1617,7 @@ impl ToolRuntime {
                 self.gltf_latch.clear();
                 self.blender_connect.clear();
                 self.gens.clear();
+                self.exfil.clear();
                 self.medevac_latch.clear();
                 self.suppress_latch.clear();
                 self.decoy_latch.clear();
@@ -3019,6 +3024,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "exfil_latch" => self.exfil_latch(args),
             "medevac_latch" => self.medevac_latch_call(args),
             "suppress_latch" => self.suppress_latch_call(args),
             "decoy_latch" => self.decoy_latch_call(args),
@@ -5947,6 +5953,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ExfilLatch — extraction-route seal. Not UE/Unity exfil panels.
+    fn exfil_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let route = args
+            .get("route")
+            .and_then(|v| v.as_str())
+            .unwrap_or("street");
+        let cover = args
+            .get("cover")
+            .and_then(|v| v.as_str())
+            .unwrap_or("none");
+        self.exfil.seal(id, route, cover)
     }
 
     /// MedevacLatch — agent casualty extract seal. Not medevac panels.

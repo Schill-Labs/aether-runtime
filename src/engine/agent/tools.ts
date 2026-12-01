@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'exfil_latch',
+      description:
+        'ExfilLatch: extraction-route seal → exfil_hash. NOT UE/Unity exfil panels — agent exfil without exfil UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Exfil context id (e.g. lz1)',
+          },
+          route: {
+            type: 'string',
+            enum: ['roof', 'sewer', 'street'],
+            default: 'street',
+            description: 'Extraction route',
+          },
+          cover: {
+            type: 'string',
+            enum: ['none', 'smoke', 'dark'],
+            default: 'none',
+            description: 'Exfil cover',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'medevac_latch',
       description:
         'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
