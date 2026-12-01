@@ -30,6 +30,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod mobile_host;
 mod content_weave;
 mod assist_apply;
 mod slice_gate;
@@ -99,6 +100,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use mobile_host::MobileHost;
 pub use content_weave::ContentWeave;
 pub use assist_apply::AssistApply;
 pub use slice_gate::SliceGate;
@@ -344,6 +346,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mobile_host", // MobileHost: mobile package seal (not Unity/UE mobile packaging UI)
     "ship_artifact", // ShipArtifact publish digest beyond stub — not Hub/UBT
     "content_weave", // ContentWeave: one-shot art/audio/VFX/UI bind (not per-panel GenOps)
     "assist_apply", // AssistApply: execute AssistLatch stage chain (not Hub/Gauntlet)
@@ -1424,6 +1427,28 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_content_weave"));
+    }
+
+    #[test]
+    fn mobile_host_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "mobile_host",
+                json!({ "os": "android", "abi": "arm64", "version": "0.1.0" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "mobile_host");
+        assert_eq!(out["not"], "unity_mobile_ue_package");
+        assert_eq!(out["os"], "android");
+        assert!(out["mobile_host_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_mobile_host"));
     }
 
     #[test]

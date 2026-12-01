@@ -37,6 +37,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mobile_host',
+      description:
+        'MobileHost: mobile host package seal → mobile_host_hash. NOT Unity mobile player / UE mobile packaging UI — agent os+abi+version recipe.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['os', 'abi', 'version'],
+        properties: {
+          os: {
+            type: 'string',
+            enum: ['android', 'ios'],
+            description: 'Target mobile OS',
+          },
+          abi: {
+            type: 'string',
+            enum: ['arm64', 'x86_64', 'universal'],
+            description: 'CPU ABI / slice',
+          },
+          version: {
+            type: 'string',
+            minLength: 1,
+            description: 'Host package version string',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ship_artifact',
       description:
         'ShipArtifact: real publish artifact digest (cook_hash+version → artifact_hash). NOT Hub/UBT package UI — AAA-assist ship gap beyond stub.',

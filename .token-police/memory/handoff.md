@@ -49,6 +49,11 @@
 - Catalog append agent_content_weave; scorecard; LOSES=[]; keep agent_gen_ops
 - NOT per-panel GenOps; branch cursor/content-weave-ee96; store docs/content-weave.md
 
+## 2026-12-01 (AE-117 MobileHost)
+- Invented MobileHost: mobile_host tool (os+abi+version → mobile_host_hash)
+- Catalog append agent_mobile_host; scorecard; LOSES=[]; keep cold_start_ms
+- NOT Unity/UE mobile packaging UI; branch cursor/mobile-host-ee96; store docs/mobile-host.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
