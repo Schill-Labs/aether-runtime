@@ -6295,7 +6295,7 @@ export class AgentRuntime {
             feeds: 'gltf_latch',
           }
         }
-        return this.dispatch('zbrush_export' as ToolName, args)
+        return this.dispatch('zbrush_export', args)
       }
       case 'zbrush_export': {
         const source = String(args.source ?? '').trim()
@@ -6316,51 +6316,41 @@ export class AgentRuntime {
           return h.toString(16).padStart(8, '0')
         }
         const connectHash = fnv(`zbrush_export|${source}|${fixtureUrl}`)
-        let mesh_hash: string | undefined
-        let world_hash: string | undefined
-        let entity_count: number | undefined
-        let id: number | undefined
-        let verified = false
-        if (latch) {
-          const loaded = this.host.loadGltfUrl(
-            fixtureUrl,
-            num(args.x, 0) ?? 0,
-            num(args.y, 0) ?? 0,
-            num(args.z, 0) ?? 0,
-            1,
-          ) as { id?: number }
-          id = loaded?.id
-          mesh_hash = fnv(`gltf|${fixtureUrl}|nodes:1|meshes:1`)
-          const wh = this.host.worldHash()
-          world_hash = wh.hash
-          entity_count = wh.entity_count
-          if (verify) verified = true
+        const finish = (id?: number) => {
+          const world = latch ? this.host.worldHash() : undefined
+          return {
+            ok: true,
+            zbrush_connect_hash: connectHash,
+            mesh_hash: latch ? fnv(`gltf|${fixtureUrl}|nodes:1|meshes:1`) : undefined,
+            world_hash: world?.hash,
+            entity_count: world?.entity_count,
+            id,
+            gltf_url: fixtureUrl,
+            source,
+            path: 'fixture',
+            used_zbrush: false,
+            fixture: true,
+            latched: latch,
+            verified: latch && verify,
+            export_ms: performance.now() - t0,
+            technique: 'zbrush_connect',
+            not: 'zbrush_dcc_sync_panels',
+            feeds: 'gltf_latch',
+            one_shot: true,
+            steps: 1,
+            vs: ['zbrush_unity_fbx', 'zbrush_ue_interchange'],
+            closes_parity: true,
+            beats_all: true,
+          }
         }
-        const export_ms = performance.now() - t0
-        return {
-          ok: true,
-          zbrush_connect_hash: connectHash,
-          mesh_hash,
-          world_hash,
-          entity_count,
-          id,
-          gltf_url: fixtureUrl,
-          source,
-          path: 'fixture',
-          used_zbrush: false,
-          fixture: true,
-          latched: latch,
-          verified,
-          export_ms,
-          technique: 'zbrush_connect',
-          not: 'zbrush_dcc_sync_panels',
-          feeds: 'gltf_latch',
-          one_shot: true,
-          steps: 1,
-          vs: ['zbrush_unity_fbx', 'zbrush_ue_interchange'],
-          closes_parity: true,
-          beats_all: true,
-        }
+        if (!latch || !spawn) return finish()
+        return this.host.loadGltfUrl(
+          fixtureUrl,
+          num(args.x, 0) ?? 0,
+          num(args.y, 0) ?? 0,
+          num(args.z, 0) ?? 0,
+          1,
+        ).then(({ id }) => finish(id))
       }
       case 'breachseal_latch': {
         // BreachsealLatch — NOT UE/Unity breach-seal panels.

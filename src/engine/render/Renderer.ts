@@ -116,7 +116,7 @@ export class Renderer {
 
   setSSR(enabled: boolean, intensity = 0.26): void {
     this.enableSsr = enabled
-    this.ssr.uniforms.intensity.value = intensity
+    this.ssr.uniforms.intensity!.value = intensity
     this.usePost = this.enableBloom || this.enableSmaa || this.enableGrain || this.enableGtao || this.enableSsr
     this.rebuildPasses()
   }
@@ -151,7 +151,7 @@ export class Renderer {
       if (this.scene && this.camera) this.renderer.render(this.scene, this.camera)
       return
     }
-    this.grain.uniforms.time.value = time
+    this.grain.uniforms.time!.value = time
     this.composer.render()
   }
 

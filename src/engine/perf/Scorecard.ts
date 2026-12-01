@@ -1,6 +1,6 @@
 import { measureTokenSpend } from './tokenSpend'
 
-export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes' | 'steps'
+export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes' | 'steps' | 'calls'
 
 export type ScoreAxis = {
   axis: string

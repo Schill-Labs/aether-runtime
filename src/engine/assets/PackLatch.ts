@@ -187,7 +187,7 @@ export class PackLatch {
     const imported = this.importAsset(args)
     if (imported.status !== 'latched') {
       return {
-        ok: false,
+        ok: false as const,
         invention: 'PackLatch',
         imported,
         note: 'needs_export — follow recipe then re-call pack_latch / import_asset',
@@ -195,7 +195,7 @@ export class PackLatch {
     }
     const bound = this.bindPrefab(imported.id, args.prefab)
     return {
-      ok: true,
+      ok: true as const,
       invention: 'PackLatch',
       asset_id: bound.asset_id,
       prefab: bound.prefab,

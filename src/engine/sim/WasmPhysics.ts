@@ -108,7 +108,7 @@ export class PhysicsEngine {
       const v = this.view!
       for (let i = 0; i < n; i++) {
         const o = i * s
-        if (v[o + 9] && (v[o + 8] | 0) === entityId) return i
+        if (v[o + 9] && (v[o + 8]! | 0) === entityId) return i
       }
       return undefined
     }

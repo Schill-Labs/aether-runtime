@@ -27,7 +27,8 @@ export class World {
   }
 
   add(partial: Omit<Entity, 'id'> & { id?: EntityId }): Entity {
-    const id = partial.id ?? this.nextId++
+    const id = partial.id ?? this.nextId
+    this.nextId = Math.max(this.nextId, id + 1)
     const entity: Entity = { ...partial, id, tags: new Set(partial.tags) }
     this.entities.set(id, entity)
     for (const tag of entity.tags) this.tag(id, tag)

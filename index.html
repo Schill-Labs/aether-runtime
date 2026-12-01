@@ -2,11 +2,66 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Aether Runtime</title>
+    <title>Aether Runtime — agent-native 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <canvas id="viewport" tabindex="0" aria-label="Aether 3D viewport"></canvas>
+
+      <div class="overlay">
+        <header class="top">
+          <div class="brand">
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h1>Aether</h1>
+              <p>Built for coding agents — zero install, sub-ms tools</p>
+            </div>
+          </div>
+          <div class="stats" id="stats" aria-live="off">
+            <span id="fps">— fps</span>
+            <span id="draw">— draws</span>
+            <span id="ents">— ents</span>
+          </div>
+        </header>
+
+        <aside class="agent-panel" aria-label="Agent tool bus">
+          <div class="agent-panel-head">
+            <span>Agent bus</span>
+            <a href="/agent/manifest.json" target="_blank" rel="noreferrer">manifest</a>
+          </div>
+          <div id="agent-log" class="agent-log"></div>
+        </aside>
+
+        <div class="center-toast" id="toast" hidden></div>
+
+        <footer class="bottom">
+          <form id="ai-form" class="ai-bar" autocomplete="off">
+            <label class="sr-only" for="prompt">Describe the world</label>
+            <span class="ai-badge">AI</span>
+            <input
+              id="prompt"
+              name="prompt"
+              type="text"
+              placeholder='Try: "neon rain city" · "golden monoliths" · "crystal garden at dusk"'
+              maxlength="240"
+            />
+            <button type="submit">Compose</button>
+          </form>
+          <p class="controls">
+            <kbd>WASD</kbd> move · <kbd>Mouse</kbd> look · <kbd>Space</kbd> up/jump · <kbd>Shift</kbd> sprint ·
+            <kbd>/</kbd> AI · agents: <code>run_plan</code>
+          </p>
+        </footer>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,5 +1,8 @@
+import type { AnimateC } from '../ecs/Components'
 import type { World } from '../ecs/World'
 import type { PrefabKind } from '../ai/Prefabs'
+
+type SnapshotAnimation = AnimateC & { baseY?: number }
 
 export type WorldSnapshot = {
   version: 1
@@ -12,6 +15,7 @@ export type WorldSnapshot = {
     tags: string[]
     kind?: PrefabKind
     material?: string
+    animate?: SnapshotAnimation
     position: { x: number; y: number; z: number }
     yaw: number
     scale: number
@@ -28,6 +32,7 @@ type CaptureOpts = {
   instances: number
   quality: string
   materialOf?: (id: number) => string | undefined
+  animationOf?: (id: number) => SnapshotAnimation | undefined
 }
 
 function entityRows(opts: CaptureOpts): WorldSnapshot['entities'] {
@@ -48,6 +53,7 @@ function entityRows(opts: CaptureOpts): WorldSnapshot['entities'] {
         ) as PrefabKind | undefined)
       : undefined),
     material: opts.materialOf?.(e.id),
+    animate: opts.animationOf?.(e.id),
     position: {
       x: e.object.position.x,
       y: e.object.position.y,

@@ -98,6 +98,53 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'zbrush_connect',
+      description: 'Seal a ZBrush binding, load an export fixture, or observe its world hash.',
+      x_aether_tip: 'Use zbrush_export with source=stub://hero for the one-shot fixture path.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: { type: 'string', enum: ['seal', 'export', 'invoke', 'verify'], default: 'seal' },
+          id: { type: 'string', description: 'Binding ID for seal' },
+          source: { type: 'string' },
+          mode: { type: 'string', enum: ['export', 'import', 'roundtrip'], default: 'export' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'zbrush_export',
+      description: 'Load a glTF fixture for a ZBrush source and return mesh and world hashes.',
+      x_aether_tip: 'source=stub://hero or file://hero.ztl. Latch, spawn, and verify default to true.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'exfil_latch',
       description:
         'ExfilLatch: extraction-route seal → exfil_hash. NOT UE/Unity exfil panels — agent exfil without exfil UI.',

@@ -83,16 +83,17 @@ game.agent.call('ping')
 const bootParams = new URLSearchParams(location.search)
 if (bootParams.get('first') === '1' || bootParams.get('boot') === 'playable') {
   const goal = bootParams.get('goal') || 'neon yard with cinematic camera'
-  void game.agent.call('boot_playable', { goal }).then((result) => {
+  void Promise.resolve(game.agent.call('boot_playable', { goal })).then((result) => {
     const toast = document.getElementById('toast')
     if (toast) {
       toast.hidden = false
-      toast.textContent = `First playable — boot_playable(${JSON.stringify(goal)})`
+      toast.textContent = result.ok
+        ? `First playable — boot_playable(${JSON.stringify(goal)})`
+        : result.error ?? 'Unable to start the first playable'
       setTimeout(() => {
         toast.hidden = true
       }, 4500)
     }
-    return result
   })
 } else {
   setTimeout(() => {

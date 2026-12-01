@@ -4,7 +4,7 @@ import { DEMO_SCENES } from '../world/SceneDoc'
 export type Plan = {
   goal: string
   rationale: string[]
-  steps: AgentEnvelope[]
+  steps: Extract<AgentEnvelope, { tool: string }>[]
   efficiency_notes: string[]
 }
 
@@ -14,7 +14,7 @@ const HOT_SCENES = ['arena', 'vault'] as const
 export function planGoal(goal: string): Plan {
   const g = goal.trim().toLowerCase()
   const rationale: string[] = []
-  const steps: AgentEnvelope[] = []
+  const steps: Plan['steps'] = []
   const efficiency_notes: string[] = []
 
   if (!g) {

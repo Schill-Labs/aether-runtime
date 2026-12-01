@@ -102,6 +102,11 @@ export class Game {
   readonly behaviors = new BehaviorForest()
   readonly editor = new Editor()
   private readonly clipGraphs = new Map<number, ClipGraph>()
+  private readonly poseSeals = new Map<number, {
+    joints: string[]
+    recipe: string | null
+    lastSeal: string | null
+  }>()
   private readonly btBoard = new Map<string, unknown>()
   private readonly gltfClips = new Map<number, THREE.AnimationClip[]>()
   private readonly paidPacks = new Map<string, PaidPrefab>()
@@ -480,6 +485,10 @@ export class Game {
       instances: this.field.count,
       quality: this.budget.settings.tier,
       materialOf: (id: number) => this.components.get('renderable', id)?.material,
+      animationOf: (id: number) => {
+        const animate = this.components.get('animate', id)
+        return animate ? { ...animate, baseY: this.baseY.get(id) } : undefined
+      },
     }
   }
 
@@ -524,14 +533,10 @@ export class Game {
     }
     if (!data || data.version !== 1) return { loaded: false, entities: 0 }
 
-    this.world.clear(() => true)
-    this.physics.clear()
-    this.components.clear()
-    this.scripts.clear()
-    this.animator.clear()
-    this.gltfClips.clear()
-    this.baseY.clear()
-    this.field.clear()
+    const ids = data.entities.map((e) => e.id)
+    const preserveIds = ids.every((id) => Number.isSafeInteger(id) && id > 0) &&
+      new Set(ids).size === ids.length
+    this.resetWorld()
     this.activeScene = data.scene ?? 'snapshot'
 
     const mood = MOODS[data.mood]
@@ -547,11 +552,17 @@ export class Game {
       object.rotation.y = e.yaw
       this.scene.add(object)
       const ent = this.world.add({
+        id: preserveIds ? e.id : undefined,
         name: e.name,
         tags: new Set(e.tags.length ? e.tags : ['prop', kind]),
         object,
       })
       if (e.material) this.setMaterial(ent.id, e.material)
+      if (e.animate && CLIPS[e.animate.clip]) {
+        const { baseY, ...animate } = e.animate
+        this.components.set('animate', ent.id, animate)
+        this.baseY.set(ent.id, baseY ?? e.position.y)
+      }
     }
     if (data.instances > 0) {
       // Undo path: matrices still in GPU buffer after clear() — restore count only.
@@ -1573,7 +1584,7 @@ export class Game {
     })
   }
 
-  private applySceneDoc(doc: SceneDoc): void {
+  private resetWorld(): void {
     this.world.clear(() => true)
     this.physics.clear()
     this.components.clear()
@@ -1593,6 +1604,10 @@ export class Game {
     this.gltfClips.clear()
     this.baseY.clear()
     this.field.clear()
+  }
+
+  private applySceneDoc(doc: SceneDoc): void {
+    this.resetWorld()
 
     const mood = MOODS[doc.mood]
     if (mood) this.applyMood(mood)
@@ -1837,7 +1852,7 @@ export class Game {
     const author_tokens = Math.ceil(JSON.stringify(args).length / 4)
     if (!this.gltfClips.get(id)?.length) {
       if (!this.world.get(id)) return { ok: false }
-      this.gltfClips.set(id, [idle, walk, run])
+      this.gltfClips.set(id, [idle, walk, run].map((name) => new THREE.AnimationClip(name, 1, [])))
     }
     const defined = this.defineClipGraph(
       id,

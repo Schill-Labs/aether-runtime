@@ -44,6 +44,6 @@ export const SSRShader = {
 
 export function createSSRPass(intensity = 0.28): ShaderPass {
   const pass = new ShaderPass(SSRShader)
-  pass.uniforms.intensity.value = intensity
+  pass.uniforms.intensity!.value = intensity
   return pass
 }

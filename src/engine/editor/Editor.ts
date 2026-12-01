@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { ComponentStore } from '../ecs/Components'
 import type { World } from '../ecs/World'
 import type { SceneDoc } from '../world/SceneDoc'
 /**
