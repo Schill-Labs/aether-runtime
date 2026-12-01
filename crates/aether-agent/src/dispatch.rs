@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::travel_latch::TravelLatch;
 use crate::slot_latch::SlotLatch;
 use crate::farm_latch::FarmLatch;
 use crate::stash_latch::StashLatch;
@@ -280,6 +281,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    travel_latch: TravelLatch,
     shop_latch: ShopLatch,
     mount: MountLatch,
     camp_latch: CampLatch,
@@ -440,6 +442,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            travel_latch: TravelLatch::default(),
             shop_latch: ShopLatch::default(),
             mount: MountLatch::default(),
             camp_latch: CampLatch::default(),
@@ -910,6 +913,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.travel_latch.clear();
                     self.shop_latch.clear();
                     self.mount.clear();
                     self.camp_latch.clear();
@@ -1217,6 +1221,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.travel_latch.clear();
                 self.shop_latch.clear();
                 self.mount.clear();
                 self.camp_latch.clear();
@@ -2527,6 +2532,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "travel_latch" => self.travel_latch_call(args),
             "shop_latch" => self.shop_latch_call(args),
             "mount_latch" => self.mount_latch(args),
             "camp_latch" => self.camp_latch_call(args),
@@ -5356,6 +5362,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// TravelLatch — agent fast-travel seal. Not fast-travel/warp panels.
+    fn travel_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let from_key = args
+            .get("from_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "from_key required".to_string())?;
+        let to_key = args
+            .get("to_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "to_key required".to_string())?;
+        self.travel_latch.seal(id, from_key, to_key)
     }
 
     /// ShopLatch — agent vendor/shop seal. Not shop/IAP panels.
