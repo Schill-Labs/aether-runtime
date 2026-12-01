@@ -15,8 +15,12 @@
   },
   "capabilities": [
     "observe",
+    "build_win",
+    "lane_win",
     "maya_connect",
     "maya_export",
+    "zbrush_connect",
+    "zbrush_export",
     "exfil_latch",
     "smoke_latch",
     "rappel_latch",
@@ -408,11 +412,9 @@
     "fridge_latch",
     "oven_latch",
     "toilet_latch",
-    "bathtub_latch",
-    "zbrush_connect",
-    "zbrush_export",
     "shower_latch",
     "washer_latch",
+    "bathtub_latch",
     "dryer_latch",
     "dresser_latch",
     "rug_latch",
@@ -421,7 +423,6 @@
     "curtain_latch",
     "painting_latch",
     "vo_latch",
-    "console_host",
     "clock_latch",
     "fireplace_latch",
     "vase_latch",
@@ -451,9 +452,7 @@
     "saucer_latch",
     "cover_on",
     "rank_on",
-    "weather_on",
-    "build_win",
-    "lane_win"
+    "weather_on"
   ],
-  "tool_count": 440
+  "tool_count": 439
 }

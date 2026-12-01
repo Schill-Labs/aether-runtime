@@ -41,6 +41,41 @@
   {
     "type": "function",
     "function": {
+      "name": "build_win",
+      "description": "Compose a playable and prove the win in one call. Receipt is {n,w} only. build_win_tokens is schema plus receipt (\u226412).",
+      "x_aether_tip": "g is yard. Compose, possess, drive, and the win check stay inside.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string",
+            "description": "Goal, default yard"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "lane_win",
+      "description": "Play to the goal and return {w,x}, the numeric win bit and the stopped x coordinate in tenths.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string",
+            "description": "Goal, default win"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "maya_connect",
       "description": "MayaConnect: Maya\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.",
       "x_aether_tip": "Prefer maya_export one-shot. Or op=invoke with source=stub://hero or file://hero.ma.",
@@ -113,6 +148,117 @@
       "name": "maya_export",
       "description": "One-shot MayaConnect: stub/ma/mb \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats Maya\u2192Unity FBX / Maya\u2192UE Interchange panels.",
       "x_aether_tip": "source=stub://hero or file://hero.ma. Defaults latch+verify. Fixture proves seal without Maya install.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "latch": {
+            "type": "boolean",
+            "default": true
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "spawn": {
+            "type": "boolean",
+            "default": true
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "zbrush_connect",
+      "description": "Seal a ZBrush binding, load an export fixture, or observe its world hash.",
+      "x_aether_tip": "Use zbrush_export with source=stub://hero for the one-shot fixture path.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "seal",
+              "export",
+              "invoke",
+              "verify"
+            ],
+            "default": "seal"
+          },
+          "id": {
+            "type": "string",
+            "description": "Binding ID for seal"
+          },
+          "source": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "export",
+              "import",
+              "roundtrip"
+            ],
+            "default": "export"
+          },
+          "latch": {
+            "type": "boolean",
+            "default": true
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "spawn": {
+            "type": "boolean",
+            "default": true
+          },
+          "mesh_hash": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "zbrush_export",
+      "description": "Load a glTF fixture for a ZBrush source and return mesh and world hashes.",
+      "x_aether_tip": "source=stub://hero or file://hero.ztl. Latch, spawn, and verify default to true.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -13480,147 +13626,6 @@
   {
     "type": "function",
     "function": {
-      "name": "bathtub_latch",
-      "description": "BathtubLatch: place rims at y=0.625 spanning 1.5 and a drain at the midpoint y=0.125, and set playable.bathed. NOT a tub prefab + drain + fill.",
-      "x_aether_tip": "One call: id + x + z. x must sit in -64..62.5 so the far rim stays in range.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "x",
-          "z"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "x": {
-            "type": "number"
-          },
-          "z": {
-            "type": "number"
-          }
-        }
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "zbrush_connect",
-      "description": "ZbrushConnect: ZBrush\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT ZBrush DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
-      "x_aether_tip": "Prefer zbrush_export one-shot. Or op=invoke with source=stub://hero or file://hero.ztl.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "op": {
-            "type": "string",
-            "enum": [
-              "seal",
-              "export",
-              "invoke",
-              "verify"
-            ],
-            "default": "seal"
-          },
-          "id": {
-            "type": "string",
-            "description": "Binding id (seal)"
-          },
-          "source": {
-            "type": "string",
-            "description": "ztl|obj|stub|pack (seal) or stub:// / pack:// / file://.ztl|.obj (export/invoke)"
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "export",
-              "import",
-              "roundtrip"
-            ],
-            "default": "export"
-          },
-          "latch": {
-            "type": "boolean",
-            "default": true
-          },
-          "verify": {
-            "type": "boolean",
-            "default": true
-          },
-          "spawn": {
-            "type": "boolean",
-            "default": true
-          },
-          "mesh_hash": {
-            "type": "string",
-            "description": "Expected mesh_hash (verify)"
-          },
-          "x": {
-            "type": "number",
-            "default": 0
-          },
-          "y": {
-            "type": "number",
-            "default": 0
-          },
-          "z": {
-            "type": "number",
-            "default": 0
-          }
-        }
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "zbrush_export",
-      "description": "One-shot ZbrushConnect: stub/ztl/obj \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats ZBrush\u2192Unity FBX / ZBrush\u2192UE Interchange panels.",
-      "x_aether_tip": "source=stub://hero or file://hero.ztl. Defaults latch+verify. Fixture proves seal without ZBrush install.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "source"
-        ],
-        "properties": {
-          "source": {
-            "type": "string"
-          },
-          "latch": {
-            "type": "boolean",
-            "default": true
-          },
-          "verify": {
-            "type": "boolean",
-            "default": true
-          },
-          "spawn": {
-            "type": "boolean",
-            "default": true
-          },
-          "x": {
-            "type": "number",
-            "default": 0
-          },
-          "y": {
-            "type": "number",
-            "default": 0
-          },
-          "z": {
-            "type": "number",
-            "default": 0
-          }
-        }
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
       "name": "shower_latch",
       "description": "ShowerLatch: place a tray at y=0.125 spanning 1 and a head at y=2.25, and set playable.rinsed. NOT a shower prefab + head + spray.",
       "x_aether_tip": "One call: id + x + z. x must sit in -64..63 so the far tray corner stays in range.",
@@ -13652,6 +13657,34 @@
       "name": "washer_latch",
       "description": "WasherLatch: place a body at y=0.375 and a porthole half a unit forward at y=0.625, and set playable.washed. NOT a washer prefab + drum + spin.",
       "x_aether_tip": "One call: id + x + z. z must sit in -64..63.5 so the porthole stays in range.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "bathtub_latch",
+      "description": "BathtubLatch: place rims at y=0.625 spanning 1.5 and a drain at the midpoint y=0.125, and set playable.bathed. NOT a tub prefab + drain + fill.",
+      "x_aether_tip": "One call: id + x + z. x must sit in -64..62.5 so the far rim stays in range.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -13901,69 +13934,6 @@
           "visemes": {
             "type": "string",
             "description": "CODE:ms pairs, strictly increasing, last < ms"
-          }
-        }
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "console_host",
-      "description": "ConsoleHost: console-class runtime seal \u2192 console_host_hash. NOT a Unity/Unreal console SKU \u2014 one call covers input map, safe-area, storage, and a cert-profile stub.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "platform": {
-            "type": "string",
-            "enum": [
-              "home",
-              "handheld",
-              "hybrid"
-            ],
-            "default": "home",
-            "description": "Aether console class (not a vendor SKU)"
-          },
-          "input_map": {
-            "type": "string",
-            "enum": [
-              "pad",
-              "touch",
-              "both"
-            ],
-            "default": "pad",
-            "description": "Input map for the console host"
-          },
-          "safe_area": {
-            "type": "string",
-            "enum": [
-              "full",
-              "inset",
-              "letterbox"
-            ],
-            "default": "inset",
-            "description": "Safe-area profile"
-          },
-          "storage": {
-            "type": "string",
-            "enum": [
-              "slot",
-              "cloud",
-              "local"
-            ],
-            "default": "slot",
-            "description": "Storage profile"
-          },
-          "cert": {
-            "type": "string",
-            "enum": [
-              "stub",
-              "dev",
-              "ship"
-            ],
-            "default": "stub",
-            "description": "Cert profile stub"
           }
         }
       }
@@ -14761,40 +14731,6 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "build_win",
-      "description": "Compose a playable and prove the win in one call. Receipt is {n,w} only.",
-      "x_aether_tip": "g is yard.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "g": {
-            "type": "string"
-          }
-        }
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "lane_win",
-      "description": "Play to the goal and return {w,x}, the numeric win bit and the stopped x coordinate in tenths.",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "g": {
-            "type": "string",
-            "description": "Goal, default win"
-          }
-        }
       }
     }
   }
