@@ -8079,6 +8079,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'courtyard_latch',
+      description:
+        'CourtyardLatch: courtyard seal → courtyard_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'CourtyardLatch id (e.g. c1)' },
+          shape: {
+            type: 'string',
+            enum: ['square', 'l', 'u'],
+            default: 'l',
+            description: 'shape',
+          },
+          overwatch: {
+            type: 'string',
+            enum: ['roof', 'window', 'none'],
+            default: 'roof',
+            description: 'overwatch',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

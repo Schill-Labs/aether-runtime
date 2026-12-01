@@ -337,7 +337,8 @@
     "vehicleclear_latch",
     "rooftop_latch",
     "basement_latch",
-    "attic_latch"
+    "attic_latch",
+    "courtyard_latch"
 ],
-  "tool_count": 324
+  "tool_count": 325
 }

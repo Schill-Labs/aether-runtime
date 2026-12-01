@@ -7952,6 +7952,33 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'courtyard_latch': {
+        // CourtyardLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const shape = String(args.shape ?? 'l').trim().toLowerCase()
+        if (!['square', 'l', 'u'].includes(shape)) throw new Error('shape must be square|l|u')
+        const overwatch = String(args.overwatch ?? 'roof').trim().toLowerCase()
+        if (!['roof', 'window', 'none'].includes(overwatch)) throw new Error('overwatch must be roof|window|none')
+        const payload = `courtyard|${id}|${shape}|${overwatch}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const courtyard_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _courtyardHash?: string })._courtyardHash = courtyard_hash
+        return {
+          ok: true,
+          courtyard_hash,
+          id,
+          shape,
+          overwatch,
+          technique: 'courtyard_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
