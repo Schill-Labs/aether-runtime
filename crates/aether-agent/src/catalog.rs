@@ -731,6 +731,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_hamper_latch",
     // Append-only — PillowLatch: a short pad
     "agent_pillow_latch",
+    // Append-only — KnifeLatch: handle and dropping blade. plan_play stays last.
+    "agent_knife_latch",
     "agent_plan_play",
 ];
 
@@ -5955,6 +5957,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "PillowLatch: pad at y=0.375 spanning 0.5 — NOT a pillow prefab + case + fluff",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::knife_latch::literature_token_baselines();
+            let aether = crate::knife_latch::schema_tokens();
+            axis(
+                "agent_knife_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "KnifeLatch: handle at y=0.25 and a blade tip at y=0.125 — NOT a knife prefab + blade + cut",
             )
         },
     ];
@@ -15403,6 +15420,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+    }
+
+    #[test]
+    fn knife_latch_beats_all_before_plan_play() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_knife_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 6.0);
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_knife_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_knife_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]

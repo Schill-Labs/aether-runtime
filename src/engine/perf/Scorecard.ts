@@ -4538,6 +4538,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PillowLatch: pad at y=0.375 spanning 0.5 — NOT a pillow prefab + case + fluff',
     ),
+    axis(
+      'agent_knife_latch',
+      6,
+      62,
+      66,
+      43,
+      39,
+      'tokens',
+      true,
+      'KnifeLatch: handle at y=0.25 and a blade tip at y=0.125 — NOT a knife prefab + blade + cut',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

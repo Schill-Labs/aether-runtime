@@ -217,6 +217,7 @@
     "sound_seal",
     "hud_op",
     "hud_seal",
+    "knife_latch",
     "bb_set",
     "bb_get",
     "bb_list",
@@ -428,5 +429,5 @@
     "hamper_latch",
     "pillow_latch"
   ],
-  "tool_count": 413
+  "tool_count": 414
 }
