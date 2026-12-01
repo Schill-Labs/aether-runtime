@@ -1943,6 +1943,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'fail_tokens',
+      3,
+      110,
+      95,
+      60,
+      72,
+      'tokens',
+      true,
+      'FailCard: e|code|step — beats Unity console / UE message log / Bevy panic / Godot error-dock dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
