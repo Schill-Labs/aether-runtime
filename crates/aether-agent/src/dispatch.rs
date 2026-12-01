@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::breachcharge_latch::BreachchargeLatch;
 use crate::signal_latch::SignalLatch;
 use crate::holdout_latch::HoldoutLatch;
 use crate::extract_latch::ExtractLatch;
@@ -391,6 +392,7 @@ pub struct ToolRuntime {
     gltf_latch: GltfLatch,
     blender_connect: BlenderConnect,
     gens: GenStore,
+    breachcharge_latch: BreachchargeLatch,
     hackdoor_latch: HackdoorLatch,
     drone_latch: DroneLatch,
     host_connect: HostConnect,
@@ -645,6 +647,7 @@ impl ToolRuntime {
             gltf_latch: GltfLatch::default(),
             blender_connect: BlenderConnect::default(),
             gens: GenStore::default(),
+            breachcharge_latch: BreachchargeLatch::default(),
             hackdoor_latch: HackdoorLatch::default(),
             drone_latch: DroneLatch::default(),
             host_connect: HostConnect::default(),
@@ -1196,6 +1199,7 @@ impl ToolRuntime {
                     self.gltf_latch.clear();
                     self.blender_connect.clear();
                     self.gens.clear();
+                    self.breachcharge_latch.clear();
                     self.intercept.clear();
                     self.hackdoor_latch.clear();
                     self.evac.clear();
@@ -1597,6 +1601,7 @@ impl ToolRuntime {
                 self.gltf_latch.clear();
                 self.blender_connect.clear();
                 self.gens.clear();
+                self.breachcharge_latch.clear();
                 self.intercept.clear();
                 self.hackdoor_latch.clear();
                 self.evac.clear();
@@ -2999,6 +3004,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "breachcharge_latch" => self.breachcharge_latch_call(args),
             "intercept_latch" => self.intercept_latch(args),
             "blender_connect" => self.blender_connect_tool(args),
             "blender_export" => self.blender_export_oneshot(args),
@@ -5923,6 +5929,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn breachcharge_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let charge = args
+            .get("charge")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "charge required".to_string())?;
+        let delay = args
+            .get("delay")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "delay required".to_string())?;
+        self.breachcharge_latch.seal(id, charge, delay)
     }
 
     /// InterceptLatch — intercept/cut-off seal. Not UE/Unity intercept panels.
