@@ -12888,5 +12888,23 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pub_win",
+      "description": "Publish a playable and prove the win in one call. Receipt is {p,w} only.",
+      "x_aether_tip": "g is aaa.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
+
 ]

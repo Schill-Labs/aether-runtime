@@ -37,6 +37,20 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pub_win',
+      description:
+        'Publish a playable and prove the win in one call. Receipt is {p,w} only. pub_win_tokens is schema plus receipt (≤12).',
+      x_aether_tip: 'g is aaa. The interest upsert list stays inside.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default aaa' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'maya_connect',
       description:
         'MayaConnect: Maya→glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.',

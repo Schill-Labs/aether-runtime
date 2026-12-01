@@ -386,7 +386,8 @@
     "bridge_latch",
     "door_latch",
     "ladder_latch",
-    "ramp_latch"
+    "ramp_latch",
+    "pub_win"
   ],
-  "tool_count": 373
+  "tool_count": 374
 }

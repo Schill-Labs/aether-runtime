@@ -70,6 +70,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("pub win") {
+        return json!({
+            "goal": goal,
+            "rationale": ["pub_win — publish the playable and prove the win. Receipt is {p,w}."],
+            "steps": [{ "tool": "pub_win", "args": { "g": "aaa" } }],
+            "efficiency_notes": ["pub_win_tokens is schema plus receipt. Interest upserts stay inside."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

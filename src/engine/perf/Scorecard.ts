@@ -4131,6 +4131,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RampLatch: slope from xz up to x+2, measured schema tokens — NOT a ramp prefab + slope + nav',
     ),
+    axis(
+      'pub_win_tokens',
+      7,
+      55,
+      64,
+      35,
+      45,
+      'tokens',
+      true,
+      'pub_win schema {g:aaa} plus {p,w} receipt vs interest upserts. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
