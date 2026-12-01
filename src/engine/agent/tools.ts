@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'prone_latch',
+      description:
+        'ProneLatch: prone/crawl seal (id+posture+crawl → prone_hash). NOT UE Prone / Unity stance panels.',
+      x_aether_tip:
+        'One-shot prone_hash seal — beats UE Prone / Unity stance panels (agent_prone_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'posture', 'crawl'],
+        properties: {
+          id: { type: 'string', description: 'Prone action id' },
+          posture: {
+            type: 'string',
+            enum: ['up', 'down', 'low'],
+            description: 'Posture up|down|low',
+          },
+          crawl: {
+            type: 'string',
+            enum: ['still', 'slow', 'fast'],
+            description: 'Crawl still|slow|fast',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'holster_latch',
       description:
         'HolsterLatch: holster/draw recipe → holster_hash. NOT UE Holster / Unity equip panels — id+weapon_key+action seal.',

@@ -96,6 +96,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::prone_latch::ProneLatch;
 use crate::ragdoll_latch::RagdollLatch;
 use crate::finisher_latch::FinisherLatch;
 use crate::pin_latch::PinLatch;
@@ -337,6 +338,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    prone_latch: ProneLatch,
     holster_latch: HolsterLatch,
     ragdoll_latch: RagdollLatch,
     rope_latch: RopeLatch,
@@ -549,6 +551,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            prone_latch: ProneLatch::default(),
             holster_latch: HolsterLatch::default(),
             ragdoll_latch: RagdollLatch::default(),
             rope_latch: RopeLatch::default(),
@@ -1066,6 +1069,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.prone_latch.clear();
                     self.holster_latch.clear();
                     self.ragdoll_latch.clear();
                     self.rope_latch.clear();
@@ -1425,6 +1429,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.prone_latch.clear();
                 self.holster_latch.clear();
                 self.ragdoll_latch.clear();
                 self.rope_latch.clear();
@@ -2787,6 +2792,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "prone_latch" => self.prone_latch_call(args),
             "holster_latch" => self.holster_latch_call(args),
             "ragdoll_latch" => self.ragdoll_latch_call(args),
             "rope_latch" => self.rope_latch_call(args),
@@ -5668,6 +5674,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ProneLatch — agent prone/crawl seal. Not stance panels.
+    fn prone_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let posture = args
+            .get("posture")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "posture required".to_string())?;
+        let crawl = args
+            .get("crawl")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "crawl required".to_string())?;
+        self.prone_latch.seal(id, posture, crawl)
     }
 
     /// HolsterLatch — agent holster/draw seal. Not equip panels.

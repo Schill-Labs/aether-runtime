@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — ProneLatch. Not stance panels.
+    axis(
+      'agent_prone_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'ProneLatch: id+posture+crawl → prone_hash — NOT UE Prone / Unity stance panels',
+    ),
     // Append-only Wave 4 — HolsterLatch. Not equip panels.
     axis(
       'agent_holster_latch',
