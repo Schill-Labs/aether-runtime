@@ -567,6 +567,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_token_spend",
     // Append-only — JetwayLatch (1-step schema tokens, not spline panels)
     "agent_jetway_latch",
+    // Recorded orb-rush check_goal ms. Tip stays agent_plan_play.
+    "agent_check_goal_ms",
     "agent_plan_play",
 ];
 
@@ -4558,6 +4560,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::check_goal_ms::literature();
+            axis(
+                "check_goal_ms",
+                crate::check_goal_ms::check_goal_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "check_goal entry in evals/recordings/orb-rush-full-game.json vs the published verify_loop_ms baselines",
             )
         },
     ];
@@ -14006,6 +14022,10 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_check_goal_ms");
+        let goal = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "check_goal_ms").unwrap();
+        assert_eq!(goal["beats_all"], true);
+        assert!((goal["aether"].as_f64().unwrap() - 0.011).abs() < 1e-9);
     }
 
     #[test]
