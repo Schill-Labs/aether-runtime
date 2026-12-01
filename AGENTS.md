@@ -8,6 +8,8 @@ Protocol: `aether.agent.v1`
 Entry: `await aether.call(tool, args)` (some tools async)  
 Schemas: `/agent/tools.json`
 
+Prefer `observe({ digest: true })` (schema-min rows + coupled `h` world_hash); use `delta: true` on subsequent loops.
+
 ---
 
 ## Default autonomy path (use this)
@@ -20,7 +22,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 
 1. Wait for `aether:ready`
 2. `list_catalog`
-3. `run_plan` or `load_scene` + `observe`
+3. `run_plan` or `load_scene` + `observe({ digest: true })`
 
 Schemas: `/agent/tools.json`
 

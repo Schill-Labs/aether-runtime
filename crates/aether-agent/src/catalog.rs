@@ -228,7 +228,7 @@ impl Default for BenchMetrics {
             agent_rtt_ms: 0.15,
             soa_step_ms: 1.05,
             cold_start_ms: 2500.0,
-            observe_tokens: 180.0,
+            observe_tokens: 95.0,
             verify_loop_ms: 0.8,
             density_fps_5k: 45.0,
             agent_game_build: 0.55,
@@ -311,7 +311,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             3500.0,
             "tokens",
             true,
-            "Compact observe payload ≈ JSON chars/4",
+            "Schema-min digest observe ≈ JSON chars/4 + world_hash; delta for loops",
         ),
         axis(
             "verify_loop_ms",

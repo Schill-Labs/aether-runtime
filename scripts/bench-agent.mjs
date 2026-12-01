@@ -1,6 +1,6 @@
 /**
  * Evidence: in-process agent tool latency (proxy for in-page aether.call).
- * Reports RTT p50/p99 + observe tokens. Competitors: literature/est.
+ * Reports RTT p50/p99 + schema-min digest tokens. Competitors: literature/est.
  */
 
 function entityCompact(n = 32) {
@@ -26,6 +26,14 @@ function entityFull(n = 64) {
   return out
 }
 
+function digestRows(n = 16) {
+  const e = []
+  for (let i = 0; i < n; i++) {
+    e.push([i, `e${i}`, +(i * 0.1).toFixed(3), +(-i * 0.05).toFixed(3)])
+  }
+  return e
+}
+
 function observeCompact() {
   return {
     t: 1.23,
@@ -35,6 +43,23 @@ function observeCompact() {
     mood: 'dusk',
     objects: entityCompact(16),
   }
+}
+
+function observeDigest() {
+  return {
+    v: 1,
+    t: 1.23,
+    f: 60,
+    n: 64,
+    s: 'atrium',
+    m: 'dusk',
+    h: 'a1b2c3d4',
+    e: digestRows(16),
+  }
+}
+
+function observeDeltaIdle() {
+  return { v: 1, d: 2, t: 1.24, n: 64, h: 'a1b2c3d4', u: [], r: [] }
 }
 
 function observeFull() {
@@ -54,10 +79,10 @@ function observeFull() {
   }
 }
 
-/** Mirror Planner compact defaults — goal → step count without DOM. */
+/** Mirror Planner digest defaults — goal → step count without DOM. */
 function planGoal(goal) {
   const g = goal.trim().toLowerCase()
-  const steps = [{ tool: 'observe', args: { limit: 16, compact: true } }]
+  const steps = [{ tool: 'observe', args: { limit: 16, digest: true } }]
   if (/crowd|army|\b\d{3,5}\b/.test(g)) {
     const m = g.match(/\b(\d{3,5})\b/)
     steps.push({
@@ -72,7 +97,7 @@ function planGoal(goal) {
   } else if (g) {
     steps.push({ tool: 'compose', args: { prompt: goal.slice(0, 240) } })
   }
-  steps.push({ tool: 'observe', args: { limit: 16, compact: true } })
+  steps.push({ tool: 'observe', args: { limit: 16, digest: true, delta: true } })
   return { goal, steps }
 }
 
@@ -107,18 +132,23 @@ function ping() {
 }
 
 const compact = benchSamples(observeCompact)
+const digest = benchSamples(observeDigest)
+const deltaIdle = benchSamples(observeDeltaIdle)
 const full = benchSamples(observeFull)
 const pingBench = benchSamples(ping, 20000)
 const plan = benchSamples(() => planGoal('4000 neon crowd'), 2000)
 const verifyPlan = planGoal('closed loop verify world hash')
-const compactSmaller = compact.bytes < full.bytes
-const planUsesCompact = verifyPlan.steps.every(
-  (s) => s.tool !== 'observe' || s.args?.compact === true,
+const digestSmaller = digest.bytes < compact.bytes && compact.bytes < full.bytes
+const planUsesDigest = verifyPlan.steps.every(
+  (s) => s.tool !== 'observe' || s.args?.digest === true,
 )
 const planHasVerify =
   verifyPlan.steps.some((s) => s.tool === 'world_hash') &&
   verifyPlan.steps.some((s) => s.tool === 'undo_checkpoint')
-const observeTokens = compact.tokens_est
+/** Scorecard axis: schema-min digest baseline (chars/4). */
+const observeTokens = digest.tokens_est
+const observeTokensLegacyCompact = compact.tokens_est
+const observeTokensDeltaIdle = deltaIdle.tokens_est
 
 const baselines = {
   source: 'literature_agent_workflow_v1',
@@ -129,6 +159,8 @@ const baselines = {
 
 const result = {
   observe_compact: compact,
+  observe_digest: digest,
+  observe_delta_idle: deltaIdle,
   observe_full: full,
   ping_ms_per_call: pingBench.ms_per_call,
   ping_rtt_ms: {
@@ -138,6 +170,16 @@ const result = {
   },
   agent_rtt_ms: pingBench.p50,
   observe_tokens: observeTokens,
+  observe_tokens_before_compact: observeTokensLegacyCompact,
+  observe_tokens_delta_idle: observeTokensDeltaIdle,
+  before_after: {
+    compact_bytes: compact.bytes,
+    digest_bytes: digest.bytes,
+    delta_idle_bytes: deltaIdle.bytes,
+    compact_tokens: observeTokensLegacyCompact,
+    digest_tokens: observeTokens,
+    delta_idle_tokens: observeTokensDeltaIdle,
+  },
   plan_compile: plan,
   verify_plan_tools: verifyPlan.steps.map((s) => s.tool),
   plan_has_verify: planHasVerify,
@@ -153,19 +195,21 @@ const result = {
     observeTokens <= baselines.observe_tokens.bevy &&
     observeTokens <= baselines.observe_tokens.godot,
   target_ms_per_call: 0.05,
-  compact_bytes_lt_full: compactSmaller,
-  plan_observe_compact: planUsesCompact,
+  digest_bytes_lt_compact: digestSmaller,
+  plan_observe_digest: planUsesDigest,
   pass:
+    digest.ms_per_call < 0.05 &&
     compact.ms_per_call < 0.05 &&
     compact.p99 < 0.1 &&
     full.ms_per_call < 0.1 &&
-    compactSmaller &&
-    planUsesCompact &&
+    digestSmaller &&
+    planUsesDigest &&
     planHasVerify &&
     plan.ms_per_call < 0.05 &&
     pingBench.p50 < 0.01 &&
-    pingBench.p99 < 0.05,
-  note: 'JS proxy RTT p50/p99 + tokens. Native: npm run bench:tool-runtime. Competitors literature/est.',
+    pingBench.p99 < 0.05 &&
+    observeTokens < observeTokensLegacyCompact,
+  note: 'JS proxy RTT p50/p99 + schema-min digest tokens. Native: npm run bench:tool-runtime. Competitors literature/est.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (!result.pass) process.exit(1)

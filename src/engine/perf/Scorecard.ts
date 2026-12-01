@@ -28,7 +28,7 @@ export type ScoreMetrics = {
   soaStepMs?: number
   /** Runtime ready → first tool (tab or process init proxy). */
   coldStartMs?: number
-  /** Compact observe payload ≈ chars/4. */
+  /** Schema-min digest observe payload ≈ chars/4 (prefer over compact/screenshots). */
   observeTokens?: number
   /** undo_checkpoint → mutate → hash → undo → hash. */
   verifyLoopMs?: number
@@ -42,7 +42,7 @@ const DEFAULTS = {
   agentRttMs: 0.15,
   soaStepMs: 1.05,
   coldStartMs: 2500,
-  observeTokens: 180,
+  observeTokens: 95,
   verifyLoopMs: 0.8,
   densityFps5k: 45,
   agentGameBuild: 0.55,
@@ -172,7 +172,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       3500,
       'tokens',
       true,
-      'Compact observe payload ≈ JSON chars/4 — prefer over screenshots',
+      'Schema-min digest observe ≈ JSON chars/4 + world_hash; delta for loops',
     ),
     axis(
       'verify_loop_ms',

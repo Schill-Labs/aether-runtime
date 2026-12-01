@@ -9,7 +9,7 @@ Status legend: **done** = native handler Â· **stub** = accepted but incomplete Â
 | Tool | Rust | Notes |
 |------|------|-------|
 | ping | done | identity + entity count |
-| observe | done | compact + full digest (camera/quality/accent on full) |
+| observe | done | digest (schema-min + world_hash) + delta + compact + full |
 | spawn | done | prefab kinds; no mesh/spin yet |
 | set_transform | done | |
 | despawn | done | id or tag; frees physics/path/flow |

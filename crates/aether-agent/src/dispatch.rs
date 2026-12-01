@@ -11,6 +11,7 @@ use crate::catalog::{
 use crate::compose::compose;
 use crate::hash::world_hash;
 use crate::net::{filter_interest, EntityPose, NetState};
+use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
@@ -77,6 +78,7 @@ pub struct ToolRuntime {
     command_log: Vec<Value>,
     command_seq: u32,
     call_depth: u32,
+    observe_track: ObserveDeltaTrack,
 }
 
 impl Default for ToolRuntime {
@@ -117,6 +119,7 @@ impl ToolRuntime {
             command_log: Vec::new(),
             command_seq: 0,
             call_depth: 0,
+            observe_track: ObserveDeltaTrack::default(),
         }
     }
 
@@ -188,10 +191,46 @@ impl ToolRuntime {
                 let a: ObserveArgs = serde_json::from_value(args).unwrap_or(ObserveArgs {
                     tag: None,
                     limit: 16,
+                    digest: false,
+                    delta: false,
                     compact: false,
                 });
                 let limit = a.limit.clamp(1, 64) as usize;
-                let compact = a.compact;
+                let digest = a.digest;
+                let delta = a.delta;
+                let compact = a.compact || digest;
+                if digest {
+                    let rows: Vec<(i32, String, f32, f32)> = if let Some(ref tag) = a.tag {
+                        self.world
+                            .tagged(tag)
+                            .take(limit)
+                            .map(|e| (e.id, e.name.clone(), round3(e.x), round3(e.z)))
+                            .collect()
+                    } else {
+                        self.world
+                            .values()
+                            .take(limit)
+                            .map(|e| (e.id, e.name.clone(), round3(e.x), round3(e.z)))
+                            .collect()
+                    };
+                    let (hash, _) = world_hash(&self.world);
+                    let t = round3(self.elapsed);
+                    let n = self.world.size();
+                    if delta {
+                        let (seq, upserts, removes) = self.observe_track.encode(&rows);
+                        return Ok(pack_delta(seq, t, n, &hash, &upserts, &removes));
+                    }
+                    self.observe_track.baseline(&rows);
+                    return Ok(pack_digest(
+                        t,
+                        self.fps,
+                        n,
+                        &self.world.scene,
+                        &self.world.mood,
+                        &hash,
+                        &rows,
+                    ));
+                }
                 let objects: Vec<Value> = if let Some(ref tag) = a.tag {
                     self.world
                         .tagged(tag)
@@ -474,7 +513,7 @@ impl ToolRuntime {
                 let mut observe_samples = Vec::with_capacity(50);
                 for _ in 0..50 {
                     let t0 = Instant::now();
-                    let _ = self.call("observe", json!({ "limit": 16, "compact": true }))?;
+                    let _ = self.call("observe", json!({ "limit": 16, "digest": true }))?;
                     observe_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
                 }
                 let mut ping_samples = Vec::with_capacity(50);
@@ -507,7 +546,7 @@ impl ToolRuntime {
                 let observe_ms = round3_f64(mean(&observe_samples));
                 let ping_ms = round3_f64(mean(&ping_samples));
                 let observe_bytes = self
-                    .call("observe", json!({ "limit": 16, "compact": true }))
+                    .call("observe", json!({ "limit": 16, "digest": true }))
                     .map(|v| v.to_string().len())
                     .unwrap_or(0);
                 let observe_tokens = (observe_bytes as f64 / 4.0).ceil();
@@ -541,7 +580,7 @@ impl ToolRuntime {
                     "ping_ms_p50": 0.2,
                     "instanced_fill_5k_ms": 8,
                     "verify_loop_ms": 5,
-                    "observe_tokens": 500,
+                    "observe_tokens": 120,
                 });
                 let obs_p50 = round3_f64(percentile(&observe_samples, 0.5));
                 let ping_p50 = round3_f64(percentile(&ping_samples, 0.5));
@@ -553,6 +592,7 @@ impl ToolRuntime {
                     "ping_ms_p50": ping_p50,
                     "ping_ms_p99": round3_f64(percentile(&ping_samples, 0.99)),
                     "agent_rtt_ms": ping_ms,
+                    "observe_mode": "digest",
                     "observe_bytes": observe_bytes,
                     "observe_tokens": observe_tokens,
                     "verify_loop_ms": verify_loop_ms,
@@ -571,14 +611,14 @@ impl ToolRuntime {
                         "instanced_fill": fill_ms
                             <= 8.0 * (instances as f64 / 5000.0),
                         "verify_loop": verify_loop_ms <= 5.0,
-                        "observe_tokens": observe_tokens <= 500.0,
+                        "observe_tokens": observe_tokens <= 120.0,
                     },
                     "scorecard": agent_scorecard(
                         self.last_bench,
                         NATIVE_DONE.len(),
                         false,
                     ),
-                    "note": "Full call() latency + verify loop + observe tokens. Instanced fill is entity spawn (no GPU field on native).",
+                    "note": "Digest observe tokens (schema-min + world_hash). Instanced fill is entity spawn (no GPU field on native).",
                 }))
             }
             "set_mood" => {

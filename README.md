@@ -4,7 +4,7 @@
 
 ```js
 await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
-await aether.call('observe', { compact: true })
+await aether.call('observe', { digest: true })
 ```
 
 ## Why this exists
@@ -35,7 +35,7 @@ Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
 
 | Capability | Tool |
 |------------|------|
-| Compact world digest | `observe({ compact: true })` |
+| Schema-min world digest | `observe({ digest: true })` · delta: `{ digest:true, delta:true }` |
 | Offline goal → tool batch | `plan` / `run_plan` |
 | Deterministic clock | `sim_pause` / `sim_step` |
 | Closed-loop verify | `undo_checkpoint` / `undo` · `world_hash` · `inject_key` |

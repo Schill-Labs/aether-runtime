@@ -12,7 +12,7 @@
     "world_hash_restores_after_undo": true,
     "inject_key": "KeyW",
     "sim_step_seconds": 0.05,
-    "observe_compact": true
+    "observe_digest": true
   },
   "required_tools": [
     "ping",

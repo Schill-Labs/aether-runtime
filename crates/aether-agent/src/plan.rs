@@ -17,13 +17,16 @@ pub fn plan_goal(goal: &str) -> Value {
         return json!({
             "goal": goal,
             "rationale": ["Empty goal — observe only."],
-            "steps": [{ "tool": "observe", "args": { "limit": 16, "compact": true } }],
-            "efficiency_notes": ["Always observe before mutating.", "compact observe for token-light loops."],
+            "steps": [{ "tool": "observe", "args": { "limit": 16, "digest": true } }],
+            "efficiency_notes": [
+                "Always observe before mutating.",
+                "digest observe (schema-min + world_hash) for token-light loops."
+            ],
         });
     }
 
-    steps.push(json!({ "tool": "observe", "args": { "limit": 16, "compact": true } }));
-    rationale.push("Sense world before acting (compact).".into());
+    steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
+    rationale.push("Sense world before acting (digest).".into());
 
     // Aether-native playable loop (not an editor workflow): scene → possess → drive → check_goal.
     if regex_any(
@@ -235,9 +238,9 @@ pub fn plan_goal(goal: &str) -> Value {
         rationale.push("Camera framing pass.".into());
     }
 
-    steps.push(json!({ "tool": "observe", "args": { "limit": 16, "compact": true } }));
-    rationale.push("Re-observe compact to verify.".into());
-    efficiency_notes.push("compact observe for tool-loop tokens.".into());
+    steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true, "delta": true } }));
+    rationale.push("Re-observe digest delta (hash-coupled) to verify.".into());
+    efficiency_notes.push("digest+delta observe for tool-loop tokens; h carries world_hash.".into());
     efficiency_notes.push(
         "Unreal/Bevy win native sim; Aether wins agent tool-loop latency + zero-install.".into(),
     );

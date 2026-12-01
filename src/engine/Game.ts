@@ -107,7 +107,7 @@ export class Game {
     agentRttMs: 0.15,
     soaStepMs: 1.05,
     coldStartMs: 2500,
-    observeTokens: 180,
+    observeTokens: 95,
     verifyLoopMs: 0.8,
     densityFps5k: null as number | null,
     agentGameBuild: 0.55,

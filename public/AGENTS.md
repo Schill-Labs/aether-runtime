@@ -47,7 +47,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 ## Tool map
 
 **Meta:** `ping` `list_catalog` `plan` `run_plan` `scorecard` `benchmark` `optimize` `command_log` `schedule_job`  
-**Sense:** `observe` (`compact:true` for fast loops) `query` `inspect_entity` `world_hash` `capture_frame`  
+**Sense:** `observe` (`digest:true` schema-min + hash; `delta:true` for loops) `query` `inspect_entity` `world_hash` `capture_frame`  
 **Clock:** `sim_pause` `sim_resume` `sim_step`  
 **Playtest:** `inject_key` `inject_look`  
 **Memory:** `bb_set` `bb_get` `bb_list`  
