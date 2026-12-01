@@ -4120,6 +4120,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LadderLatch: climb from y=0 to y=3 at xz, measured schema tokens — NOT a ladder prefab + climb + snap',
     ),
+    axis(
+      'agent_ramp_latch',
+      6,
+      62,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'RampLatch: slope from xz up to x+2, measured schema tokens — NOT a ramp prefab + slope + nav',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

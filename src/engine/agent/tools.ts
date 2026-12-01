@@ -8896,6 +8896,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ramp_latch',
+      description:
+        'RampLatch: place a slope from x,z (y=0) up to x+2 (y=1) and set playable.ramped. NOT a ramp prefab + slope + nav.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..62 so the high end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod ramp_latch;
 mod ladder_latch;
 mod door_latch;
 mod bridge_latch;
@@ -809,6 +810,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ramp_latch", // RampLatch: slope from xz up to x+2
     "ladder_latch", // LadderLatch: climb from y=0 to y=3 at xz
     "door_latch", // DoorLatch: place a gate, same xz opens it (gate_latch is the progress seal)
     "bridge_latch", // BridgeLatch: span from xz to x+4
@@ -8668,6 +8670,27 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ladder_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ramp_latch_places_slope() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("ramp_latch", json!({"id": "r", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["rise"].as_f64(), Some(1.0));
+        let foot = rt.call("inspect_entity", json!({"id": out["foot"]})).unwrap();
+        let head = rt.call("inspect_entity", json!({"id": out["head"]})).unwrap();
+        assert_eq!(foot["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(foot["position"]["y"].as_f64(), Some(0.0));
+        assert_eq!(head["position"]["x"].as_f64(), Some(4.0));
+        assert_eq!(head["position"]["y"].as_f64(), Some(1.0));
+        assert!(foot["tags"].as_array().unwrap().iter().any(|t| t == "ramp"));
+        let bb = rt.call("bb_get", json!({"key": "playable.ramped"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ramp_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

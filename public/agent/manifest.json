@@ -385,7 +385,8 @@
     "fence_latch",
     "bridge_latch",
     "door_latch",
-    "ladder_latch"
+    "ladder_latch",
+    "ramp_latch"
   ],
-  "tool_count": 372
+  "tool_count": 373
 }
