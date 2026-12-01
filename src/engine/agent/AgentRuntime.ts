@@ -796,7 +796,11 @@ export class AgentRuntime {
       case 'inject_key': {
         const code = String(args.code ?? '')
         if (!code) throw new Error('code required (KeyboardEvent.code)')
-        return this.host.injectKey(code, args.down !== false)
+        const down = args.down !== false
+        const keys = ((this as unknown as { _moveKeys?: Set<string> })._moveKeys ??= new Set())
+        if (down) keys.add(code)
+        else keys.delete(code)
+        return this.host.injectKey(code, down)
       }
       case 'inject_look':
         return this.host.injectLook(num(args.dx, 0) ?? 0, num(args.dy, 0) ?? 0)
@@ -8661,6 +8665,41 @@ export class AgentRuntime {
           one_shot: true,
           steps: 1,
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const bag = this as unknown as {
+          _moveKeys?: Set<string>
+          _stamina?: { left: number; cap: number } | null
+        }
+        const trying = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((k) => bag._moveKeys?.has(k))
+        const meter = bag._stamina
+        const allow = !meter || meter.left > 1e-4
+        // shortcut: skipping stepSim also skips physics while empty; native only skips the pawn drive
+        const step = !trying || allow ? this.host.stepSim(seconds) : { elapsed: 0, stepped: seconds, blocked: true }
+        if (meter) {
+          if (trying && allow) meter.left = Math.max(0, meter.left - Math.max(0, seconds))
+          else if (!trying) meter.left = Math.min(meter.cap, meter.left + Math.max(0, seconds))
+        }
+        return step
+      }
+      case 'stamina_latch': {
+        const id = String(args.id ?? '').trim()
+        const n = Number(args.n)
+        if (!id) throw new Error('id required')
+        if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error('n must be 1..=9')
+        ;(this as unknown as { _stamina?: { left: number; cap: number } | null })._stamina = { left: n, cap: n }
+        return {
+          ok: true,
+          id,
+          n,
+          left: n,
+          technique: 'stamina_latch',
+          not: 'stamina_component_drain_regen',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, n }).length / 4),
         }
       }
       case 'bb_set': {

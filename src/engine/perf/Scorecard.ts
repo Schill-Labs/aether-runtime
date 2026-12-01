@@ -3900,6 +3900,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script',
     ),
+    axis(
+      'agent_stamina_latch',
+      5,
+      65,
+      69,
+      45,
+      41,
+      'tokens',
+      true,
+      'StaminaLatch: move-key spends a meter and an empty pawn stays put, measured schema tokens — NOT a stamina component + drain + regen',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

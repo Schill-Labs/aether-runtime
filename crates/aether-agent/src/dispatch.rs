@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::stamina_latch::StaminaLatch;
 use crate::hold_latch::HoldLatch;
 use crate::switch_latch::SwitchLatch;
 use crate::arena_latch::ArenaLatch;
@@ -434,6 +435,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    stamina: StaminaLatch,
     hold: HoldLatch,
     switch: SwitchLatch,
     arena: ArenaLatch,
@@ -758,6 +760,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            stamina: StaminaLatch::default(),
             hold: HoldLatch::default(),
             switch: SwitchLatch::default(),
             arena: ArenaLatch::default(),
@@ -1407,6 +1410,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.stamina.clear();
                     self.hold.clear();
                     self.switch.clear();
                     self.arena.clear();
@@ -1709,7 +1713,11 @@ impl ToolRuntime {
                 let secs = a.seconds.clamp(0.0, 2.0);
                 self.elapsed += secs;
                 let mut driven = Value::Null;
-                if self.control_mode == "character" {
+                let trying = ["KeyW", "KeyA", "KeyS", "KeyD"]
+                    .iter()
+                    .any(|k| self.keys.contains(*k));
+                let allow = self.stamina.allows();
+                if self.control_mode == "character" && (!trying || allow) {
                     let yaw = self.world.camera.yaw;
                     let keys = self.keys.clone();
                     let possess = self.possess_id;
@@ -1721,6 +1729,11 @@ impl ToolRuntime {
                         self.world.camera.x = x as f32;
                         self.world.camera.y = (y as f32) + 1.7;
                         self.world.camera.z = z as f32;
+                self.stamina.tick(
+                    trying && allow && self.control_mode == "character",
+                    !trying,
+                    secs,
+                );
                     }
                 }
                 let checks = self.tick_sim(secs);
@@ -1898,6 +1911,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.stamina.clear();
                     self.hold.clear();
                     self.switch.clear();
                     self.arena.clear();
@@ -3374,6 +3388,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "stamina_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);
+                self.stamina.seal(id, n)
+            }
             "swap_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");

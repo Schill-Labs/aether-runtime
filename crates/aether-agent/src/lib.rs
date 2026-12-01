@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod stamina_latch;
 mod swap_latch;
 mod hold_latch;
 mod switch_latch;
@@ -789,6 +790,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "stamina_latch", // StaminaLatch: move-key spends a meter; empty pawn stays put
     "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
     "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
@@ -8167,6 +8169,43 @@ mod tests {
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_swap_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stamina_latch_blocks_when_empty() {
+        let mut rt = ToolRuntime::new();
+        let player = rt
+            .call("spawn", json!({"kind": "orb", "tag": "player"}))
+            .unwrap();
+        rt.call("set_control_mode", json!({"mode": "character"})).unwrap();
+        let out = rt.call("stamina_latch", json!({"id": "st", "n": 3})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 5);
+        rt.call("stamina_latch", json!({"id": "st", "n": 1})).unwrap();
+        rt.call("inject_key", json!({"code": "KeyW", "down": true})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.6})).unwrap();
+        let spent = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        let far = xz(&spent);
+        assert!(far > 7.0, "moved {far}");
+        rt.call("sim_step", json!({"seconds": 0.5})).unwrap();
+        let held = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert!((xz(&held) - far).abs() < 0.05, "blocked");
+        rt.call("inject_key", json!({"code": "KeyW", "down": false})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        rt.call("inject_key", json!({"code": "KeyW", "down": true})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let again = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert!(xz(&again) > far + 2.0, "resumed {}", xz(&again));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_stamina_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    fn xz(v: &serde_json::Value) -> f64 {
+        let x = v["position"]["x"].as_f64().unwrap_or(0.0);
+        let z = v["position"]["z"].as_f64().unwrap_or(0.0);
+        (x * x + z * z).sqrt()
     }
 
 }

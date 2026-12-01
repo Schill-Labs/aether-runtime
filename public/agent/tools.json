@@ -12338,5 +12338,31 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "stamina_latch",
+      "description": "StaminaLatch: stock N seconds of character move. Holding a move key spends it; at zero the pawn stays put until the key is released, then it regens. NOT a stamina component + drain + regen.",
+      "x_aether_tip": "One call: id + n (1..9). Then set_control_mode character, inject_key, sim_step.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "n"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          }
+        }
+      }
+    }
   }
 ]
