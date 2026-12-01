@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ai_latch',
+      description:
+        'AiLatch: NPC habit recipe → ai_hash. NOT UE Behavior Tree / Unity NavMeshAgent — agent id+habit+target seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'habit', 'target'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'NPC id',
+          },
+          habit: {
+            type: 'string',
+            enum: ['patrol', 'chase', 'flee', 'idle', 'guard', 'follow'],
+            description: 'NPC habit',
+          },
+          target: {
+            type: 'string',
+            description: 'Habit target (route, tag, or id token)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'loot_latch',
       description:
         'LootLatch: drop/loot table seal → loot_hash. NOT UE Loot tables / Unity loot drop panels — agent id+drops+seed seal.',

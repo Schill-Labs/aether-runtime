@@ -33,6 +33,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod ai_latch;
 mod loot_latch;
 mod inv_latch;
 mod cam_latch;
@@ -121,6 +122,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use ai_latch::AiLatch;
 pub use loot_latch::LootLatch;
 pub use inv_latch::InvLatch;
 pub use cam_latch::CamLatch;
@@ -380,6 +382,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ai_latch",   // AiLatch: NPC habit seal (not BT / NavMeshAgent panels)
     "loot_latch", // LootLatch: drop table seal (not UE/Unity loot panels)
     "zone_latch",  // ZoneLatch: streaming zone seal (not World Partition/Addressables)
     "cut_latch",  // CutLatch cutscene seal — not Sequencer/Timeline director panels
@@ -1769,6 +1772,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_zone_latch"));
+    }
+
+    #[test]
+    fn ai_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "ai_latch",
+                json!({
+                    "id": "guard_1",
+                    "habit": "patrol",
+                    "target": "yard_loop",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "ai_latch");
+        assert_eq!(out["not"], "ue_behavior_tree_navmeshagent_panels");
+        assert_eq!(out["habit"], "patrol");
+        assert!(out["ai_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ai_latch"));
     }
 
     #[test]
