@@ -703,6 +703,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_washer_latch",
     // Append-only — BathtubLatch: rims and a drain
     "agent_bathtub_latch",
+    // Append-only — ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
+    "agent_console_host",
     "agent_plan_play",
 ];
 
@@ -5716,6 +5718,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "BathtubLatch: rims at y=0.625 spanning 1.5 and a drain at y=0.125 — NOT a tub prefab + drain + fill",
+            )
+        },
+        // Append-only — ConsoleHost. Not a Unity/Unreal console SKU. Keeps host_pack / mobile / xr.
+        {
+            let (u, ue, b, g) = crate::console_host::literature_token_baselines();
+            let aether = crate::console_host::schema_tokens();
+            axis(
+                "agent_console_host",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ConsoleHost: input map + safe-area + storage + cert stub in one call — NOT Unity/Unreal console SKU packaging",
             )
         },
     ];
@@ -18548,4 +18566,62 @@ mod tests {
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
+}
+
+#[test]
+fn console_host_beats_all_keep_tip() {
+    let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+    let axis = sc["axes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["axis"] == "agent_console_host")
+        .expect("missing axis agent_console_host");
+    assert_eq!(axis["beats_all"], true);
+    assert_eq!(axis["unit"], "tokens");
+    assert_eq!(axis["lower_is_better"], true);
+    let aether = axis["aether"].as_f64().unwrap();
+    assert_eq!(aether, 22.0);
+    let unity = axis["unity"].as_f64().unwrap();
+    let unreal = axis["unreal"].as_f64().unwrap();
+    let bevy = axis["bevy"].as_f64().unwrap();
+    let godot = axis["godot"].as_f64().unwrap();
+    assert_eq!((unity, unreal, bevy, godot), (81.0, 82.0, 59.0, 66.0));
+    let best = [unity, unreal, bevy, godot]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+    assert!(best / aether >= 2.0, "{best}/{aether}");
+    let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+    assert!(note.contains("not") && note.contains("console"));
+    assert!(!sc["completion"]["losing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "agent_console_host"));
+    for name in [
+        "cold_start_ms",
+        "agent_host_pack",
+        "agent_mobile_host",
+        "agent_xr_latch",
+        "agent_game_build",
+    ] {
+        let kept = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == name)
+            .unwrap_or_else(|| panic!("missing axis {name}"));
+        assert_eq!(kept["beats_all"], true, "{name} held");
+    }
+    let cat = list_catalog(&["ping"]);
+    assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    assert!(LOSES_AT.is_empty());
+    let wins = cat["wins_at"].as_array().unwrap();
+    let i = wins
+        .iter()
+        .position(|v| v == "agent_console_host")
+        .unwrap();
+    let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+    assert_eq!(i + 1, plan);
+    assert_eq!(plan + 1, wins.len());
 }

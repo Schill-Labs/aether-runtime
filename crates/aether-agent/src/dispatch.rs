@@ -267,6 +267,7 @@ use crate::ecs_pack::EcsPack;
 use crate::mat_latch::MatLatch;
 use crate::job_latch::JobLatch;
 use crate::mobile_host::MobileHost;
+use crate::console_host::ConsoleHost;
 use crate::content_weave::ContentWeave;
 use crate::assist_apply::AssistApply;
 use crate::studio_latch::StudioLatch;
@@ -665,6 +666,7 @@ pub struct ToolRuntime {
     mat_latch: MatLatch,
     job_latch: JobLatch,
     mobile_host: MobileHost,
+    console_host: ConsoleHost,
     content_weave: ContentWeave,
     assist_apply: AssistApply,
     slice_gate: SliceGate,
@@ -997,6 +999,7 @@ impl ToolRuntime {
             mat_latch: MatLatch::default(),
             job_latch: JobLatch::default(),
             mobile_host: MobileHost::default(),
+            console_host: ConsoleHost::default(),
             content_weave: ContentWeave::default(),
             assist_apply: AssistApply::default(),
             slice_gate: SliceGate::default(),
@@ -1639,6 +1642,7 @@ impl ToolRuntime {
                     self.mat_latch.clear();
                     self.job_latch.clear();
                     self.mobile_host.clear();
+                    self.console_host.clear();
                     self.content_weave.clear();
                     self.assist_apply.clear();
                     self.slice_gate.clear();
@@ -2152,6 +2156,7 @@ impl ToolRuntime {
                 self.mat_latch.clear();
                 self.job_latch.clear();
                 self.mobile_host.clear();
+                self.console_host.clear();
                 self.content_weave.clear();
                 self.assist_apply.clear();
                 self.slice_gate.clear();
@@ -3981,6 +3986,7 @@ impl ToolRuntime {
             "job_latch" => self.job_latch_call(args),
             "xr_latch" => self.xr_latch(args),
             "mobile_host" => self.mobile_host_call(args),
+            "console_host" => self.console_host_call(args),
             "ship_artifact" => self.ship_artifact(args),
             "content_weave" => self.content_weave_call(args),
             "assist_apply" => self.assist_apply_call(args),
@@ -9746,6 +9752,32 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "version required".to_string())?;
         self.mobile_host.seal(os, abi, version)
+    }
+
+    /// ConsoleHost — console-class runtime seal. Not a Unity/Unreal console SKU.
+    fn console_host_call(&mut self, args: Value) -> Result<Value, String> {
+        let platform = args
+            .get("platform")
+            .and_then(|v| v.as_str())
+            .unwrap_or("home");
+        let input_map = args
+            .get("input_map")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pad");
+        let safe_area = args
+            .get("safe_area")
+            .and_then(|v| v.as_str())
+            .unwrap_or("inset");
+        let storage = args
+            .get("storage")
+            .and_then(|v| v.as_str())
+            .unwrap_or("slot");
+        let cert = args
+            .get("cert")
+            .and_then(|v| v.as_str())
+            .unwrap_or("stub");
+        self.console_host
+            .seal(platform, input_map, safe_area, storage, cert)
     }
 
     /// ShipArtifact — real publish artifact digest beyond stub. Not Hub/UBT package UI.

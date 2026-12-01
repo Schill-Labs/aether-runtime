@@ -138,6 +138,7 @@
     "job_latch",
     "xr_latch",
     "mobile_host",
+    "console_host",
     "ship_artifact",
     "content_weave",
     "assist_apply",

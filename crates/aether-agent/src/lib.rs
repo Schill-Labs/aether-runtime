@@ -290,6 +290,7 @@ mod ecs_pack;
 mod mat_latch;
 mod job_latch;
 mod mobile_host;
+mod console_host;
 mod content_weave;
 mod assist_apply;
 mod slice_gate;
@@ -576,6 +577,7 @@ pub use ecs_pack::EcsPack;
 pub use mat_latch::MatLatch;
 pub use job_latch::JobLatch;
 pub use mobile_host::MobileHost;
+pub use console_host::ConsoleHost;
 pub use content_weave::ContentWeave;
 pub use assist_apply::AssistApply;
 pub use slice_gate::SliceGate;
@@ -1104,6 +1106,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "job_latch",  // JobLatch: deferred job/schedule seal (not Unity Job / UE TaskGraph)
     "xr_latch",   // XrLatch XR session/bind seal — not OpenXR/XR Toolkit panels
     "mobile_host", // MobileHost: mobile package seal (not Unity/UE mobile packaging UI)
+    "console_host", // ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)
     "ship_artifact", // ShipArtifact publish digest beyond stub — not Hub/UBT
     "content_weave", // ContentWeave: one-shot art/audio/VFX/UI bind (not per-panel GenOps)
     "assist_apply", // AssistApply: execute AssistLatch stage chain (not Hub/Gauntlet)
@@ -4085,6 +4088,36 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_mobile_host"));
+    }
+
+    #[test]
+    fn console_host_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "console_host",
+                json!({
+                    "platform": "home",
+                    "input_map": "pad",
+                    "safe_area": "inset",
+                    "storage": "slot",
+                    "cert": "stub",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "console_host");
+        assert_eq!(out["not"], "unity_unreal_console_sku");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 22);
+        assert!(out["console_host_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_console_host").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
+        assert_eq!(plan + 1, wins.len());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

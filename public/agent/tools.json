@@ -4787,6 +4787,49 @@
   {
     "type": "function",
     "function": {
+      "name": "console_host",
+      "description": "ConsoleHost: console-class runtime seal → console_host_hash. NOT a Unity/Unreal console SKU — one call covers input map, safe-area, storage, and a cert-profile stub.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": ["home", "handheld", "hybrid"],
+            "default": "home",
+            "description": "Aether console class (not a vendor SKU)"
+          },
+          "input_map": {
+            "type": "string",
+            "enum": ["pad", "touch", "both"],
+            "default": "pad",
+            "description": "Input map for the console host"
+          },
+          "safe_area": {
+            "type": "string",
+            "enum": ["full", "inset", "letterbox"],
+            "default": "inset",
+            "description": "Safe-area profile"
+          },
+          "storage": {
+            "type": "string",
+            "enum": ["slot", "cloud", "local"],
+            "default": "slot",
+            "description": "Storage profile"
+          },
+          "cert": {
+            "type": "string",
+            "enum": ["stub", "dev", "ship"],
+            "default": "stub",
+            "description": "Cert profile stub"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "ship_artifact",
       "description": "ShipArtifact: real publish artifact digest (cook_hash+version \u2192 artifact_hash). NOT Hub/UBT package UI \u2014 AAA-assist ship gap beyond stub.",
       "parameters": {
