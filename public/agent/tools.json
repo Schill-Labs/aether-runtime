@@ -11210,5 +11210,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "serpentine_latch",
+      "description": "SerpentineLatch: serpentine path seal \u2192 serpentine_hash. NOT UE/Unity CQB panels \u2014 agent path without CQB UI.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Serpentine path context id (e.g. s1)"
+          },
+          "turns": {
+            "type": "string",
+            "enum": [
+              "one",
+              "two",
+              "multi"
+            ],
+            "default": "two",
+            "description": "Turn count"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "flow",
+              "rush"
+            ],
+            "default": "flow",
+            "description": "Path pace"
+          }
+        }
+      }
+    }
   }
 ]

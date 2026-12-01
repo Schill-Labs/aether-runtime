@@ -326,7 +326,8 @@
     "dynamic_latch",
     "centerfed_latch",
     "squeeze_latch",
-    "bounding_latch"
+    "bounding_latch",
+    "serpentine_latch"
   ],
-  "tool_count": 313
+  "tool_count": 314
 }
