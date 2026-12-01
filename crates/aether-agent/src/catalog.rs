@@ -567,6 +567,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_token_spend",
     // Append-only — JetwayLatch (1-step schema tokens, not spline panels)
     "agent_jetway_latch",
+    // Recorded orb-rush run_plan ms. Tip stays agent_plan_play.
+    "agent_run_plan_ms",
     "agent_plan_play",
 ];
 
@@ -4558,6 +4560,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::run_plan_ms::literature();
+            axis(
+                "run_plan_ms",
+                crate::run_plan_ms::run_plan_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "run_plan entry in evals/recordings/orb-rush-full-game.json vs one published agent_ping_ms sample",
             )
         },
     ];
@@ -14006,6 +14022,10 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_run_plan_ms");
+        let play = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "run_plan_ms").unwrap();
+        assert_eq!(play["beats_all"], true);
+        assert!((play["aether"].as_f64().unwrap() - 1.4).abs() < 1e-9);
     }
 
     #[test]
