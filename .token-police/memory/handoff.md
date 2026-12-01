@@ -84,6 +84,11 @@
 - Catalog append agent_cam_latch; scorecard; LOSES=[]; keep game_build/steps_to_playable
 - NOT Sequencer/Cinemachine; branch cursor/cam-latch-ee96
 
+## 2026-12-01 (LootLatch)
+- Invented LootLatch: loot_latch id+drops+seed → loot_hash (NOT UE/Unity loot panels)
+- Append-only wins_at/scorecard agent_loot_latch; tip beats_all kept; left InputLatch #117 alone
+- Branch cursor/loot-latch-938d; store docs/loot-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

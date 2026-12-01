@@ -1451,6 +1451,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'loot_latch': {
+        // LootLatch — NOT UE Loot tables / Unity loot drop panels.
+        const id = String(args.id ?? '').trim()
+        const drops = String(args.drops ?? '').trim()
+        if (!id || !drops) throw new Error('id and drops required')
+        const seed = Math.floor(Number(args.seed ?? 0))
+        if (!(seed >= 0)) throw new Error('seed must be >= 0')
+        const payload = `loot|${id}|${drops}|${seed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const loot_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _lootHash?: string })._lootHash = loot_hash
+        return {
+          ok: true,
+          loot_hash,
+          id,
+          seed,
+          technique: 'loot_latch',
+          not: 'ue_unity_loot_panels',
+          one_shot: true,
+        }
+      }
       case 'zone_latch': {
         // ZoneLatch — NOT World Partition / Addressables panels.
         const id = String(args.id ?? '').trim()

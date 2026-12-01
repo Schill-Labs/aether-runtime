@@ -33,6 +33,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod loot_latch;
 mod inv_latch;
 mod cam_latch;
 mod input_latch;
@@ -120,6 +121,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use loot_latch::LootLatch;
 pub use inv_latch::InvLatch;
 pub use cam_latch::CamLatch;
 pub use input_latch::InputLatch;
@@ -378,6 +380,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "loot_latch", // LootLatch: drop table seal (not UE/Unity loot panels)
     "zone_latch",  // ZoneLatch: streaming zone seal (not World Partition/Addressables)
     "cut_latch",  // CutLatch cutscene seal — not Sequencer/Timeline director panels
     "inv_latch",  // InvLatch: inventory/loadout seal (not UE/Unity inventory panels)
@@ -995,6 +998,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn loot_latch_table_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "loot_latch",
+                json!({ "id": "chest_a", "drops": "orb:0.5,key:0.1", "seed": 42 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "loot_latch");
+        assert_eq!(out["not"], "ue_unity_loot_panels");
+        assert!(out["loot_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_loot_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn inv_latch_seal() {
         let mut rt = ToolRuntime::new();

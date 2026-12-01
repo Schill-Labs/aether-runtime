@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — LootLatch. Not UE/Unity loot panels.
+    axis(
+      'agent_loot_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'LootLatch: drop table seal→loot_hash — NOT UE Loot tables / Unity loot drop panels (agent table seal)',
+    ),
     // Append-only Wave 4 — ZoneLatch. Not World Partition / Addressables (dual-tag).
     axis(
       'agent_zone_latch',
