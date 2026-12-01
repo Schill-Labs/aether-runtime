@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::reload_latch::ReloadLatch;
 use crate::glide_latch::GlideLatch;
 use crate::swim_latch::SwimLatch;
 use crate::travel_latch::TravelLatch;
@@ -294,6 +295,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    reload_latch: ReloadLatch,
     lock_latch: LockLatch,
     aim: AimLatch,
     dash_latch: DashLatch,
@@ -468,6 +470,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            reload_latch: ReloadLatch::default(),
             lock_latch: LockLatch::default(),
             aim: AimLatch::default(),
             dash_latch: DashLatch::default(),
@@ -952,6 +955,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.reload_latch.clear();
                     self.lock_latch.clear();
                     self.aim.clear();
                     self.dash_latch.clear();
@@ -1273,6 +1277,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.reload_latch.clear();
                 self.lock_latch.clear();
                 self.aim.clear();
                 self.dash_latch.clear();
@@ -2597,6 +2602,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "reload_latch" => self.reload_latch_call(args),
             "lock_latch" => self.lock_latch_call(args),
             "aim_latch" => self.aim_latch(args),
             "dash_latch" => self.dash_latch_call(args),
@@ -5440,6 +5446,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ReloadLatch — agent reload/ammo seal. Not reload/ammo panels.
+    fn reload_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let weapon_key = args
+            .get("weapon_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "weapon_key required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        self.reload_latch.seal(id, weapon_key, mode)
     }
 
     /// LockLatch — agent target-lock seal. Not lock-on panels.

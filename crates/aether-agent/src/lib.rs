@@ -43,6 +43,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod reload_latch;
 mod lock_latch;
 mod dash_latch;
 mod glide_latch;
@@ -178,6 +179,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use reload_latch::ReloadLatch;
 pub use lock_latch::LockLatch;
 pub use dash_latch::DashLatch;
 pub use glide_latch::GlideLatch;
@@ -474,6 +476,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "reload_latch", // ReloadLatch: reload/ammo seal (not reload/ammo panels)
     "lock_latch", // LockLatch target-lock seal — not lock-on panels
     "aim_latch",   // AimLatch: aim/ADS seal (not aim panels)
     "dash_latch", // DashLatch: dash/dodge seal (not dash/dodge panels)
@@ -1139,6 +1142,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn reload_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "reload_latch",
+                json!({
+                    "id": "yard_clip",
+                    "weapon_key": "wpn.rifle",
+                    "mode": "mag",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "reload_latch");
+        assert_eq!(out["not"], "ue_reload_unity_ammo_panels");
+        assert_eq!(out["mode"], "mag");
+        assert!(out["reload_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_reload_latch"));
+    }
     #[test]
     fn glide_latch_seal() {
         let mut rt = ToolRuntime::new();
