@@ -976,6 +976,8 @@ export class Game {
         'agent_crisscross_latch', // CrisscrossLatch — not CQB panels
         'agent_buttonhook_latch', // ButtonhookLatch — not CQB panels
         'agent_limitedpen_latch', // LimitedpenLatch — not CQB panels
+        'agent_gltf_latch',
+        'agent_fbx_connect', // FbxConnect — not Unity/UE FBX import docks
       ],
       loses_at: [],
       shipping_not_winning: [],

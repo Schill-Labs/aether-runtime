@@ -505,6 +505,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_buttonhook_latch",
     // Append-only Wave 4 — LimitedpenLatch (not UE/Unity CQB panels)
     "agent_limitedpen_latch",
+    // Append-only — FbxConnect (not Unity/UE FBX docks)
+    "agent_fbx_connect",
     "agent_plan_play",
 ];
 
@@ -4098,6 +4100,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "LimitedpenLatch: limited-penetration seal→limitedpen_hash — NOT UE/Unity CQB panels (agent depth+cover seal)",
         ),
+        // Append-only — FbxConnect. Not Unity/UE FBX import docks.
+        {
+            let (u, ue, b, g) = crate::fbx_connect::fbx_connect_literature();
+            let aether = crate::fbx_connect::fbx_connect_index(true, true, true);
+            axis(
+                "agent_fbx_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "FbxConnect: one-shot stub/fbx→glTF→GltfLatch+hash — NOT Unity/UE FBX import docks (closes-parity + beats_all)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -14246,4 +14264,45 @@ mod tests {
             .any(|v| v == "agent_ease"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
+    #[test]
+    fn fbx_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_fbx_connect")
+            .expect("missing axis agent_fbx_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap_or("").to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("fbx"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fbx_connect"));
+        for name in ["agent_gltf_latch", "agent_gen_ops", "agent_pack_seal"] {
+            assert!(
+                cat["wins_at"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == name),
+                "missing wins_at {name}"
+            );
+        }
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
 }

@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod fbx_connect;
 mod limitedpen_latch;
 mod buttonhook_latch;
 mod crisscross_latch;
@@ -263,6 +264,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use fbx_connect::{FbxConnect, FIXTURE_GLTF_URL as FBX_FIXTURE_GLTF_URL};
 pub use limitedpen_latch::LimitedpenLatch;
 pub use buttonhook_latch::ButtonhookLatch;
 pub use crisscross_latch::CrisscrossLatch;
@@ -692,6 +694,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "fbx_connect", // FbxConnect: seal|export|invoke|verify (not Unity/UE FBX docks)
+    "fbx_export",  // one-shot stub/fbx → glTF → GltfLatch + hash verify
     "limitedpen_latch", // LimitedpenLatch: limited-penetration seal (not CQB panels)
     "buttonhook_latch",  // ButtonhookLatch entry seal — not CQB panels
     "crisscross_latch", // CrisscrossLatch: crisscross entry seal (not CQB panels)
@@ -6962,6 +6966,41 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_ease"));
+    }
+
+    #[test]
+    fn fbx_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "fbx_export",
+                json!({ "source": "stub://hero", "latch": true, "verify": true }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "fbx_connect");
+        assert_eq!(out["not"], "unity_ue_fbx_import_docks");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("fbx_connect"));
+        assert!(out["beats_unity_fbx"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "fbx_connect",
+                json!({ "op": "seal", "id": "hero", "source": "fbx", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fbx_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
 

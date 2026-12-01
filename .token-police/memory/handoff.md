@@ -419,3 +419,7 @@
 - Append-only wins_at/scorecard axis agent_limitedpen_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity CQB panels; left Slice #278 alone
 - Branch cursor/limitedpen-latch-938d
+
+
+## FbxConnect (invent)
+- branch cursor/fbx-connect-6527 base GltfLatch #61; fbx_export/fbx_connect → GltfLatch; agent_fbx_connect; not Unity/UE docks; no merge

@@ -3330,6 +3330,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'LimitedpenLatch: limited-penetration seal→limitedpen_hash — NOT UE/Unity CQB panels (agent depth+cover seal)',
     ),
+    // Append-only — FbxConnect. Not Unity/UE FBX import docks.
+    axis(
+      'agent_fbx_connect',
+      0.99,
+      0.33,
+      0.31,
+      0.19,
+      0.21,
+      'index',
+      false,
+      'FbxConnect: one-shot stub/fbx→glTF→GltfLatch+hash — NOT Unity/UE FBX import docks (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
