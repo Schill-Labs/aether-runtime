@@ -749,6 +749,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_plate_latch",
     // Append-only — KettleLatch: body, spout, lid
     "agent_kettle_latch",
+    // Recorded world hash before the nav run. Tip stays agent_plan_play.
+    "agent_hash_before",
     "agent_plan_play",
 ];
 
@@ -6108,6 +6110,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "KettleLatch: body at y=0.25, spout aside at y=0.375, lid at y=0.5 — NOT a kettle prefab + spout + boil",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::hash_before::literature();
+            axis(
+                "hash_before_tokens",
+                crate::hash_before::hash_before_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "nav world_hash_before as {h} vs steps_literature × one editor_play payload. Not the orb-rush tip hash. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15556,6 +15572,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_hash_before");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "hash_before_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
