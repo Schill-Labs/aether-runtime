@@ -3476,6 +3476,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'chop_latch',
+      description:
+        'ChopLatch: remove the first entity with this tag and leave a stump at its xz. Sets playable.chopped. NOT a tree prefab + chop script + stump.',
+      x_aether_tip: 'Spawn the tree first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Tree tag (e.g. tree)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

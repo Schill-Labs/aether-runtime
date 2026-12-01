@@ -117,6 +117,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod chop_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -610,6 +611,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "chop_latch", // ChopLatch: fell a tagged tree into a stump
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -721,6 +723,30 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn chop_latch_fells_tree() {
+        let mut rt = ToolRuntime::new();
+        let tree = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "tree", "x": 4.0, "y": 2.0, "z": 1.0}))
+            .unwrap();
+        let out = rt.call("chop_latch", json!({"id": "k", "tag": "tree"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["tree_id"], tree["id"]);
+        let gone = rt.call("inspect_entity", json!({"id": tree["id"]})).unwrap();
+        assert_eq!(gone["ok"], false);
+        let stump = rt.call("inspect_entity", json!({"id": out["stump_id"]})).unwrap();
+        assert_eq!(stump["position"]["x"].as_f64(), Some(4.0));
+        assert_eq!(stump["position"]["y"].as_f64(), Some(0.0));
+        assert_eq!(stump["position"]["z"].as_f64(), Some(1.0));
+        assert!(stump["tags"].as_array().unwrap().iter().any(|t| t == "stump"));
+        let bb = rt.call("bb_get", json!({"key": "playable.chopped"})).unwrap();
+        assert_eq!(bb["value"], "tree");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_chop_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
