@@ -7484,6 +7484,11 @@ export class AgentRuntime {
           not: 'ue_unity_cqb_panels',
           one_shot: true,
         }
+      case 'sprint_on': {
+        if (args.i != null) throw new Error('sprint on takes no args')
+        this.dispatch('sprint_latch', { id: 'player', gait: 'sprint', stamina_key: 'stat.stamina' })
+        this.dispatch('bb_set', { key: 'session.sprint', value: true })
+        return true
       }
       case 'bb_set': {
         const key = String(args.key ?? '')
