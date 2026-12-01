@@ -80,3 +80,8 @@ cargo bench -p aether-render --bench density_fps -- --json  # 5k GPU density FPS
 Completion: beat Unity/Unreal/Bevy/Godot on every published `scorecard` axis + unsupervised agent game build. No fake Lumen/Nanite. Competitor latency/token numbers are **literature/est**.
 
 Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu GGX MR PBR + lean 5k density FPS (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).
+
+## License
+
+- **Historical OSS snapshots:** dual **MIT OR Apache-2.0** — [`LICENSE-MIT`](./LICENSE-MIT), [`LICENSE-APACHE`](./LICENSE-APACHE). Those grants on published commits/tags are irrevocable.
+- **Company product (new work / hosted SaaS):** commercial terms stub — [`COMMERCIAL.md`](./COMMERCIAL.md). Private distribution map — [`COMPANY.md`](./COMPANY.md). Lawyer review required before charging.
