@@ -1,4 +1,14 @@
-//! Compact agent protocol types — parity target for `/agent/tools.json`.
+//! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
+
+mod dispatch;
+mod hash;
+mod undo;
+mod world;
+
+pub use dispatch::ToolRuntime;
+pub use hash::world_hash;
+pub use undo::{UndoEntry, UndoStack};
+pub use world::{Entity, World, WorldSnap};
 
 use schemars::{schema_for, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -30,10 +40,20 @@ pub struct SpawnArgs {
     pub z: f32,
     #[serde(default = "default_scale")]
     pub scale: f32,
+    #[serde(default)]
+    pub yaw: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    #[serde(default = "default_true")]
+    pub spin: bool,
 }
 
 fn default_scale() -> f32 {
     1.0
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -47,6 +67,47 @@ pub enum SpawnKind {
     Spire,
     Arch,
     Drone,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetTransformArgs {
+    pub id: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UndoCheckpointArgs {
+    #[serde(default = "default_checkpoint")]
+    pub label: String,
+}
+
+fn default_checkpoint() -> String {
+    "checkpoint".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SimPauseArgs {
+    #[serde(default = "default_true")]
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SimStepArgs {
+    #[serde(default = "default_step")]
+    pub seconds: f32,
+}
+
+fn default_step() -> f32 {
+    1.0 / 60.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -74,9 +135,31 @@ pub fn spawn_schema_json() -> String {
     serde_json::to_string_pretty(&schema).expect("schema serialize")
 }
 
+/// Tools implemented on the native `ToolRuntime` path.
+pub const NATIVE_DONE: &[&str] = &[
+    "ping",
+    "observe",
+    "spawn",
+    "set_transform",
+    "despawn",
+    "clear",
+    "world_hash",
+    "undo_checkpoint",
+    "undo",
+    "undo_status",
+    "sim_pause",
+    "sim_resume",
+    "sim_step",
+    "bb_set",
+    "bb_get",
+    "bb_list",
+    "run_plan", // explicit steps only
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn observe_roundtrip() {
@@ -95,5 +178,61 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn dispatch_spawn_observe_hash_undo() {
+        let mut rt = ToolRuntime::new();
+        let sp = rt
+            .call(
+                "spawn",
+                json!({ "kind": "monolith", "x": 1.0, "z": 2.0 }),
+            )
+            .unwrap();
+        assert_eq!(sp["id"], 1);
+
+        let obs = rt
+            .call("observe", json!({ "compact": true, "limit": 8 }))
+            .unwrap();
+        assert_eq!(obs["n"], 1);
+        assert_eq!(obs["objects"][0]["name"], "monolith");
+
+        let h1 = rt.call("world_hash", json!({})).unwrap();
+        rt.call("undo_checkpoint", json!({ "label": "pre" })).unwrap();
+        rt.call(
+            "set_transform",
+            json!({ "id": 1, "x": 9.0 }),
+        )
+        .unwrap();
+        let h2 = rt.call("world_hash", json!({})).unwrap();
+        assert_ne!(h1["hash"], h2["hash"]);
+        rt.call("undo", json!({})).unwrap();
+        let h3 = rt.call("world_hash", json!({})).unwrap();
+        assert_eq!(h1["hash"], h3["hash"]);
+    }
+
+    #[test]
+    fn sim_clock_and_run_steps() {
+        let mut rt = ToolRuntime::new();
+        rt.call("sim_pause", json!({ "paused": true })).unwrap();
+        let step = rt
+            .call("sim_step", json!({ "seconds": 0.1 }))
+            .unwrap();
+        assert!((step["elapsed"].as_f64().unwrap() - 0.1).abs() < 1e-6);
+
+        let results = rt
+            .run_steps(&[
+                PlanStep {
+                    tool: "spawn".into(),
+                    args: json!({ "kind": "orb", "y": 1.0 }),
+                },
+                PlanStep {
+                    tool: "ping".into(),
+                    args: json!({}),
+                },
+            ])
+            .unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[1]["ok"], true);
     }
 }
