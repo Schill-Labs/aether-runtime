@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'vault_latch',
+      description:
+        'VaultLatch: vault-over seal (id+obstacle_key+height → vault_hash). NOT UE Vault / Unity obstacle panels.',
+      x_aether_tip:
+        'One-shot vault_hash seal — beats UE Vault / Unity obstacle panels (agent_vault_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'obstacle_key', 'height'],
+        properties: {
+          id: { type: 'string', description: 'Vault action id' },
+          obstacle_key: { type: 'string', description: 'Obstacle key' },
+          height: {
+            type: 'string',
+            enum: ['low', 'mid', 'high', 'ledge'],
+            description: 'Height low|mid|high|ledge',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'sprint_latch',
       description:
         'SprintLatch: sprint/stamina seal → sprint_hash. NOT UE Sprint / Unity stamina panels — agent sprint without stamina UI.',

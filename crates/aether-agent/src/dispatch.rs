@@ -76,6 +76,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::vault_latch::VaultLatch;
 use crate::sprint_latch::SprintLatch;
 use crate::heal_latch::HealLatch;
 use crate::lock_latch::LockLatch;
@@ -298,6 +299,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    vault_latch: VaultLatch,
     sprint: SprintLatch,
     mark_latch: MarkLatch,
     heal_latch: HealLatch,
@@ -476,6 +478,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            vault_latch: VaultLatch::default(),
             sprint: SprintLatch::default(),
             mark_latch: MarkLatch::default(),
             heal_latch: HealLatch::default(),
@@ -964,6 +967,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.vault_latch.clear();
                     self.sprint.clear();
                     self.mark_latch.clear();
                     self.heal_latch.clear();
@@ -1289,6 +1293,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.vault_latch.clear();
                 self.sprint.clear();
                 self.mark_latch.clear();
                 self.heal_latch.clear();
@@ -2617,6 +2622,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "vault_latch" => self.vault_latch_call(args),
             "sprint_latch" => self.sprint_latch(args),
             "mark_latch" => self.mark_latch_call(args),
             "heal_latch" => self.heal_latch_call(args),
@@ -5464,6 +5470,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// VaultLatch — agent vault-over seal. Not vault/obstacle panels.
+    fn vault_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let obstacle_key = args
+            .get("obstacle_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "obstacle_key required".to_string())?;
+        let height = args
+            .get("height")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "height required".to_string())?;
+        self.vault_latch.seal(id, obstacle_key, height)
     }
 
     /// SprintLatch — sprint/stamina seal. Not UE Sprint / Unity stamina panels.

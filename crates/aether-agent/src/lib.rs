@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod vault_latch;
 mod mark_latch;
 mod heal_latch;
 mod reload_latch;
@@ -183,6 +184,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use vault_latch::VaultLatch;
 pub use mark_latch::MarkLatch;
 pub use heal_latch::HealLatch;
 pub use reload_latch::ReloadLatch;
@@ -482,6 +484,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "vault_latch", // VaultLatch vault-over seal — not vault/obstacle panels
     "sprint_latch", // SprintLatch: sprint/stamina seal (not stamina panels)
     "mark_latch", // MarkLatch: enemy mark/tag seal (not mark/tag panels)
     "heal_latch", // HealLatch: heal/revive seal (not health panels)
@@ -2829,6 +2832,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn vault_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "vault_latch",
+                json!({ "id": "yard_fence", "obstacle_key": "obs.fence", "height": "mid" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_vault_unity_obstacle_panels");
+        assert_eq!(out["technique"], "vault_latch");
+        assert!(out["vault_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_vault_latch"));
     }
 
     #[test]
