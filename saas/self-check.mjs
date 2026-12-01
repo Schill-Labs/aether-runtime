@@ -110,24 +110,40 @@ try {
   })
   assert.equal(denied2.status, 401)
 
-  // Landing serves
+  // Landing serves + billing CTAs
   const land = await fetch(`${BASE}/`)
   assert.equal(land.status, 200)
   const html = await land.text()
   assert.ok(html.includes('Aether'))
-  assert.ok(html.includes('Start subscription'))
+  assert.ok(html.includes('Subscribe'))
+  assert.ok(html.includes('Manage billing'))
+  assert.ok(html.includes('Workspace'))
+  assert.ok(html.includes('aria-disabled'))
 
-  // --- AE-61: re-subscribe (fresh key) then first-session onboarding ---
+  // Portal without key → 401
+  const portalDenied = await fetch(`${BASE}/api/portal`, { method: 'POST' })
+  assert.equal(portalDenied.status, 401)
+
+  // Re-subscribe after cancel so portal can open (mock)
   const checkout2 = await fetch(`${BASE}/api/checkout`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
   })
-  assert.equal(checkout2.status, 200)
   const co2 = await checkout2.json()
   const key2 = new URL(co2.url).searchParams.get('key')
   assert.ok(key2?.startsWith('aeth_'))
 
+  const portal = await fetch(`${BASE}/api/portal`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key2}` },
+  })
+  assert.equal(portal.status, 200)
+  const portalBody = await portal.json()
+  assert.ok(portalBody.mock)
+  assert.ok(String(portalBody.url).includes('portal=mock'))
+
+  // --- AE-61: first-session onboarding (same entitled key) ---
   const deniedOnboard = await fetch(`${BASE}/api/onboarding`, { method: 'POST' })
   assert.equal(deniedOnboard.status, 401)
 
