@@ -69,6 +69,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_gen_ops",
     // Append-only Wave 4 — SuppressLatch (not suppress panels)
     "agent_suppress_latch",
+    // Append-only Wave 4 — MedevacLatch (not UE/Unity medevac panels)
+    "agent_medevac_latch",
     // Append-only Wave 4 — DecoyLatch (not UE/Unity decoy panels)
     "agent_decoy_latch",
     // Append-only — BreachchargeLatch breaching charge (not demo panels); closes-parity + beats_all

@@ -59,6 +59,7 @@ mod spark_path;
 mod gltf_latch;
 mod blender_connect;
 mod gen_ops;
+mod medevac_latch;
 mod suppress_latch;
 mod decoy_latch;
 mod breachcharge_latch;
@@ -277,6 +278,7 @@ pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use blender_connect::{BlenderConnect, FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use medevac_latch::MedevacLatch;
 pub use suppress_latch::SuppressLatch;
 pub use decoy_latch::DecoyLatch;
 pub use breachcharge_latch::BreachchargeLatch;
@@ -644,6 +646,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "medevac_latch",  // MedevacLatch casualty extract — not medevac panels
     "suppress_latch", // SuppressLatch: area-suppress seal (not suppress panels)
     "decoy_latch", // DecoyLatch: decoy/dummy seal (not decoy panels)
     "breachcharge_latch", // BreachchargeLatch: breaching charge seal (not demo panels)
@@ -4250,6 +4253,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn medevac_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "medevac_latch",
+                json!({ "id": "cas_2", "carry": "litter", "priority": "urgent" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_medevac_panels");
+        assert_eq!(out["technique"], "medevac_latch");
+        assert!(out["medevac_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_medevac_latch"));
     }
 
     #[test]
