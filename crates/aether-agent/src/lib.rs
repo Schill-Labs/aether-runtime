@@ -11,6 +11,7 @@ mod game_port;
 mod ecs_catalog;
 mod beat_track;
 mod hash;
+mod listener_latch;
 mod cook_seal;
 mod host_seal;
 mod height_intent;
@@ -108,6 +109,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use listener_latch::ListenerLatch;
 pub use cook_seal::CookSeal;
 pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
@@ -358,6 +360,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "skeleton_bind",
     "clip_recipe",
     "pose_seal",
+    "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
@@ -1375,6 +1378,35 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn listener_latch_attenuation_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "listener_latch",
+                json!({ "id": "ear", "x": 0.0, "y": 1.6, "z": 0.0, "max_distance": 48.0 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "listener_latch");
+        assert_eq!(out["not"], "unity_audiosource_atten");
+        assert_eq!(out["one_shot"], true);
+        assert!(out["listener_hash"].as_str().unwrap().len() >= 8);
+        let bad = rt.call("listener_latch", json!({ "id": "", "max_distance": 10.0 }));
+        assert!(bad.is_err());
+        let bad_d = rt.call(
+            "listener_latch",
+            json!({ "id": "ear", "max_distance": 0.0 }),
+        );
+        assert!(bad_d.is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_listener_latch"));
     }
 
     #[test]

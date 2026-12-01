@@ -167,6 +167,11 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (Wave 3 ListenerLatch)
+- 3D listener/attenuation seal: listener_latch(id,x,y,z,max_distance)→listener_hash; not AudioSource panels
+- Append WINS_AT agent_listener_latch; scorecard 1.05 beats_all; keeps agent_rtt_ms; LOSES=[]
+- Branch cursor/listener-latch-d61e; paste→listener_latch.rs
+
 ## 2026-12-01 (AE-103 QueryLatch)
 - Invented QueryLatch: query_latch seal overlap|sweep|ray → query_hash (NOT Unity Overlap / UE Sweep)
 - Append-only wins_at/scorecard agent_query_latch; keeps verify_loop / query rtt

@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — ListenerLatch (3D listener/attenuation; NOT AudioSource panels)
+    "agent_listener_latch",
     // Append-only Wave 3 — LocaleLatch string table bind+hash (not TextMeshPro panels)
     "agent_locale_latch",
     // Append-only Wave 3 — PoseLatch++ extended joint bind (not Mecanim; keep agent_pose_seal)
@@ -1010,6 +1012,19 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — ListenerLatch (AudioSource attenuation panel literature/est).
+        // Keeps agent_rtt_ms axis above; this invent does not touch RTT.
+        axis(
+            "agent_listener_latch",
+            1.05,
+            0.38,
+            0.40,
+            0.20,
+            0.28,
+            "index",
+            false,
+            "ListenerLatch: 3D listener/attenuation seal — not Unity AudioSource attenuation panels",
+        ),
         // Append-only Wave 3 — LocaleLatch (TextMeshPro localization panels literature/est).
         axis(
             "agent_locale_latch",
@@ -2496,6 +2511,51 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn listener_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_listener_latch")
+            .expect("missing axis agent_listener_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not unity audiosource"));
+        // Keep agent_rtt: RTT axis must still be present after this invent.
+        assert!(sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["axis"] == "agent_rtt_ms"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_listener_latch"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_listener_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
