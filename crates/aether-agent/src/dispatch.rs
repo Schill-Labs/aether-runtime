@@ -38,6 +38,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::radar_latch::RadarLatch;
 use crate::party_latch::PartyLatch;
 use crate::match_latch::MatchLatch;
 use crate::assist_latch::{assist_latch_index, AssistLatch};
@@ -265,6 +266,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    radar_latch: RadarLatch,
     hint: HintLatch,
     photo_latch: PhotoLatch,
     ping_latch: PingLatch,
@@ -410,6 +412,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            radar_latch: RadarLatch::default(),
             hint: HintLatch::default(),
             photo_latch: PhotoLatch::default(),
             ping_latch: PingLatch::default(),
@@ -865,6 +868,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.radar_latch.clear();
                     self.hint.clear();
                     self.photo_latch.clear();
                     self.ping_latch.clear();
@@ -1157,6 +1161,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.radar_latch.clear();
                 self.hint.clear();
                 self.photo_latch.clear();
                 self.ping_latch.clear();
@@ -2452,6 +2457,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "radar_latch" => self.radar_latch_call(args),
             "trail_latch" => self.trail_latch_call(args),
             "hint_latch" => self.hint_latch(args),
             "photo_latch" => self.photo_latch_call(args),
@@ -5266,6 +5272,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// RadarLatch — agent proximity radar seal. Not radar widgets.
+    fn radar_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let radius = args
+            .get("radius")
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| "radius required".to_string())? as f32;
+        let filters = args
+            .get("filters")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        self.radar_latch.seal(id, radius, filters)
     }
 
     /// TrailLatch — agent trail/breadcrumb seal. Not trail renderer panels.
