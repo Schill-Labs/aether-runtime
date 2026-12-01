@@ -714,7 +714,38 @@ export const AGENT_TOOLS = [
       },
     },
   },
-  {
+    {
+    type: 'function' as const,
+    function: {
+      name: 'highlow_latch',
+      description:
+        'HighlowLatch: high-low entry seal → highlow_hash. NOT UE/Unity CQB panels — agent high-low without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Highlow context id (e.g. h1)',
+          },
+          high: {
+            type: 'string',
+            enum: ['left', 'right'],
+            default: 'left',
+            description: 'High-side hand',
+          },
+          low: {
+            type: 'string',
+            enum: ['left', 'right'],
+            default: 'right',
+            description: 'Low-side hand',
+          },
+        },
+      },
+    },
+  },
+{
     type: 'function' as const,
     function: {
       name: 'bb_set',
