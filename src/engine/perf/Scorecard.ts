@@ -4010,6 +4010,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FishLatch: stay by water to catch, leaving resets, measured schema tokens — NOT a rod + bobber + bite UI',
     ),
+    axis(
+      'agent_bowl_latch',
+      6,
+      61,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'BowlLatch: rim at y=0.25 spanning 0.5 and a center dip at y=0.125 — NOT a bowl prefab + dip + fill',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

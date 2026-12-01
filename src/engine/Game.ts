@@ -1039,6 +1039,7 @@ export class Game {
         'agent_make_latch',
         'agent_lockpick_latch',
         'agent_fish_latch',
+        'agent_bowl_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

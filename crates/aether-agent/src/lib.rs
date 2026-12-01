@@ -274,6 +274,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod bowl_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -1068,6 +1069,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "bowl_latch", // BowlLatch: rim y=0.25 span 0.5, dip y=0.125
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -1183,6 +1185,25 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn bowl_latch_places_rim() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("bowl_latch", json!({"id": "s", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let dip = rt.call("inspect_entity", json!({"id": out["dip"]})).unwrap();
+        let right = rt.call("inspect_entity", json!({"id": out["right"]})).unwrap();
+        assert_eq!(dip["position"]["y"].as_f64(), Some(0.125));
+        assert_eq!(dip["position"]["x"].as_f64(), Some(2.25));
+        assert_eq!(right["position"]["x"].as_f64(), Some(2.5));
+        assert!(dip["tags"].as_array().unwrap().iter().any(|t| t == "bowl"));
+        let bb = rt.call("bb_get", json!({"key": "playable.scooped"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_bowl_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
