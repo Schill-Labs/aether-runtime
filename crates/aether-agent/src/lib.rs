@@ -79,6 +79,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod ride_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -496,6 +497,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "ride_latch", // RideLatch: mount or dismount; sim_step keeps the seat
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -607,6 +609,37 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn ride_latch_mounts_and_steps_off() {
+        let mut rt = ToolRuntime::new();
+        let horse = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "horse", "x": 4.0}))
+            .unwrap();
+        let player = rt.call("spawn", json!({"kind": "orb", "tag": "player"})).unwrap();
+        let on = rt.call("ride_latch", json!({"id": "r1", "tag": "horse"})).unwrap();
+        assert_eq!(on["steps"], 1);
+        assert_eq!(on["schema_tokens"], 7);
+        assert_eq!(on["mounted"], true);
+        rt.call("set_transform", json!({"id": horse["id"], "x": 7.0})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.1})).unwrap();
+        let seat = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(seat["position"]["x"].as_f64(), Some(7.0));
+        assert_eq!(seat["position"]["y"].as_f64(), Some(1.0));
+        let off = rt.call("ride_latch", json!({"id": "r1", "tag": "horse"})).unwrap();
+        assert_eq!(off["mounted"], false);
+        let ground = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(ground["position"]["x"].as_f64(), Some(8.5));
+        assert_eq!(ground["position"]["y"].as_f64(), Some(0.0));
+        rt.call("sim_step", json!({"seconds": 0.2})).unwrap();
+        let stayed = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(stayed["position"]["x"].as_f64(), Some(8.5));
+        let bb = rt.call("bb_get", json!({"key": "playable.mounted"})).unwrap();
+        assert_eq!(bb["value"], false);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ride_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

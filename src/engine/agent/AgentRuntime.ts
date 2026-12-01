@@ -1062,8 +1062,66 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const ride = (this as unknown as { _ride?: { id: number } | null })._ride
+        const player = this.host.world.tagged('player')[0]
+        const mount = ride ? this.host.world.get(ride.id) : undefined
+        if (player && mount) {
+          player.object.position.x = mount.object.position.x
+          player.object.position.y = mount.object.position.y + 1
+          player.object.position.z = mount.object.position.z
+        }
+        return step
+      }
+      case 'ride_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const bag = this as unknown as { _ride?: { id: number; latch: string } | null }
+        const player = this.host.world.tagged('player')[0]
+        if (!player) throw new Error('player missing')
+        if (bag._ride && bag._ride.latch === id) {
+          const mount = this.host.world.get(bag._ride.id)
+          if (!mount) throw new Error('mount missing')
+          player.object.position.x = mount.object.position.x + 1.5
+          player.object.position.y = mount.object.position.y
+          player.object.position.z = mount.object.position.z
+          bag._ride = null
+          return {
+            ok: true,
+            id,
+            tag,
+            mount_id: mount.id,
+            mounted: false,
+            technique: 'ride_latch',
+            not: 'mount_script_dismount_anim',
+            one_shot: true,
+            steps: 1,
+            schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+          }
+        }
+        const mount = this.host.world.tagged(tag)[0]
+        if (!mount || mount.id === player.id) throw new Error(mount ? 'tag required' : 'mount missing')
+        player.object.position.x = mount.object.position.x
+        player.object.position.y = mount.object.position.y + 1
+        player.object.position.z = mount.object.position.z
+        bag._ride = { id: mount.id, latch: id }
+        return {
+          ok: true,
+          id,
+          tag,
+          mount_id: mount.id,
+          mounted: true,
+          technique: 'ride_latch',
+          not: 'mount_script_dismount_anim',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
