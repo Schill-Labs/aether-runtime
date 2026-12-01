@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'host_pack',
+      description:
+        'HostPack: seal native desktop host package recipe → host_pack_hash. NOT UE packaged build / Unity Hub — agent host seal, keeps cold_start.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          target: {
+            type: 'string',
+            enum: ['linux', 'macos', 'windows', 'wasm'],
+            default: 'linux',
+            description: 'Host OS target',
+          },
+          features: {
+            type: 'array',
+            items: { type: 'string' },
+            maxItems: 64,
+            description: 'Optional feature flags (sorted into digest)',
+          },
+          version: {
+            type: 'string',
+            default: '0.1.0',
+            description: 'Package version string',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'listener_latch',
       description:
         'ListenerLatch: bind 3D listener pose + max_distance → listener_hash. Not Unity AudioSource attenuation panels.',

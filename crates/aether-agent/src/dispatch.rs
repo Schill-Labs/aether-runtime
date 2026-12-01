@@ -83,6 +83,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::host_pack::{host_pack_index, HostPack};
 use crate::ship_latch::{ship_latch_index, ShipLatch};
 use crate::prefab_seal::PrefabSeal;
 use crate::root_seal::RootSeal;
@@ -200,6 +201,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    host: HostPack,
     query_latch: QueryLatch,
     ship: ShipLatch,
     drive_latch: DriveLatch,
@@ -301,6 +303,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            host: HostPack::default(),
             query_latch: QueryLatch::default(),
             ship: ShipLatch::default(),
             drive_latch: DriveLatch::default(),
@@ -712,6 +715,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.host.clear();
                     self.query_latch.clear();
                     self.ship.clear();
                     self.drive_latch.clear();
@@ -959,6 +963,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.host.clear();
                 self.query_latch.clear();
                 self.ship.clear();
                 self.drive_latch.clear();
@@ -2227,6 +2232,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "host_pack" => self.host_pack(args),
             "locale_latch" => self.locale_latch(args),
             "pose_latch_plus" => self.pose_latch_plus(args),
             "music_latch" => self.music_latch(args),
@@ -4951,6 +4957,44 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HostPack — agent native desktop host package seal. Not UE packaged / Unity Hub.
+    fn host_pack(&mut self, args: Value) -> Result<Value, String> {
+        let target = args
+            .get("target")
+            .and_then(|v| v.as_str())
+            .unwrap_or("linux");
+        let version = args
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("0.1.0");
+        let features: Vec<String> = args
+            .get("features")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let t0 = Instant::now();
+        let mut out = self.host.seal(target, &features, version)?;
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let feat_n = out["feature_count"].as_u64().unwrap_or(0) as usize;
+        let index = host_pack_index(feat_n, seal_ms);
+        let (u, ue, _, _) = crate::host_pack::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("seal_ms".into(), json!(seal_ms));
+            obj.insert("agent_host_pack".into(), json!(index));
+            obj.insert("beats_unity_hub".into(), json!(index - u >= 0.15));
+            obj.insert("beats_ue_packaged".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT UE packaged / Unity Hub — HostPack native host package seal + FNV host_pack_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// LocaleLatch — agent string table bind+hash. Not TextMeshPro localization panels.

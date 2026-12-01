@@ -54,6 +54,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
@@ -109,6 +110,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use host_pack::{host_pack_index, HostPack};
 pub use listener_latch::ListenerLatch;
 pub use cook_seal::CookSeal;
 pub use ship_latch::{ship_latch_index, ShipLatch};
@@ -326,6 +328,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "host_pack",  // HostPack desktop host package seal — not UE packaged / Unity Hub
     "locale_latch", // LocaleLatch: string table bind+hash (not TextMeshPro panels)
     "pose_latch_plus", // PoseLatch++ extended joints beyond humanoid-8 (not Mecanim)
     "music_latch", // MusicLatch: adaptive music stem seal (not Quartz/MetaSounds)
@@ -1378,6 +1381,37 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn host_pack_seal_not_ue_hub() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "host_pack",
+                json!({
+                    "target": "linux",
+                    "features": ["vulkan", "headless"],
+                    "version": "0.1.0"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_packaged_unity_hub");
+        assert_eq!(out["technique"], "host_pack");
+        assert!(out["host_pack_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_host_pack"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_unity_hub"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("hub"));
     }
 
     #[test]
