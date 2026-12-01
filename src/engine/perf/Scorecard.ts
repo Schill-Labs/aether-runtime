@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — RollLatch. Not roll panels. closes-parity + beats_all.
+    axis(
+      'agent_roll_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'RollLatch: combat roll seal→roll_hash — NOT roll panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — BraceLatch. Not brace/stability panels.
     axis(
       'agent_brace_latch',
