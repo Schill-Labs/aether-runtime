@@ -9,3 +9,8 @@
 ## 2026-12-01 (ponytail/graphify)
 - PR #1: project rules+skills; offline graphify seed; optional MCP example
 - CLI: uv tool install graphifyy (env-level, not in repo)
+
+## 2026-12-01 (agent tool parity)
+- Native ToolRuntime in aether-agent: observe/spawn/set/world_hash/undo/sim/bb/run_plan(steps)
+- Parity map: docs/tool-parity.md (17 done, run_plan stub, rest missing)
+- Bench: cargo bench -p aether-agent --bench tool_dispatch
