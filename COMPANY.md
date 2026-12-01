@@ -40,4 +40,6 @@ Subscription-gated, **zero-install** agent runtime (`aether.agent.v1`). Default 
 3. Runtime rejects unauthenticated / inactive entitlements.
 4. Archive last public OSS tag for clarity; stop publishing new source.
 
+MVP implementation: [`saas/`](./saas/) (`npm run saas` — mock when Stripe env unset).
+
 Pricing sketches and Stripe sketch live in the Project store packaging plan — not duplicated here.
