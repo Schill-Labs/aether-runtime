@@ -9105,6 +9105,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'table_latch',
+      description:
+        'TableLatch: place a 1x1 tabletop at y=0.75 covering x..x+1 and z..z+1, and set playable.tabled. NOT a table prefab + legs + snap.',
+      x_aether_tip: 'One call: id + x + z. Both axes must sit in -64..63 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

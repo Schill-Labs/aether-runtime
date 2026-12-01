@@ -396,7 +396,8 @@
     "lamp_latch",
     "chest_latch",
     "shelf_latch",
-    "sign_latch"
+    "sign_latch",
+    "table_latch"
   ],
-  "tool_count": 383
+  "tool_count": 384
 }

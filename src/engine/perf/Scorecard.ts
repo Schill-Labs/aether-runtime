@@ -4241,6 +4241,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SignLatch: post at y=0 and board at y=2, measured schema tokens — NOT a sign prefab + text + snap',
     ),
+    axis(
+      'agent_table_latch',
+      6,
+      62,
+      65,
+      43,
+      39,
+      'tokens',
+      true,
+      'TableLatch: 1x1 top at y=0.75, measured schema tokens — NOT a table prefab + legs + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
