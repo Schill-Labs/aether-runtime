@@ -8,6 +8,8 @@ mod hdr;
 mod normal;
 #[path = "textured_studio/skylight.rs"]
 mod skylight;
+#[path = "textured_studio/strict_capture.rs"]
+mod strict_capture;
 #[path = "textured_studio/taa.rs"]
 mod taa;
 
@@ -56,6 +58,11 @@ enum Probe {
     Floor,
     Skylight,
     Taa,
+    StrictCapture {
+        run_id: String,
+        taa: bool,
+        ray_skylight: bool,
+    },
 }
 
 async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()> {
@@ -81,6 +88,15 @@ async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()>
     if matches!(probe, Probe::Taa) {
         return taa::run(&adapter, &fixture, &info, output).await;
     }
+    if let Probe::StrictCapture {
+        run_id,
+        taa,
+        ray_skylight,
+    } = probe
+    {
+        return strict_capture::run(&adapter, &fixture, &info, output, &run_id, taa, ray_skylight)
+            .await;
+    }
     let mut renderer = Renderer::open_offscreen_on_adapter(WIDTH, HEIGHT, &adapter, false).await?;
     renderer.set_camera(fixture.camera);
     renderer.set_instances(&[fixture.instance.mesh]);
@@ -91,7 +107,7 @@ async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()>
         Probe::Hdr => return hdr::run(&mut renderer, &fixture, &info, output).await,
         Probe::Normal => return normal::run(&mut renderer, &fixture, &info, output).await,
         Probe::Floor => return floor::run(&mut renderer, &fixture, &info, output).await,
-        Probe::Skylight | Probe::Taa => unreachable!(),
+        Probe::Skylight | Probe::Taa | Probe::StrictCapture { .. } => unreachable!(),
         Probe::Material => {}
     }
     let geometry = &fixture.geometry;
@@ -327,7 +343,32 @@ fn main() -> Result<()> {
         [flag] if flag == "--floor" => Probe::Floor,
         [flag] if flag == "--skylight" => Probe::Skylight,
         [flag] if flag == "--taa" => Probe::Taa,
-        _ => return Err("expected optional --hdr, --normal, --floor, --skylight, or --taa".into()),
+        [flag, rest @ ..] if flag == "--strict-capture" => {
+            let mut run_id = "aether-strict-1".to_string();
+            let mut taa = false;
+            let mut ray_skylight = false;
+            let mut iter = rest.iter();
+            while let Some(arg) = iter.next() {
+                match arg.to_str() {
+                    Some("--run-id") => {
+                        run_id = iter
+                            .next()
+                            .and_then(|v| v.to_str())
+                            .ok_or("--run-id requires a value")?
+                            .to_string();
+                    }
+                    Some("--taa") => taa = true,
+                    Some("--ray-skylight") => ray_skylight = true,
+                    _ => return Err("unexpected --strict-capture flag".into()),
+                }
+            }
+            Probe::StrictCapture {
+                run_id,
+                taa,
+                ray_skylight,
+            }
+        }
+        _ => return Err("expected optional --hdr, --normal, --floor, --skylight, --taa, or --strict-capture".into()),
     };
     let backend = match backend.to_str() {
         Some("vulkan") => wgpu::Backends::VULKAN,
