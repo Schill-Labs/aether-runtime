@@ -717,6 +717,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'rappel_latch',
+      description:
+        'RappelLatch: rappel/descent recipe → rappel_hash. NOT UE/Unity rappel panels — id+height+speed seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'height', 'speed'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Rappel context id',
+          },
+          height: {
+            type: 'string',
+            enum: ['low', 'mid', 'high'],
+            description: 'Descent height band',
+          },
+          speed: {
+            type: 'string',
+            enum: ['slow', 'controlled', 'fast'],
+            description: 'Descent speed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

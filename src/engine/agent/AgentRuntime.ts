@@ -1364,6 +1364,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'rappel_latch': {
+        // RappelLatch — NOT UE/Unity rappel panels.
+        const id = String(args.id ?? '').trim()
+        const height = String(args.height ?? '').trim().toLowerCase()
+        const speed = String(args.speed ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['low', 'mid', 'high'].includes(height)) {
+          throw new Error('height must be low|mid|high')
+        }
+        if (!['slow', 'controlled', 'fast'].includes(speed)) {
+          throw new Error('speed must be slow|controlled|fast')
+        }
+        const payload = `rappel|${id}|${height}|${speed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const rappel_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _rappelHash?: string })._rappelHash = rappel_hash
+        return {
+          ok: true,
+          rappel_hash,
+          id,
+          height,
+          speed,
+          technique: 'rappel_latch',
+          not: 'ue_unity_rappel_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
