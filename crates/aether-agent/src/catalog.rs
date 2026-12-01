@@ -175,6 +175,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_shade_seal",
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
+    // Append-only — ReplyCard compact observe/call ack
+    "agent_reply_card",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1774,6 +1776,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::reply_card::literature_reply_tokens();
+            let aether = crate::reply_card::reply_tokens("ok|abcd1234") as f64;
+            axis(
+                "reply_tokens",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ReplyCard: ok|hash ack — beats Unity MCP / UE tool-result / Bevy query / Godot call return dumps",
             )
         },
     ];
@@ -4503,5 +4520,31 @@ mod tests {
         assert_eq!(s["beats_all"], false);
         assert!(WINS_AT.contains(&"agent_pulse_latch"));
         assert!(LOSES_AT.is_empty());
+    }
+
+    #[test]
+    fn reply_card_fewer_reply_tokens() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "reply_tokens")
+            .expect("missing reply_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best - aether >= 0.15, "reply margin {aether} vs {best}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_reply_card"));
     }
 }
