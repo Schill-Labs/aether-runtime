@@ -27,6 +27,22 @@ Each engine runs 60 warmup frames and 240 sampled frames in six fresh browser co
 
 The output contains `report.json`, the glTF, the hashed production bundles, six quality-preflight PNGs, and 36 timed-repeat PNGs. These measurements support a comparison for this diffuse fixture. Reflective materials, post-processing, and more complex visibility workloads need their own gates and hardware repeats.
 
+## December 1, 2026 calibrated hardware run
+
+Headed Chrome 158.0.8127.37 ran on Windows build 26200, a Ryzen 7 9800X3D, and a Radeon RX 7900 XTX with AMD driver 32.0.32029.2010. Both engines used ANGLE Direct3D 11 and the Windows High performance plan. Aether used Three r187 and the peer used PlayCanvas 2.24.3.
+
+All three views passed. Both engines drew 101 calls and 36,602 triangles per capture. The lit masks matched exactly, and the foreground mean RGB error ranged from 0.000385 to 0.000446 across 255 channel levels. Each view had at least 99.965% byte-identical RGB pixels and zero p95 foreground channel error. A few pixel differences reached 60 levels. All 36 timed-repeat captures matched their corresponding engine's preflight PNG hashes.
+
+| Elapsed milliseconds, 1,440 samples per engine | Aether p50 / p95 / p99 | PlayCanvas p50 / p95 / p99 |
+| --- | --- | --- |
+| Browser callback interval | 2.000 / 4.000 / 6.000 | 2.000 / 4.000 / 4.400 |
+| CPU render submission | 0.200 / 0.400 / 0.600 | 0.200 / 0.400 / 0.500 |
+| GPU time query | 0.01260 / 2.75740 / 4.12018 | 0.01424 / 2.73540 / 3.95572 |
+
+All GPU timer samples completed. Aether's per-run GPU medians ranged from 0.01244 to 0.01272 ms, and PlayCanvas's ranged from 0.01408 to 0.01432 ms. Tail results varied across repeats. These are observations for one diffuse scene at one resolution and hardware configuration.
+
+Evidence report SHA-256 `e0dff71321f58b11e1b572ba1da9bffdb4b7cd90df2b2e5cba80d171dc0a0fdc`. Fixture SHA-256 `e2fdb5a81961de322716124df2dfc917ab187aef61f9461d92c7b2998acfde15`. Harness revision `132ae758f7937bae42682349e087786150e59017`.
+
 ## Earlier reflective run
 
 The run used headed Chrome 158.0.8127.37 on Windows build 26200, a Ryzen 7 9800X3D, and a Radeon RX 7900 XTX with AMD driver 32.0.32029.2010. Both engines used WebGL 2 through ANGLE Direct3D 11. Windows used the High performance plan. Aether used Three r187 and the peer used PlayCanvas 2.24.3.
