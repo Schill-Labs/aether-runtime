@@ -92,6 +92,20 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'build_round',
+      description:
+        'Goal → compose → play → observe card {s,n} only (≤12 tokens). Not Godot editor panels.',
+      x_aether_tip: 'g is yard, arena, vault, or a compose prompt. Panel dumps stay inside the call.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default yard' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'carry_latch',
       description:
         'CarryLatch: carry/pickup seal → carry_hash. NOT UE Carry / Unity pickup panels — agent carry without pickup UI.',

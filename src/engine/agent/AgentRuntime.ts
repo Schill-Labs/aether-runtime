@@ -567,6 +567,25 @@ export class AgentRuntime {
           mood: this.host.moodName(),
           quality: this.host.quality(),
         }
+      case 'build_round': {
+        const goal = String(args.g ?? args.goal ?? 'yard').trim()
+        const prompt =
+          goal === 'yard'
+            ? '12 golden monoliths'
+            : goal === 'arena'
+              ? '8 orbs'
+              : goal === 'vault'
+                ? '6 crystals'
+                : goal
+        this.dispatch('compose', { prompt })
+        this.dispatch('sim_step', { seconds: 0.05 })
+        const s = goal.includes('arena') || goal.includes('orb')
+          ? 'arena'
+          : goal.includes('vault') || goal.includes('crystal')
+            ? 'vault'
+            : 'yard'
+        return { s, n: this.host.world.size }
+      }
       case 'observe': {
         const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
         const tag = typeof args.tag === 'string' ? args.tag : undefined

@@ -129,6 +129,7 @@ mod ship_playable;
 mod rune_latch;
 mod patrol;
 mod plan;
+mod build_round;
 mod plan_play;
 mod play;
 mod pose_latch_plus;
@@ -724,6 +725,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    "build_round", // goal → compose → play → observe card
 ];
 
 #[cfg(test)]
@@ -4991,6 +4993,33 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn build_round_composes_plays_and_cards() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "build round" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "build_round");
+
+        let card = rt.call("build_round", json!({ "g": "yard" })).unwrap();
+        assert_eq!(card["s"], "yard");
+        assert_eq!(card["n"], 12);
+        assert_eq!(card.as_object().unwrap().len(), 2);
+        assert!(estimate_tokens(&card) <= 12);
+        assert!(rt.elapsed > 0.0);
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        assert!(estimate_tokens(&card) * 2 < estimate_tokens(&digest));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_build_round"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
