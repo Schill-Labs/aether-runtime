@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'intercept_latch',
+      description:
+        'InterceptLatch: intercept/cut-off seal → intercept_hash. NOT UE/Unity intercept panels — agent intercept without intercept UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Intercept context id (e.g. route_b)',
+          },
+          vector: {
+            type: 'string',
+            enum: ['cut', 'pinch', 'chase'],
+            default: 'cut',
+            description: 'Intercept vector',
+          },
+          speed: {
+            type: 'string',
+            enum: ['walk', 'run', 'sprint'],
+            default: 'run',
+            description: 'Intercept speed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'blender_connect',
       description:
         'BlenderConnect: headless Blender→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/Unreal DCC sync panels. op=seal|export|invoke|verify.',

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_intercept_latch', // InterceptLatch — not intercept panels
         'agent_gltf_latch',
         'agent_blender_connect', // BlenderConnect — not DCC sync panels
         'agent_hackdoor_latch', // HackdoorLatch — not hack panels
