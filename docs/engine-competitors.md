@@ -36,6 +36,14 @@ Authoring tools act on the project. Inference runs a trained model. Gameplay AI 
 
 ## Same-scene measurements
 
+Defold and GameMaker are useful export and authoring comparisons for 2D or lightweight 3D games. Defold 1.14.1 follows 1.14.0's Xbox support for approved developers, alongside PlayStation and Nintendo Switch export. GameMaker ships the 2026.0 LTS line with GMRT and has a separate 2026.200 beta line. [Defold 1.14.1](https://defold.com/2026/11/10/Defold-1-14-1/) · [Defold consoles](https://defold.com/2026/10/12/Defold-adds-support-for-Microsoft-Xbox/) · [GameMaker LTS](https://gamemaker.io/en/blog/lts-2026-release) · [GameMaker beta](https://releases.gamemaker.io/release-notes/2026/200)
+
+Roblox Studio is a hosted AI-authoring comparison. Studio Assistant, Build, and MCP are active workflows. Roblox's fall roadmap includes on-device testing, streamed NPC rendering, and unified agent permissions. Compare from brief to tested playable game and account for the hosted deployment model. [Roblox fall roadmap](https://devforum.roblox.com/t/creator-roadmap-2026-fall-update/4880208) · [Creator announcements](https://devforum.roblox.com/t/rdc26-what-we-announced/4865880)
+
+Commercial game workloads can help set graphics targets. Bethesda documents a shipping PC path tracer and built-in benchmark in DOOM: The Dark Ages. Ubisoft documents ray-traced reflections and global illumination in Avatar: Frontiers of Pandora. These support game-level profiling with the publisher's assets and settings. Engine-level comparisons require a shared workload the teams can build on each engine. [DOOM benchmark and path tracing](https://slayersclub.bethesda.net/en-US/news/doom-the-dark-ages-june-2025-pc-update) · [Avatar PC renderer features](https://news.ubisoft.com/en-gb/article/G0eJBcH8NcvNO2MPqb1KV/frontiers-of-pandora-pc-features-revealed)
+
+### Controls
+
 1. **Freeze the workload.** Pin engine versions, exporter versions, a shared source asset manifest, and a replay with fixed camera and input. Match meshes, transforms, materials, textures, animation, lights, scene scale, and the observable gameplay win conditions. Record any adaptations and validate imported scenes against reference captures.
 2. **Match rendering quality.** Record output and internal resolution, frame caps, color space and tone mapping, AA, shadows, GI, post-processing, dynamic resolution, upscaling, and frame generation. Establish a shared feature baseline and publish separate quality-matched feature runs when engines use different techniques. Record unsupported modes as unavailable.
 3. **Measure comparable targets.** Pin device, OS, GPU, drivers, rendering API, browser version, power mode, and build configuration. Run release builds with repeated warm and cold samples. Keep native, web, simulator, and physical-device results separate. Publish median and tail frame times, memory, startup time, and image-quality captures alongside FPS.
