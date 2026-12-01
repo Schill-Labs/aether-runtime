@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mount_latch',
+      description:
+        'MountLatch: ride/mount seal → mount_hash. NOT UE Mount / Unity ride panels — agent mounts without mount/ride UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'mount_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Mount instance id (e.g. neon_bike)',
+          },
+          mount_key: {
+            type: 'string',
+            description: 'Mount recipe key (e.g. mount.hover)',
+          },
+          gait: {
+            type: 'string',
+            enum: ['walk', 'trot', 'gallop', 'fly', 'swim'],
+            default: 'walk',
+            description: 'Gait mode',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'camp_latch',
       description:
         'CampLatch: rest/camp site seal → camp_hash. NOT UE Camp / Unity rest panels — agent id+services+safe seal.',

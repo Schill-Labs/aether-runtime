@@ -68,6 +68,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::mount_latch::MountLatch;
 use crate::camp_latch::CampLatch;
 use crate::rank_latch::RankLatch;
 use crate::dock_latch::DockLatch;
@@ -278,6 +279,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    mount: MountLatch,
     camp_latch: CampLatch,
     slot_latch: SlotLatch,
     toast_latch: ToastLatch,
@@ -436,6 +438,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            mount: MountLatch::default(),
             camp_latch: CampLatch::default(),
             slot_latch: SlotLatch::default(),
             toast_latch: ToastLatch::default(),
@@ -904,6 +907,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.mount.clear();
                     self.camp_latch.clear();
                     self.slot_latch.clear();
                     self.toast_latch.clear();
@@ -1209,6 +1213,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.mount.clear();
                 self.camp_latch.clear();
                 self.slot_latch.clear();
                 self.toast_latch.clear();
@@ -2517,6 +2522,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "mount_latch" => self.mount_latch(args),
             "camp_latch" => self.camp_latch_call(args),
             "slot_latch" => self.slot_latch_call(args),
             "toast_latch" => self.toast_latch_call(args),
@@ -5344,6 +5350,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MountLatch — ride/mount seal. Not UE Mount / Unity ride panels.
+    fn mount_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let mount_key = args
+            .get("mount_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mount_key required".to_string())?;
+        let gait = args
+            .get("gait")
+            .and_then(|v| v.as_str())
+            .unwrap_or("walk");
+        self.mount.seal(id, mount_key, gait)
     }
 
     /// CampLatch — agent rest/camp site seal. Not UE Camp / Unity rest panels.
