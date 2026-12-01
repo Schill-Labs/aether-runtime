@@ -333,7 +333,8 @@
     "crossdeck_latch",
     "quickpeek_latch",
     "narrowhall_latch",
-    "stairwell_latch"
+    "stairwell_latch",
+    "vehicleclear_latch"
 ],
-  "tool_count": 320
+  "tool_count": 321
 }

@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::stairwell_latch::StairwellLatch;
+use crate::vehicleclear_latch::VehicleclearLatch;
 use crate::exfil_latch::ExfilLatch;
 use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
@@ -406,6 +407,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     stairwell_latch: StairwellLatch,
+    vehicleclear_latch: VehicleclearLatch,
     exfil: ExfilLatch,
     narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
@@ -708,6 +710,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             stairwell_latch: StairwellLatch::default(),
+            vehicleclear_latch: VehicleclearLatch::default(),
             exfil: ExfilLatch::default(),
             narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
@@ -1342,6 +1345,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.vehicleclear_latch.clear();
                     self.stairwell_latch.clear();
                     self.narrowhall.clear();
                     self.quickpeek_latch.clear();
@@ -1793,6 +1797,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                self.vehicleclear_latch.clear();
                 self.stairwell_latch.clear();
                     self.narrowhall.clear();
                     self.quickpeek_latch.clear();
@@ -3242,6 +3247,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "stairwell_latch" => self.stairwell_latch(args),
+            "vehicleclear_latch" => self.vehicleclear_latch(args),
             "exfil_latch" => self.exfil_latch(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
@@ -11397,6 +11403,14 @@ impl ToolRuntime {
         let direction = args.get("direction").and_then(|v| v.as_str()).unwrap_or("up");
         let cover = args.get("cover").and_then(|v| v.as_str()).unwrap_or("rail");
         self.stairwell_latch.seal(id, direction, cover)
+    }
+
+    /// VehicleclearLatch — vehicle-clear seal. Not UE/Unity CQB panels.
+    fn vehicleclear_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
+        let vehicle = args.get("vehicle").and_then(|v| v.as_str()).unwrap_or("van");
+        let approach = args.get("approach").and_then(|v| v.as_str()).unwrap_or("near");
+        self.vehicleclear_latch.seal(id, vehicle, approach)
     }
 struct FoundPath {
     path: Option<Vec<NavPoint>>,

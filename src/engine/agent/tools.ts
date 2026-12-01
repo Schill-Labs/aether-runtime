@@ -7967,6 +7967,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'vehicleclear_latch',
+      description:
+        'VehicleclearLatch: vehicle-clear seal → vehicleclear_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'VehicleclearLatch id (e.g. v1)' },
+          vehicle: {
+            type: 'string',
+            enum: ['car', 'van', 'bus', 'truck'],
+            default: 'van',
+            description: 'vehicle',
+          },
+          approach: {
+            type: 'string',
+            enum: ['near', 'far', 'rear'],
+            default: 'near',
+            description: 'approach',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

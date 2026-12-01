@@ -11601,5 +11601,46 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "vehicleclear_latch",
+      "description": "VehicleclearLatch: vehicle-clear seal \u2192 vehicleclear_hash. NOT UE/Unity CQB panels.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "VehicleclearLatch id (e.g. v1)"
+          },
+          "vehicle": {
+            "type": "string",
+            "enum": [
+              "car",
+              "van",
+              "bus",
+              "truck"
+            ],
+            "default": "van",
+            "description": "vehicle"
+          },
+          "approach": {
+            "type": "string",
+            "enum": [
+              "near",
+              "far",
+              "rear"
+            ],
+            "default": "near",
+            "description": "approach"
+          }
+        }
+      }
+    }
   }
 ]

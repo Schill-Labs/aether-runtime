@@ -7844,6 +7844,33 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'vehicleclear_latch': {
+        // VehicleclearLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const vehicle = String(args.vehicle ?? 'van').trim().toLowerCase()
+        if (!['car', 'van', 'bus', 'truck'].includes(vehicle)) throw new Error('vehicle must be car|van|bus|truck')
+        const approach = String(args.approach ?? 'near').trim().toLowerCase()
+        if (!['near', 'far', 'rear'].includes(approach)) throw new Error('approach must be near|far|rear')
+        const payload = `vehicleclear|${id}|${vehicle}|${approach}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const vehicleclear_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _vehicleclearHash?: string })._vehicleclearHash = vehicleclear_hash
+        return {
+          ok: true,
+          vehicleclear_hash,
+          id,
+          vehicle,
+          approach,
+          technique: 'vehicleclear_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
