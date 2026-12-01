@@ -4098,6 +4098,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BridgeLatch: span from xz to x+4, measured schema tokens — NOT a bridge prefab + deck + nav',
     ),
+    axis(
+      'agent_door_latch',
+      6,
+      63,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'DoorLatch: place an openable gate, same xz opens it — NOT a gate prefab + hinge + open script',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

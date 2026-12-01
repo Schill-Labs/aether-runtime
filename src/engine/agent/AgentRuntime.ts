@@ -9224,6 +9224,46 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'door_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 64 || z < -64 || z > 64) {
+          throw new Error('x and z required')
+        }
+        const near = this.host.world.tagged('gate').find((e) => Math.abs(e.object.position.x - x) < 0.75 && Math.abs(e.object.position.z - z) < 0.75)
+        if (near) {
+          if (near.tags.has('open')) throw new Error('already open')
+          near.object.position.y = 0
+          near.tags.add('open')
+          return {
+            ok: true,
+            id,
+            x,
+            z,
+            entity: near.id,
+            opened: true,
+            technique: 'door_latch',
+            not: 'gate_prefab_hinge_open',
+            one_shot: true,
+            steps: 1,
+            schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+          }
+        }
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          opened: false,
+          technique: 'door_latch',
+          not: 'gate_prefab_hinge_open',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod door_latch;
 mod bridge_latch;
 mod fence_latch;
 mod barter_latch;
@@ -807,6 +808,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "door_latch", // DoorLatch: place a gate, same xz opens it (gate_latch is the progress seal)
     "bridge_latch", // BridgeLatch: span from xz to x+4
     "fence_latch", // FenceLatch: two posts at xz and xz+2
     "barter_latch", // BarterLatch: spend give, receive take (trade_latch stays the seal)
@@ -8621,6 +8623,30 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_bridge_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn door_latch_places_then_opens() {
+        let mut rt = ToolRuntime::new();
+        let placed = rt.call("door_latch", json!({"id": "g", "x": 2, "z": 0})).unwrap();
+        assert_eq!(placed["opened"], false);
+        assert_eq!(placed["schema_tokens"], 6);
+        let shut = rt.call("inspect_entity", json!({"id": placed["entity"]})).unwrap();
+        assert_eq!(shut["position"]["y"].as_f64(), Some(1.0));
+        assert!(shut["tags"].as_array().unwrap().iter().any(|t| t == "gate"));
+        let opened = rt.call("door_latch", json!({"id": "g", "x": 2, "z": 0})).unwrap();
+        assert_eq!(opened["opened"], true);
+        let open = rt.call("inspect_entity", json!({"id": opened["entity"]})).unwrap();
+        assert_eq!(open["position"]["y"].as_f64(), Some(0.0));
+        assert!(open["tags"].as_array().unwrap().iter().any(|t| t == "open"));
+        assert!(rt.call("door_latch", json!({"id": "g", "x": 2, "z": 0})).is_err());
+        let gated = rt.call("bb_get", json!({"key": "playable.gated"})).unwrap();
+        let flag = rt.call("bb_get", json!({"key": "playable.opened"})).unwrap();
+        assert_eq!(gated["value"], true);
+        assert_eq!(flag["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_door_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

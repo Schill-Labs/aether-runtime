@@ -383,7 +383,8 @@
     "repair_latch",
     "barter_latch",
     "fence_latch",
-    "bridge_latch"
+    "bridge_latch",
+    "door_latch"
   ],
-  "tool_count": 370
+  "tool_count": 371
 }

@@ -8858,6 +8858,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'door_latch',
+      description:
+        'DoorLatch: place a shut gate at x,z (y=1). The same xz opens it (y=0, tag open). gate_latch stays the progress seal. NOT a gate prefab + hinge + open script.',
+      x_aether_tip: 'One schema: id + x + z, each axis -64..64. Call twice at the same xz to open.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
