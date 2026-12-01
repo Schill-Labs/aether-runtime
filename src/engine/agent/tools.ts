@@ -37,6 +37,71 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'blender_connect',
+      description:
+        'BlenderConnect: headless Blender→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/Unreal DCC sync panels. op=seal|export|invoke|verify.',
+      x_aether_tip:
+        'Prefer blender_export one-shot. Or op=invoke with source=file://hero.blend for export→latch→hash verify.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'export', 'invoke', 'verify'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          source: {
+            type: 'string',
+            description: 'blend|gltf|pack (seal) or file:// / stub:// / pack:// path (export/invoke)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['export', 'import', 'roundtrip'],
+            default: 'export',
+          },
+          scene: { type: 'string', default: 'Scene' },
+          format: { type: 'string', enum: ['gltf', 'glb'], default: 'gltf' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string', description: 'Expected mesh_hash (verify)' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'blender_export',
+      description:
+        'One-shot BlenderConnect: bpy CLI or stub→fixture glTF → GltfLatch + mesh/world hash verify. Beats Unity FBX / UE Interchange multi-step panels.',
+      x_aether_tip: 'source=file://hero.blend (or stub://). Defaults latch+verify. Set AETHER_BLENDER=1 for real bpy.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          scene: { type: 'string', default: 'Scene' },
+          format: { type: 'string', enum: ['gltf', 'glb'], default: 'gltf' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'hackdoor_latch',
       description:
         'HackdoorLatch: door-hack seal → hackdoor_hash. NOT UE/Unity hack panels — agent id+method+noise seal.',

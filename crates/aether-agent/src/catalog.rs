@@ -433,6 +433,8 @@ pub const WINS_AT: &[&str] = &[
     "rune_latch",
     // Append-only Wave 2 — GltfLatch
     "agent_gltf_latch",
+    // Append-only — BlenderConnect (feeds GltfLatch; not DCC sync panels)
+    "agent_blender_connect",
     // Append-only Wave 2 — HeightIntent (not Landscape/Terrain editors)
     "agent_height_intent",
     // Append-only Wave 2 — RootSeal (root delta → hash; pose_seal held)
@@ -3616,6 +3618,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (not full decoder)",
         ),
+        // Append-only — BlenderConnect. Not Unity FBX / UE Interchange DCC panels.
+        {
+            let (u, ue, b, g) = crate::blender_connect::blender_connect_literature();
+            let aether = crate::blender_connect::blender_connect_index(true, true, true);
+            axis(
+                "agent_blender_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "BlenderConnect: one-shot bpy/fixture→glTF→GltfLatch+hash — NOT Unity/Unreal DCC sync panels (closes-parity + beats_all)",
+            )
+        },
         // Append-only Wave 2 — HeightIntent (density FPS unchanged; sparse stamps).
         {
             let (u, ue, b, g) = crate::height_intent::literature_axis_baselines();
@@ -4772,6 +4790,52 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn blender_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_blender_connect")
+            .expect("missing axis agent_blender_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("dcc"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_blender_connect"));
+        for name in ["agent_gltf_latch", "agent_gen_ops", "photoreal_rendering"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_blender_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

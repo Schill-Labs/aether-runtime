@@ -56,6 +56,7 @@ mod cluster_latch;
 mod verse_latch;
 mod spark_path;
 mod gltf_latch;
+mod blender_connect;
 mod gen_ops;
 mod hackdoor_latch;
 mod drone_latch;
@@ -269,6 +270,7 @@ pub use cluster_latch::ClusterLatch;
 pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
+pub use blender_connect::{BlenderConnect, FIXTURE_GLTF_URL};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use hackdoor_latch::HackdoorLatch;
 pub use drone_latch::DroneLatch;
@@ -621,6 +623,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "load_gltf", // stub: entity + optional stub:// clips; no decoder
     "gltf_latch", // GltfLatch: mesh digest + optional spawn bind
     "gltf_seal",  // GltfLatch: mesh_hash + world_hash verify
+    "blender_connect", // BlenderConnect: seal|export|invoke|verify (not DCC panels)
+    "blender_export",  // one-shot bpy/fixture → glTF → GltfLatch + hash verify
     "import_asset",  // PackLatch: cross-engine latch (glTF/FBX/export recipes)
     "list_imported",
     "bind_prefab",
@@ -1376,6 +1380,46 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn blender_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "blender_export",
+                json!({
+                    "source": "file://hero.blend",
+                    "scene": "Scene",
+                    "format": "gltf",
+                    "latch": true,
+                    "verify": true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "blender_connect");
+        assert_eq!(out["not"], "unity_unreal_dcc_sync_panels");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert_eq!(out["gltf_url"], FIXTURE_GLTF_URL);
+        assert!(out["beats_unity_fbx"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "blender_connect",
+                json!({ "op": "seal", "id": "hero", "source": "blend", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_blender_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
     #[test]
     fn hackdoor_latch_hackdoor_seal() {
         let mut rt = ToolRuntime::new();

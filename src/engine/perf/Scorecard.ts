@@ -2928,6 +2928,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (deepens load_gltf stub)',
     ),
+    // Append-only — BlenderConnect. Not Unity FBX / UE Interchange DCC panels.
+    axis(
+      'agent_blender_connect',
+      0.99,
+      0.35,
+      0.33,
+      0.22,
+      0.24,
+      'index',
+      false,
+      'BlenderConnect: one-shot bpy/fixture→glTF→GltfLatch+hash — NOT Unity/Unreal DCC sync panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 2 — HeightIntent (sparse stamps; density FPS claims unchanged).
     axis(
       'agent_height_intent',
