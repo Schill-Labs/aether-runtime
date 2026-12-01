@@ -60,6 +60,7 @@ use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::root_seal::RootSeal;
+use crate::fold_latch::FoldLatch;
 use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
@@ -182,6 +183,7 @@ pub struct ToolRuntime {
     root_seal: RootSeal,
     bounce: BounceField,
     wire_latch: WireLatch,
+    fold: FoldLatch,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -258,6 +260,7 @@ impl ToolRuntime {
             root_seal: RootSeal::default(),
             bounce: BounceField::default(),
             wire_latch: WireLatch::default(),
+            fold: FoldLatch::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -643,7 +646,8 @@ impl ToolRuntime {
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
-self.wire_latch.clear();
+                    self.wire_latch.clear();
+                    self.fold.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -864,6 +868,7 @@ self.wire_latch.clear();
                 self.gens.clear();
                 self.height.clear();
                 self.root_seal.clear();
+                self.fold.clear();
                 self.joints.clear();
                 self.sounds.clear();
                 self.hud.clear();
@@ -2105,6 +2110,7 @@ self.wire_latch.clear();
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
             "root_seal" => self.root_seal(args),
+            "fold_schema" => self.fold_schema(args),
             "lockstep_tick" => {
                 let actions = args
                     .get("actions")
@@ -3375,6 +3381,29 @@ self.wire_latch.clear();
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    /// FoldLatch — one schema in context. Inner boot is not an agent call.
+    fn fold_schema(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("playable demo");
+        let mut out = self.fold.seal(goal)?;
+        let steps = boot_playable_steps(goal);
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            self.call(tool, step_args)?;
+        }
+        let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("world_hash".into(), json!(hash));
+            obj.insert("entity_count".into(), json!(entity_count));
+            obj.insert("playable".into(), json!(true));
+        }
+        Ok(out)
     }
 
     fn detach_entity(&mut self, id: i32) {

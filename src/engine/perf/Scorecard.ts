@@ -889,6 +889,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'WireLatch: socket/WebRTC stub + CAL checksum seal — beats NGO/EOS panel loops; keeps lockstep_checksum_ms',
     ),
+    // Append-only: FoldLatch. 25 = measured folded schema; catalogs literature/est.
+    axis(
+      'folded_schema_tokens',
+      25,
+      404,
+      457,
+      348,
+      290,
+      'tokens',
+      true,
+      'FoldLatch: one play schema in context (measured) vs Unity/UE/Bevy/Godot MCP catalogs (literature/est)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

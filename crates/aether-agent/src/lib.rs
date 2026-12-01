@@ -31,6 +31,7 @@ mod play;
 mod pose_seal;
 mod probe;
 mod root_seal;
+mod fold_latch;
 mod scripts;
 mod stability;
 mod undo;
@@ -71,6 +72,7 @@ pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use root_seal::RootSeal;
+pub use fold_latch::FoldLatch;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
@@ -289,6 +291,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "clip_recipe",
     "pose_seal",
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
+    "fold_schema", // FoldLatch: one schema in context → playable (not an MCP tool catalog)
     "lockstep_tick",
     "publish_replica", // CAL recovery delta (in-process bus)
     "net_sync",        // CAL production: command batch + checksum + interest delta
@@ -381,6 +384,31 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn fold_schema_one_shot_playable() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("fold_schema", json!({ "g": "neon yard" }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "fold_latch");
+        assert_eq!(out["not"], "mcp_tool_catalog");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["one_shot"], true);
+        assert_eq!(out["schema_tokens"], 25);
+        assert_eq!(out["playable"], true);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["entity_count"].as_u64().unwrap() > 0);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_fold_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(rt.call("fold_schema", json!({ "g": "  " })).is_err());
     }
 
     #[test]

@@ -1484,6 +1484,36 @@ export class AgentRuntime {
           invention: 'HudCompose',
         }
       }
+      case 'fold_schema': {
+        const goal = String(args.g ?? args.goal ?? 'playable demo').trim()
+        if (!goal) throw new Error('g required')
+        const schema = {
+          name: 'play',
+          parameters: {
+            properties: { g: { type: 'string' } },
+            required: ['g'],
+            type: 'object',
+          },
+        }
+        const schema_tokens = Math.ceil(JSON.stringify(schema).length / 4)
+        const steps = bootPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          (results) => ({
+            ok: true,
+            schema,
+            schema_tokens,
+            goal,
+            steps: 1,
+            one_shot: true,
+            executed: results.length,
+            results,
+            world_hash: this.host.worldHash(),
+            playable: true,
+            technique: 'fold_latch',
+            not: 'mcp_tool_catalog',
+          }),
+        )
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
