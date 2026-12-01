@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aether Engine Studio</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --panel: #0f1624;
+      --panel-alt: #141d2f;
+      --border: #22304a;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --gold: #f4c95f;
+      --teal: #3de0c5;
+      --ember: #ff6b4a;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 18% 12%, #132038 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 22, 36, 0.9);
+      backdrop-filter: blur(8px);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--teal);
+    }
+    .badge.gold { color: var(--gold); }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(320px, 440px);
+      gap: 14px;
+      padding: 14px;
+    }
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .viewport-wrap {
+      position: relative;
+      background: #04060b;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #viewport {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .hud-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .hud-pill {
+      padding: 4px 8px;
+      border-radius: 4px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+    }
+    .hud-pill strong { color: var(--text); }
+    h2 {
+      margin: 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    button {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover { border-color: var(--teal); background: #1a263c; }
+    button.active { border-color: var(--gold); color: var(--gold); }
+    button.accent { background: #163638; border-color: var(--teal); color: var(--teal); }
+    label.ctrl {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      gap: 8px;
+      color: var(--muted);
+    }
+    input[type="text"], select, textarea {
+      width: 100%;
+      background: #070b12;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px 9px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    pre {
+      margin: 0;
+      padding: 10px;
+      background: #05080f;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #a9c4e2;
+      max-height: 190px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>AETHER ENGINE STUDIO</span>
+      <span class="badge gold" id="adapter-badge">GPU: detecting...</span>
+      <span class="badge" id="backend-badge">Backend: --</span>
+    </div>
+    <div class="row" id="provider-badges"></div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="viewport-wrap">
+        <img id="viewport" alt="Aether Live Viewport" src="/frame.png">
+      </div>
+      <div class="hud-row">
+        <span class="hud-pill">Extent: <strong id="hud-extent">--</strong></span>
+        <span class="hud-pill">Tone Map: <strong id="hud-tone">--</strong></span>
+        <span class="hud-pill">TAA: <strong id="hud-taa">--</strong></span>
+        <span class="hud-pill">RT Skylight: <strong id="hud-rt">--</strong></span>
+        <span class="hud-pill">RT GI: <strong id="hud-gi">--</strong></span>
+        <span class="hud-pill">Last GPU: <strong id="hud-ms">--</strong></span>
+      </div>
+      <div class="row">
+        <button class="accent" onclick="refreshFrame()">Capture Frame</button>
+        <button id="live-btn" onclick="toggleLive()">Live Stream: Off</button>
+        <button onclick="profileGpu()">Run 60-Frame GPU Profile</button>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h2>Quick Scenes &amp; Pipeline</h2>
+      <div class="btn-grid">
+        <button onclick="loadStudio()">Photoreal Studio</button>
+        <button onclick="loadOrbRush()">Boot Orb Rush</button>
+        <button id="btn-taa" onclick="toggleBool('taa')">Toggle TAA</button>
+        <button id="btn-gi" onclick="toggleBool('rt_gi')">Toggle RT 1-Bounce GI</button>
+        <button onclick="setRt(4, 1)">RT Skylight + Refl</button>
+        <button onclick="toggleToneMap()">Switch ACES / Reinhard</button>
+      </div>
+
+      <label class="ctrl">
+        <span>Exposure (<span id="exp-val">1.00</span>)</span>
+        <input id="exp-slider" type="range" min="0.4" max="2.2" step="0.05" value="1.0"
+               oninput="setExposure(this.value)">
+      </label>
+
+      <h2>Cross-Engine Legal Asset Import (glTF / GLB / OBJ)</h2>
+      <div class="row">
+        <input id="import-path" type="text" placeholder="Path to .gltf, .glb, .obj, or pack dir">
+        <select id="import-conv" style="width:120px">
+          <option value="gltf">glTF PBR</option>
+          <option value="unity">Unity</option>
+          <option value="unreal">Unreal</option>
+          <option value="blender">Blender</option>
+        </select>
+      </div>
+      <button onclick="importAsset()">Import &amp; Render Asset</button>
+
+      <h2>Cross-Engine Game Port (.tscn / .unity / .t3d / .scn.ron)</h2>
+      <div class="row">
+        <input id="port-path" type="text" placeholder="Path to .tscn / .unity / .t3d / .scn.ron">
+        <select id="port-engine" style="width:110px">
+          <option value="auto">Auto</option>
+          <option value="godot">Godot</option>
+          <option value="unity">Unity</option>
+          <option value="unreal">Unreal</option>
+          <option value="bevy">Bevy</option>
+        </select>
+      </div>
+      <button onclick="portGame()">Port Scene into World</button>
+
+      <h2>AI Agent Tool Console (POST /aether/call)</h2>
+      <input id="tool-name" type="text" value="native_list_providers">
+      <textarea id="tool-args">{}</textarea>
+      <button class="accent" onclick="runCustomTool()">Invoke Tool</button>
+      <pre id="console-out">Ready.</pre>
+    </aside>
+  </main>
+
+  <script>
+    let statusState = {};
+    let liveTimer = null;
+
+    async function callTool(tool, args = {}) {
+      const res = await fetch('/aether/call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tool, args })
+      });
+      const json = await res.json();
+      document.getElementById('console-out').textContent = JSON.stringify(json, null, 2);
+      return json;
+    }
+
+    function refreshFrame() {
+      document.getElementById('viewport').src = '/frame.png?t=' + Date.now();
+    }
+
+    function toggleLive() {
+      const btn = document.getElementById('live-btn');
+      if (liveTimer) {
+        clearInterval(liveTimer);
+        liveTimer = null;
+        btn.textContent = 'Live Stream: Off';
+        btn.classList.remove('active');
+      } else {
+        liveTimer = setInterval(refreshFrame, 250);
+        btn.textContent = 'Live Stream: On';
+        btn.classList.add('active');
+      }
+    }
+
+    async function refreshStatus() {
+      const r = await fetch('/health');
+      const s = await r.json();
+      statusState = s;
+      document.getElementById('adapter-badge').textContent = 'GPU: ' + (s.adapter || 'Stub');
+      document.getElementById('backend-badge').textContent = 'Backend: ' + (s.backend || '--');
+      document.getElementById('hud-extent').textContent = (s.extent || []).join('x');
+      document.getElementById('hud-tone').textContent = s.tone_map || 'reinhard';
+      document.getElementById('hud-taa').textContent = s.taa ? 'ON' : 'OFF';
+      document.getElementById('hud-rt').textContent = (s.ray_traced_skylight_samples || 0) + ' spp';
+      document.getElementById('hud-gi').textContent = s.ray_traced_gi ? 'ON' : 'OFF';
+      if (s.last_gpu_ms) {
+        document.getElementById('hud-ms').textContent =
+          s.last_gpu_ms.total_ms.toFixed(3) + ' ms';
+      }
+      if (typeof s.exposure === 'number') {
+        document.getElementById('exp-slider').value = s.exposure;
+        document.getElementById('exp-val').textContent = s.exposure.toFixed(2);
+      }
+    }
+
+    async function refreshProviders() {
+      const res = await callTool('native_list_providers', {});
+      const wrap = document.getElementById('provider-badges');
+      wrap.innerHTML = '';
+      if (res.ok && res.result && Array.isArray(res.result.providers)) {
+        for (const p of res.result.providers) {
+          if (!p.available) continue;
+          const span = document.createElement('span');
+          span.className = 'badge';
+          span.textContent = p.name;
+          wrap.appendChild(span);
+        }
+      }
+    }
+
+    async function loadStudio() {
+      await callTool('native_render_config', { studio_mode: true, taa: true, skylight_samples: 4, reflection_samples: 1, rt_gi: true, tone_map: 'aces' });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function loadOrbRush() {
+      await callTool('boot_playable', { goal: 'orb rush' });
+      await callTool('native_render_config', { studio_mode: false, taa: true, tone_map: 'aces' });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function toggleBool(field) {
+      const cur = field === 'taa' ? !!statusState.taa : !!statusState.ray_traced_gi;
+      await callTool('native_render_config', { [field]: !cur });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function setRt(sky, refl) {
+      await callTool('native_render_config', { skylight_samples: sky, reflection_samples: refl, rt_gi: true });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function toggleToneMap() {
+      const next = statusState.tone_map === 'aces' ? 'reinhard' : 'aces';
+      await callTool('native_render_config', { tone_map: next });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function setExposure(val) {
+      const num = parseFloat(val);
+      document.getElementById('exp-val').textContent = num.toFixed(2);
+      await callTool('native_render_config', { exposure: num });
+      refreshFrame();
+    }
+
+    async function profileGpu() {
+      await callTool('native_profile_gpu', { warmup: 12, frames: 60 });
+      await refreshStatus();
+    }
+
+    async function importAsset() {
+      const path = document.getElementById('import-path').value.trim();
+      const convention = document.getElementById('import-conv').value;
+      await callTool('native_import_asset', { path, convention });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function portGame() {
+      const path = document.getElementById('port-path').value.trim();
+      const engine = document.getElementById('port-engine').value;
+      await callTool('native_port_game', { path, engine });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function runCustomTool() {
+      const tool = document.getElementById('tool-name').value.trim();
+      let args = {};
+      try {
+        args = JSON.parse(document.getElementById('tool-args').value || '{}');
+      } catch (e) {
+        document.getElementById('console-out').textContent = 'Invalid JSON args: ' + e;
+        return;
+      }
+      await callTool(tool, args);
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    refreshProviders().then(refreshStatus);
+  </script>
+</body>
+</html>

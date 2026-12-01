@@ -23,6 +23,7 @@ use std::time::Instant;
 
 const FALLBACK_MATERIAL: &str = "metal_dark";
 const MATERIALS: &str = include_str!("../../../src/engine/render/materials.json");
+const STUDIO_UI_HTML: &str = include_str!("studio_ui.html");
 
 #[derive(Clone, Copy, Debug)]
 struct Material {
@@ -136,6 +137,7 @@ impl NativeAgentSession {
                 "protocol": PROTOCOL,
                 "native_tools": [
                     "native_list_tools",
+                    "native_list_providers",
                     "native_render_status",
                     "native_render_config",
                     "native_render_frame",
@@ -147,6 +149,7 @@ impl NativeAgentSession {
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
+            "native_list_providers" => Ok(self.providers_json()),
             "native_render_status" => Ok(self.status_json()),
             "native_render_config" => self.configure(&args),
             "native_render_frame" => self.render_frame(&args),
@@ -606,6 +609,81 @@ impl NativeAgentSession {
         Ok(report)
     }
 
+    pub fn providers_json(&self) -> Value {
+        let gpu_rt = self.renderer.ray_traced_skylight() || self.renderer.ray_traced_gi();
+        json!({
+            "protocol": PROTOCOL,
+            "gpu_active": self.renderer.backend() == RenderBackend::Wgpu,
+            "hardware_ray_tracing": gpu_rt,
+            "providers": [
+                {
+                    "id": "aether_taa",
+                    "name": "Aether Native TAA",
+                    "kind": "upscaler_aa",
+                    "available": true,
+                    "cross_platform": true
+                },
+                {
+                    "id": "aether_framegen",
+                    "name": "Aether Compute FrameGen 2x/3x/4x",
+                    "kind": "framegen",
+                    "available": true,
+                    "cross_platform": true,
+                    "scales": ["2x", "3x", "4x"]
+                },
+                {
+                    "id": "aether_rt_gi",
+                    "name": "Aether HW RT 1-Bounce GI & Reflections",
+                    "kind": "ray_tracing",
+                    "available": gpu_rt,
+                    "cross_platform": true
+                },
+                {
+                    "id": "amd_fsr",
+                    "name": "AMD FidelityFX FSR 2.x",
+                    "kind": "upscaler",
+                    "available": cfg!(feature = "amd-fsr"),
+                    "cross_platform": false
+                },
+                {
+                    "id": "amd_fsr_framegen",
+                    "name": "AMD FSR FrameGen",
+                    "kind": "framegen",
+                    "available": cfg!(feature = "amd-fsr-framegen"),
+                    "cross_platform": false
+                },
+                {
+                    "id": "nvidia_dlss",
+                    "name": "NVIDIA DLSS Super Resolution",
+                    "kind": "upscaler",
+                    "available": cfg!(feature = "nvidia-dlss"),
+                    "cross_platform": false
+                },
+                {
+                    "id": "nvidia_dlss_framegen",
+                    "name": "NVIDIA DLSS-G FrameGen",
+                    "kind": "framegen",
+                    "available": cfg!(feature = "nvidia-dlss-framegen"),
+                    "cross_platform": false
+                },
+                {
+                    "id": "intel_xess",
+                    "name": "Intel XeSS",
+                    "kind": "upscaler",
+                    "available": cfg!(feature = "intel-xess"),
+                    "cross_platform": false
+                },
+                {
+                    "id": "intel_xess_framegen",
+                    "name": "Intel XeSS-FG FrameGen",
+                    "kind": "framegen",
+                    "available": cfg!(feature = "intel-xess-framegen"),
+                    "cross_platform": false
+                }
+            ]
+        })
+    }
+
     fn world_camera(&self) -> Camera {
         let view = self.runtime.world.camera;
         let eye = Vec3::new(view.x, view.y, view.z);
@@ -648,6 +726,272 @@ impl NativeAgentSession {
     }
 }
 
+/// Catalog of MCP-compatible tool definitions with JSON Schema parameters.
+pub fn mcp_tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "native_render_status",
+            "description": "Inspect live native GPU adapter, resolution, TAA, ray-tracing GI/reflections, ACES exposure, and world state.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "native_list_providers",
+            "description": "List compiled cross-platform and vendor upscaler/framegen providers (Aether TAA, Aether FrameGen 2x/3x/4x, DLSS, FSR, XeSS).",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "native_render_config",
+            "description": "Configure live TAA, HW RT skylight/reflections/GI, ACES Filmic or Reinhard tone mapping, exposure, HDRI Studio mode, light, or camera.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "taa": { "type": "boolean" },
+                    "skylight_samples": { "type": "integer", "minimum": 0 },
+                    "reflection_samples": { "type": "integer", "minimum": 0 },
+                    "rt_gi": { "type": "boolean" },
+                    "tone_map": { "type": "string", "enum": ["aces", "reinhard"] },
+                    "exposure": { "type": "number" },
+                    "studio_mode": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_render_frame",
+            "description": "Advance scene sync and render N GPU frames.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "frames": { "type": "integer", "minimum": 1, "maximum": 256 } }
+            }
+        }),
+        json!({
+            "name": "native_capture_png",
+            "description": "Render and capture an RGBA8 PNG screenshot plus automated image quality telemetry gates.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "frames": { "type": "integer" },
+                    "path": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_profile_gpu",
+            "description": "Run hardware timestamp GPU frame profiling and report p50/p95 PBR and total pass timings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "warmup": { "type": "integer" },
+                    "frames": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_import_asset",
+            "description": "Legally import glTF/GLB/OBJ assets (with Unity MetallicSmoothness or Unreal DX normal conversions) straight onto GPU.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "convention": { "type": "string", "enum": ["gltf", "unity", "unreal", "blender", "generic"] },
+                    "normalize_extent": { "type": "number" },
+                    "max_texture_dim": { "type": "integer" }
+                },
+                "required": ["path"]
+            }
+        }),
+        json!({
+            "name": "native_import_pack",
+            "description": "Scan a legally exported asset pack directory, refuse DRM binaries, and load primary mesh + PBR textures onto GPU.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "engine": { "type": "string" }
+                },
+                "required": ["path"]
+            }
+        }),
+        json!({
+            "name": "native_port_game",
+            "description": "Parse and ingest Godot (.tscn), Unity (.unity YAML), Unreal (.t3d), or Bevy (.scn.ron) scenes into Aether with exact coordinate conversion.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "source": { "type": "string" },
+                    "engine": { "type": "string", "enum": ["auto", "godot", "unity", "unreal", "bevy"] }
+                }
+            }
+        }),
+        json!({
+            "name": "boot_playable",
+            "description": "Boot a playable 3D Aether world in one call from a high-level goal prompt.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "goal": { "type": "string" } }
+            }
+        }),
+        json!({
+            "name": "spawn",
+            "description": "Spawn a 3D entity (monolith, crystal, orb, tower, knot, spire, arch, drone) in the live world.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string" },
+                    "x": { "type": "number" },
+                    "y": { "type": "number" },
+                    "z": { "type": "number" },
+                    "yaw": { "type": "number" },
+                    "scale": { "type": "number" },
+                    "tag": { "type": "string" }
+                },
+                "required": ["kind"]
+            }
+        }),
+        json!({
+            "name": "observe",
+            "description": "Return compact token-minimal world entity state for agent reasoning.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "compact": { "type": "boolean" } }
+            }
+        }),
+        json!({
+            "name": "world_hash",
+            "description": "Return deterministic world hash over entity transforms and materials.",
+            "inputSchema": { "type": "object", "properties": {} }
+        })
+    ]
+}
+
+/// Process a single standard MCP JSON-RPC 2.0 request/notification. Returns `None` for notifications.
+pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Option<(Value, bool)> {
+    let id = msg.get("id").cloned();
+    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+
+    if method.starts_with("notifications/") || id.is_none() {
+        return None;
+    }
+    let id = id.unwrap_or(Value::Null);
+
+    let (resp, should_exit) = match method {
+        "initialize" => (
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": { "tools": {} },
+                    "serverInfo": {
+                        "name": "aether-engine",
+                        "version": env!("CARGO_PKG_VERSION")
+                    }
+                }
+            }),
+            false,
+        ),
+        "ping" => (json!({ "jsonrpc": "2.0", "id": id, "result": {} }), false),
+        "tools/list" => (
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "tools": mcp_tool_definitions() }
+            }),
+            false,
+        ),
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            if name == "quit" || name == "shutdown" {
+                (
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{ "type": "text", "text": "{\"bye\":true}" }],
+                            "isError": false
+                        }
+                    }),
+                    true,
+                )
+            } else {
+                match session.call(name, args) {
+                    Ok(val) => (
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{
+                                    "type": "text",
+                                    "text": serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string())
+                                }],
+                                "isError": false
+                            }
+                        }),
+                        false,
+                    ),
+                    Err(err) => (
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "content": [{ "type": "text", "text": err }],
+                                "isError": true
+                            }
+                        }),
+                        false,
+                    ),
+                }
+            }
+        }
+        other => (
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("Method not found: {other}") }
+            }),
+            false,
+        ),
+    };
+    Some((resp, should_exit))
+}
+
+/// Serve Model Context Protocol (MCP) JSON-RPC 2.0 over newline-delimited stdio.
+pub fn serve_mcp(mut session: NativeAgentSession) -> Result<(), String> {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Value>(trimmed) {
+            Ok(msg) => {
+                if let Some((resp, should_exit)) = handle_mcp_message(&mut session, &msg) {
+                    writeln!(out, "{resp}").map_err(|e| e.to_string())?;
+                    out.flush().map_err(|e| e.to_string())?;
+                    if should_exit {
+                        break;
+                    }
+                }
+            }
+            Err(error) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": format!("Parse error: {error}") }
+                });
+                writeln!(out, "{err_resp}").map_err(|e| e.to_string())?;
+                out.flush().map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Run newline-delimited JSON-RPC (`{"id": ..., "tool": "...", "args": {...}}`) on stdin/stdout.
 pub fn serve_stdio(mut session: NativeAgentSession) -> Result<(), String> {
     let stdin = std::io::stdin();
@@ -686,7 +1030,7 @@ pub fn serve_stdio(mut session: NativeAgentSession) -> Result<(), String> {
 pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<(), String> {
     let listener = TcpListener::bind(bind_addr).map_err(|e| format!("bind {bind_addr}: {e}"))?;
     let actual = listener.local_addr().map_err(|e| e.to_string())?;
-    println!("{}", json!({ "listening": actual.to_string(), "protocol": PROTOCOL, "endpoints": ["GET /health", "POST /aether/call", "GET /frame.png"] }));
+    println!("{}", json!({ "listening": actual.to_string(), "protocol": PROTOCOL, "endpoints": ["GET /", "GET /health", "GET /agent/tools.json", "POST /aether/call", "GET /frame.png"] }));
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
@@ -697,6 +1041,7 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
         let mut parts = request_line.split_whitespace();
         let method = parts.next().unwrap_or("");
         let path = parts.next().unwrap_or("/");
+        let path_only = path.split('?').next().unwrap_or(path);
         let mut content_length = 0usize;
         loop {
             let mut header = String::new();
@@ -713,7 +1058,18 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
         if content_length > 0 {
             let _ = reader.read_exact(&mut body);
         }
-        match (method, path) {
+        match (method, path_only) {
+            ("GET", "/") | ("GET", "/index.html") => {
+                let _ = write_http(&mut stream, "200 OK", "text/html; charset=utf-8", STUDIO_UI_HTML.as_bytes());
+            }
+            ("GET", "/agent/tools.json") => {
+                let payload = json!({
+                    "protocol": PROTOCOL,
+                    "tools": mcp_tool_definitions(),
+                })
+                .to_string();
+                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+            }
             ("GET", "/health") => {
                 let payload = session.status_json().to_string();
                 let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
@@ -1036,5 +1392,53 @@ End Actor"#,
                 .unwrap();
             assert!(cap["png_bytes"].as_u64().unwrap() > 100);
         }
+    }
+
+    #[test]
+    fn mcp_jsonrpc_and_providers_catalog_work_end_to_end() {
+        assert!(STUDIO_UI_HTML.contains("AETHER ENGINE STUDIO"));
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 320,
+            height: 180,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: true,
+            taa: true,
+        })
+        .expect("open session");
+
+        let (init, exit0) = handle_mcp_message(
+            &mut session,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        )
+        .unwrap();
+        assert!(!exit0);
+        assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
+
+        assert!(handle_mcp_message(
+            &mut session,
+            &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        )
+        .is_none());
+
+        let (list, _) = handle_mcp_message(
+            &mut session,
+            &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+        )
+        .unwrap();
+        assert!(list["result"]["tools"].as_array().unwrap().len() >= 10);
+
+        let (call_res, _) = handle_mcp_message(
+            &mut session,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": { "name": "native_list_providers", "arguments": {} }
+            }),
+        )
+        .unwrap();
+        assert_eq!(call_res["result"]["isError"], false);
+        let text = call_res["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("aether_framegen"));
     }
 }

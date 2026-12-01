@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod win {
     use super::game::{Scene, MOVEMENT_KEYS};
     use aether_host::studio::{StudioScene, STUDIO_EXTENT};
-    use aether_render::{Light, SurfaceRenderer};
+    use aether_render::{Light, SurfaceRenderer, ToneMap};
     #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
     use aether_render::{RenderError, Renderer};
     use serde_json::json;
@@ -118,6 +118,8 @@ mod win {
         headless: bool,
         orb_rush: bool,
         ray_shadows: bool,
+        rt_gi: bool,
+        aces: bool,
         taa: bool,
         sun_radius: Option<f32>,
     }
@@ -168,6 +170,8 @@ mod win {
                             .ok_or("--sun-radius-deg requires an angular radius")?.parse()?);
                     }
                     Some("--ray-shadows") if !options.ray_shadows => options.ray_shadows = true,
+                    Some("--rt-gi") if !options.rt_gi => options.rt_gi = true,
+                    Some("--aces") if !options.aces => options.aces = true,
                     Some("--taa") if !options.taa => options.taa = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--studio") if !options.studio => options.studio = true,
@@ -472,16 +476,20 @@ mod win {
             if options.ray_shadows {
                 renderer.set_ray_traced_skylight_samples(if options.taa { 4 } else { 32 })?;
                 renderer.set_ray_traced_reflections(1)?;
+                renderer.set_ray_traced_gi(options.rt_gi)?;
             } else {
                 renderer.set_ray_traced_skylight(false)?;
                 renderer.set_ray_traced_reflections(0)?;
+                let _ = renderer.set_ray_traced_gi(false);
             }
+            renderer.set_tone_map(if options.aces { ToneMap::AcesFilmic } else { ToneMap::Reinhard });
             renderer.set_ssr(false);
             renderer.set_bounce_field(false);
         } else if let Some(geometry) = scene.geometry() {
             renderer.set_indexed_meshes(&geometry.meshes)?;
             renderer.set_clear(geometry.clear);
             renderer.set_light(geometry.light);
+            renderer.set_tone_map(if options.aces { ToneMap::AcesFilmic } else { ToneMap::Reinhard });
         }
         let mut geometry = scene.geometry_receipt();
         if options.studio {
@@ -497,6 +505,8 @@ mod win {
             "backend": format!("{:?}", adapter.backend),
             "hardware_ray_traced_sun": !options.studio && options.ray_shadows,
             "hardware_ray_traced_skylight": options.studio && options.ray_shadows,
+            "ray_traced_gi": options.rt_gi,
+            "tone_map": if options.aces { "aces" } else { "reinhard" },
             "native_taa": options.taa,
             "sun_angular_radius_degrees": options.sun_radius.unwrap_or(0.0),
             "adapter": adapter.name,
@@ -528,9 +538,42 @@ mod win {
         let mut last_frame = started;
         let mut goal_announced = false;
         let mut presented = 0u64;
+        let mut prev_hotkeys = 0u8;
+        let mut taa_on = options.taa;
+        let mut rt_on = options.ray_shadows;
+        let mut aces_on = options.aces;
         while !quit_requested() && options.frames.is_none_or(|n| presented < u64::from(n)) {
             if options.frames.is_some() && started.elapsed() > Duration::from_secs(10) {
                 return Err(format!("timed out after {presented} present calls").into());
+            }
+            let cur_hotkeys = window.toggle_hotkeys();
+            let edges = cur_hotkeys & !prev_hotkeys;
+            prev_hotkeys = cur_hotkeys;
+            if (edges & 1) != 0 {
+                let next = !taa_on;
+                if renderer.set_temporal_aa(next).is_ok() {
+                    taa_on = next;
+                    renderer.reset_temporal_history();
+                    eprintln!("[aether hotkey T] taa={taa_on}");
+                }
+            }
+            if (edges & 2) != 0 && options.ray_shadows {
+                rt_on = !rt_on;
+                if rt_on {
+                    let _ = renderer.set_ray_traced_skylight_samples(if taa_on { 4 } else { 32 });
+                    let _ = renderer.set_ray_traced_reflections(1);
+                    let _ = renderer.set_ray_traced_gi(true);
+                } else {
+                    let _ = renderer.set_ray_traced_skylight(false);
+                    let _ = renderer.set_ray_traced_reflections(0);
+                    let _ = renderer.set_ray_traced_gi(false);
+                }
+                eprintln!("[aether hotkey R] rt_skylight_refl_gi={rt_on}");
+            }
+            if (edges & 4) != 0 {
+                aces_on = !aces_on;
+                renderer.set_tone_map(if aces_on { ToneMap::AcesFilmic } else { ToneMap::Reinhard });
+                eprintln!("[aether hotkey C] tone_map={}", if aces_on { "aces" } else { "reinhard" });
             }
             let now = Instant::now();
             let seconds = now.duration_since(last_frame).as_secs_f64().min(0.1);
@@ -550,7 +593,7 @@ mod win {
                 goal_announced = true;
             }
             if options.orb_rush && options.provider.is_none() {
-                if options.taa {
+                if taa_on {
                     renderer.set_temporal_scene(scene.camera(), scene.instances())?;
                 } else {
                     set_scene(&mut renderer, &scene);
@@ -805,6 +848,17 @@ mod win {
             }
             const KEYS: [u8; MOVEMENT_KEYS.len()] = *b"WASD";
             KEYS.iter().enumerate().fold(0, |held, (index, &key)| {
+                let down = unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+                held | (u8::from(down) << index)
+            })
+        }
+
+        pub(super) fn toggle_hotkeys(&self) -> u8 {
+            if unsafe { GetForegroundWindow() } != self.0 {
+                return 0;
+            }
+            const HOTKEYS: [u8; 3] = *b"TRC";
+            HOTKEYS.iter().enumerate().fold(0, |held, (index, &key)| {
                 let down = unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
                 held | (u8::from(down) << index)
             })

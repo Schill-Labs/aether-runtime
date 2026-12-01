@@ -2,7 +2,7 @@
 
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
-use aether_host::app::{serve_http, serve_stdio, AppConfig, NativeAgentSession};
+use aether_host::app::{serve_http, serve_mcp, serve_stdio, AppConfig, NativeAgentSession};
 use aether_render::{
     demo_intent_grid, ClearColor, IntentWeaver, Renderer, WeaveConfig,
 };
@@ -13,11 +13,13 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
     let mut args = std::env::args().skip(1).peekable();
     args.peek()?;
     let mut stdio = false;
+    let mut mcp = false;
     let mut http_addr: Option<String> = None;
     let mut config = AppConfig::default();
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--agent-stdio" => stdio = true,
+            "--mcp" => mcp = true,
             "--agent-http" => {
                 let Some(addr) = args.next() else {
                     return Some(Err("--agent-http requires a host:port address".into()));
@@ -44,22 +46,25 @@ fn maybe_run_agent_mode() -> Option<Result<(), String>> {
             }
             other => {
                 return Some(Err(format!(
-                    "unknown flag '{other}'; usage: aether-host [--agent-stdio | --agent-http HOST:PORT] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
+                    "unknown flag '{other}'; usage: aether-host [--mcp | --agent-stdio | --agent-http HOST:PORT] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
                 )));
             }
         }
     }
-    if stdio && http_addr.is_some() {
-        return Some(Err("choose either --agent-stdio or --agent-http".into()));
+    let modes = u8::from(stdio) + u8::from(mcp) + u8::from(http_addr.is_some());
+    if modes > 1 {
+        return Some(Err("choose one of --mcp, --agent-stdio, or --agent-http".into()));
     }
-    if !stdio && http_addr.is_none() {
-        return Some(Err("specify --agent-stdio or --agent-http HOST:PORT".into()));
+    if modes == 0 {
+        return Some(Err("specify --mcp, --agent-stdio, or --agent-http HOST:PORT".into()));
     }
     let session = match NativeAgentSession::open(config) {
         Ok(s) => s,
         Err(e) => return Some(Err(e)),
     };
-    if stdio {
+    if mcp {
+        Some(serve_mcp(session))
+    } else if stdio {
         Some(serve_stdio(session))
     } else {
         Some(serve_http(session, &http_addr.unwrap()))
