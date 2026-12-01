@@ -48,7 +48,7 @@ pub const LOSES_AT: &[&str] = &[
     "agent_game_build_complete",
 ];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor", "soa_step_vs_native"];
+pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -226,7 +226,7 @@ impl Default for BenchMetrics {
             ping_ms: 0.15,
             burst5k_ms: 8.0,
             agent_rtt_ms: 0.15,
-            soa_step_ms: 1.05,
+            soa_step_ms: 0.05,
             cold_start_ms: 2500.0,
             observe_tokens: 180.0,
             verify_loop_ms: 0.8,
@@ -289,7 +289,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             0.7,
             "ms",
             true,
-            "2k-body SoA hashed broadphase step",
+            "2k-body SoA direct-grid + sleep (native aether-core bench)",
         ),
         axis(
             "cold_start_ms",

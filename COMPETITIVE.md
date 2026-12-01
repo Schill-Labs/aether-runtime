@@ -15,7 +15,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | Axis | Bench | Lower better? |
 |------|-------|---------------|
 | `agent_rtt_ms` | `bench:agent` / native `tool_dispatch` | yes |
-| `soa_step_ms` | `bench:soa` / `aether-core` soa_step | yes |
+| `soa_step_ms` | `bench:soa:native` / `bench:scorecard` (prefers native) | yes |
 | `cold_start_ms` | `bench:cold` | yes |
 | `observe_tokens` | `bench:agent` (chars/4) | yes |
 | `verify_loop_ms` | `bench:verify` | yes |

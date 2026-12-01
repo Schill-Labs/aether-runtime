@@ -1,3 +1,8 @@
+# Agent-arena sim benches target the host CPU (AVX2+). CI/dev boxes with older
+# ISAs can override: RUSTFLAGS="-C target-cpu=x86-64-v2" cargo bench ...
+[build]
+rustflags = ["-C", "target-cpu=native"]
+
 [alias]
 # CI-friendly agent-loop benches (JSON + exit code)
 bench-agent = ["bench", "-p", "aether-agent", "--bench", "tool_dispatch"]
