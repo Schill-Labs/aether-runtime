@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_takedown_latch', // TakedownLatch — not stealth-kill panels
         'agent_cook_latch', // CookLatch — not grenade panels
         'agent_breach_latch', // BreachLatch — not breach panels
         'agent_snipe_latch', // SnipeLatch — not sniper panels

@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'takedown_latch',
+      description:
+        'TakedownLatch: stealth takedown recipe → takedown_hash. NOT UE/Unity stealth-kill panels — id+approach+lethal seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'approach', 'lethal'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Takedown target/context id',
+          },
+          approach: {
+            type: 'string',
+            enum: ['rear', 'ledge', 'cover'],
+            description: 'Approach vector',
+          },
+          lethal: {
+            type: 'string',
+            enum: ['nonlethal', 'lethal'],
+            description: 'Lethality mode',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'breach_latch',
       description:
         'BreachLatch: door-breach seal → breach_hash. NOT UE/Unity breach panels — agent breach without breach UI.',

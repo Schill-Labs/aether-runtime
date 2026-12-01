@@ -58,6 +58,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::takedown_latch::TakedownLatch;
 use crate::breach_latch::BreachLatch;
 use crate::shield_latch::ShieldLatch;
 use crate::spot_latch::SpotLatch;
@@ -362,6 +363,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    takedown_latch: TakedownLatch,
     cook_latch: CookLatch,
     snipe_latch: SnipeLatch,
     shield_latch: ShieldLatch,
@@ -594,6 +596,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            takedown_latch: TakedownLatch::default(),
             cook_latch: CookLatch::default(),
             snipe_latch: SnipeLatch::default(),
             shield_latch: ShieldLatch::default(),
@@ -1127,6 +1130,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.takedown_latch.clear();
                     self.cook_latch.clear();
                     self.breach.clear();
                     self.snipe_latch.clear();
@@ -1506,6 +1510,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.takedown_latch.clear();
                 self.cook_latch.clear();
                 self.breach.clear();
                 self.snipe_latch.clear();
@@ -2887,6 +2892,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "takedown_latch" => self.takedown_latch_call(args),
             "cook_latch" => self.cook_latch_call(args),
             "breach_latch" => self.breach_latch(args),
             "snipe_latch" => self.snipe_latch_call(args),
@@ -5788,6 +5794,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// TakedownLatch — agent stealth takedown seal. Not stealth-kill panels.
+    fn takedown_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let approach = args
+            .get("approach")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "approach required".to_string())?;
+        let lethal = args
+            .get("lethal")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "lethal required".to_string())?;
+        self.takedown_latch.seal(id, approach, lethal)
     }
 
     fn cook_latch_call(&mut self, args: Value) -> Result<Value, String> {

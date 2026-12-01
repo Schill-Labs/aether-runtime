@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'takedown_latch': {
+        // TakedownLatch — NOT UE/Unity stealth-kill panels.
+        const id = String(args.id ?? '').trim()
+        const approach = String(args.approach ?? '').trim().toLowerCase()
+        const lethal = String(args.lethal ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['rear', 'ledge', 'cover'].includes(approach)) {
+          throw new Error('approach must be rear|ledge|cover')
+        }
+        if (!['nonlethal', 'lethal'].includes(lethal)) {
+          throw new Error('lethal must be nonlethal|lethal')
+        }
+        const payload = `takedown|${id}|${approach}|${lethal}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const takedown_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _takedownHash?: string })._takedownHash = takedown_hash
+        return {
+          ok: true,
+          takedown_hash,
+          id,
+          approach,
+          lethal,
+          technique: 'takedown_latch',
+          not: 'ue_unity_stealth_kill_panels',
+          one_shot: true,
+        }
+      }
       case 'breach_latch': {
         // BreachLatch — NOT UE/Unity breach panels.
         const id = String(args.id ?? '').trim()
