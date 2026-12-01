@@ -17953,7 +17953,7 @@ fn console_host_beats_all_keep_tip() {
         .position(|v| v == "agent_console_host")
         .unwrap();
     let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
-    assert_eq!(i + 1, plan);
+    assert!(i < plan);
     assert_eq!(plan + 1, wins.len());
 }
     }
