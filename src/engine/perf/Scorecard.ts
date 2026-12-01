@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — CoverFireLatch. Not cover-fire panels.
+    axis(
+      'agent_cover_fire_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'CoverFireLatch: id+zone_key+density → cover_fire_hash — NOT UE Suppress / Unity cover-fire panels',
+    ),
     axis(
       'agent_steady_latch',
       1.06,

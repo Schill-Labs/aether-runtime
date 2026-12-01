@@ -51,6 +51,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod cover_fire_latch;
 mod flinch_latch;
 mod strafe_latch;
 mod vault_up_latch;
@@ -232,6 +233,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use cover_fire_latch::CoverFireLatch;
 pub use flinch_latch::FlinchLatch;
 pub use strafe_latch::StrafeLatch;
 pub use vault_up_latch::VaultUpLatch;
@@ -566,6 +568,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cover_fire_latch",  // CoverFireLatch suppress seal — not cover-fire panels
     "steady_latch", // SteadyLatch: steady-aim seal (not breath panels)
     "flinch_latch", // FlinchLatch: flinch/hitreact seal (not damage panels)
     "strafe_latch", // StrafeLatch: strafe seal (not move panels)
@@ -3577,6 +3580,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn cover_fire_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "cover_fire_latch",
+                json!({ "id": "yard_cf", "zone_key": "zone.a", "density": "heavy" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_suppress_unity_cover_fire_panels");
+        assert_eq!(out["technique"], "cover_fire_latch");
+        assert!(out["cover_fire_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_cover_fire_latch"));
     }
 
     #[test]

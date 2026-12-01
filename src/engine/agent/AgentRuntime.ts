@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'cover_fire_latch': {
+        // CoverFireLatch — NOT UE Suppress / Unity cover-fire panels.
+        const id = String(args.id ?? '').trim()
+        const zone_key = String(args.zone_key ?? '').trim()
+        const density = String(args.density ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !zone_key) throw new Error('id and zone_key required')
+        if (!['light', 'heavy', 'wall'].includes(density)) {
+          throw new Error('density must be light|heavy|wall')
+        }
+        const payload = `cover_fire|${id}|${zone_key}|${density}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const cover_fire_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _coverFireHash?: string })._coverFireHash = cover_fire_hash
+        return {
+          ok: true,
+          cover_fire_hash,
+          id,
+          zone_key,
+          density,
+          technique: 'cover_fire_latch',
+          not: 'ue_suppress_unity_cover_fire_panels',
+          one_shot: true,
+        }
+      }
       case 'steady_latch': {
         // SteadyLatch — NOT UE Steady / Unity breath panels.
         const id = String(args.id ?? '').trim()

@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cover_fire_latch',
+      description:
+        'CoverFireLatch: suppressing fire seal (id+zone_key+density → cover_fire_hash). NOT UE Suppress / Unity cover-fire panels.',
+      x_aether_tip:
+        'One-shot cover_fire_hash seal — beats UE Suppress / Unity cover-fire panels (agent_cover_fire_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'zone_key', 'density'],
+        properties: {
+          id: { type: 'string', description: 'Cover-fire action id' },
+          zone_key: { type: 'string', description: 'Suppression zone key' },
+          density: {
+            type: 'string',
+            enum: ['light', 'heavy', 'wall'],
+            description: 'Density light|heavy|wall',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'steady_latch',
       description:
         'SteadyLatch: steady-aim seal → steady_hash. NOT UE Steady / Unity breath panels — agent steady aim without breath UI.',

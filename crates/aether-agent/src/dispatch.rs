@@ -100,6 +100,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::cover_fire_latch::CoverFireLatch;
 use crate::vault_up_latch::VaultUpLatch;
 use crate::stance_latch::StanceLatch;
 use crate::peek_latch::PeekLatch;
@@ -347,6 +348,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    cover_fire_latch: CoverFireLatch,
     flinch_latch: FlinchLatch,
     strafe_latch: StrafeLatch,
     vault_up_latch: VaultUpLatch,
@@ -567,6 +569,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            cover_fire_latch: CoverFireLatch::default(),
             flinch_latch: FlinchLatch::default(),
             strafe_latch: StrafeLatch::default(),
             vault_up_latch: VaultUpLatch::default(),
@@ -1091,6 +1094,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.cover_fire_latch.clear();
                     self.steady.clear();
                     self.flinch_latch.clear();
                     self.strafe_latch.clear();
@@ -1458,6 +1462,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.cover_fire_latch.clear();
                 self.steady.clear();
                 self.flinch_latch.clear();
                 self.strafe_latch.clear();
@@ -2827,6 +2832,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cover_fire_latch" => self.cover_fire_latch_call(args),
             "steady_latch" => self.steady_latch(args),
             "flinch_latch" => self.flinch_latch_call(args),
             "strafe_latch" => self.strafe_latch_call(args),
@@ -5716,6 +5722,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CoverFireLatch — agent suppressing fire seal. Not cover-fire panels.
+    fn cover_fire_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let zone_key = args
+            .get("zone_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "zone_key required".to_string())?;
+        let density = args
+            .get("density")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "density required".to_string())?;
+        self.cover_fire_latch.seal(id, zone_key, density)
     }
 
     /// SteadyLatch — steady-aim seal. Not UE Steady / Unity breath panels.
