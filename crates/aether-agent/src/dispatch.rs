@@ -74,6 +74,7 @@ use crate::play::{check_goal, drive_pawn};
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
+use crate::bark_latch::BarkLatch;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::ship_latch::{ship_latch_index, ShipLatch};
@@ -219,6 +220,7 @@ pub struct ToolRuntime {
     bounce: BounceField,
     wire_latch: WireLatch,
     shade: ShadeSeal,
+    bark: BarkLatch,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -313,6 +315,7 @@ impl ToolRuntime {
             bounce: BounceField::default(),
             wire_latch: WireLatch::default(),
             shade: ShadeSeal::default(),
+            bark: BarkLatch::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -713,6 +716,7 @@ impl ToolRuntime {
                     self.volume.clear();
                     self.host_seal.clear();
                     self.shade.clear();
+                    self.bark.clear();
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
@@ -953,6 +957,7 @@ self.wire_latch.clear();
                 self.volume.clear();
                 self.host_seal.clear();
                 self.shade.clear();
+                self.bark.clear();
                 self.height.clear();
                 self.root_seal.clear();
                 self.joints.clear();
@@ -2193,6 +2198,7 @@ self.wire_latch.clear();
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "bark_latch" => self.bark_latch_call(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -3568,6 +3574,12 @@ self.wire_latch.clear();
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn bark_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let who = args.get("who").and_then(|v| v.as_str()).unwrap_or("");
+        let line = args.get("line").and_then(|v| v.as_str()).unwrap_or("");
+        self.bark.seal(who, line)
     }
 
     fn detach_entity(&mut self, id: i32) {

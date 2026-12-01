@@ -1171,6 +1171,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'bark_latch',
+      description:
+        'BarkLatch: seal one NPC bark (who + line) → bark_hash. Not VO banks or dialogue trees.',
+      x_aether_tip: 'One call {"who":"a","line":"hi"} — schema_tokens ≤15.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['who', 'line'],
+        properties: {
+          who: { type: 'string', minLength: 1, maxLength: 24 },
+          line: { type: 'string', minLength: 1, maxLength: 80 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'shade_seal',
       description:
         'ShadeSeal: bake contact AO recipe → shade_hash. NOT GTAO/VSM — agent AO/contact seal, not screen-space AO or variance shadow maps.',

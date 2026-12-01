@@ -10,6 +10,7 @@ mod ease;
 mod game_port;
 mod ecs_catalog;
 mod beat_track;
+mod bark_latch;
 mod hash;
 mod cook_seal;
 mod host_seal;
@@ -102,6 +103,7 @@ pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
 pub use beat_track::BeatTrack;
+pub use bark_latch::BarkLatch;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
@@ -320,6 +322,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "shader_intent", // sandboxed text→WGSL + hash (not Shader Graph)
     "ik_intent",  // IkIntent: bone goal+seal (not Control Rig)
     "beat_track", // BeatTrack: agent timeline/sequencer seal (not Timeline/Sequencer panels)
+    "bark_latch", // BarkLatch: one-shot who+line bark (not bark-bank editors)
     "post_latch", // PostLatch post recipe+hash — not URP/UE PP volumes
     "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
     "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
@@ -1522,6 +1525,27 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn bark_latch_one_shot() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("bark_latch", json!({ "who": "a", "line": "hi" }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "bark_latch");
+        assert_eq!(out["not"], "bark_bank_editor");
+        assert_eq!(out["steps"], 1);
+        assert!(out["schema_tokens"].as_u64().unwrap() <= 15);
+        assert!(out["bark_hash"].as_str().unwrap().len() >= 8);
+        assert!(rt.call("bark_latch", json!({ "who": "", "line": "hi" })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_bark_latch"));
     }
 
     #[test]

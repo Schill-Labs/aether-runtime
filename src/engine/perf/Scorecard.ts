@@ -1116,6 +1116,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only — BarkLatch. Measured call tokens; literature = editor steps × one bark-bank payload.
+    axis(
+      'agent_bark_latch',
+      6,
+      126,
+      144,
+      108,
+      90,
+      'tokens',
+      true,
+      'BarkLatch: {"who":"a","line":"hi"} JSON chars/4 (≤15) vs Unity/UE/Bevy/Godot bark-bank editor steps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
