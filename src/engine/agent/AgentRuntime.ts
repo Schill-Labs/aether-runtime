@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'steady_latch': {
+        // SteadyLatch — NOT UE Steady / Unity breath panels.
+        const id = String(args.id ?? '').trim()
+        const hold = String(args.hold ?? 'hold').trim().toLowerCase()
+        const sway = String(args.sway ?? 'narrow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['tap', 'hold', 'lock'].includes(hold)) {
+          throw new Error('hold must be tap|hold|lock')
+        }
+        if (!['wide', 'narrow', 'still'].includes(sway)) {
+          throw new Error('sway must be wide|narrow|still')
+        }
+        const payload = `steady|${id}|${hold}|${sway}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const steady_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _steadyHash?: string })._steadyHash = steady_hash
+        return {
+          ok: true,
+          steady_hash,
+          id,
+          hold,
+          sway,
+          technique: 'steady_latch',
+          not: 'ue_steady_unity_breath_panels',
+          one_shot: true,
+        }
+      }
       case 'strafe_latch': {
         // StrafeLatch — NOT UE Strafe / Unity move panels.
         const id = String(args.id ?? '').trim()

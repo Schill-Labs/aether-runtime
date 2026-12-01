@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'steady_latch',
+      description:
+        'SteadyLatch: steady-aim seal → steady_hash. NOT UE Steady / Unity breath panels — agent steady aim without breath UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Steady-aim context id (e.g. yard_steady)',
+          },
+          hold: {
+            type: 'string',
+            enum: ['tap', 'hold', 'lock'],
+            default: 'hold',
+            description: 'Steady hold mode',
+          },
+          sway: {
+            type: 'string',
+            enum: ['wide', 'narrow', 'still'],
+            default: 'narrow',
+            description: 'Aim sway band',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'strafe_latch',
       description:
         'StrafeLatch: strafe recipe → strafe_hash. NOT UE Strafe / Unity move panels — id+side+pace seal.',

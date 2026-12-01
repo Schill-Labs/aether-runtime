@@ -727,6 +727,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_steady_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'SteadyLatch: steady-aim seal→steady_hash — NOT UE Steady / Unity breath panels (dual-tag; AAA easy)',
+    ),
     // Append-only — FlinchLatch. Not damage panels. closes-parity + beats_all.
     axis(
       'agent_flinch_latch',
