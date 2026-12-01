@@ -1421,6 +1421,11 @@ mod joint_latch_tools {
             .unwrap()["id"]
             .as_i64()
             .unwrap();
+        let d = rt
+            .call("spawn", json!({ "kind": "orb", "x": 6.0, "y": 1.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap();
         let h0 = rt.call("world_hash", json!({})).unwrap()["hash"]
             .as_str()
             .unwrap()
@@ -1429,7 +1434,12 @@ mod joint_latch_tools {
             .call(
                 "joint_seal",
                 json!({
-                    "joints": [{ "a": a, "b": b, "kind": "distance", "rest": 2.0 }]
+                    "joints": [
+                        { "a": a, "b": b, "kind": "distance", "rest": 2.0 },
+                        { "a": b, "b": c, "kind": "ball", "rest": 2.0 },
+                        { "a": c, "b": d, "kind": "hinge", "rest": 2.0 },
+                        { "a": a, "b": d, "kind": "fixed", "rest": 0.0 }
+                    ]
                 }),
             )
             .unwrap();
@@ -1465,19 +1475,10 @@ mod joint_latch_tools {
     #[test]
     fn graph_latch_seals_clip_graph() {
         let mut rt = ToolRuntime::new();
-        let id = rt
-            .call(
-                "spawn",
-                json!({ "kind": "gltf", "x": 0.0, "y": 0.0, "z": 0.0 }),
-            )
-            .unwrap()["id"]
-            .as_i64()
+        let stub = rt
+            .call("load_gltf", json!({ "url": "stub://idle,walk,run" }))
             .unwrap();
-        rt.call(
-            "load_gltf",
-            json!({ "id": id, "url": "stub://idle,walk,run" }),
-        )
-        .unwrap();
+        let id = stub["id"].as_i64().unwrap();
         rt.call(
             "clip_graph_define",
             json!({

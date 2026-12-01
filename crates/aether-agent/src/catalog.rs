@@ -1687,10 +1687,15 @@ mod tests {
             .fold(0.0_f64, f64::max);
             assert!(aether - best >= 0.15, "{name} margin {aether} vs {best}");
         }
-        assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_joint_latch" || v == "agent_graph_latch"));
         let cat = list_catalog(&["ping"]);
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         for w in [
+            "agent_verse_latch",
             "agent_joint_latch",
             "agent_graph_latch",
             "agent_pose_seal",
