@@ -350,6 +350,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod edge_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -639,6 +640,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use edge_seal::EdgeSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -852,6 +854,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "pillow_latch", // PillowLatch: pad y=0.375 span 0.5
     "hamper_latch", // HamperLatch: rim y=0.5 span 0.5, floor y=0.125
     "vase_latch", // VaseLatch: base y=0.125, lip y=0.75
+    "edge_seal", // EdgeSeal: full-res 5-tap luma edge blend (not TAA)
     "fireplace_latch", // FireplaceLatch: hearth y=0.125 span 1.5, mantel y=1.25
     "clock_latch", // ClockLatch: face y=1.75, pendulum y=1.25
     "console_host", // ConsoleHost: console-class runtime seal (not Unity/Unreal console SKU)

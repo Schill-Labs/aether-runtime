@@ -731,6 +731,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_hamper_latch",
     // Append-only — PillowLatch: a short pad
     "agent_pillow_latch",
+    // Append-only: EdgeSeal full-res 5-tap luma edge blend (not TAA).
+    "agent_edge_seal",
     "agent_plan_play",
 ];
 
@@ -5957,6 +5959,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "PillowLatch: pad at y=0.375 spanning 0.5 — NOT a pillow prefab + case + fluff",
             )
         },
+        axis(
+            "agent_edge_frame_ms",
+            crate::edge_seal::RECORDED_MS,
+            crate::edge_seal::BUDGET_MS,
+            crate::edge_seal::BUDGET_MS,
+            crate::edge_seal::BUDGET_MS,
+            crate::edge_seal::BUDGET_MS,
+            "ms",
+            true,
+            crate::edge_seal::NOTE,
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -15403,6 +15416,34 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let edge = wins.iter().position(|v| v == "agent_edge_seal").unwrap();
+        assert!(edge + 1 == i);
+    }
+
+    #[test]
+    fn edge_seal_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_edge_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], crate::edge_seal::RECORDED_MS);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("16ms"));
+        assert!(note.contains("Not TAA"));
+        if !crate::edge_seal::MEASURED {
+            assert!(note.contains("measure-pending"));
+        }
+        assert!(LOSES_AT.is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].as_array().unwrap().clone();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let edge = wins.iter().position(|v| v == "agent_edge_seal").unwrap();
+        assert!(edge + 1 == plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
