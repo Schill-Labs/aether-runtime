@@ -4820,6 +4820,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "cream_card" => {
+                let n = crate::cream_card::level(&args)?;
+                self.blackboard.insert("session.cream".into(), json!(n));
+                Ok(crate::cream_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }

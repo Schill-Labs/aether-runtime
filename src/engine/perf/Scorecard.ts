@@ -4384,6 +4384,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin',
     ),
+    axis('cream_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'CreamCard: cream|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
