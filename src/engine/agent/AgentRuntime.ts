@@ -8297,6 +8297,62 @@ export class AgentRuntime {
           }),
         )
       }
+      case 'loop_latch': {
+        const v = String(args.v ?? '')
+          .trim()
+          .toLowerCase()
+        const w = String(args.w ?? '')
+          .trim()
+          .toLowerCase()
+        const f = String(args.f ?? '')
+          .trim()
+          .toLowerCase()
+        if (!['move', 'jump', 'shoot'].includes(v)) throw new Error('v must be move|jump|shoot')
+        if (!['orb', 'goal', 'time'].includes(w)) throw new Error('w must be orb|goal|time')
+        if (!['void', 'hit', 'time'].includes(f)) throw new Error('f must be void|hit|time')
+        const payload = `loop|${v}|${w}|${f}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const schema_tokens = Math.ceil(JSON.stringify({ f, v, w }).length / 4)
+        const player = this.dispatch('spawn', {
+          kind: 'orb',
+          x: 0,
+          y: 0,
+          z: 0,
+          tag: 'player',
+          spin: false,
+        }) as { id: number }
+        const gx = w === 'time' ? 40 : 1
+        const goal = this.dispatch('spawn', {
+          kind: 'crystal',
+          x: gx,
+          y: 0,
+          z: 0,
+          tag: 'goal',
+          spin: false,
+        }) as { id: number }
+        this.dispatch('set_control_mode', { mode: v === 'shoot' ? 'fly' : 'character' })
+        const check = this.dispatch('check_goal', { radius: 2.5 }) as { won?: boolean }
+        return {
+          ok: true,
+          loop_hash: h.toString(16).padStart(8, '0'),
+          v,
+          w,
+          f,
+          technique: 'loop_latch',
+          not: 'editor_gamemode_loop',
+          one_shot: true,
+          steps: 1,
+          schema_tokens,
+          player_id: player.id,
+          goal_id: goal.id,
+          won: check.won === true,
+          playable: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

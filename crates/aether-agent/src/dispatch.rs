@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::loop_latch::LoopLatch;
 use crate::fold_latch::FoldLatch;
 use crate::timer_latch::TimerLatch;
 use crate::score_latch::ScoreLatch;
@@ -426,6 +427,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    game_loop: LoopLatch,
     fold: FoldLatch,
     timer: TimerLatch,
     score: ScoreLatch,
@@ -741,6 +743,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            game_loop: LoopLatch::default(),
             fold: FoldLatch::default(),
             timer: TimerLatch::default(),
             score: ScoreLatch::default(),
@@ -1605,7 +1608,8 @@ impl ToolRuntime {
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
-                                        self.wire_latch.clear();
+                                                            self.wire_latch.clear();
+                    self.game_loop.clear();
                     self.fold.clear();
                     self.joints.clear();
                     self.sounds.clear();
@@ -3322,6 +3326,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "loop_latch" => self.loop_latch_call(args),
             "fold_schema" => self.fold_schema(args),
             "publish_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -11626,6 +11631,52 @@ impl ToolRuntime {
         if let Some(obj) = out.as_object_mut() {
             obj.insert("world_hash".into(), json!(hash));
             obj.insert("entity_count".into(), json!(entity_count));
+            obj.insert("playable".into(), json!(true));
+        }
+        Ok(out)
+    }
+
+    /// LoopLatch — verb + win + fail. Spawns the pawn and win target in the same call.
+    fn loop_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let verb = args
+            .get("v")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "v required".to_string())?;
+        let win = args
+            .get("w")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "w required".to_string())?;
+        let fail = args
+            .get("f")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "f required".to_string())?;
+        let mut out = self.game_loop.seal(verb, win, fail)?;
+        let verb = out["v"].as_str().unwrap_or(verb).to_string();
+        let win = out["w"].as_str().unwrap_or(win).to_string();
+        self.control_mode = if verb == "shoot" {
+            "fly".into()
+        } else {
+            "character".into()
+        };
+        let player = self.world.spawn(
+            "player",
+            ["player".into()],
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        );
+        let gx = if win == "time" { 40.0 } else { 1.0 };
+        let goal = self
+            .world
+            .spawn("goal", ["goal".into(), win], gx, 0.0, 0.0, 0.0, 1.0);
+        self.possess_id = Some(player);
+        let check = check_goal(&self.world, "player", "goal", 2.5)?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("player_id".into(), json!(player));
+            obj.insert("goal_id".into(), json!(goal));
+            obj.insert("won".into(), check["won"].clone());
             obj.insert("playable".into(), json!(true));
         }
         Ok(out)

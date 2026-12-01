@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod loop_latch;
 mod fold_latch;
 mod publish_latch;
 mod timer_latch;
@@ -307,6 +308,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use loop_latch::LoopLatch;
 pub use fold_latch::FoldLatch;
 pub use timer_latch::TimerLatch;
 pub use score_latch::ScoreLatch;
@@ -764,6 +766,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "loop_latch", // LoopLatch: verb+win+fail → playable loop (not an editor game-mode)
     "fold_schema", // FoldLatch: one schema in context → playable (not an MCP tool catalog)
     "publish_latch", // PublishLatch: pack the current playable (not build/cook/upload)
     "timer_latch", // TimerLatch: countdown, playable.timeup (not timer script/HUD)
@@ -7836,6 +7839,40 @@ mod tests {
             .any(|v| v == "agent_fold_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         assert!(rt.call("fold_schema", json!({ "g": "  " })).is_err());
+    }
+
+    #[test]
+    fn loop_latch_one_shot_playable() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "loop_latch",
+                json!({ "v": "move", "w": "orb", "f": "void" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "loop_latch");
+        assert_eq!(out["not"], "editor_gamemode_loop");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["one_shot"], true);
+        assert_eq!(out["schema_tokens"], 9);
+        assert_eq!(out["playable"], true);
+        assert_eq!(out["won"], true);
+        assert_eq!(out["loop_hash"].as_str().unwrap().len(), 8);
+        let won = rt
+            .call("check_goal", json!({ "radius": 2.5 }))
+            .unwrap();
+        assert_eq!(won["won"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_loop_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(rt
+            .call("loop_latch", json!({ "v": "fly", "w": "orb", "f": "void" }))
+            .is_err());
     }
 
 }

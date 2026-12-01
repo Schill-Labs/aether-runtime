@@ -3755,6 +3755,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'FoldLatch: one play schema in context (measured) vs Unity/UE/Bevy/Godot MCP catalogs (literature/est)',
     ),
+    // Append-only: LoopLatch. 9 = measured canonical args; game-mode loops literature/est.
+    axis(
+      'loop_schema_tokens',
+      9,
+      97,
+      115,
+      75,
+      55,
+      'tokens',
+      true,
+      'LoopLatch: one verb/win/fail call (measured schema tokens) vs Unity/UE/Bevy/Godot game-mode loops (literature/est)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -579,6 +579,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_publish_latch",
     // Append-only: FoldLatch — one schema in context, inner boot stays in-process
     "agent_fold_latch",
+    // Append-only: LoopLatch — one call seals verb/win/fail
+    "agent_loop_latch",
     "agent_plan_play",
 ];
 
@@ -4661,6 +4663,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "FoldLatch: one play schema in context (measured) vs Unity/UE/Bevy/Godot MCP catalogs (literature/est, same estimator)",
+            )
+        },
+        // Append-only: LoopLatch. Aether tokens measured; game-mode loops literature/est.
+        {
+            let (u, ue, b, g) = crate::loop_latch::literature_token_baselines();
+            let aether = crate::loop_latch::schema_tokens();
+            axis(
+                "loop_schema_tokens",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "LoopLatch: one verb/win/fail call (measured schema tokens) vs Unity/UE/Bevy/Godot game-mode loops (literature/est)",
             )
         },
     ];
@@ -16194,6 +16212,54 @@ mod tests {
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         let wins = cat["wins_at"].as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_fold_latch").unwrap();
+        let prev = wins.iter().position(|v| v == "agent_wire_latch").unwrap();
+        assert!(prev < i);
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn loop_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "loop_schema_tokens")
+            .expect("missing axis loop_schema_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::loop_latch::schema_tokens());
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "token margin {best}/{aether}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "loop_schema_tokens"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_loop_latch").unwrap();
         let prev = wins.iter().position(|v| v == "agent_wire_latch").unwrap();
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
