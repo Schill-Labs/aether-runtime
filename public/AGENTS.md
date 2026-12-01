@@ -13,11 +13,14 @@ Schemas: `/agent/tools.json`
 ## Default autonomy path (use this)
 
 ```js
-await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
-// or: plan → inspect steps → batchAwait
+await aether.call('boot_playable', { goal: 'neon yard with cinematic camera' })
+// multi-step / win loops:
+await aether.call('run_plan', { goal: 'orb rush playable' })
+// on failure:
+await aether.call('repair_from_error', { execute: true })
 ```
 
-`run_plan` compiles an efficient tool sequence (observe → load_scene/burst/compose → observe). **Prefer it over inventing your own spam loops.**
+`boot_playable` is the fewest-step path to a playable scene. `run_plan` compiles multi-step sequences. **Prefer these over inventing spam loops.**
 
 ---
 

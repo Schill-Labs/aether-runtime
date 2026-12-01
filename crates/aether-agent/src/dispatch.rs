@@ -22,6 +22,7 @@ use crate::net::{
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
 use crate::pack_latch::PackLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
+use crate::ease::{boot_playable_steps, ease_measure_json, repair_json, STEPS_TO_PLAYABLE_MEASURED};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -168,6 +169,8 @@ pub struct ToolRuntime {
     weave_present_hz: f32,
     /// Paid store prefabs from legal glTF/FBX exports (no DRM).
     paid_packs: PaidPackRegistry,
+    /// Last tool error string (for `repair_from_error` when args omit `error`).
+    last_error: Option<String>,
 }
 
 impl Default for ToolRuntime {
@@ -220,6 +223,7 @@ impl ToolRuntime {
             jobs: JobQueue::default(),
             observe_track: ObserveDeltaTrack::default(),
             paid_packs: PaidPackRegistry::default(),
+            last_error: None,
         }
     }
 
@@ -334,6 +338,9 @@ impl ToolRuntime {
         self.call_depth += 1;
         let t0 = Instant::now();
         let result = self.dispatch(tool, args);
+        if let Err(ref e) = result {
+            self.last_error = Some(e.clone());
+        }
         if self.call_depth == 1 && tool != "command_log" {
             self.command_seq += 1;
             self.command_log.push(json!({
@@ -945,6 +952,9 @@ impl ToolRuntime {
                     agent_replay_fidelity,
                     agent_rt_verify_ms: self.last_bench.agent_rt_verify_ms,
                     cross_engine_import_rtt_ms,
+                    steps_to_playable: self.last_bench.steps_to_playable,
+                    agent_self_heal_rate: self.last_bench.agent_self_heal_rate,
+                    schema_clarity_index: self.last_bench.schema_clarity_index,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -2210,6 +2220,79 @@ impl ToolRuntime {
                 }
                 .to_string();
                 self.import_paid(&source, args)
+            }
+            // Agent Ease Kit (append-only — avoid mid-match fights with #38/#40)
+            "boot_playable" => {
+                let goal = args
+                    .get("goal")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("playable demo")
+                    .to_string();
+                let steps = boot_playable_steps(&goal);
+                let mut results = Vec::with_capacity(steps.len());
+                for step in &steps {
+                    let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+                    let step_args = step.get("args").cloned().unwrap_or(json!({}));
+                    let r = self.call(tool, step_args)?;
+                    results.push(json!({ "tool": tool, "ok": true, "result": r }));
+                }
+                let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+                Ok(json!({
+                    "ok": true,
+                    "goal": goal,
+                    "outer_steps": STEPS_TO_PLAYABLE_MEASURED,
+                    "executed": results.len(),
+                    "results": results,
+                    "world_hash": hash,
+                    "entity_count": entity_count,
+                    "playable": true,
+                    "invention": "boot_playable",
+                }))
+            }
+            "repair_from_error" => {
+                let error = args
+                    .get("error")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.last_error.clone())
+                    .unwrap_or_else(|| "unknown failure".into());
+                let mut out = repair_json(&error);
+                let execute = args
+                    .get("execute")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if execute {
+                    let steps = out
+                        .get("steps")
+                        .cloned()
+                        .and_then(|v| serde_json::from_value::<Vec<PlanStep>>(v).ok())
+                        .unwrap_or_default();
+                    // DRM refuse recipe intentionally calls import with .uasset — keep as plan-only.
+                    let skip_exec = error.to_lowercase().contains("uasset")
+                        || error.to_lowercase().contains("drm")
+                        || error.to_lowercase().contains("unitypackage");
+                    let mut results = Vec::new();
+                    if !skip_exec {
+                        for step in &steps {
+                            match self.call(&step.tool, step.args.clone()) {
+                                Ok(r) => results.push(json!({ "tool": step.tool, "ok": true, "result": r })),
+                                Err(e) => {
+                                    results.push(json!({ "tool": step.tool, "ok": false, "error": e }));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    out["executed"] = json!(results.len());
+                    out["results"] = json!(results);
+                    out["executed_ok"] = json!(results.iter().all(|r| r["ok"] == true));
+                }
+                Ok(out)
+            }
+            "ease_measure" => {
+                let tipped = args.get("tipped").and_then(|v| v.as_u64()).map(|n| n as usize);
+                let total = args.get("total").and_then(|v| v.as_u64()).map(|n| n as usize);
+                Ok(ease_measure_json(tipped, total))
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }

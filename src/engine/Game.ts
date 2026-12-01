@@ -745,6 +745,9 @@ export class Game {
         'agent_rt_verify',
         'pack_latch',
         'cross_engine_asset_import',
+        'agent_ease',
+        'boot_playable',
+        'repair_from_error',
       ],
       loses_at: [],
       shipping_not_winning: [],
@@ -769,7 +772,7 @@ export class Game {
       clips: listClips(),
       moods: Object.keys(MOODS),
       tools: this.agent.tools.map((t) => t.function.name),
-      default_agent_entry: 'run_plan',
+      default_agent_entry: 'boot_playable',
       ecs: ecsCatalogSummary(),
       paid_store: {
         tools: ['convert_unity_pack', 'convert_unreal_export', 'import_paid_pack'],

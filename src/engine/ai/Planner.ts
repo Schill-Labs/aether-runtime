@@ -32,6 +32,15 @@ export function planGoal(goal: string): Plan {
   steps.push({ tool: 'observe', args: { limit: 16, digest: true } })
   rationale.push('Sense world before acting (digest).')
 
+  // One-shot playable (Agent Ease Kit) — collapses steps_to_playable outer calls.
+  if (/^(playable|boot playable|easy playable|one.?shot playable)\b/.test(g) || /boot_playable/.test(g)) {
+    steps.length = 0
+    steps.push({ tool: 'boot_playable', args: { goal } })
+    rationale.push('boot_playable one-shot — load + character + camera + digest.')
+    efficiency_notes.push('Outer steps_to_playable=1; prefer over MCP/PIE babysitting.')
+    return { goal, rationale, steps, efficiency_notes }
+  }
+
   // Aether-native playable loop — tags + inject + check_goal (not editor babysitting).
   if (/orb rush|playable|reach the goal|win the game|full game|agent demo play/.test(g)) {
     steps.push({ tool: 'list_scenes', args: {} })

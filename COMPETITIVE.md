@@ -31,6 +31,9 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `intent_weave_present_fps` | `bench:weave` / `intent_weave` | no |
 | `agent_rt_verify_ms` | `cargo bench -p aether-render --bench trace_seal` | yes |
 | `ecs_ecosystem_maturity` ↑ | `bench:ecs-compose` / native `ecs_compose_bench` | no |
+| `steps_to_playable` | `bench:ease` / `boot_playable` outer calls | yes |
+| `agent_self_heal_rate` ↑ | `bench:ease` / `repair_from_error` fixtures | no |
+| `schema_clarity_index` ↑ | `bench:ease` / `x_aether_tip` coverage | no |
 | `lockstep_checksum_ms` | `bench:net` / native `net_cal` | yes |
 | `replica_bandwidth_bytes` | `bench:net` / native `net_cal` | yes |
 | `agent_command_replay` | `bench:net` (replay fidelity) | no (↑) |

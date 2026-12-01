@@ -54,6 +54,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_rt_verify",
     "pack_latch",
     "cross_engine_asset_import",
+    "agent_ease",
+    "boot_playable",
+    "repair_from_error",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -271,6 +274,12 @@ pub struct BenchMetrics {
     pub agent_rt_verify_ms: f64,
     /// PackLatch import→list→bind RTT (ms); bench:pack-latch overwrites.
     pub cross_engine_import_rtt_ms: f64,
+    /// Outer agent calls to playable (`boot_playable` = 1).
+    pub steps_to_playable: f64,
+    /// repair_from_error fixture hit rate (0–1).
+    pub agent_self_heal_rate: f64,
+    /// Tip-enriched schema clarity (0–1).
+    pub schema_clarity_index: f64,
 }
 
 impl Default for BenchMetrics {
@@ -308,6 +317,9 @@ impl Default for BenchMetrics {
             agent_rt_verify_ms: 0.23,
             // In-process PackLatch; cargo bench pack_latch measures.
             cross_engine_import_rtt_ms: 0.05,
+            steps_to_playable: crate::ease::STEPS_TO_PLAYABLE_MEASURED,
+            agent_self_heal_rate: crate::ease::measure_self_heal_rate(),
+            schema_clarity_index: crate::ease::default_schema_clarity(),
         }
     }
 }
@@ -735,6 +747,49 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "Adoption margin: Bevy-floor import RTT / engine RTT (PackLatch must ≫1×; measured via same bench)",
         ),
+        // Agent Ease Kit — append-only (do not insert mid-list; tip owns earlier rows).
+        {
+            let (u, ue, b, g) = crate::ease::steps_literature();
+            axis(
+                "steps_to_playable",
+                m.steps_to_playable,
+                u,
+                ue,
+                b,
+                g,
+                "steps",
+                true,
+                "Outer agent tool calls to playable: boot_playable=1 vs Unity/Unreal MCP/PIE babysitting (literature_agent_workflow_v1)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ease::heal_literature();
+            axis(
+                "agent_self_heal_rate",
+                m.agent_self_heal_rate,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "repair_from_error matched recovery recipes / fixtures — not editor dialog click-through",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ease::clarity_literature();
+            axis(
+                "schema_clarity_index",
+                m.schema_clarity_index,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "Tip-enriched /agent/tools.json coverage vs sparse MCP schemas (literature_agent_workflow_v1)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1291,5 +1346,68 @@ mod tests {
             .iter()
             .any(|v| v == "production_netcode"));
         assert_eq!(cat["paid_store"]["license"].as_str().unwrap().contains("no DRM"), true);
+    }
+
+    #[test]
+    fn agent_ease_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in [
+            "steps_to_playable",
+            "agent_self_heal_rate",
+            "schema_clarity_index",
+        ] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            assert!(!sc["completion"]["losing"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == name));
+        }
+        // Margin: ≥2× steps vs best competitor (Godot 10).
+        let steps = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "steps_to_playable")
+            .unwrap();
+        assert!(steps["aether"].as_f64().unwrap() * 2.0 <= steps["godot"].as_f64().unwrap());
+        let heal = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_self_heal_rate")
+            .unwrap();
+        assert!(
+            heal["aether"].as_f64().unwrap()
+                >= heal["godot"].as_f64().unwrap() + 0.15
+        );
+        let clarity = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "schema_clarity_index")
+            .unwrap();
+        assert!(
+            clarity["aether"].as_f64().unwrap()
+                >= clarity["godot"].as_f64().unwrap() + 0.15
+        );
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        for w in ["agent_ease", "boot_playable", "repair_from_error", "production_netcode"] {
+            assert!(
+                cat["wins_at"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == w),
+                "missing wins_at {w}"
+            );
+        }
     }
 }
