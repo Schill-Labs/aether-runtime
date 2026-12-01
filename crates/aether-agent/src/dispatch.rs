@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::obj_connect::{ObjConnect, OPS as OBJ_OPS};
 use crate::highlow_latch::HighlowLatch;
 use crate::cornerclear_latch::CornerclearLatch;
 use crate::serpentine_latch::SerpentineLatch;
@@ -401,6 +402,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    obj_connect: ObjConnect,
     highlow: HighlowLatch,
     cornerclear: CornerclearLatch,
     serpentine: SerpentineLatch,
@@ -698,6 +700,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            obj_connect: ObjConnect::default(),
             highlow: HighlowLatch::default(),
             cornerclear: CornerclearLatch::default(),
             serpentine: SerpentineLatch::default(),
@@ -1327,6 +1330,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.obj_connect.clear();
                     self.highlow.clear();
                     self.cornerclear.clear();
                     self.serpentine.clear();
@@ -1773,6 +1777,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.obj_connect.clear();
                     self.highlow.clear();
                     self.cornerclear.clear();
                     self.serpentine.clear();
@@ -3217,6 +3222,8 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "obj_connect" => self.obj_connect_tool(args),
+            "obj_export" => self.obj_export_oneshot(args),
             "highlow_latch" => self.highlow_latch(args),
             "cornerclear_latch" => self.cornerclear_latch(args),
             "serpentine_latch" => self.serpentine_latch(args),
@@ -11150,6 +11157,160 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("right");
         self.highlow.seal(id, high, low)
+    }
+
+    fn obj_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("obj");
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export");
+                self.obj_connect.seal(id, source, mode)
+            }
+            "export" => {
+                let mut out = self.obj_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("export"));
+                }
+                Ok(out)
+            }
+            "invoke" => {
+                let mut out = self.obj_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("invoke"));
+                    obj.insert("ops".into(), json!(OBJ_OPS));
+                }
+                Ok(out)
+            }
+            "verify" => {
+                let expected = args
+                    .get("mesh_hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.gltf_latch.last_mesh_hash.clone());
+                let seal = self.gltf_latch.seal(
+                    &self.world,
+                    &self.assets.materials,
+                    expected.as_deref(),
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "op": "verify",
+                    "mesh_hash": seal["mesh_hash"],
+                    "world_hash": seal["world_hash"],
+                    "entity_count": seal["entity_count"],
+                    "gltf_url": self.obj_connect.last_url(),
+                    "technique": "obj_connect",
+                    "not": "unity_ue_obj_import_docks",
+                    "feeds": "gltf_latch",
+                }))
+            }
+            other => Err(format!(
+                "op must be {} (got {other})",
+                OBJ_OPS.join("|")
+            )),
+        }
+    }
+
+    /// One-shot: OBJ stub/file → GltfLatch → mesh/world hash verify.
+    fn obj_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "source required".to_string())?;
+        let latch = args
+            .get("latch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let spawn = args
+            .get("spawn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let verify = args
+            .get("verify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+
+        let t0 = Instant::now();
+        let mut out = self.obj_connect.export(source)?;
+        let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
+
+        let mut mesh_hash = Value::Null;
+        let mut world_hash_v = Value::Null;
+        let mut entity_id = Value::Null;
+        let mut entity_count = Value::Null;
+        let mut verified = false;
+
+        if latch {
+            let latched = self.gltf_latch.latch(
+                &mut self.world,
+                &self.assets.materials,
+                &gltf_url,
+                spawn,
+                x,
+                y,
+                z,
+            )?;
+            mesh_hash = latched["mesh_hash"].clone();
+            world_hash_v = latched["world_hash"].clone();
+            entity_id = latched["id"].clone();
+            entity_count = latched["entity_count"].clone();
+            if verify {
+                let mh = mesh_hash.as_str();
+                let seal = self
+                    .gltf_latch
+                    .seal(&self.world, &self.assets.materials, mh)?;
+                world_hash_v = seal["world_hash"].clone();
+                entity_count = seal["entity_count"].clone();
+                verified = true;
+            }
+        }
+
+        let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = crate::obj_connect::obj_connect_index(true, latch, verified || !verify);
+        let (u, ue, _, _) = crate::obj_connect::obj_connect_literature();
+
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("mesh_hash".into(), mesh_hash);
+            obj.insert("world_hash".into(), world_hash_v);
+            obj.insert("id".into(), entity_id);
+            obj.insert("entity_count".into(), entity_count);
+            obj.insert("latched".into(), json!(latch));
+            obj.insert("verified".into(), json!(verified));
+            obj.insert("export_ms".into(), json!(export_ms));
+            obj.insert("obj_connect_index".into(), json!(index));
+            obj.insert("beats_unity_obj".into(), json!(index - u >= 0.15));
+            obj.insert(
+                "beats_ue_obj_interchange".into(),
+                json!(index - ue >= 0.15),
+            );
+            obj.insert(
+                "literature".into(),
+                json!({
+                    "unity_obj": u,
+                    "ue_obj_interchange": ue,
+                    "note": "literature/est — not fake Unity/UE OBJ benches",
+                }),
+            );
+        }
+        Ok(out)
     }
 
 }

@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod obj_connect;
 mod highlow_latch;
 mod cornerclear_latch;
 mod serpentine_latch;
@@ -280,6 +281,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use obj_connect::{ObjConnect, FIXTURE_GLTF_URL as OBJ_FIXTURE_GLTF_URL};
 pub use highlow_latch::HighlowLatch;
 pub use cornerclear_latch::CornerclearLatch;
 pub use serpentine_latch::SerpentineLatch;
@@ -726,6 +728,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "obj_connect", // ObjConnect: seal|export|invoke|verify (not Unity/UE OBJ docks)
+    "obj_export",  // one-shot stub/obj → glTF → GltfLatch + hash verify
     "highlow_latch", // HighlowLatch: high-low entry seal (not CQB panels)
     "cornerclear_latch", // CornerclearLatch: corner-clear seal (not CQB panels)
     "serpentine_latch", // SerpentineLatch: serpentine path seal (not UE/Unity CQB panels)
@@ -7410,6 +7414,41 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_highlow_latch"));
+    }
+
+    #[test]
+    fn obj_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "obj_export",
+                json!({ "source": "stub://prop", "latch": true, "verify": true }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "obj_connect");
+        assert_eq!(out["not"], "unity_ue_obj_import_docks");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("obj_connect"));
+        assert!(out["beats_unity_obj"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "obj_connect",
+                json!({ "op": "seal", "id": "prop", "source": "obj", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_obj_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
 

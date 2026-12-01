@@ -427,3 +427,7 @@
 
 ## UsdConnect (invent)
 - branch cursor/usd-connect-6527 base GltfLatch #61; usd_export/usd_connect → GltfLatch; agent_usd_connect; not Unity/UE docks; no merge
+
+
+## ObjConnect (invent)
+- branch cursor/obj-connect-6527 base GltfLatch #61; obj_export/obj_connect → GltfLatch; agent_obj_connect; not Unity/UE docks; no merge

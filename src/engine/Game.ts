@@ -995,6 +995,8 @@ export class Game {
         'agent_serpentine_latch', // SerpentineLatch — not UE/Unity CQB panels
         'agent_cornerclear_latch', // CornerclearLatch — not CQB panels
         'agent_highlow_latch', // HighlowLatch — not CQB panels
+        'agent_gltf_latch',
+        'agent_obj_connect', // ObjConnect — not Unity/UE OBJ import docks
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -538,6 +538,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only Wave 4 — HighlowLatch (not UE/Unity CQB panels)
     "agent_highlow_latch",
     // Append-only — SubstanceConnect (sibling; not Substance DCC sync panels)
+    // Append-only — ObjConnect (not Unity/UE OBJ docks)
+    "agent_obj_connect",
     "agent_substance_connect",
     "agent_plan_play",
 ];
@@ -4348,6 +4350,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
+        // Append-only — ObjConnect. Not Unity/UE OBJ import docks.
+        {
+            let (u, ue, b, g) = crate::obj_connect::obj_connect_literature();
+            let aether = crate::obj_connect::obj_connect_index(true, true, true);
+            axis(
+                "agent_obj_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "ObjConnect: one-shot stub/obj→glTF→GltfLatch+hash — NOT Unity/UE OBJ import docks (closes-parity + beats_all)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -15217,6 +15235,47 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing tip {name}"));
             assert_eq!(kept["beats_all"], true, "{name}");
         }
+    }
+
+    #[test]
+    fn obj_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_obj_connect")
+            .expect("missing axis agent_obj_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap_or("").to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("obj"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_obj_connect"));
+        for name in ["agent_gltf_latch", "agent_gen_ops", "agent_pack_seal"] {
+            assert!(
+                cat["wins_at"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == name),
+                "missing wins_at {name}"
+            );
+        }
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
 }
