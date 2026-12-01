@@ -37,6 +37,31 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'drive_latch',
+      description:
+        'DriveLatch: bind agent drive contract (mode/max_speed/turn_rate) → drive_hash (NOT CharacterController/CMC panels).',
+      x_aether_tip:
+        'One-shot drive contract — mode walk|run|fly|swim|vehicle; verify drive_hash; not CMC.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'Drive contract id' },
+          mode: {
+            type: 'string',
+            enum: ['walk', 'run', 'fly', 'swim', 'vehicle'],
+            default: 'walk',
+          },
+          max_speed: { type: 'number', minimum: 0.01, maximum: 200, default: 5 },
+          turn_rate: { type: 'number', default: 1.5 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'wheel_latch',
       description:
         'WheelLatch: bind vehicle wheel contract (count/drive/steer) → wheel_hash. NOT WheelCollider / Chaos Vehicle — agent wheel seal, not vehicle physics panels.',

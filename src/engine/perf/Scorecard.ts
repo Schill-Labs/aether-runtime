@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — DriveLatch (NOT CharacterController/CMC).
+    axis(
+      'agent_drive_latch',
+      0.96,
+      0.32,
+      0.35,
+      0.18,
+      0.2,
+      'index',
+      false,
+      'DriveLatch: agent drive contracts+hash — NOT CharacterController/CMC panels; keeps game_build/ease',
+    ),
     // Append-only Wave 3 — WheelLatch. Not WheelCollider / Chaos Vehicle.
     axis(
       'agent_wheel_latch',

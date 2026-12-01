@@ -343,6 +343,7 @@ export class AgentRuntime {
   private readonly host: AgentHost
   private readonly observeTrack = new ObserveDeltaTrack()
   private readonly packLatch = new PackLatch()
+  private driveLatchHash: string | null = null
   private clusterLatch: Array<[string, number]> = []
   private lastError: string | null = null
 
@@ -1363,6 +1364,33 @@ export class AgentRuntime {
           tag,
           technique: 'gen_ops',
           ops_total: (this as unknown as { _genOps: unknown[] })._genOps.length,
+        }
+      }
+      case 'drive_latch': {
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const mode = String(args.mode ?? 'walk').trim().toLowerCase()
+        if (!['walk', 'run', 'fly', 'swim', 'vehicle'].includes(mode)) {
+          throw new Error('mode must be walk|run|fly|swim|vehicle')
+        }
+        const max_speed = Number(args.max_speed ?? 5)
+        if (!(max_speed > 0) || max_speed > 200) throw new Error('max_speed out of range')
+        const turn_rate = Number(args.turn_rate ?? 1.5)
+        const drive_hash = fnvDigest(
+          `drive|${id}|${mode}|${max_speed.toFixed(3)}|${turn_rate.toFixed(3)}`,
+        )
+        this.driveLatchHash = drive_hash
+        return {
+          ok: true,
+          drive_hash,
+          id,
+          mode,
+          max_speed,
+          turn_rate,
+          technique: 'drive_latch',
+          not: 'character_controller',
+          one_shot: true,
+          drive_latch_index: Math.min(0.99, 1 / (1 + 0.05 / 2)),
         }
       }
       case 'gen_seal': {

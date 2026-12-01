@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_drive_latch',
         'agent_wheel_latch', // WheelLatch — not WheelCollider / Chaos Vehicle
         'agent_bus_latch',
         'agent_trace_digest',

@@ -51,6 +51,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::drive_latch::DriveLatch;
 use crate::wheel_latch::{wheel_latch_index, WheelLatch};
 use crate::post_latch::{post_latch_index, PostLatch};
 use crate::volume_intent::VolumeIntent;
@@ -188,6 +189,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    drive_latch: DriveLatch,
     cluster_latch: ClusterLatch,
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
@@ -277,6 +279,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            drive_latch: DriveLatch::default(),
             cluster_latch: ClusterLatch::default(),
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
@@ -676,6 +679,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.drive_latch.clear();
                     self.cluster_latch.clear();
         self.verse_latch.clear();
                     self.gltf_latch.clear();
@@ -911,6 +915,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.drive_latch.clear();
 
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
@@ -1951,6 +1956,25 @@ self.wire_latch.clear();
                     .import(source, format, engine, content, license_ack)
             }
             "list_imported" => Ok(self.pack_latch.list()),
+            "drive_latch" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("walk");
+                let max_speed = args
+                    .get("max_speed")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(5.0) as f32;
+                let turn_rate = args
+                    .get("turn_rate")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.5) as f32;
+                self.drive_latch.latch(id, mode, max_speed, turn_rate)
+            }
             "cluster_latch" => {
                 let id = args
                     .get("id")

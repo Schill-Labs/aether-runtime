@@ -18,6 +18,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod drive_latch;
 mod cluster_latch;
 mod verse_latch;
 mod spark_path;
@@ -69,6 +70,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use drive_latch::DriveLatch;
 pub use cluster_latch::ClusterLatch;
 pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
@@ -296,6 +298,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bind_prefab",
     "pack_latch", // one-shot import+bind (adoption bar vs AssetDB+MCP)
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
+    "drive_latch", // DriveLatch agent drive contracts+hash (NOT CharacterController/CMC)
     "prefab_seal", // PrefabSeal: instance bind+hash — not Unity Prefab panels
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
