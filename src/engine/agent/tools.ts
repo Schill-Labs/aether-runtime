@@ -3411,6 +3411,22 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'pip_seal',
+      description:
+        'PipSeal: empty call ships the neon loop, publishes, and returns the world hash as a number. Not out_seal, ship_playable, compose_seal, play_seal, or ship_latch.',
+      x_aether_tip: 'Call with {}. Optional i 0..5 picks neon, ember, vault, arena, atrium, demo. Reply is one number.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          i: { type: 'integer', minimum: 0, maximum: 5 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

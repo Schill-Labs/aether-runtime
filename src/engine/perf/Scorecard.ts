@@ -1369,6 +1369,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only: PipSeal. 4 = empty call 1 + worst-case hash number 3.
+    axis(
+      'pip_round_tokens',
+      4,
+      77,
+      85,
+      69,
+      61,
+      'tokens',
+      true,
+      'PipSeal: {} ships neon and replies a hash number — cheaper than OutSeal; not ship_playable, compose_seal, play_seal, or ship_latch',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
