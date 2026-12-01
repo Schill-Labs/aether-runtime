@@ -135,6 +135,26 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'smoke_latch',
+      description:
+        'SmokeLatch: smoke seal (id+density+drift → smoke_hash). NOT UE/Unity smoke panels.',
+      x_aether_tip:
+        'One-shot smoke_hash seal — beats UE/Unity smoke panels (agent_smoke_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'density', 'drift'],
+        properties: {
+          id: { type: 'string', description: 'Smoke action id' },
+          density: { type: 'string', enum: ['thin', 'medium', 'thick'], description: 'density thin|medium|thick' },
+          drift: { type: 'string', enum: ['still', 'light', 'heavy'], description: 'drift still|light|heavy' },
+        },
+      },
+    },
+  },
       name: 'rappel_latch',
       description:
         'RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.',

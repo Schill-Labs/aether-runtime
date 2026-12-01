@@ -468,6 +468,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_flashbang_latch",
     // Append-only — RappelLatch rappel (not rappel panels); closes-parity + beats_all
     "agent_rappel_latch",
+    // Append-only — SmokeLatch smoke (not smoke panels); closes-parity + beats_all
+    "agent_smoke_latch",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
 ];
