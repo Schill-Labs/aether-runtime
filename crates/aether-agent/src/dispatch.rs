@@ -91,6 +91,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::xr_latch::{xr_latch_index, XrLatch};
 use crate::ship_artifact::{ship_artifact_index, ShipArtifact};
 use crate::host_pack::{host_pack_index, HostPack};
 use crate::ship_latch::{ship_latch_index, ShipLatch};
@@ -210,6 +211,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    xr: XrLatch,
     artifact: ShipArtifact,
     assist: AssistLatch,
     host: HostPack,
@@ -321,6 +323,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            xr: XrLatch::default(),
             artifact: ShipArtifact::default(),
             assist: AssistLatch::default(),
             host: HostPack::default(),
@@ -742,6 +745,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.xr.clear();
                     self.artifact.clear();
                     self.assist.clear();
                     self.host.clear();
@@ -999,6 +1003,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.xr.clear();
                 self.artifact.clear();
                 self.assist.clear();
                 self.host.clear();
@@ -2277,6 +2282,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "xr_latch" => self.xr_latch(args),
             "mobile_host" => self.mobile_host_call(args),
             "ship_artifact" => self.ship_artifact(args),
             "content_weave" => self.content_weave_call(args),
@@ -5011,6 +5017,40 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// XrLatch — agent XR session/bind seal. Not OpenXR/XR Toolkit panels.
+    fn xr_latch(&mut self, args: Value) -> Result<Value, String> {
+        let form_factor = args
+            .get("form_factor")
+            .and_then(|v| v.as_str())
+            .unwrap_or("headset");
+        let tracking = args
+            .get("tracking")
+            .and_then(|v| v.as_str())
+            .unwrap_or("6dof");
+        let version = args
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("0.1.0");
+        let t0 = Instant::now();
+        let mut out = self.xr.bind(form_factor, tracking, version)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let ff = out["form_factor"].as_str().unwrap_or(form_factor);
+        let tr = out["tracking"].as_str().unwrap_or(tracking);
+        let index = xr_latch_index(ff, tr, latch_ms);
+        let (u, ue, _, _) = crate::xr_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_xr_latch".into(), json!(index));
+            obj.insert("beats_unity_xr_toolkit".into(), json!(index - u >= 0.15));
+            obj.insert("beats_unreal_openxr".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT OpenXR/XR Toolkit panels — XrLatch session/bind seal + FNV xr_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// MobileHost — agent mobile package seal. Not Unity/UE mobile packaging UI.

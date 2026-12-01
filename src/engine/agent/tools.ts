@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'xr_latch',
+      description:
+        'XrLatch: bind XR session recipe (form_factor+tracking) → xr_hash. NOT OpenXR/XR Toolkit panels — agent XR seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          form_factor: {
+            type: 'string',
+            enum: ['headset', 'handheld', 'desktop_preview'],
+            default: 'headset',
+            description: 'XR form factor',
+          },
+          tracking: {
+            type: 'string',
+            enum: ['3dof', '6dof', 'passthrough'],
+            default: '6dof',
+            description: 'Tracking mode',
+          },
+          version: {
+            type: 'string',
+            default: '0.1.0',
+            description: 'Session recipe version',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'mobile_host',
       description:
         'MobileHost: mobile host package seal → mobile_host_hash. NOT Unity mobile player / UE mobile packaging UI — agent os+abi+version recipe.',
