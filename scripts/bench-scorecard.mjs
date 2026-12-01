@@ -452,6 +452,7 @@ const result = {
     agent_fireplace_latch: 'wins_at',
     agent_clock_latch: 'wins_at',
     agent_painting_latch: 'wins_at',
+    agent_ladle_latch: 'wins_at',
     agent_spoon_latch: 'wins_at',
     agent_fork_latch: 'wins_at',
     agent_glass_latch: 'wins_at',

@@ -445,7 +445,8 @@
     "napkin_latch",
     "glass_latch",
     "fork_latch",
-    "spoon_latch"
+    "spoon_latch",
+    "ladle_latch"
   ],
-  "tool_count": 432
+  "tool_count": 433
 }

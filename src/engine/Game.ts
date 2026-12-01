@@ -1106,6 +1106,7 @@ export class Game {
         'agent_glass_latch',
         'agent_fork_latch',
         'agent_spoon_latch',
+        'agent_ladle_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
