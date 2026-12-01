@@ -5,6 +5,7 @@ mod catalog;
 mod compose;
 mod dispatch;
 mod hash;
+mod net;
 mod plan;
 mod undo;
 mod world;
@@ -16,6 +17,7 @@ pub use catalog::{
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use hash::world_hash;
+pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use undo::{UndoEntry, UndoStack};
 pub use world::{Camera, Entity, World, WorldSnap};
@@ -195,6 +197,11 @@ pub const NATIVE_DONE: &[&str] = &[
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
+    "lockstep_tick",
+    "publish_replica", // in-process bus; no BroadcastChannel
+    "net_predict",
+    "net_interp_push",
+    "net_interp_sample",
 ];
 
 #[cfg(test)]
@@ -596,5 +603,58 @@ mod tests {
             .call("editor_scale", json!({ "factor": 1.1 }))
             .unwrap_err()
             .contains("nothing selected"));
+    }
+
+    #[test]
+    fn net_lockstep_replica_predict_interp() {
+        let mut rt = ToolRuntime::new();
+        rt.call(
+            "spawn",
+            json!({ "kind": "orb", "x": 1.0, "y": 0.0, "z": 2.0 }),
+        )
+        .unwrap();
+
+        let tick1 = rt
+            .call(
+                "lockstep_tick",
+                json!({ "actions": { "kind": "heartbeat" } }),
+            )
+            .unwrap();
+        assert_eq!(tick1["tick"], 1);
+        assert_eq!(tick1["peerId"], "peer-native");
+        assert!(tick1["checksum"].as_u64().is_some());
+
+        let pub1 = rt
+            .call("publish_replica", json!({ "radius": 40 }))
+            .unwrap();
+        assert_eq!(pub1["published"], 1);
+        assert_eq!(pub1["transport"], "in_process");
+        assert!(pub1["note"].as_str().unwrap().contains("In-process"));
+        assert_eq!(pub1["upserts"], 1);
+
+        let pred = rt.call("net_predict", json!({ "id": 1 })).unwrap();
+        assert_eq!(pred["ok"], true);
+        assert!(pred["pose"].is_object());
+
+        rt.call("sim_step", json!({ "seconds": 0.05 })).unwrap();
+        rt.call(
+            "net_interp_push",
+            json!({ "id": 1, "x": 2.0, "y": 0.0, "z": 3.0, "t": 0.05 }),
+        )
+        .unwrap();
+        rt.call("sim_step", json!({ "seconds": 0.1 })).unwrap();
+        let sample = rt.call("net_interp_sample", json!({ "id": 1 })).unwrap();
+        assert_eq!(sample["ok"], true);
+        assert!(sample["pose"].is_object());
+
+        // Second publish with moved entity → delta upsert
+        rt.call(
+            "set_transform",
+            json!({ "id": 1, "x": 5.0 }),
+        )
+        .unwrap();
+        let pub2 = rt.call("publish_replica", json!({})).unwrap();
+        assert_eq!(pub2["seq"], 2);
+        assert_eq!(pub2["upserts"], 1);
     }
 }
