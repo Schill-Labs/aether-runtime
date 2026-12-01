@@ -4384,6 +4384,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin',
     ),
+    axis('slide_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'SlideOn: omitted args seal a ground slide and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

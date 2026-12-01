@@ -9769,6 +9769,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'slide_on': {
+        if (args.i != null) throw new Error('slide on takes no args')
+        this.dispatch('slide_latch', { id: 'player', surface: 'ground', length: 'med' })
+        this.dispatch('bb_set', { key: 'session.slide', value: 'ground' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
