@@ -6,14 +6,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "AetherStudio-Windows-x64"
 LAUNCHER = """@echo off
-"%~dp0AetherStudio.exe" --studio %*
+"%~dp0AetherStudio.exe" --{scene} %*
 set "aether_studio_exit=%errorlevel%"
 if not "%aether_studio_exit%"=="0" pause
 exit /b %aether_studio_exit%
 """
 README = """Aether Studio | Native Windows x64 preview
 
-Extract the ZIP and double-click Launch Aether Studio.cmd.
+Extract the ZIP. Double-click Launch Aether Studio.cmd to open the scene
+preview, or Play Orb Rush.cmd to play the game with WASD.
 Use a Windows display session and a Direct3D 12-capable GPU.
 Close the preview window to exit.
 
@@ -49,7 +50,9 @@ def main():
     with ZipFile(output, "x", ZIP_DEFLATED) as archive:
         for name, path in files.items():
             archive.write(path, f"{NAME}/{name}")
-        archive.writestr(f"{NAME}/Launch Aether Studio.cmd", LAUNCHER.replace("\\n", "\\r\\n"))
+        for title, scene in [("Launch Aether Studio", "studio"), ("Play Orb Rush", "orb-rush")]:
+            launcher = LAUNCHER.format(scene=scene).replace("\n", "\r\n")
+            archive.writestr(f"{NAME}/{title}.cmd", launcher)
         archive.writestr(f"{NAME}/README.txt", README.replace("\\n", "\\r\\n"))
     print(output)
 

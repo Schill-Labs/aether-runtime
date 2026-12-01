@@ -28,9 +28,13 @@ cargo build --release --locked -p aether-host --example dx12_present
 python scripts/package-native-studio.py target/studio-portable/release/examples/dx12_present.exe evidence/portable
 ```
 
-Extract `AetherStudio-Windows-x64.zip` and double-click
-`Launch Aether Studio.cmd`. The archive includes the Windows x64 executable,
-manifest, Lantern GLB, and attribution.
+Extract `AetherStudio-Windows-x64.zip`. Double-click
+`Launch Aether Studio.cmd` for the Lantern scene or `Play Orb Rush.cmd`
+for the DX12 game. The archive includes the Windows x64 executable, manifest,
+Lantern GLB, and attribution. Orb Rush uses WASD to move.
+
+The same executable can open the
+[Vulkan ray-shadow game](native-ray-shadows.md) using CLI flags.
 
 ## MikeTest verification
 
