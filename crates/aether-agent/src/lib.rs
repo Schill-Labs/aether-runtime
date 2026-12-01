@@ -20,6 +20,7 @@ mod joint_latch;
 mod sound_latch;
 mod hud_compose;
 mod skill_latch;
+mod rune_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -56,6 +57,7 @@ pub use hud_compose::{HudStore, WIDGETS as HUD_WIDGETS};
 pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
+pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -328,6 +330,11 @@ pub const NATIVE_DONE: &[&str] = &[
     "game_port",
     // SkillLatch — Unity 7 CLI/skills/co-contributor beat (append-only)
     "skill_latch",
+    // RuneLatch — agent hot scripts (load/edit/run + world_hash; not GDScript/C#/Bevy recompile)
+    "script_load",
+    "script_edit",
+    "script_run",
+    "script_list",
 ];
 
 #[cfg(test)]
@@ -834,6 +841,82 @@ mod tests {
         assert!(out["world_hash"].as_str().unwrap().len() >= 8);
         assert_eq!(out["human_nodes"], 1);
     }
+
+    #[test]
+    fn rune_latch_load_edit_run_world_hash() {
+        let mut rt = ToolRuntime::new();
+        let load = rt
+            .call(
+                "script_load",
+                json!({
+                    "name": "nudge",
+                    "ops": [
+                        { "tool": "spawn", "args": { "kind": "orb", "x": 2.0 } },
+                        { "tool": "set_transform", "args": { "id": "$last", "yaw": 1.0 } }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(load["technique"], "rune_latch");
+        let _ = rt
+            .call(
+                "script_edit",
+                json!({
+                    "name": "nudge",
+                    "append": [{ "tool": "set_mood", "args": { "mood": "neon" } }]
+                }),
+            )
+            .unwrap();
+        let run = rt.call("script_run", json!({ "name": "nudge" })).unwrap();
+        assert_eq!(run["beats_all"], true);
+        assert!(run["agent_scripting"].as_f64().unwrap() >= 0.90);
+        let h = run["world_hash"].as_str().unwrap().to_string();
+        assert!(h.len() > 4);
+        let wh = rt.call("world_hash", json!({})).unwrap();
+        assert_eq!(wh["hash"], h);
+        // Fresh world → same script → expect_hash closed loop
+        let _ = rt.call("clear", json!({ "all": true })).unwrap();
+        let _ = rt
+            .call(
+                "script_load",
+                json!({
+                    "name": "nudge",
+                    "ops": [
+                        { "tool": "spawn", "args": { "kind": "orb", "x": 2.0 } },
+                        { "tool": "set_transform", "args": { "id": "$last", "yaw": 1.0 } },
+                        { "tool": "set_mood", "args": { "mood": "neon" } }
+                    ]
+                }),
+            )
+            .unwrap();
+        let first = rt.call("script_run", json!({ "name": "nudge" })).unwrap();
+        let expect = first["world_hash"].as_str().unwrap().to_string();
+        let _ = rt.call("clear", json!({ "all": true })).unwrap();
+        let _ = rt
+            .call(
+                "script_load",
+                json!({
+                    "name": "nudge",
+                    "ops": [
+                        { "tool": "spawn", "args": { "kind": "orb", "x": 2.0 } },
+                        { "tool": "set_transform", "args": { "id": "$last", "yaw": 1.0 } },
+                        { "tool": "set_mood", "args": { "mood": "neon" } }
+                    ]
+                }),
+            )
+            .unwrap();
+        let sealed = rt
+            .call(
+                "script_run",
+                json!({ "name": "nudge", "expect_hash": expect }),
+            )
+            .unwrap();
+        assert_eq!(sealed["verified"], true);
+        let listed = rt.call("script_list", json!({})).unwrap();
+        assert_eq!(listed["invention"], "RuneLatch");
+        assert!(!listed["scripts"].as_array().unwrap().is_empty());
+    }
+
 
     #[test]
     fn pack_seal_multi_engine_and_gen_ops() {

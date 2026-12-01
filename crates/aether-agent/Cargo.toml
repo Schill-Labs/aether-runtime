@@ -68,3 +68,7 @@ harness = false
 [[bench]]
 name = "skill_latch"
 harness = false
+
+[[bench]]
+name = "rune_latch"
+harness = false

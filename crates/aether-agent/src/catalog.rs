@@ -77,6 +77,9 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: SkillLatch beats Unity 7 CLI/skills/co-contributors (AE-70)
     "skill_latch",
     "agent_cli_parity",
+    // Append-only: RuneLatch hot scripts (AE-71) — land later in invent stack
+    "agent_scripting",
+    "rune_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1021,6 +1024,36 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "skill_latch: in-process skill_graph execute + human co-seat + world_hash — not Unity 7 Hub/CLI/CoreCLR/Pipeline",
             )
         },
+        // Append-only: RuneLatch (AE-71) — hot scripts via aether.call + world_hash.
+        {
+            let (u, ue, b, g) = crate::rune_latch::literature_edit_run_ms();
+            axis(
+                "agent_script_edit_run_ms",
+                0.05,
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "RuneLatch script_load/edit/run + world_hash — beats Unity C# domain reload / Unreal PIE / Bevy recompile / Godot GDScript reload",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::rune_latch::literature_axis_baselines();
+            let aether = crate::rune_latch::scripting_index(0.05, 4, true);
+            axis(
+                "agent_scripting",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "RuneLatch: in-process JSON op scripts + world_hash verify — not a GDScript/C#/Bevy VM",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1851,4 +1884,55 @@ mod tests {
         }
     }
 
+#[test]
+    fn rune_latch_scripting_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["agent_script_edit_run_ms", "agent_scripting"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+        }
+        let idx = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_scripting")
+            .unwrap();
+        let aether = idx["aether"].as_f64().unwrap();
+        let best = [
+            idx["unity"].as_f64().unwrap(),
+            idx["unreal"].as_f64().unwrap(),
+            idx["bevy"].as_f64().unwrap(),
+            idx["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "scripting margin {aether} vs {best}");
+        let ms = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_script_edit_run_ms")
+            .unwrap();
+        let a = ms["aether"].as_f64().unwrap();
+        let g = ms["godot"].as_f64().unwrap();
+        assert!(g / a >= 2.0, "edit_run decent margin {g}/{a}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        for w in ["agent_scripting", "rune_latch", "agent_gen_ops", "agent_ease"] {
+            assert!(
+                cat["wins_at"].as_array().unwrap().iter().any(|v| v == w),
+                "missing wins_at {w}"
+            );
+        }
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
 }

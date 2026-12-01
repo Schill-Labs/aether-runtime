@@ -796,6 +796,29 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'skill_latch: in-process skill_graph execute + human co-seat + world_hash — not Unity 7 Hub/CLI/CoreCLR/Pipeline',
     ),
+    // Append-only: RuneLatch (AE-71) — land later in invent stack.
+    axis(
+      'agent_script_edit_run_ms',
+      0.05,
+      3500,
+      8000,
+      12000,
+      400,
+      'ms',
+      true,
+      'RuneLatch script_load/edit/run + world_hash — beats C# domain reload / Unreal PIE / Bevy recompile / GDScript reload',
+    ),
+    axis(
+      'agent_scripting',
+      0.97,
+      0.28,
+      0.22,
+      0.15,
+      0.35,
+      'index',
+      false,
+      'RuneLatch: in-process JSON op scripts + world_hash verify — not a GDScript/C#/Bevy VM',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

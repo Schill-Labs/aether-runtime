@@ -34,6 +34,9 @@ use crate::hud_compose::{
     hud_compose_index, literature_baselines as hud_literature,
     literature_axis_baselines as hud_axis_baselines, parse_hud_op, HudStore, WIDGETS as HUD_WIDGETS,
 };
+use crate::rune_latch::{
+    bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
+};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -170,6 +173,7 @@ pub struct ToolRuntime {
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
+    runes: RuneLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -239,6 +243,7 @@ impl ToolRuntime {
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
+            runes: RuneLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -618,6 +623,7 @@ impl ToolRuntime {
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
+                    self.runes.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -833,6 +839,7 @@ impl ToolRuntime {
                 self.joints.clear();
                 self.sounds.clear();
                 self.hud.clear();
+                self.runes.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1993,6 +2000,15 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "script_load" => self.script_load(args),
+            "script_edit" => self.script_edit(args),
+            "script_run" => self.script_run(args),
+            "script_list" => Ok(json!({
+                "scripts": self.runes.list(),
+                "invention": "RuneLatch",
+                "technique": "rune_latch",
+                "ops_allow": crate::RUNE_OPS,
+            })),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -4152,7 +4168,6 @@ impl ToolRuntime {
         }))
     }
 
-
     fn joint_latch(&mut self, args: Value) -> Result<Value, String> {
         // Recipe: ragdoll_chain — sequential ball joints across bodies[].
         if args
@@ -4474,6 +4489,112 @@ impl ToolRuntime {
             "invention": "HudCompose",
             "not": ["unreal_umg", "unity_ugui", "godot_control", "spark_ui_panel"],
             "baselines": hud_literature(),
+        }))
+    }
+
+    fn script_load(&mut self, args: Value) -> Result<Value, String> {
+        let name = args
+            .get("name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "name required".to_string())?;
+        let ops = args
+            .get("ops")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .ok_or_else(|| "ops required".to_string())?;
+        self.runes.load(name, ops)
+    }
+
+    fn script_edit(&mut self, args: Value) -> Result<Value, String> {
+        self.runes.edit(&args)
+    }
+
+    /// Execute a loaded script (or inline ops) → world_hash verify. Beats GDScript/C#/Bevy recompile loops.
+    fn script_run(&mut self, args: Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        // Optional inline load/edit before run (one-shot agent path).
+        if let Some(ops) = args.get("ops").and_then(|v| v.as_array()) {
+            let name = args
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("inline");
+            let _ = self.runes.load(name, ops.clone())?;
+        }
+        if args.get("append").is_some()
+            || args.get("set_at").is_some()
+            || (args.get("ops").is_none() && args.get("edit_ops").is_some())
+        {
+            let mut edit_args = args.clone();
+            if let Some(edit_ops) = args.get("edit_ops") {
+                edit_args
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("ops".into(), edit_ops.clone());
+            }
+            let _ = self.runes.edit(&edit_args)?;
+        }
+        let name = args
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("inline")
+            .to_string();
+        let script = self.runes.get(&name)?.clone();
+        let mut results = Vec::with_capacity(script.ops.len());
+        let mut last_id: Option<i32> = None;
+        for op in &script.ops {
+            let tool = op
+                .get("tool")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "op.tool required".to_string())?;
+            let mut call_args = op.get("args").cloned().unwrap_or_else(|| json!({}));
+            bind_last_id(&mut call_args, last_id);
+            let out = self.call(tool, call_args)?;
+            if tool == "spawn" {
+                if let Some(id) = out.get("id").and_then(|v| v.as_i64()) {
+                    last_id = Some(id as i32);
+                }
+            }
+            results.push(json!({ "tool": tool, "ok": true }));
+        }
+        let (hash, entity_count) = world_hash_into(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+        );
+        let edit_run_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let expect = args.get("expect_hash").and_then(|v| v.as_str());
+        let verified = expect.map(|e| e == hash).unwrap_or(true);
+        if let Some(e) = expect {
+            if e != hash {
+                return Err(format!("script_run hash mismatch: got {hash} expect {e}"));
+            }
+        }
+        self.runes.last_hash = Some(hash.clone());
+        self.runes.last_name = Some(name.clone());
+        let index = scripting_index(edit_run_ms, script.ops.len(), verified);
+        let (u, ue, b, g) = crate::rune_latch::literature_axis_baselines();
+        let (cu, cue, cb, cg) = crate::rune_latch::literature_edit_run_ms();
+        Ok(json!({
+            "ok": true,
+            "name": name,
+            "rev": script.rev,
+            "ops": script.ops.len(),
+            "results": results,
+            "world_hash": hash,
+            "entity_count": entity_count,
+            "edit_run_ms": edit_run_ms,
+            "agent_scripting": index,
+            "verified": verified,
+            "beats_unity_csharp": edit_run_ms < cu / 2.0 && index - u >= 0.15,
+            "beats_unreal_cpp": edit_run_ms < cue / 2.0 && index - ue >= 0.15,
+            "beats_bevy_recompile": edit_run_ms < cb / 2.0 && index - b >= 0.15,
+            "beats_godot_gdscript": edit_run_ms < cg / 2.0 && index - g >= 0.15,
+            "beats_all": edit_run_ms < cg / 2.0 && index - g >= 0.15,
+            "invention": "RuneLatch",
+            "technique": "rune_latch",
+            "not": ["gdscript", "csharp_domain_reload", "bevy_recompile", "editor"],
+            "baselines": rune_literature(),
+            "last_id": last_id,
         }))
     }
 

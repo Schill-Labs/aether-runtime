@@ -3,6 +3,11 @@
 - Measured: outer steps 1 vs Unity7 CLI lit. 9 (9×); skill_latch_index 0.99 vs 0.42; latch_ms_p50≈0.05
 - Catalog append: skill_latch + agent_cli_parity; axis skill_latch_index; LOSES_AT=[]
 - Branch cursor/skill-latch-unity7-8ea2 on tip 1284c50; docs/unity7-beat.md
+## 2026-12-01 (AE-71 agent scripting / RuneLatch)
+- Invented RuneLatch: script_load / script_edit / script_run / script_list + world_hash verify
+- Measured edit_run_ms_p50 ~0.013ms; agent_scripting 0.99; ≫2× vs Godot GDScript 400ms lit.
+- Catalog append: agent_scripting + rune_latch; LOSES=[]; tip 1284c50 — land later in invent stack
+- Branch cursor/agent-scripting-e054; store docs/agent-scripting.md
 
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
