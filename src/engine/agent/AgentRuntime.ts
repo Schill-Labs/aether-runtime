@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'lock_latch': {
+        // LockLatch — NOT UE Lock-On / Unity soft-lock panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const strength = String(args.strength ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !target_key) throw new Error('id and target_key required')
+        if (!['soft', 'hard', 'assist', 'free'].includes(strength)) {
+          throw new Error('strength must be soft|hard|assist|free')
+        }
+        const payload = `lock|${id}|${target_key}|${strength}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const lock_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _lockHash?: string })._lockHash = lock_hash
+        return {
+          ok: true,
+          lock_hash,
+          id,
+          target_key,
+          strength,
+          technique: 'lock_latch',
+          not: 'ue_lockon_unity_softlock_panels',
+          one_shot: true,
+        }
+      }
       case 'aim_latch': {
         // AimLatch — NOT UE Aim / Unity ADS panels.
         const id = String(args.id ?? '').trim()

@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'lock_latch',
+      description:
+        'LockLatch: target-lock seal (id+target_key+strength → lock_hash). NOT UE Lock-On / Unity soft-lock panels.',
+      x_aether_tip:
+        'One-shot lock_hash seal — beats UE Lock-On / Unity soft-lock panels (agent_lock_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key', 'strength'],
+        properties: {
+          id: { type: 'string', description: 'Lock session id' },
+          target_key: { type: 'string', description: 'Target entity key' },
+          strength: {
+            type: 'string',
+            enum: ['soft', 'hard', 'assist', 'free'],
+            description: 'Strength soft|hard|assist|free',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'aim_latch',
       description:
         'AimLatch: aim/ADS seal → aim_hash. NOT UE Aim / Unity ADS panels — agent aim without aim/ADS UI.',
