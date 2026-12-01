@@ -2856,6 +2856,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'charge_tokens',
+      2,
+      56,
+      48,
+      32,
+      38,
+      'tokens',
+      true,
+      'ChargeCard: chg|n — beats Unity charge bar / UE charge widget / Bevy charge query / Godot bar dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
