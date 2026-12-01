@@ -1064,6 +1064,26 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'cook_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const food = this.host.world.tagged(tag)[0]
+        if (!food) throw new Error('food missing')
+        food.tags.add('cooked')
+        return {
+          ok: true,
+          id,
+          tag,
+          food_id: food.id,
+          technique: 'cook_latch',
+          not: 'pan_heat_meal_prefab',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

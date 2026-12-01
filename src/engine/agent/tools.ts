@@ -3671,6 +3671,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cook_latch',
+      description:
+        'CookLatch: mark the first entity with this tag cooked and set playable.cooked. NOT a pan + heat + meal prefab.',
+      x_aether_tip: 'Spawn the food first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Food tag (e.g. food)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
