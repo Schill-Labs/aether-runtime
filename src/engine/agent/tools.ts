@@ -9371,6 +9371,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'dryer_latch',
+      description:
+        'DryerLatch: place a body at y=0.5 and a side exhaust at y=1.125, and set playable.tumbled. NOT a dryer prefab + vent + tumble.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.5 so the exhaust stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
