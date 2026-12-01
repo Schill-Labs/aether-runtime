@@ -195,6 +195,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod boot_spend;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -6662,6 +6663,24 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn boot_playable_stays_one_outer_call() {
+        use crate::probe::estimate_tokens;
+        let args = crate::boot_spend::outer_args();
+        assert_eq!(estimate_tokens(&args) as f64, crate::boot_spend::outer_tokens());
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("boot_playable", args).unwrap();
+        assert_eq!(out["outer_steps"], 1.0);
+        assert_eq!(out["playable"], true);
+        assert_eq!(out["executed"], 4);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        assert_eq!(wins.last().unwrap(), "agent_plan_play");
+        assert!(wins.iter().any(|v| v == "agent_boot_spend"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

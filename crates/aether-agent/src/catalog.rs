@@ -468,6 +468,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_flashbang_latch",
     // Append-only — RappelLatch rappel (not rappel panels); closes-parity + beats_all
     "agent_rappel_latch",
+    // Before the plan_play tip — boot_playable outer goal only
+    "agent_boot_spend",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
 ];
@@ -3846,6 +3848,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::boot_spend::literature();
+            axis(
+                "boot_outer_tokens",
+                crate::boot_spend::outer_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "boot_playable outer {goal} (inner load/camera/observe stay inside) vs steps_literature × one editor_play payload",
             )
         },
     ];
@@ -13294,5 +13310,10 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_boot_spend");
+        let boot = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "boot_outer_tokens").unwrap();
+        assert_eq!(boot["beats_all"], true);
+        let godot = boot["godot"].as_f64().unwrap();
+        assert!(godot / boot["aether"].as_f64().unwrap() >= 2.0, "{godot}");
     }
 }
