@@ -4142,6 +4142,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RoofLatch: slab at y=3 over xz..x+2, z..z+2, measured schema tokens — NOT a roof prefab + cover + snap',
     ),
+    axis(
+      'agent_pillar_latch',
+      6,
+      64,
+      66,
+      44,
+      41,
+      'tokens',
+      true,
+      'PillarLatch: column from y=0 to y=4 at xz, measured schema tokens — NOT a pillar prefab + shaft + cap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
