@@ -188,6 +188,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod hold_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -735,6 +736,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "hold_seal", // HoldSeal: omitted args pause input
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -850,6 +852,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn hold_seal_pauses_input() {
+        let mut rt = ToolRuntime::new();
+        rt.call("inject_key", json!({ "code": "KeyW" })).unwrap();
+        assert_eq!(rt.call("hold_seal", serde_json::Value::Null).unwrap(), true);
+        let held = rt.call("bb_get", json!({ "key": "session.input" })).unwrap();
+        assert_eq!(held["value"], "held");
+        assert!(rt.call("inject_key", json!({ "code": "KeyW" })).is_err());
+        assert!(rt.call("inject_look", json!({ "dx": 1.0 })).is_err());
+        assert!(rt.call("hold_seal", json!({ "i": 1 })).is_err());
+        let still = rt.call("bb_get", json!({ "key": "session.input" })).unwrap();
+        assert_eq!(still["value"], "held");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_hold_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

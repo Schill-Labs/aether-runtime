@@ -2039,6 +2039,9 @@ impl ToolRuntime {
                 }))
             }
             "inject_key" => {
+                if self.blackboard.get("session.input").and_then(|v| v.as_str()) == Some("held") {
+                    return Err("input held".into());
+                }
                 let code = args
                     .get("code")
                     .and_then(|v| v.as_str())
@@ -2059,6 +2062,9 @@ impl ToolRuntime {
                 Ok(json!({ "code": code, "down": down }))
             }
             "inject_look" => {
+                if self.blackboard.get("session.input").and_then(|v| v.as_str()) == Some("held") {
+                    return Err("input held".into());
+                }
                 let dx = args
                     .get("dx")
                     .and_then(|v| v.as_f64())
@@ -3029,6 +3035,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "hold_seal" => self.hold_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4463,6 +4470,19 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn hold_seal(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("hold takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("hold takes no args".into());
+        }
+        self.keys.clear();
+        self.blackboard.insert("session.input".into(), json!("held"));
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {

@@ -5065,6 +5065,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'hold_seal': {
+        if (args.i != null) throw new Error('hold takes no args')
+        this.dispatch('bb_set', { key: 'session.input', value: 'held' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
