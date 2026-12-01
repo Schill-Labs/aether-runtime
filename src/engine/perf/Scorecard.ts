@@ -712,6 +712,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — QuickpeekLatch. Not CQB panels.
+    axis(
+      'agent_quickpeek_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'QuickpeekLatch: quick-peek seal→quickpeek_hash — NOT UE/Unity CQB panels (agent side+duration seal)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
