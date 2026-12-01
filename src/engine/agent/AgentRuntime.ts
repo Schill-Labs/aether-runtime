@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'peek_latch': {
+        // PeekLatch — NOT UE/Unity peek panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? 'left').trim().toLowerCase()
+        const depth = String(args.depth ?? 'shallow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'up'].includes(side)) {
+          throw new Error('side must be left|right|up')
+        }
+        if (!['shallow', 'deep', 'blind'].includes(depth)) {
+          throw new Error('depth must be shallow|deep|blind')
+        }
+        const payload = `peek|${id}|${side}|${depth}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const peek_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _peekHash?: string })._peekHash = peek_hash
+        return {
+          ok: true,
+          peek_hash,
+          id,
+          side,
+          depth,
+          technique: 'peek_latch',
+          not: 'ue_unity_peek_panels',
+          one_shot: true,
+        }
+      }
       case 'prone_latch': {
         // ProneLatch — NOT UE Prone / Unity stance panels.
         const id = String(args.id ?? '').trim()

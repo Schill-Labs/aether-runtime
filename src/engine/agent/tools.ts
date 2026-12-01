@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'peek_latch',
+      description:
+        'PeekLatch: lean/peek seal → peek_hash. NOT UE/Unity peek panels — agent peek without peek UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Peek context id (e.g. peek1)',
+          },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'up'],
+            default: 'left',
+            description: 'Peek side',
+          },
+          depth: {
+            type: 'string',
+            enum: ['shallow', 'deep', 'blind'],
+            default: 'shallow',
+            description: 'Peek depth',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'prone_latch',
       description:
         'ProneLatch: prone/crawl seal (id+posture+crawl → prone_hash). NOT UE Prone / Unity stance panels.',
