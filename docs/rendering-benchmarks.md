@@ -70,6 +70,8 @@ MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each ro
 | 2560×1440 | 3.069 / 4.463 / 4.851 | 9.7 / 15.0 / 16.7 | 406.7 |
 | 3840×2160 | 3.587 / 4.550 / 5.114 | 9.7 / 16.6 / 17.6 | 412.4 |
 
+A second run in MikeTest's Windows SSH service session used the same RTX, driver, production scene and headless Chrome. At 4K it recorded a 1.255 ms median GPU time and a 22.6 ms median browser interval. At 720p it recorded 0.163 ms and 16.6 ms respectively. The substantial variation between Windows sessions is part of the result. The [Sponza traversal](benchmark-sponza.md) covers a larger interior and moving camera.
+
 ### Studio comparison against Unreal 5.8.4
 
 The MikeTest RTX 5060 Ti rendered the same Lantern mesh, authored maps, 2K studio HDR, ground material and fixed 1280 by 720 camera. Six direction probes checked the latitude, longitude and interpolation coordinates of the HDR after conversion from Three.js world axes to Unreal cubemap axes. The Unreal capture uses a 270-degree cubemap source angle and an authored scene yaw of zero. Unreal's path tracer used 1,024 samples per pixel, eight bounces and no denoiser. A separate 64-sample path trace measured reference convergence.
