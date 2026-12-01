@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — DriveLatch (NOT CharacterController/CMC)
+    "agent_drive_latch",
     // Append-only Wave 3 — WheelLatch vehicle wheel contract+hash (not WheelCollider/Chaos Vehicle)
     "agent_wheel_latch",
     // Append-only Wave 3 — BusLatch (audio bus mix seal; not AudioMixer/MetaSounds)
@@ -986,6 +988,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only Wave 3 — DriveLatch (NOT CharacterController/CMC).
+        {
+            let (u, ue, b, g) = crate::drive_latch::literature_axis_baselines();
+            let aether = crate::drive_latch::drive_latch_index(0.05);
+            axis(
+                "agent_drive_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "DriveLatch: agent drive contracts+hash — NOT CharacterController/CMC panels; keeps game_build/ease",
             )
         },
         // Append-only Wave 3 — WheelLatch vehicle wheel contract+hash. Not WheelCollider / Chaos Vehicle.
@@ -2026,6 +2044,36 @@ mod tests {
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rt_verify"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_port_steps"));
+    }
+
+    #[test]
+    fn drive_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_drive_latch")
+            .expect("missing agent_drive_latch");
+        assert_eq!(axis["beats_all"], true);
+        assert!(axis["note"].as_str().unwrap().contains("NOT CharacterController"));
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_drive_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
