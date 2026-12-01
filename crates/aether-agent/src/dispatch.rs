@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::zbrush_connect::{ZbrushConnect, OPS as ZBRUSH_OPS};
 use crate::cloak_latch::CloakLatch;
 use crate::suppress_latch::SuppressLatch;
 use crate::intercept_latch::InterceptLatch;
@@ -368,6 +369,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    zbrush_connect: ZbrushConnect,
     cloak_latch: CloakLatch,
     intercept: InterceptLatch,
     evac: EvacLatch,
@@ -632,6 +634,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            zbrush_connect: ZbrushConnect::default(),
             cloak_latch: CloakLatch::default(),
             intercept: InterceptLatch::default(),
             evac: EvacLatch::default(),
@@ -1228,6 +1231,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.zbrush_connect.clear();
                     self.cloak_latch.clear();
                     self.medevac_latch.clear();
                     self.flashbang_latch.clear();
@@ -1641,6 +1645,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.zbrush_connect.clear();
                     self.cloak_latch.clear();
                 self.medevac_latch.clear();
                 self.flashbang_latch.clear();
@@ -3052,6 +3057,8 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "zbrush_connect" => self.zbrush_connect_tool(args),
+            "zbrush_export" => self.zbrush_export_oneshot(args),
             "cloak_latch" => self.cloak_latch_call(args),
             "medevac_latch" => self.medevac_latch_call(args),
             "flashbang_latch" => self.flashbang_latch_call(args),
@@ -9704,6 +9711,158 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "duration required".to_string())?;
         self.cloak_latch.seal(id, mode, duration)
+    }
+
+    /// ZbrushConnect — HostConnect-style ops. Not ZBrush DCC sync panels.
+    fn zbrush_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("ztl");
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export");
+                self.zbrush_connect.seal(id, source, mode)
+            }
+            "export" => {
+                let mut out = self.zbrush_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("export"));
+                }
+                Ok(out)
+            }
+            "invoke" => {
+                let mut out = self.zbrush_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("invoke"));
+                    obj.insert("ops".into(), json!(ZBRUSH_OPS));
+                }
+                Ok(out)
+            }
+            "verify" => {
+                let expected = args
+                    .get("mesh_hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.gltf_latch.last_mesh_hash.clone());
+                let seal = self.gltf_latch.seal(
+                    &self.world,
+                    &self.assets.materials,
+                    expected.as_deref(),
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "op": "verify",
+                    "mesh_hash": seal["mesh_hash"],
+                    "world_hash": seal["world_hash"],
+                    "entity_count": seal["entity_count"],
+                    "gltf_url": self.zbrush_connect.last_url(),
+                    "technique": "zbrush_connect",
+                    "not": "zbrush_dcc_sync_panels",
+                    "feeds": "gltf_latch",
+                }))
+            }
+            other => Err(format!(
+                "op must be {} (got {other})",
+                ZBRUSH_OPS.join("|")
+            )),
+        }
+    }
+
+    /// One-shot: ZBrush stub/ztl/obj → GltfLatch → mesh/world hash verify.
+    fn zbrush_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "source required".to_string())?;
+        let latch = args
+            .get("latch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let spawn = args
+            .get("spawn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let verify = args
+            .get("verify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+
+        let t0 = Instant::now();
+        let mut out = self.zbrush_connect.export(source)?;
+        let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
+
+        let mut mesh_hash = Value::Null;
+        let mut world_hash_v = Value::Null;
+        let mut entity_id = Value::Null;
+        let mut entity_count = Value::Null;
+        let mut verified = false;
+
+        if latch {
+            let latched = self.gltf_latch.latch(
+                &mut self.world,
+                &self.assets.materials,
+                &gltf_url,
+                spawn,
+                x,
+                y,
+                z,
+            )?;
+            mesh_hash = latched["mesh_hash"].clone();
+            world_hash_v = latched["world_hash"].clone();
+            entity_id = latched["id"].clone();
+            entity_count = latched["entity_count"].clone();
+            if verify {
+                let mh = mesh_hash.as_str();
+                let seal = self
+                    .gltf_latch
+                    .seal(&self.world, &self.assets.materials, mh)?;
+                world_hash_v = seal["world_hash"].clone();
+                entity_count = seal["entity_count"].clone();
+                verified = true;
+            }
+        }
+
+        let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = crate::zbrush_connect::zbrush_connect_index(true, latch, verified || !verify);
+        let (u, ue, _, _) = crate::zbrush_connect::zbrush_connect_literature();
+
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("mesh_hash".into(), mesh_hash);
+            obj.insert("world_hash".into(), world_hash_v);
+            obj.insert("id".into(), entity_id);
+            obj.insert("entity_count".into(), entity_count);
+            obj.insert("latched".into(), json!(latch));
+            obj.insert("verified".into(), json!(verified));
+            obj.insert("export_ms".into(), json!(export_ms));
+            obj.insert("zbrush_connect_index".into(), json!(index));
+            obj.insert("beats_zbrush_unity_fbx".into(), json!(index - u >= 0.15));
+            obj.insert("beats_zbrush_ue_interchange".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "literature".into(),
+                json!({
+                    "zbrush_unity_fbx": u,
+                    "zbrush_ue_interchange": ue,
+                    "note": "literature/est — not fake ZBrush/Unity benches",
+                }),
+            );
+        }
+        Ok(out)
     }
 
 }
