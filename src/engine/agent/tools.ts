@@ -9885,6 +9885,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'coaster_latch',
+      description:
+        'CoasterLatch: place a 0.25×0.25 pad at y=0.375 and set playable.padded. NOT a coaster prefab + pad + set.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..63.75 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

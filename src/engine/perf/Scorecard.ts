@@ -4692,6 +4692,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'TrayLatch: 1×0.5 serving tray at y=0.25 — NOT a tray prefab + lip + carry',
     ),
+    axis(
+      'agent_coaster_latch',
+      6,
+      64,
+      68,
+      44,
+      41,
+      'tokens',
+      true,
+      'CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -440,7 +440,8 @@
     "pan_latch",
     "pot_latch",
     "pitcher_latch",
-    "tray_latch"
+    "tray_latch",
+    "coaster_latch"
   ],
-  "tool_count": 427
+  "tool_count": 428
 }

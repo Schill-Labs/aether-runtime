@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod coaster_latch;
 mod tray_latch;
 mod pitcher_latch;
 mod pot_latch;
@@ -863,6 +864,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "coaster_latch", // CoasterLatch: 0.25 pad at y=0.375
     "tray_latch", // TrayLatch: 1x0.5 at y=0.25
     "pitcher_latch", // PitcherLatch: body y=0.375, spout and handle at y=0.5
     "pot_latch", // PotLatch: base y=0.125, rim y=0.5, lug y=0.375
@@ -9816,6 +9818,28 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_tray_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn coaster_latch_places_pad() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("coaster_latch", json!({"id": "c", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let far = rt.call("inspect_entity", json!({"id": out["corners"][3]})).unwrap();
+        assert_eq!(far["position"]["y"].as_f64(), Some(0.375));
+        assert_eq!(far["position"]["x"].as_f64(), Some(2.25));
+        assert_eq!(far["position"]["z"].as_f64(), Some(0.25));
+        assert!(far["tags"].as_array().unwrap().iter().any(|t| t == "coaster"));
+        let bb = rt.call("bb_get", json!({"key": "playable.padded"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_coaster_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
         assert_eq!(plan + 1, wins.len());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
