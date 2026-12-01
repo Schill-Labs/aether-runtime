@@ -8051,6 +8051,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'attic_latch',
+      description:
+        'AtticLatch: attic seal → attic_hash. NOT UE/Unity CQB panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'AtticLatch id (e.g. a1)' },
+          access: {
+            type: 'string',
+            enum: ['hatch', 'stair', 'ladder'],
+            default: 'hatch',
+            description: 'access',
+          },
+          light: {
+            type: 'string',
+            enum: ['dark', 'dim', 'day'],
+            default: 'dark',
+            description: 'light',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

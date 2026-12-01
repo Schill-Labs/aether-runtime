@@ -66,6 +66,7 @@ use crate::stairwell_latch::StairwellLatch;
 use crate::vehicleclear_latch::VehicleclearLatch;
 use crate::rooftop_latch::RooftopLatch;
 use crate::basement_latch::BasementLatch;
+use crate::attic_latch::AtticLatch;
 use crate::exfil_latch::ExfilLatch;
 use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
@@ -412,6 +413,7 @@ pub struct ToolRuntime {
     vehicleclear_latch: VehicleclearLatch,
     rooftop_latch: RooftopLatch,
     basement_latch: BasementLatch,
+    attic_latch: AtticLatch,
     exfil: ExfilLatch,
     narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
@@ -717,6 +719,7 @@ impl ToolRuntime {
             vehicleclear_latch: VehicleclearLatch::default(),
             rooftop_latch: RooftopLatch::default(),
             basement_latch: BasementLatch::default(),
+            attic_latch: AtticLatch::default(),
             exfil: ExfilLatch::default(),
             narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
@@ -1351,6 +1354,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.attic_latch.clear();
                     self.basement_latch.clear();
                     self.rooftop_latch.clear();
                     self.vehicleclear_latch.clear();
@@ -1805,6 +1809,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                self.attic_latch.clear();
                 self.basement_latch.clear();
                 self.rooftop_latch.clear();
                 self.vehicleclear_latch.clear();
@@ -3260,6 +3265,7 @@ impl ToolRuntime {
             "vehicleclear_latch" => self.vehicleclear_latch(args),
             "rooftop_latch" => self.rooftop_latch(args),
             "basement_latch" => self.basement_latch(args),
+            "attic_latch" => self.attic_latch(args),
             "exfil_latch" => self.exfil_latch(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
@@ -11439,6 +11445,14 @@ impl ToolRuntime {
         let layout = args.get("layout").and_then(|v| v.as_str()).unwrap_or("rooms");
         let threat = args.get("threat").and_then(|v| v.as_str()).unwrap_or("clear");
         self.basement_latch.seal(id, layout, threat)
+    }
+
+    /// AtticLatch — attic seal. Not UE/Unity CQB panels.
+    fn attic_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
+        let access = args.get("access").and_then(|v| v.as_str()).unwrap_or("hatch");
+        let light = args.get("light").and_then(|v| v.as_str()).unwrap_or("dark");
+        self.attic_latch.seal(id, access, light)
     }
 struct FoundPath {
     path: Option<Vec<NavPoint>>,

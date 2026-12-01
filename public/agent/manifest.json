@@ -336,7 +336,8 @@
     "stairwell_latch",
     "vehicleclear_latch",
     "rooftop_latch",
-    "basement_latch"
+    "basement_latch",
+    "attic_latch"
 ],
-  "tool_count": 323
+  "tool_count": 324
 }

@@ -7925,6 +7925,33 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'attic_latch': {
+        // AtticLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const access = String(args.access ?? 'hatch').trim().toLowerCase()
+        if (!['hatch', 'stair', 'ladder'].includes(access)) throw new Error('access must be hatch|stair|ladder')
+        const light = String(args.light ?? 'dark').trim().toLowerCase()
+        if (!['dark', 'dim', 'day'].includes(light)) throw new Error('light must be dark|dim|day')
+        const payload = `attic|${id}|${access}|${light}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const attic_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _atticHash?: string })._atticHash = attic_hash
+        return {
+          ok: true,
+          attic_hash,
+          id,
+          access,
+          light,
+          technique: 'attic_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

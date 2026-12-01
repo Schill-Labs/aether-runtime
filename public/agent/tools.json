@@ -11722,5 +11722,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "attic_latch",
+      "description": "AtticLatch: attic seal \u2192 attic_hash. NOT UE/Unity CQB panels.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "AtticLatch id (e.g. a1)"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "hatch",
+              "stair",
+              "ladder"
+            ],
+            "default": "hatch",
+            "description": "access"
+          },
+          "light": {
+            "type": "string",
+            "enum": [
+              "dark",
+              "dim",
+              "day"
+            ],
+            "default": "dark",
+            "description": "light"
+          }
+        }
+      }
+    }
   }
 ]
