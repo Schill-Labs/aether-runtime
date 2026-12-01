@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::stun_latch::StunLatch;
 use crate::houdini_connect::{HoudiniConnect, OPS as HOUDINI_OPS};
 use crate::coverfire_latch::CoverfireLatch;
 use crate::breachseal_latch::BreachsealLatch;
@@ -372,6 +373,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    stun_latch: StunLatch,
     houdini_connect: HoudiniConnect,
     coverfire_latch: CoverfireLatch,
     breachseal_latch: BreachsealLatch,
@@ -640,6 +642,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            stun_latch: StunLatch::default(),
             houdini_connect: HoudiniConnect::default(),
             coverfire_latch: CoverfireLatch::default(),
             breachseal_latch: BreachsealLatch::default(),
@@ -1240,6 +1243,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.stun_latch.clear();
                     self.houdini_connect.clear();
                     self.coverfire_latch.clear();
                     self.breachseal_latch.clear();
@@ -1657,6 +1661,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.stun_latch.clear();
                     self.houdini_connect.clear();
                     self.coverfire_latch.clear();
                     self.breachseal_latch.clear();
@@ -3072,6 +3077,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "stun_latch" => self.stun_latch_call(args),
             "houdini_connect" => self.houdini_connect_tool(args),
             "houdini_export" => self.houdini_export_oneshot(args),
             "coverfire_latch" => self.coverfire_latch_call(args),
@@ -10071,6 +10077,22 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    fn stun_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let method = args
+            .get("method")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "method required".to_string())?;
+        let duration = args
+            .get("duration")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "duration required".to_string())?;
+        self.stun_latch.seal(id, method, duration)
     }
 
 }

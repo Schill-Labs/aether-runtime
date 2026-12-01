@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod stun_latch;
 mod houdini_connect;
 mod coverfire_latch;
 mod breachseal_latch;
@@ -251,6 +252,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use stun_latch::StunLatch;
 pub use houdini_connect::{HoudiniConnect, FIXTURE_GLTF_URL as HOUDINI_FIXTURE_GLTF_URL};
 pub use coverfire_latch::CoverfireLatch;
 pub use breachseal_latch::BreachsealLatch;
@@ -668,6 +670,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "stun_latch", // StunLatch: stun/disable seal (not stun panels)
     "houdini_connect", // HoudiniConnect: seal|export|invoke|verify (not Houdini DCC panels)
     "houdini_export",  // one-shot stub/hip/hipnc → glTF → GltfLatch + hash verify
     "coverfire_latch", // CoverfireLatch: covering-fire seal (not cover-fire panels)
@@ -6645,6 +6648,31 @@ mod tests {
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
+    #[test]
+    fn stun_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "stun_latch",
+                json!({
+                    "id": "s1",
+                    "method": "taser",
+                    "duration": "brief",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "stun_latch");
+        assert_eq!(out["not"], "ue_unity_stun_panels");
+        assert_eq!(out["method"], "taser");
+        assert!(out["stun_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_stun_latch"));
+    }
 }
 
 #[cfg(test)]
