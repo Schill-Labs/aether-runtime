@@ -4527,6 +4527,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HamperLatch: rim at y=0.5 spanning 0.5 and a floor at y=0.125 — NOT a hamper prefab + rim + load',
     ),
+    axis(
+      'agent_pillow_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'PillowLatch: pad at y=0.375 spanning 0.5 — NOT a pillow prefab + case + fluff',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
