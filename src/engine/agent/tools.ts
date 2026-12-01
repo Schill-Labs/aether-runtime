@@ -916,6 +916,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'score_latch',
+      description:
+        'ScoreLatch: add points toward a goal in one call. Sets playable.won at the goal. NOT a score manager + event + HUD.',
+      x_aether_tip: 'One call: id + goal + add. Repeat to add more. Won when points >= goal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'goal'],
+        properties: {
+          id: { type: 'string' },
+          goal: { type: 'integer', minimum: 1, maximum: 999 },
+          add: { type: 'integer', minimum: 0, maximum: 999, default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

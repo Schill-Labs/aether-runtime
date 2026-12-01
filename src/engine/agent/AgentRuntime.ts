@@ -1059,6 +1059,40 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'score_latch': {
+        const id = String(args.id ?? '').trim()
+        const goal = num(args.goal)
+        const add = num(args.add, 0) ?? 0
+        if (!id) throw new Error('id required')
+        if (goal == null || goal < 1 || goal > 999) throw new Error('goal must be 1..=999')
+        if (add < 0 || add > 999) throw new Error('add must be 0..=999')
+        const box = (this as unknown as { _score?: { id: string; goal: number; points: number; won: boolean } })
+        const prev = box._score
+        const points = (prev && prev.id === id ? prev.points : 0) + Math.floor(add)
+        const won = points >= Math.floor(goal)
+        box._score = { id, goal: Math.floor(goal), points, won }
+        if (won) this.host.blackboard.set('playable.won', true)
+        const payload = `score|${id}|${Math.floor(goal)}|${points}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          score_hash: h.toString(16).padStart(8, '0'),
+          id,
+          goal: Math.floor(goal),
+          add: Math.floor(add),
+          points,
+          won,
+          technique: 'score_latch',
+          not: 'score_manager_event_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, goal: Math.floor(goal), add: Math.floor(add) }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

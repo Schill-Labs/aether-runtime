@@ -86,6 +86,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_height_intent",
     // Append-only Wave 2 — RootSeal (root delta → hash; pose_seal held)
     "agent_root_seal",
+    // Append-only — ScoreLatch: add points, win at goal
+    "agent_score_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1100,6 +1102,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)",
         ),
+        {
+            let (u, ue, b, g) = crate::score_latch::literature_token_baselines();
+            let aether = crate::score_latch::schema_tokens();
+            axis(
+                "agent_score_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ScoreLatch: one-shot points + win threshold, measured schema tokens — NOT score manager/event/HUD",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -2056,5 +2073,23 @@ mod tests {
             .iter()
             .any(|v| v == "agent_root_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn score_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_score_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_score_latch" || v == "agent_game_build"));
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_score_latch").unwrap();
+        assert!(wins.iter().position(|v| v == "agent_root_seal").unwrap() < i);
+        assert_eq!(i, wins.len() - 1);
+        assert!(list_catalog(&["ping"])["loses_at"].as_array().unwrap().is_empty());
     }
 }

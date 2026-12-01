@@ -854,6 +854,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)',
     ),
+    axis(
+      'agent_score_latch',
+      8,
+      75,
+      78,
+      59,
+      53,
+      'tokens',
+      true,
+      'ScoreLatch: one-shot points + win threshold, measured schema tokens — NOT score manager/event/HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

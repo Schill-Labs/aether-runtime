@@ -766,6 +766,7 @@ export class Game {
         'skill_latch',
         'agent_cli_parity',
         'agent_root_seal',
+        'agent_score_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
