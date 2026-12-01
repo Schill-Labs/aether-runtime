@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'zone_latch',
+      description:
+        'ZoneLatch: streaming zone seal → zone_hash. NOT World Partition / Addressables panels — agent zone graph without streaming UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Zone id (e.g. yard_a)',
+          },
+          neighbors: {
+            type: 'string',
+            default: '',
+            description: 'CSV neighbor zone ids',
+          },
+          lod: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 4,
+            default: 0,
+            description: 'LOD tier 0..=4',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'cut_latch',
       description:
         'CutLatch: cutscene seal (id+beats+cam_hash → cut_hash). NOT Sequencer / Timeline director panels — AAA easy cutscene.',

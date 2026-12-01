@@ -56,6 +56,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::zone_latch::ZoneLatch;
 use crate::cam_latch::CamLatch;
 use crate::input_latch::InputLatch;
 use crate::quest_latch::QuestLatch;
@@ -241,6 +242,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    zone: ZoneLatch,
     inv_latch: InvLatch,
     cam_latch: CamLatch,
     input_latch: InputLatch,
@@ -366,6 +368,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            zone: ZoneLatch::default(),
             inv_latch: InvLatch::default(),
             cam_latch: CamLatch::default(),
             input_latch: InputLatch::default(),
@@ -801,6 +804,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.zone.clear();
                     self.inv_latch.clear();
                     self.cam_latch.clear();
                     self.input_latch.clear();
@@ -1073,6 +1077,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.zone.clear();
                 self.inv_latch.clear();
                 self.cam_latch.clear();
                 self.input_latch.clear();
@@ -2352,6 +2357,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "zone_latch" => self.zone_latch(args),
             "cut_latch" => self.cut_latch_call(args),
             "inv_latch" => self.inv_latch_call(args),
             "cam_latch" => self.cam_latch_call(args),
@@ -5146,6 +5152,20 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ZoneLatch — streaming zone seal. Not World Partition / Addressables panels.
+    fn zone_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let neighbors = args
+            .get("neighbors")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let lod = args.get("lod").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
+        self.zone.seal(id, neighbors, lod)
     }
 
     /// CutLatch — agent cutscene seal. Not Sequencer / Timeline director panels.

@@ -1451,6 +1451,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'zone_latch': {
+        // ZoneLatch — NOT World Partition / Addressables panels.
+        const id = String(args.id ?? '').trim()
+        const neighbors = String(args.neighbors ?? '').trim()
+        const lod = Math.floor(Number(args.lod ?? 0))
+        if (!id) throw new Error('id required')
+        if (!(lod >= 0 && lod <= 4)) throw new Error('lod must be 0..=4')
+        const payload = `zone|${id}|${neighbors}|${lod}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const zone_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _zoneHash?: string })._zoneHash = zone_hash
+        return {
+          ok: true,
+          zone_hash,
+          id,
+          lod,
+          technique: 'zone_latch',
+          not: 'world_partition_addressables_panels',
+          one_shot: true,
+        }
+      }
       case 'cut_latch': {
         // CutLatch — NOT Sequencer / Timeline director panels.
         const id = String(args.id ?? '').trim()
