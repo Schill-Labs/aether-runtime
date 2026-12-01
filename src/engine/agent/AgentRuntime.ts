@@ -8041,6 +8041,14 @@ export class AgentRuntime {
           schema_tokens,
         }
       }
+      case 'cloud_card': {
+        const raw = args.n
+        if (raw != null && args && Object.keys(args).some((k) => k !== 'n')) throw new Error('cloud takes n')
+        const n = raw == null ? 1 : Number(raw)
+        if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error('n out of range')
+        this.dispatch('bb_set', { key: 'session.cloud', value: n })
+        return { cloud: n }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

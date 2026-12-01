@@ -3661,6 +3661,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HangarLatch: one-shot hangar seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels',
     ),
+    axis('cloud_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'CloudCard: cloud|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -340,7 +340,8 @@
     "attic_latch",
     "courtyard_latch",
     "alley_latch",
-    "hangar_latch"
+    "hangar_latch",
+    "cloud_card"
   ],
-  "tool_count": 327
+  "tool_count": 328
 }
