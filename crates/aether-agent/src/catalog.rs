@@ -569,6 +569,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_jetway_latch",
     // Append-only — CollectLatch: one call spawns pickups and seals the win
     "agent_collect_latch",
+    // Recorded orb-rush plan ms. Tip stays agent_plan_play.
+    "agent_plan_ms",
     "agent_plan_play",
 ];
 
@@ -4575,6 +4577,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "CollectLatch: one-shot spawn+overlap win, measured schema tokens — NOT Unity trigger/score/UI",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::plan_ms::literature();
+            axis(
+                "plan_ms",
+                crate::plan_ms::plan_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "plan entry in evals/recordings/orb-rush-full-game.json vs one published agent_ping_ms sample",
             )
         },
     ];
@@ -14023,6 +14039,10 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_plan_ms");
+        let planned = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "plan_ms").unwrap();
+        assert_eq!(planned["beats_all"], true);
+        assert!((planned["aether"].as_f64().unwrap() - 0.428).abs() < 1e-9);
     }
 
     #[test]
