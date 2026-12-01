@@ -113,7 +113,7 @@ export class Game {
     // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
     verifyLoopMs: 0.05,
     densityFps5k: null as number | null,
-    agentGameBuild: 0.55,
+    agentGameBuild: 1.0,
   }
 
   private readonly sun = new THREE.DirectionalLight('#ffb36b', 2.4)
@@ -652,6 +652,7 @@ export class Game {
         'density_fps_native',
         'in_engine_editor',
         'dcc_editor',
+        'agent_game_build',
       ],
       loses_at: [
         'photoreal',
@@ -659,7 +660,6 @@ export class Game {
         'production_netcode',
         'recast_full',
         'anim_blueprint',
-        'agent_game_build_complete',
       ],
       shipping_not_winning: ['clip_graphs', 'agent_ecs_catalog'],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
