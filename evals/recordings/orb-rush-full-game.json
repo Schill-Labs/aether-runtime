@@ -2,21 +2,21 @@
   "command_log": {
     "entries": [
       {
-        "ms": 0.09,
+        "ms": 0.112,
         "ok": true,
         "seq": 1,
         "t": 0.0,
         "tool": "plan"
       },
       {
-        "ms": 0.486,
+        "ms": 0.624,
         "ok": true,
         "seq": 2,
         "t": 2.3499999046325684,
         "tool": "run_plan"
       },
       {
-        "ms": 0.009,
+        "ms": 0.008,
         "ok": true,
         "seq": 3,
         "t": 2.3499999046325684,
