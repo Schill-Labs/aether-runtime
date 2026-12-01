@@ -7722,7 +7722,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
-{
+  {
+    type: 'function' as const,
+    function: {
+      name: 'night_on',
+      description: 'NightOn: no args. Sets the time of day to night and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
