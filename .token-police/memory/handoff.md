@@ -69,6 +69,11 @@
 - Catalog append agent_ecs_pack; scorecard; LOSES=[]; keep agent_ecs_catalog / ecs_maturity
 - NOT DOTS/Mass panels; branch cursor/ecs-pack-ee96; store docs/ecs-pack.md
 
+## 2026-12-01 (AE-122 AAA eval harness)
+- Drafted eval_aaa_slice: skip-if-missing invent tools; keeps agent_game_build margins
+- npm run eval:aaa-slice; paste internal/aaa-eval-paste/; plan docs/aaa-eval-plan.md
+- Branch cursor/aaa-eval-harness-ee96; blocked on invent merge for full 6-step path
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
