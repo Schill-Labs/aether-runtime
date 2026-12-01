@@ -9752,6 +9752,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'plate_latch',
+      description:
+        'PlateLatch: place a 0.5×0.5 dish at y=0.125 and set playable.served. NOT a plate prefab + rim + set.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..63.5 so the far rim stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

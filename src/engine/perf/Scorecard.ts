@@ -4615,6 +4615,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CupLatch: bowl at y=0.125 and a handle a quarter unit aside at y=0.25 — NOT a cup prefab + handle + fill',
     ),
+    axis(
+      'agent_plate_latch',
+      6,
+      61,
+      65,
+      43,
+      39,
+      'tokens',
+      true,
+      'PlateLatch: 0.5×0.5 dish at y=0.125 — NOT a plate prefab + rim + set',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
