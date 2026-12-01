@@ -6794,6 +6794,19 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'depth_card',
+      description: 'DepthCard: depth|n. Omit args for n=1. Reply is depth.',
+      x_aether_tip: 'depth|n',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { n: { type: 'integer', minimum: 0, maximum: 9 } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
