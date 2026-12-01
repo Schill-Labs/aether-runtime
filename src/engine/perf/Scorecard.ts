@@ -3966,6 +3966,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'TossLatch: throw the toss prop to one xz point, measured schema tokens — NOT a throw script + aim + arc',
     ),
+    axis('sprint_off_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'SprintOff: omitted args drop a sprint to a jog and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
