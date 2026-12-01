@@ -4527,6 +4527,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HamperLatch: rim at y=0.5 spanning 0.5 and a floor at y=0.125 — NOT a hamper prefab + rim + load',
     ),
+    axis('suzma_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'SuzmaCard: suzma|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

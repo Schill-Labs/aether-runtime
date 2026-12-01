@@ -325,6 +325,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod suzma_card;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -1253,12 +1254,29 @@ pub const NATIVE_DONE: &[&str] = &[
     // see_act — observe stays inside; one round, reply is {w,h}
     "see_act",
     "plan_play",
+    "suzma_card", // SuzmaCard: suzma|n
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+
+    #[test]
+    fn suzma_card_seals_suzma() {
+        let mut rt = ToolRuntime::new();
+        assert!(rt.call("bb_get", json!({ "key": "session.suzma" })).unwrap()["value"].is_null());
+        assert_eq!(rt.call("suzma_card", serde_json::Value::Null).unwrap(), json!({ "suzma": 1 }));
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.suzma" })).unwrap()["value"], 1);
+        assert_eq!(rt.call("suzma_card", json!({ "n": 4 })).unwrap(), json!({ "suzma": 4 }));
+        assert!(rt.call("suzma_card", json!({ "i": 1 })).is_err());
+        assert_eq!(rt.call("bb_get", json!({ "key": "session.suzma" })).unwrap()["value"], 4);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_suzma_card"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(crate::suzma_card::round_tokens() <= 5.0);
+    }
 
     #[test]
     fn observe_roundtrip() {
