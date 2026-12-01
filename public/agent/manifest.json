@@ -402,7 +402,8 @@
     "bed_latch",
     "desk_latch",
     "couch_latch",
-    "worktop_latch"
+    "worktop_latch",
+    "cabinet_latch"
   ],
-  "tool_count": 389
+  "tool_count": 390
 }
