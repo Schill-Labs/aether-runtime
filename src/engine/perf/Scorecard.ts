@@ -4373,6 +4373,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ShowerLatch: tray corners at y=0.125 spanning 1 and a head at y=2.25 — NOT a shower prefab + head + spray',
     ),
+    axis(
+      'agent_washer_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'WasherLatch: body at y=0.375 and a porthole half a unit forward at y=0.625 — NOT a washer prefab + drum + spin',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

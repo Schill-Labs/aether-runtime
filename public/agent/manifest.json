@@ -411,7 +411,8 @@
     "bathtub_latch",
     "zbrush_connect",
     "zbrush_export",
-    "shower_latch"
+    "shower_latch",
+    "washer_latch"
   ],
-  "tool_count": 398
+  "tool_count": 399
 }

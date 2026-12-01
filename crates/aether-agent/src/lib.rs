@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod washer_latch;
 mod shower_latch;
 mod toilet_latch;
 mod oven_latch;
@@ -832,6 +833,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "washer_latch", // WasherLatch: body y=0.375, porthole y=0.625 half a unit forward
     "shower_latch", // ShowerLatch: tray y=0.125 span 1, head y=2.25
     "toilet_latch", // ToiletLatch: seat at xz, tank half a unit behind
     "oven_latch", // OvenLatch: box y=0.5 and vent y=1.5
@@ -9178,6 +9180,25 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_shower_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn washer_latch_places_drum() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("washer_latch", json!({"id": "w", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let body = rt.call("inspect_entity", json!({"id": out["body"]})).unwrap();
+        let port = rt.call("inspect_entity", json!({"id": out["port"]})).unwrap();
+        assert_eq!(body["position"]["y"].as_f64(), Some(0.375));
+        assert_eq!(port["position"]["y"].as_f64(), Some(0.625));
+        assert_eq!(port["position"]["z"].as_f64(), Some(0.5));
+        assert!(body["tags"].as_array().unwrap().iter().any(|t| t == "washer"));
+        let bb = rt.call("bb_get", json!({"key": "playable.washed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_washer_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
