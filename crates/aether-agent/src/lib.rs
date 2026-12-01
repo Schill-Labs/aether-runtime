@@ -283,6 +283,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod aim_off;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -1024,6 +1025,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "aim_off", // AimOff: omitted args drop ads to hip
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1143,6 +1145,22 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn aim_off_drops_to_hip() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("aim_off", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.aim" })).unwrap();
+        assert_eq!(after["value"], "hip");
+        let seal = rt.call("aim_latch", json!({ "id": "player", "zoom": "hip", "stance": "stand" })).unwrap();
+        assert_eq!(seal["zoom"], "hip");
+        assert!(rt.call("aim_off", json!({ "i": 1 })).is_err());
+        let still = rt.call("bb_get", json!({ "key": "session.aim" })).unwrap();
+        assert_eq!(still["value"], "hip");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_aim_off"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

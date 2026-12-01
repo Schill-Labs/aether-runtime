@@ -8385,6 +8385,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'aim_off',
+      description: 'AimOff: no args. Drops ads to hip and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -1074,6 +1074,28 @@ export class AgentRuntime {
             this.host.blackboard.set('playable.timeup', true)
           }
         }
+        this.tickCollect()
+        this.tickLife()
+        const life = (this as unknown as { _respawn?: { lives: number; lost: boolean } })._respawn
+        if (life && !life.lost && this.host.world.tagged('player').length === 0) {
+          if (life.lives > 0) {
+            life.lives -= 1
+            this.dispatch('spawn', { kind: 'orb', tag: 'player', x: 0, y: 0, z: 0, spin: false })
+          } else {
+            life.lost = true
+            this.host.blackboard.set('playable.lost', true)
+          }
+        }
+        const arena = (this as unknown as { _arena?: { radius: number; lost: boolean } })._arena
+        const player = this.host.world.tagged('player')[0]
+        if (arena && !arena.lost && player) {
+          const x = player.object.position.x
+          const z = player.object.position.z
+          if (x * x + z * z > arena.radius * arena.radius) {
+            arena.lost = true
+            this.host.blackboard.set('playable.lost', true)
+          }
+        }
         return step
       }
       case 'timer_latch': {
@@ -8115,11 +8137,6 @@ export class AgentRuntime {
           schema_tokens,
         }
       }
-      case 'sim_step': {
-        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
-        this.tickCollect()
-        return step
-      }
       case 'collect_latch': {
         const id = String(args.id ?? '').trim()
         const tag = String(args.tag ?? '').trim().toLowerCase()
@@ -8160,11 +8177,6 @@ export class AgentRuntime {
           steps: 1,
           schema_tokens: Math.ceil(JSON.stringify({ id, tag, need: n }).length / 4),
         }
-      }
-      case 'sim_step': {
-        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
-        this.tickLife()
-        return step
       }
       case 'life_latch': {
         const id = String(args.id ?? '').trim()
@@ -8353,20 +8365,6 @@ export class AgentRuntime {
           playable: true,
         }
       }
-      case 'sim_step': {
-        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
-        const life = (this as unknown as { _respawn?: { lives: number; lost: boolean } })._respawn
-        if (life && !life.lost && this.host.world.tagged('player').length === 0) {
-          if (life.lives > 0) {
-            life.lives -= 1
-            this.dispatch('spawn', { kind: 'orb', tag: 'player', x: 0, y: 0, z: 0, spin: false })
-          } else {
-            life.lost = true
-            this.host.blackboard.set('playable.lost', true)
-          }
-        }
-        return step
-      }
       case 'respawn_latch': {
         const id = String(args.id ?? '').trim()
         const lives = num(args.lives)
@@ -8394,20 +8392,6 @@ export class AgentRuntime {
           steps: 1,
           schema_tokens: Math.ceil(JSON.stringify({ id, lives: n }).length / 4),
         }
-      }
-      case 'sim_step': {
-        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
-        const arena = (this as unknown as { _arena?: { radius: number; lost: boolean } })._arena
-        const player = this.host.world.tagged('player')[0]
-        if (arena && !arena.lost && player) {
-          const x = player.object.position.x
-          const z = player.object.position.z
-          if (x * x + z * z > arena.radius * arena.radius) {
-            arena.lost = true
-            this.host.blackboard.set('playable.lost', true)
-          }
-        }
-        return step
       }
       case 'arena_latch': {
         const id = String(args.id ?? '').trim()
@@ -8480,6 +8464,12 @@ export class AgentRuntime {
         this.dispatch('observe', { digest: true, limit: 16 })
         const { hash } = this.host.worldHash()
         return { w: 0, h: hash }
+      }
+      case 'aim_off': {
+        if (args.i != null) throw new Error('aim off takes no args')
+        this.dispatch('aim_latch', { id: 'player', zoom: 'hip', stance: 'stand' })
+        this.dispatch('bb_set', { key: 'session.aim', value: 'hip' })
+        return true
       }
       case 'bb_set': {
         const key = String(args.key ?? '')

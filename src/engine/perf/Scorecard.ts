@@ -3812,6 +3812,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls',
     ),
+    axis('aim_off_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'AimOff: omitted args drop ads to hip and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
