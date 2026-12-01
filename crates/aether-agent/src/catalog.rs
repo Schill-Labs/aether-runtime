@@ -639,6 +639,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_water_latch",
     // Append-only — SleepLatch: rest n seconds
     "agent_sleep_latch",
+    // FrameSeal outer steps. Tip stays agent_plan_play.
+    "agent_frame_steps",
     "agent_plan_play",
 ];
 
@@ -5174,6 +5176,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "SleepLatch: rest n seconds then playable.rested, measured schema tokens — NOT a bed + sleep script + fade",
             )
         },
+        axis(
+            "frame_seal_steps",
+            f64::from(crate::frame_seal::STEPS),
+            f64::from(crate::frame_seal::UNITY.steps),
+            f64::from(crate::frame_seal::UNREAL.steps),
+            f64::from(crate::frame_seal::BEVY.steps),
+            f64::from(crate::frame_seal::GODOT.steps),
+            "steps",
+            true,
+            "FrameSeal outer steps vs the literature plugin/settings step counts on LitLoop. Token axis stays separate. Not DLSS/FSR/XeSS.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14620,6 +14633,12 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_frame_steps");
+        let steps = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "frame_seal_steps").unwrap();
+        assert_eq!(steps["beats_all"], true);
+        assert_eq!(steps["aether"], 1.0);
+        assert_eq!(steps["godot"], 5.0);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
