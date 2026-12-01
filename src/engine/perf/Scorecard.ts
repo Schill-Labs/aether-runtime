@@ -4318,6 +4318,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CabinetLatch: shelves at y=0, y=1, and y=2 — NOT a cabinet prefab + door + snap',
     ),
+    axis('hearth_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'HearthCard: hearth|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

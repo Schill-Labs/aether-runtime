@@ -1067,6 +1067,7 @@ export class Game {
         'agent_couch_latch',
         'agent_worktop_latch',
         'agent_cabinet_latch',
+        'agent_hearth_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
