@@ -176,6 +176,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod clear_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -699,6 +700,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "clear_seal", // ClearSeal: omitted args drop the last tool error
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -814,6 +816,21 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn clear_seal_drops_last_error() {
+        let mut rt = ToolRuntime::new();
+        assert!(rt.call("despawn", json!({ "id": 99 })).is_err());
+        let stuck = rt.call("repair_from_error", json!({})).unwrap();
+        assert_eq!(stuck["kind"], "missing_entity");
+        assert_eq!(rt.call("clear_seal", serde_json::Value::Null).unwrap(), true);
+        let cleared = rt.call("repair_from_error", json!({})).unwrap();
+        assert_eq!(cleared["kind"], "generic");
+        assert!(rt.call("clear_seal", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_clear_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
