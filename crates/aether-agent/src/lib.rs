@@ -204,6 +204,16 @@ pub const NATIVE_DONE: &[&str] = &[
     "net_interp_sample",
     "query",
     "inspect_entity",
+    "enable_physics",
+    "impulse",
+    "sim_stats",
+    "pathfind",
+    "path_follow",
+    "flow_build",
+    "flow_follow",
+    "navmesh_path",
+    "build_navmesh",
+    "rebuild_nav",
 ];
 
 #[cfg(test)]
@@ -732,5 +742,68 @@ mod tests {
         assert_eq!(results.len(), steps.len());
         let qi = steps.iter().position(|s| s["tool"] == "query").unwrap();
         assert!(results[qi]["result"].is_array());
+    }
+
+    #[test]
+    fn nav_and_physics_tools() {
+        let mut rt = ToolRuntime::new();
+        let sp = rt
+            .call(
+                "spawn",
+                json!({ "kind": "drone", "x": -4.0, "y": 1.0, "z": -4.0 }),
+            )
+            .unwrap();
+        let id = sp["id"].as_i64().unwrap() as i32;
+
+        let rebuild = rt.call("rebuild_nav", json!({})).unwrap();
+        assert_eq!(rebuild["navmesh_polys"], 16);
+        let mesh = rt
+            .call(
+                "navmesh_path",
+                json!({ "fx": -10.0, "fz": -10.0, "tx": 10.0, "tz": 10.0 }),
+            )
+            .unwrap();
+        assert!(mesh["length"].as_u64().unwrap() >= 2);
+
+        let pf = rt
+            .call(
+                "pathfind",
+                json!({ "fx": -4.0, "fz": -4.0, "tx": 4.0, "tz": 4.0 }),
+            )
+            .unwrap();
+        assert!(pf["length"].as_u64().unwrap() >= 2);
+
+        let follow = rt
+            .call(
+                "path_follow",
+                json!({ "id": id, "fx": -4.0, "fz": -4.0, "tx": 4.0, "tz": 4.0, "speed": 8.0 }),
+            )
+            .unwrap();
+        assert_eq!(follow["ok"], true);
+
+        let flow = rt
+            .call("flow_build", json!({ "x": 2.0, "z": 2.0 }))
+            .unwrap();
+        assert_eq!(flow["ok"], true);
+        let ff = rt
+            .call("flow_follow", json!({ "ids": [id], "speed": 5.0 }))
+            .unwrap();
+        assert!(ff["following"].as_u64().unwrap() >= 1);
+
+        rt.call("enable_physics", json!({ "id": id, "radius": 0.5 }))
+            .unwrap();
+        rt.call("impulse", json!({ "id": id, "y": 4.0, "x": 1.0 }))
+            .unwrap();
+        let step = rt
+            .call("sim_step", json!({ "seconds": 0.05 }))
+            .unwrap();
+        assert!(step["physics"].as_u64().unwrap() >= 1);
+
+        let stats = rt.call("sim_stats", json!({})).unwrap();
+        assert_eq!(stats["physics_backend"], "soa_native");
+        assert!(stats["soa_slots"].as_u64().unwrap() >= 1);
+
+        let build = rt.call("build_navmesh", json!({})).unwrap();
+        assert_eq!(build["polys"], 16);
     }
 }

@@ -12,19 +12,19 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | observe | done | compact + full digest (camera/quality/accent on full) |
 | spawn | done | prefab kinds; no mesh/spin yet |
 | set_transform | done | |
-| despawn | done | id or tag |
-| clear | done | ai vs all props; all clears instances |
+| despawn | done | id or tag; frees physics/path/flow |
+| clear | done | ai vs all props; clears instances + SoA + followers |
 | world_hash | done | FNV-1a name-sorted (TS WorldHash parity) |
 | undo_checkpoint | done | WorldSnap stack (incl. camera/quality/accent) |
 | undo | done | |
 | undo_status | done | |
 | sim_pause | done | clock flag |
 | sim_resume | done | |
-| sim_step | done | advances elapsed only (no SoA couple yet) |
+| sim_step | done | clock + SoA physics + path/flow tick |
 | bb_set / bb_get / bb_list | done | in-process map |
 | list_catalog | done | wins_at/loses_at + scenes/prefabs/materials/clips/moods/tools |
 | list_scenes | done | embedded demos + arena/vault |
-| load_scene | done | SceneDoc apply + camera; no mesh/nav/physics yet |
+| load_scene | done | SceneDoc apply + camera; no mesh/auto-nav yet |
 | scorecard | done | Scorecard.ts axes; browser_zero_install=false on native |
 | benchmark | done | observe/ping call latency; fill = entity registry (no GPU field) |
 | plan | done | Offline regex compile (`planGoal` port); not an LLM |
@@ -56,37 +56,42 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | net_predict | done | PredictionClock from last replica upserts |
 | net_interp_push | done | delayed InterpBuffer push |
 | net_interp_sample | done | delayed interpolate at `elapsed - delay` |
-| enable_physics / impulse / sim_stats | missing | couple to `aether-core` SoaStore |
-| pathfind / path_follow / flow_* / navmesh_* / rebuild_nav | missing | nav P2 |
-| inspect_entity / query | done | bruteforce near (no SpatialHash); rigidbody=false until #11 |
+| enable_physics | done | `aether-core::SoaStore` alloc |
+| impulse | done | auto-enable + SoA impulse |
+| sim_stats | done | soa_native backend + follower counts |
+| pathfind | done | navmesh then grid A* (`GridNav`) |
+| path_follow | done | PathFollower + sim_step advance |
+| flow_build / flow_follow | done | FlowField Dijkstra + steer on sim_step |
+| navmesh_path | done | portal-funnel NavMesh |
+| build_navmesh / rebuild_nav | stub | grid prop blocks + **demo_arena** polys (no CollectTris/heightfield yet) |
+| inspect_entity / query | done | bruteforce near (no SpatialHash); rigidbody from SoA |
 | set_control_mode / set_ssr / set_exposure | missing | |
 | command_log / schedule_job / attach_script / list_scripts / attach_patrol | missing | |
 | editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
-| enable_worker_physics | missing | |
+| enable_worker_physics | missing | browser worker only |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `query` / `inspect_entity` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `query` / `inspect_entity` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `plan` branches that emit nav/physics/`editor_pick` still fail at `run_plan` execute until those land (#11 for nav/physics). `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets.
+**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` / control / scripts still fail at execute until those land.
 
 ## Full agent game-build (eval gaps)
 
 Eval harness: `npm run eval:game-build` · fixtures under `evals/fixtures/` · Rust loop `cargo test -p aether-agent --test eval_game_build`.
 
-**Proven today (playable criteria subset):** `plan` / `run_plan` → `load_scene` / `compose` → `observe` → `undo_checkpoint` / `world_hash` / `undo` → `inject_key` / `inject_look` / `sim_step` → `scorecard`. Scene fixture: `agent_demo` (+ `arena` / compose yard).
+**Proven today (playable criteria subset):** `plan` / `run_plan` → `load_scene` / `compose` → `observe` → `undo_checkpoint` / `world_hash` / `undo` → `inject_key` / `inject_look` / `sim_step` → `scorecard`. Scene fixture: `agent_demo` (+ `arena` / compose yard). Nav/physics tools land for knockables + path/flow movers.
 
 **Still missing for “fully build a playable game” without human babysitting** (schema exists on Track A; native Track B = missing unless noted):
 
 | Need | Tools | Why the eval cares |
 |------|-------|--------------------|
-| Target selection | `query`, `inspect_entity` | Bind impulses / patrols / scripts without guessing ids |
 | Character play | `set_control_mode` | Fly → grounded FPS so inject_key is real locomotion |
-| Physics interact | `enable_physics`, `impulse`, `sim_stats` | Knockables / fall / win conditions |
-| Nav + AI movers | `rebuild_nav`, `pathfind`, `path_follow`, `attach_patrol`, `flow_*`, `navmesh_*` | Guards, chase, rally — gameplay loops |
-| Behavior hooks | `attach_script`, `list_scripts`, `schedule_job` | Non-trivial entity logic beyond clips |
+| Behavior hooks | `attach_script`, `list_scripts`, `schedule_job`, `attach_patrol` | Non-trivial entity logic beyond clips |
 | Audit / replay | `command_log` | Prove agent trajectory for hillclimb |
-| Ship content | `editor_export` (+ fuller `load_gltf`) | Persist agent-authored SceneDoc / meshes |
+| Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Optional; prefer `world_hash` |
 
-Until the table lands on native, the game-build eval **passes the closed-loop authoring+verify wedge** and **fails honest “full game”** claims that need nav/physics/character/query. Track A browser still exposes those tools for in-tab agents.
+Until character/scripts land, the game-build eval **passes the closed-loop authoring+verify+nav/physics wedge** and **fails honest “full game”** claims that need control mode / scripts. Track A browser still exposes those tools for in-tab agents.
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`
+
+License: ports are in-tree Aether (MIT OR Apache-2.0); no Rapier/Recast GPL — scorecard still loses_at full Recast until heightfield bake lands.
