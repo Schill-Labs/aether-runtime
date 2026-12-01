@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::craft_latch::CraftLatch;
 use crate::inv_latch::InvLatch;
 use crate::save_latch::SaveLatch;
 use crate::slice_gate::SliceGate;
@@ -244,6 +245,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    craft_latch: CraftLatch,
     ai_latch: AiLatch,
     loot_latch: LootLatch,
     zone: ZoneLatch,
@@ -372,6 +374,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            craft_latch: CraftLatch::default(),
             ai_latch: AiLatch::default(),
             loot_latch: LootLatch::default(),
             zone: ZoneLatch::default(),
@@ -810,6 +813,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.craft_latch.clear();
                     self.ai_latch.clear();
                     self.loot_latch.clear();
                     self.zone.clear();
@@ -1085,6 +1089,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.craft_latch.clear();
                 self.ai_latch.clear();
                 self.loot_latch.clear();
                 self.zone.clear();
@@ -2367,6 +2372,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "craft_latch" => self.craft_latch_call(args),
             "ai_latch" => self.ai_latch_call(args),
             "loot_latch" => self.loot_latch_call(args),
             "zone_latch" => self.zone_latch(args),
@@ -5164,6 +5170,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CraftLatch — agent crafting recipe seal. Not UE/Unity crafting panels.
+    fn craft_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let inputs = args
+            .get("inputs")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "inputs required".to_string())?;
+        let output = args
+            .get("output")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "output required".to_string())?;
+        self.craft_latch.seal(id, inputs, output)
     }
 
     /// AiLatch — agent NPC habit seal. Not BT / NavMeshAgent panels.
