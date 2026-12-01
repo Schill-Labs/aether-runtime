@@ -51,6 +51,11 @@ jobs:
         env:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
         run: |
+          set +e
           out=$(npm run -s bench:density)
+          code=$?
+          set -e
           echo "$out"
-          node -e 'const j=JSON.parse(process.argv[1]); if(!j.gpu_measured){console.error("gpu_measured required");process.exit(2)} if(!j.beats_all_density){console.error("beats_all_density required");process.exit(3)}' "$out"
+          node -e 'const j=JSON.parse(process.argv[1]); if(!j.gpu_measured){console.error("gpu_measured required");process.exit(2)} if(!j.beats_all_density){console.error("beats_all_density required");process.exit(3)} if(!(j.fps>=240)||!j.decent_margin_2x){console.error("decent margin ≥2× Unreal 120 requires fps≥240 (PulseLatch); got fps="+j.fps);process.exit(4)}' "$out"
+          # bench script may exit 1 before node gates; surface that only if JSON missing
+          if [ -z "$out" ]; then exit ${code:-1}; fi

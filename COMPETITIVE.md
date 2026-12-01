@@ -23,7 +23,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `cold_start_ms` | `bench:cold` | yes |
 | `observe_tokens` | `bench:agent` digest chars/4 (+ delta idle) | yes |
 | `verify_loop_ms` | `bench:verify` / native `tool_dispatch` (compact FNV + SoA + pool) | yes |
-| `density_fps_5k` | `bench:density` (wgpu 5k quads) / browser `benchmark` | no (↑) |
+| `density_fps_5k` | `bench:density` (PulseLatch 5k; ≥240 = 2× Unreal) | no (↑) |
 | `instanced_fill_5k_ms` | `bench:fill` / native `instance_fill` + `burst_spawn` | yes |
 | `agent_stability_soak` | `bench:stability` / `cargo bench-stability` | no (higher better) |
 | `deterministic_sim_step` | proven by soak (fixed-dt + seed replay) | no |
