@@ -8163,6 +8163,19 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'humid_card',
+      description: 'HumidCard: humid|n. Omit args for n=1.',
+      x_aether_tip: 'humid|n',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { n: { type: 'integer', minimum: 0, maximum: 9 } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

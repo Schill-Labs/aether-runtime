@@ -1008,6 +1008,7 @@ export class Game {
         'agent_courtyard_latch', // CourtyardLatch — not UE/Unity CQB panels
         'agent_alley_latch', // AlleyLatch — not UE/Unity CQB panels
         'agent_hangar_latch', // HangarLatch — 1-step schema tokens, not CQB panels
+        'agent_humid_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
