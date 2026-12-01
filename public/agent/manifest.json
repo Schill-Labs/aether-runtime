@@ -425,7 +425,8 @@
     "clock_latch",
     "fireplace_latch",
     "vase_latch",
-    "hamper_latch"
+    "hamper_latch",
+    "interact_on"
   ],
-  "tool_count": 412
+  "tool_count": 413
 }

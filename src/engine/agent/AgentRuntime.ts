@@ -10049,6 +10049,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'interact_on': {
+        if (args.i != null) throw new Error('interact on takes no args')
+        this.dispatch('interact_latch', { id: 'player', target_key: 'door.main', verb: 'open' })
+        this.dispatch('bb_set', { key: 'session.interact', value: 'open' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
