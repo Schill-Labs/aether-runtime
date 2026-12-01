@@ -178,8 +178,8 @@ fn main() -> ExitCode {
         && observe_p50 < 0.5
         && observe_tokens < 250
         && verify_p50 < 5.0
-        "digest_lt_compact": true,
-        "beats_all_verify": true,
+        && digest_bytes < compact_bytes
+        && beats_all_verify
         && compact_bytes < full_bytes
         && plan_has_verify
         && plan_uses_digest;
