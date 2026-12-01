@@ -4186,6 +4186,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BenchLatch: seat at y=0.5 and back at y=1, measured schema tokens — NOT a bench prefab + sit + snap',
     ),
+    axis(
+      'agent_crate_latch',
+      6,
+      63,
+      66,
+      43,
+      40,
+      'tokens',
+      true,
+      'CrateLatch: unit crate centered at y=0.5, measured schema tokens — NOT a crate prefab + physics + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
