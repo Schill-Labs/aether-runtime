@@ -1,13 +1,17 @@
 //! In-process `aether.agent.v1` tool dispatch (native host path).
 
+use crate::catalog::{
+    agent_scorecard, apply_scene, get_scene, list_catalog, list_scene_names, BenchMetrics,
+};
 use crate::hash::world_hash;
 use crate::undo::UndoStack;
 use crate::world::World;
 use crate::{
     ObserveArgs, PlanStep, PROTOCOL, SetTransformArgs, SimPauseArgs, SimStepArgs, SpawnArgs,
-    SpawnKind, UndoCheckpointArgs,
+    SpawnKind, UndoCheckpointArgs, NATIVE_DONE,
 };
 use serde_json::{json, Value};
+use std::time::Instant;
 
 fn round3(n: f32) -> f32 {
     (n * 1000.0).round() / 1000.0
@@ -35,6 +39,7 @@ pub struct ToolRuntime {
     pub fps: f32,
     undo: UndoStack,
     blackboard: std::collections::BTreeMap<String, Value>,
+    last_bench: BenchMetrics,
 }
 
 impl Default for ToolRuntime {
@@ -52,6 +57,7 @@ impl ToolRuntime {
             fps: 60.0,
             undo: UndoStack::default(),
             blackboard: std::collections::BTreeMap::new(),
+            last_bench: BenchMetrics::default(),
         }
     }
 
@@ -261,6 +267,109 @@ impl ToolRuntime {
                 let keys: Vec<&String> = self.blackboard.keys().collect();
                 Ok(json!({ "keys": keys, "n": keys.len() }))
             }
+            "list_catalog" => Ok(list_catalog(NATIVE_DONE)),
+            "list_scenes" => Ok(json!({ "scenes": list_scene_names() })),
+            "load_scene" => {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "name required".to_string())?;
+                let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
+                let n = apply_scene(&mut self.world, doc);
+                self.blackboard
+                    .insert("scene".into(), json!(doc.name.clone()));
+                self.blackboard
+                    .insert("entity_count".into(), json!(n));
+                Ok(json!({ "loaded": true, "scene": doc.name, "entities": n }))
+            }
+            "scorecard" => Ok(agent_scorecard(
+                self.last_bench,
+                NATIVE_DONE.len(),
+                false, // native binary path — browser zero-install is Track A
+            )),
+            "benchmark" => {
+                let instances = args
+                    .get("instances")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(5000)
+                    .clamp(100, 20_000) as u32;
+
+                let mut observe_samples = Vec::with_capacity(50);
+                for _ in 0..50 {
+                    let t0 = Instant::now();
+                    let _ = self.call("observe", json!({ "limit": 16, "compact": true }))?;
+                    observe_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+                }
+                let mut ping_samples = Vec::with_capacity(50);
+                for _ in 0..50 {
+                    let t0 = Instant::now();
+                    let _ = self.call("ping", json!({}))?;
+                    ping_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+                }
+
+                // Honest: no GPU InstancedField on native — time entity registry fill.
+                let t0 = Instant::now();
+                self.world.clear_all();
+                for i in 0..instances {
+                    let a = (i as f32) * 0.01;
+                    self.world.spawn(
+                        "bench",
+                        ["orb".into()],
+                        a.sin() * 20.0,
+                        0.0,
+                        a.cos() * 20.0,
+                        0.0,
+                        1.0,
+                    );
+                }
+                self.world.instances = instances;
+                let fill_ms = round3_f64(t0.elapsed().as_secs_f64() * 1000.0);
+                let burst5k = fill_ms * (5000.0 / instances as f64);
+
+                let observe_ms = round3_f64(mean(&observe_samples));
+                let ping_ms = round3_f64(mean(&ping_samples));
+                self.last_bench = BenchMetrics {
+                    observe_ms,
+                    ping_ms,
+                    burst5k_ms: round3_f64(burst5k),
+                };
+
+                let targets = json!({
+                    "observe_ms_p50": 0.5,
+                    "ping_ms_p50": 0.2,
+                    "instanced_fill_5k_ms": 8,
+                });
+                let obs_p50 = round3_f64(percentile(&observe_samples, 0.5));
+                let ping_p50 = round3_f64(percentile(&ping_samples, 0.5));
+                Ok(json!({
+                    "observe_ms": observe_ms,
+                    "observe_ms_p50": obs_p50,
+                    "observe_ms_p99": round3_f64(percentile(&observe_samples, 0.99)),
+                    "ping_ms": ping_ms,
+                    "ping_ms_p50": ping_p50,
+                    "ping_ms_p99": round3_f64(percentile(&ping_samples, 0.99)),
+                    "instanced_fill": {
+                        "count": instances,
+                        "drawCalls": 0,
+                        "ms": fill_ms,
+                        "backend": "entity_registry",
+                    },
+                    "measured_via": "call",
+                    "targets": targets,
+                    "beats_targets": {
+                        "observe": obs_p50 <= 0.5,
+                        "ping": ping_p50 <= 0.2,
+                        "instanced_fill": fill_ms
+                            <= 8.0 * (instances as f64 / 5000.0),
+                    },
+                    "scorecard": agent_scorecard(
+                        self.last_bench,
+                        NATIVE_DONE.len(),
+                        false,
+                    ),
+                    "note": "Full call() latency. Instanced fill is entity spawn (no GPU field on native).",
+                }))
+            }
             "run_plan" => {
                 // Native path: execute explicit steps only (no NL planner yet).
                 let goal = args
@@ -324,4 +433,25 @@ fn entity_json(e: &crate::world::Entity, compact: bool) -> Value {
             "scale": round3(e.scale),
         })
     }
+}
+
+fn mean(xs: &[f64]) -> f64 {
+    if xs.is_empty() {
+        return 0.0;
+    }
+    xs.iter().sum::<f64>() / xs.len() as f64
+}
+
+fn percentile(xs: &[f64], p: f64) -> f64 {
+    if xs.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = xs.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let i = ((sorted.len() as f64) * p).floor() as usize;
+    sorted[i.min(sorted.len() - 1)]
+}
+
+fn round3_f64(n: f64) -> f64 {
+    (n * 1000.0).round() / 1000.0
 }

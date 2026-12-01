@@ -1,10 +1,12 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
+mod catalog;
 mod dispatch;
 mod hash;
 mod undo;
 mod world;
 
+pub use catalog::{agent_scorecard, list_catalog, list_scene_names, BenchMetrics, SceneDoc};
 pub use dispatch::ToolRuntime;
 pub use hash::world_hash;
 pub use undo::{UndoEntry, UndoStack};
@@ -153,7 +155,12 @@ pub const NATIVE_DONE: &[&str] = &[
     "bb_set",
     "bb_get",
     "bb_list",
-    "run_plan", // explicit steps only
+    "list_catalog",
+    "list_scenes",
+    "load_scene",
+    "scorecard",
+    "benchmark", // helper for scorecard metrics; fill = entity registry
+    "run_plan",  // explicit steps only
 ];
 
 #[cfg(test)]
@@ -234,5 +241,48 @@ mod tests {
             .unwrap();
         assert_eq!(results.len(), 2);
         assert_eq!(results[1]["ok"], true);
+    }
+
+    #[test]
+    fn catalog_scenes_scorecard() {
+        let mut rt = ToolRuntime::new();
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert_eq!(cat["scope"], "aether-runtime-v0");
+        assert!(cat["wins_at"].as_array().unwrap().len() >= 5);
+        assert!(cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "photoreal"));
+
+        let scenes = rt.call("list_scenes", json!({})).unwrap();
+        let names = scenes["scenes"].as_array().unwrap();
+        assert!(names.iter().any(|v| v == "atrium"));
+        assert!(names.iter().any(|v| v == "arena"));
+
+        let loaded = rt
+            .call("load_scene", json!({ "name": "atrium" }))
+            .unwrap();
+        assert_eq!(loaded["loaded"], true);
+        assert_eq!(loaded["entities"], 5);
+        let obs = rt.call("observe", json!({ "compact": true })).unwrap();
+        assert_eq!(obs["n"], 5);
+        assert_eq!(obs["scene"], "atrium");
+        assert_eq!(obs["mood"], "dusk");
+
+        let sc = rt.call("scorecard", json!({})).unwrap();
+        assert!(sc["verdict"].as_str().unwrap().contains("Agent-native"));
+        let photo = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "photoreal_rendering")
+            .unwrap();
+        assert!(photo["aether"].as_f64().unwrap() < 1.0);
+
+        assert!(rt
+            .call("load_scene", json!({ "name": "nope" }))
+            .unwrap_err()
+            .contains("unknown scene"));
     }
 }

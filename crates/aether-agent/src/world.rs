@@ -137,6 +137,15 @@ impl World {
         n
     }
 
+    /// Wipe all entities (load_scene). Resets id counter.
+    pub fn clear_all(&mut self) -> usize {
+        let n = self.entities.len();
+        self.entities.clear();
+        self.next_id = 1;
+        self.instances = 0;
+        n
+    }
+
     pub fn snapshot(&self, elapsed: f32) -> WorldSnap {
         WorldSnap {
             entities: self.entities.clone(),

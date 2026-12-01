@@ -14,3 +14,8 @@
 - Native ToolRuntime in aether-agent: observe/spawn/set/world_hash/undo/sim/bb/run_plan(steps)
 - Parity map: docs/tool-parity.md (17 done, run_plan stub, rest missing)
 - Bench: cargo bench -p aether-agent --bench tool_dispatch
+
+## 2026-12-01 (catalog/scenes/scorecard)
+- Native: list_catalog, list_scenes, load_scene, scorecard, benchmark (entity-fill)
+- Embedded scenes.json (5 demos + arena/vault); Scorecard.ts axes; no Lumen/Nanite
+- optimize / burst_spawn / plan still missing
