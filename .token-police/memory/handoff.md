@@ -29,6 +29,11 @@
 - Append-only wins_at/scorecard agent_morph_latch; kept agent_pose_seal
 - Branch cursor/morph-latch-938d; store docs/morph-latch.md
 
+## 2026-12-01 (AE-106 FractureLatch)
+- Invented FractureLatch: fracture_latch tool (id/pieces/seed → fracture_hash)
+- Catalog append agent_fracture_latch; scorecard axis; LOSES=[]; keep soa_step/verify_loop
+- NOT Chaos Destruction; branch cursor/fracture-latch-ee96; store docs/fracture-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

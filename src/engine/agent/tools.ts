@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'fracture_latch',
+      description:
+        'FractureLatch: fracture/destruct recipe → fracture_hash. NOT Chaos Destruction — agent recipe+hash seal, not destruction panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'pieces'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Target id to fracture',
+          },
+          pieces: {
+            type: 'integer',
+            minimum: 2,
+            maximum: 256,
+            description: 'Piece count 2..256',
+          },
+          seed: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'Deterministic fracture seed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'host_pack',
       description:
         'HostPack: seal native desktop host package recipe → host_pack_hash. NOT UE packaged build / Unity Hub — agent host seal, keeps cold_start.',
