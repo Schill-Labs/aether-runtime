@@ -36,6 +36,7 @@ pub const WINS_AT: &[&str] = &[
     "token_budget_observe",
     "speculative_intent_probe",
     "instanced_fill_5k",
+    "density_fps_native",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -45,7 +46,6 @@ pub const LOSES_AT: &[&str] = &[
     "recast_full",
     "dcc_editor",
     "anim_blueprint",
-    "density_fps_native",
     "agent_game_build_complete",
 ];
 
@@ -338,7 +338,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             60.0,
             "fps",
             false,
-            "5k instances sustained FPS (browser) or CPU proxy",
+            "5k unlit instanced quads GPU FPS (wgpu) / browser sample; CPU proxy defaults lose",
         ),
         axis(
             "browser_zero_install",

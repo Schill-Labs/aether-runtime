@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "wgpu PBR mesh/instancing + offscreen readback; stub fallback if no adapter"
+description = "wgpu PBR mesh/instancing + 5k density FPS + offscreen readback; stub fallback"
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
@@ -20,4 +20,8 @@ harness = false
 
 [[bench]]
 name = "pbr_instances"
+harness = false
+
+[[bench]]
+name = "density_fps"
 harness = false
