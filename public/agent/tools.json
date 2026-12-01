@@ -12625,5 +12625,22 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "log_win",
+      "description": "Play to a win and return {k,w} only. The command log stays inside.",
+      "x_aether_tip": "g is win.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 ]
