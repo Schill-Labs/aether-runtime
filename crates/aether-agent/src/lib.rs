@@ -319,6 +319,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod build_bit;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;

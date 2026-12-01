@@ -717,6 +717,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_curtain_latch",
     // Append-only — PaintingLatch: a hung canvas
     "agent_painting_latch",
+    // Recorded game-build beat flag. Tip stays agent_plan_play.
+    "agent_build_bit",
     "agent_plan_play",
 ];
 
@@ -5835,6 +5837,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::build_bit::literature();
+            axis(
+                "build_bit_tokens",
+                crate::build_bit::build_bit_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush scorecard_agent_game_build_beats_all as {b} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15283,6 +15299,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_build_bit");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "build_bit_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
