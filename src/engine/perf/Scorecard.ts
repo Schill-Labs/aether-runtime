@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — ShopLatch. Not shop/IAP panels.
+    axis(
+      'agent_shop_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'ShopLatch: id+stock_key+currency → shop_hash — NOT UE Shop / Unity IAP store panels',
+    ),
     // Append-only Wave 4 — MountLatch. Not mount/ride panels (dual-tag).
     axis(
       'agent_mount_latch',
