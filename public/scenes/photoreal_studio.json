@@ -34,7 +34,22 @@
       "ground": {
         "color": "#565e69",
         "roughness": 0.82,
-        "metalness": 0
+        "metalness": 0,
+        "occlusion": {
+          "url": "/scenes/photoreal-studio/ground-visibility.r8",
+          "sha256": "45c791f7938655378bebc05e14b30d15d28e03873488642a11ce97c3b42c774b",
+          "resolution": 256,
+          "repeat": 11.285273507217168,
+          "offset": [
+            -5.142636753608585,
+            -5.142636753608585
+          ],
+          "provenance": {
+            "model_sha256": "a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1",
+            "hdri_sha256": "6e677b7421f4a14f0844dece04243c4ab3f4bf1a05bf4bb79e29368b3ecc7746",
+            "settings_sha256": "239b7cb85e4c8c4366e554ec8d2b1b419d236f5fb17c59be70cf66b7a794c271"
+          }
+        }
       }
     }
   }

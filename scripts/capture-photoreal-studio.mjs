@@ -18,6 +18,7 @@ const assetHashes = {}
 for (const [url, expected] of [
   [scene.studio.model.url, 'a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1'],
   [scene.studio.environment.hdri, '6e677b7421f4a14f0844dece04243c4ab3f4bf1a05bf4bb79e29368b3ecc7746'],
+  [scene.studio.environment.ground.occlusion.url, scene.studio.environment.ground.occlusion.sha256],
 ]) {
   assetHashes[url] = sha256(await readFile(resolve(built, url.slice(1))))
   assert.equal(assetHashes[url], expected, url)

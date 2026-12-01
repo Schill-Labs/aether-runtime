@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
-import { bakeGroundEnvironmentOcclusion } from './render/GroundEnvironmentOcclusion'
+import { loadGroundEnvironmentOcclusion } from './render/GroundEnvironmentOcclusion'
 import { Input } from './core/Input'
 import { GAMEPAD_LOOK_PIXELS_PER_SECOND, pollGamepad } from './core/GamepadInput'
 import { Time } from './core/Time'
@@ -1285,28 +1285,31 @@ export class Game {
     const studio = doc.studio
     let model: Awaited<ReturnType<typeof loadGltf>> | undefined
     let hdr: THREE.DataTexture | undefined
+    let aoMap: THREE.DataTexture | undefined
     if (studio) {
-      const [asset, lighting] = await Promise.allSettled([
+      const occlusion = studio.environment.ground.occlusion
+      const [asset, lighting, ground] = await Promise.allSettled([
         loadGltf(studio.model.url),
         new HDRLoader().loadAsync(studio.environment.hdri),
+        occlusion ? loadGroundEnvironmentOcclusion(occlusion) : Promise.resolve(undefined),
       ])
-      if (lighting.status === 'fulfilled') hdr = lighting.value
-      if (generation !== this.sceneLoadGeneration) {
-        hdr?.dispose()
+      if (generation !== this.sceneLoadGeneration || asset.status === 'rejected'
+        || lighting.status === 'rejected' || ground.status === 'rejected') {
+        if (lighting.status === 'fulfilled') lighting.value.dispose()
+        if (ground.status === 'fulfilled') ground.value?.dispose()
+        const failure = [asset, lighting, ground].find(result => result.status === 'rejected')
+        if (failure && generation === this.sceneLoadGeneration) throw failure.reason
         return { loaded: false }
       }
-      if (asset.status === 'rejected') {
-        hdr?.dispose()
-        throw asset.reason
-      }
-      if (lighting.status === 'rejected') throw lighting.reason
       model = asset.value
+      hdr = lighting.value
+      aoMap = ground.value
     }
     this.applySceneDoc(doc)
     let entities = doc.entities.length
     if (studio && model && hdr) {
       this.mountGltf(studio.model.url, ...studio.model.translation, studio.model.scale, model)
-      this.applyStudio(studio, hdr, model.root)
+      this.applyStudio(studio, hdr, aoMap)
       this.rebuildNav()
       this.board.set('entity_count', ++entities)
     }
@@ -2090,7 +2093,7 @@ export class Game {
   private applyStudio(
     studio: NonNullable<SceneDoc['studio']>,
     hdr: THREE.DataTexture,
-    model: THREE.Object3D,
+    aoMap?: THREE.DataTexture,
   ): void {
     const { scene } = this
     const camera = this.fly.camera
@@ -2109,8 +2112,8 @@ export class Game {
     }
     const hidden = [this.ambient, this.hemi, this.sun, this.grid, this.particles.points]
     const visibility = hidden.map((object) => object.visible)
-    const aoMap = bakeGroundEnvironmentOcclusion(model, this.ground, hdr)
-    const ground = new THREE.MeshStandardMaterial({ ...environment.ground, aoMap })
+    const { color, roughness, metalness } = environment.ground
+    const ground = new THREE.MeshStandardMaterial({ color, roughness, metalness, aoMap: aoMap ?? null })
     this.restoreStudio = () => {
       scene.fog = previous.fog
       scene.environment = previous.environment

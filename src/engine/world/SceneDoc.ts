@@ -1,5 +1,7 @@
 /** Declarative scene document — the unit of content, not a full Unreal map. */
 
+import type { GroundEnvironmentOcclusionDoc } from '../render/GroundEnvironmentOcclusion'
+
 export type SceneEntityDoc = {
   name: string
   prefab: string
@@ -20,7 +22,12 @@ type StudioDoc = {
     intensity: number
     exposure: number
     background: string
-    ground: { color: string; roughness: number; metalness: number }
+    ground: {
+      color: string
+      roughness: number
+      metalness: number
+      occlusion?: GroundEnvironmentOcclusionDoc
+    }
   }
 }
 

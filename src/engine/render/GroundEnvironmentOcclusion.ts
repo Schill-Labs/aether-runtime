@@ -1,8 +1,15 @@
 import * as THREE from 'three'
 
 const size = 256
-const sampleCount = 128
-const goldenAngle = Math.PI * (3 - Math.sqrt(5))
+export const groundOcclusionSamples = 1024
+
+export type GroundEnvironmentOcclusionDoc = {
+  url: string
+  sha256: string
+  resolution: number
+  repeat: number
+  offset: [number, number]
+}
 
 type Occluder = { positions: Float64Array; indices: THREE.BufferAttribute | null }
 
@@ -10,7 +17,7 @@ type Occluder = { positions: Float64Array; indices: THREE.BufferAttribute | null
 // triangle onto it from the sampled sky direction and mark the union of shadows.
 function rasterize(
   vertices: Float64Array, a: number, b: number, c: number,
-  visited: Uint8Array, occluded: Float32Array, sample: number, weight: number,
+  visited: Uint16Array, occluded: Uint16Array, sample: number,
 ): void {
   const ax = vertices[a * 2]!, ay = vertices[a * 2 + 1]!
   const bx = vertices[b * 2]!, by = vertices[b * 2 + 1]!
@@ -31,7 +38,7 @@ function rasterize(
       if (sign * ((cx - bx) * (y - by) - (cy - by) * (x - bx)) < 0) continue
       if (sign * ((ax - cx) * (y - cy) - (ay - cy) * (x - cx)) < 0) continue
       visited[i] = sample
-      occluded[i] = occluded[i]! + weight
+      occluded[i] = occluded[i]! + 1
     }
   }
 }
@@ -50,16 +57,60 @@ function environmentLuminance(environment: THREE.DataTexture, direction: THREE.V
   return Math.max(0, 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2))
 }
 
+function skyDirections(
+  environment: THREE.DataTexture,
+  receiverToWorld: THREE.Matrix4,
+  count: number,
+): THREE.Vector3[] {
+  const radialSteps = 64
+  const azimuthSteps = 256
+  const cumulative = new Float64Array(radialSteps * azimuthSteps)
+  const direction = new THREE.Vector3()
+  const directionAt = (radial: number, azimuth: number) => {
+    const fraction = radial / radialSteps
+    const radius = Math.sqrt(fraction)
+    const angle = azimuth / azimuthSteps * (2 * Math.PI)
+    return direction.set(radius * Math.cos(angle), radius * Math.sin(angle), Math.sqrt(1 - fraction))
+  }
+
+  // The square-to-hemisphere warp already accounts for the Lambert cosine.
+  // Build an importance CDF so small bright emitter regions get enough rays.
+  let integral = 0
+  for (let y = 0; y < radialSteps; y++) {
+    for (let x = 0; x < azimuthSteps; x++) {
+      for (const [dy, dx] of [[0.25, 0.25], [0.25, 0.75], [0.75, 0.25], [0.75, 0.75]] as const) {
+        integral += environmentLuminance(environment,
+          directionAt(y + dy, x + dx).transformDirection(receiverToWorld))
+      }
+      cumulative[y * azimuthSteps + x] = integral
+    }
+  }
+  if (integral === 0) return []
+
+  const directions: THREE.Vector3[] = []
+  let bucket = 0
+  for (let i = 0; i < count; i++) {
+    const threshold = (i + 0.5) * integral / count
+    while (cumulative[bucket]! < threshold) bucket++
+    const radial = Math.floor(bucket / azimuthSteps) + ((i + 0.5) * 0.7548776662466927) % 1
+    const azimuth = bucket % azimuthSteps + ((i + 0.5) * 0.5698402909980532) % 1
+    directions.push(directionAt(radial, azimuth).clone())
+  }
+  return directions
+}
+
 /**
  * A static ground AO texture for a diffuse circular receiver and an unrotated
- * equirectangular HDR environment. Cosine-weighted directions and HDR luminance
+ * equirectangular HDR environment. Importance-sampled Lambert directions
  * approximate the fraction of indirect irradiance that reaches the receiver.
  */
 export function bakeGroundEnvironmentOcclusion(
   object: THREE.Object3D,
   receiver: THREE.Mesh<THREE.CircleGeometry>,
   environment: THREE.DataTexture,
+  samples = groundOcclusionSamples,
 ): THREE.DataTexture | undefined {
+  if (!Number.isInteger(samples) || samples <= 0 || samples > 65535) throw new RangeError("Invalid occlusion sample count")
   receiver.updateWorldMatrix(true, false)
   object.updateWorldMatrix(true, true)
   const worldToReceiver = receiver.matrixWorld.clone().invert()
@@ -92,20 +143,13 @@ export function bakeGroundEnvironmentOcclusion(
   const minX = center.x - extent / 2
   const minY = center.y - extent / 2
   const pixelsPerUnit = size / extent
-  const visited = new Uint8Array(size * size)
-  const occluded = new Float32Array(size * size)
-  const direction = new THREE.Vector3()
+  const directions = skyDirections(environment, receiver.matrixWorld, samples)
+  if (!directions.length) return
+  const visited = new Uint16Array(size * size)
+  const occluded = new Uint16Array(size * size)
   const projected = meshes.map(({ positions }) => new Float64Array(positions.length / 3 * 2))
-  let totalWeight = 0
-  for (let i = 0; i < sampleCount; i++) {
-    const fraction = (i + 0.5) / sampleCount
-    const r = Math.sqrt(fraction)
-    const x = r * Math.cos(i * goldenAngle)
-    const y = r * Math.sin(i * goldenAngle)
-    const z = Math.sqrt(1 - fraction)
-    const weight = environmentLuminance(environment, direction.set(x, y, z).transformDirection(receiver.matrixWorld))
-    if (weight === 0) continue
-    totalWeight += weight
+  for (let i = 0; i < directions.length; i++) {
+    const { x, y, z } = directions[i]!
 
     for (let j = 0; j < meshes.length; j++) {
       const { positions, indices } = meshes[j]!
@@ -119,12 +163,10 @@ export function bakeGroundEnvironmentOcclusion(
       const count = indices?.count ?? vertexCount
       for (let n = 0; n + 2 < count; n += 3) {
         rasterize(vertices, indices?.getX(n) ?? n, indices?.getX(n + 1) ?? n + 1,
-          indices?.getX(n + 2) ?? n + 2, visited, occluded, i + 1, weight)
+          indices?.getX(n + 2) ?? n + 2, visited, occluded, i + 1)
       }
     }
   }
-  if (totalWeight === 0) return
-
   const visibility = new Uint8Array(size * size)
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -132,16 +174,35 @@ export function bakeGroundEnvironmentOcclusion(
       const edge = Math.min(x, y, size - 1 - x, size - 1 - y)
       const fade = THREE.MathUtils.smoothstep(edge, 0, size / 8)
       const i = y * size + x
-      visibility[i] = Math.round(255 * (1 - fade * Math.min(1, occluded[i]! / totalWeight)))
+      visibility[i] = Math.round(255 * (1 - fade * occluded[i]! / directions.length))
     }
   }
 
   const radius = receiver.geometry.parameters.radius
-  const texture = new THREE.DataTexture(visibility, size, size, THREE.RedFormat)
+  return makeTexture(visibility, size, 2 * radius / extent, [(-radius - minX) / extent, (-radius - minY) / extent])
+}
+
+function makeTexture(
+  visibility: Uint8Array, resolution: number, repeat: number, offset: [number, number],
+): THREE.DataTexture {
+  const texture = new THREE.DataTexture(visibility, resolution, resolution, THREE.RedFormat)
   texture.minFilter = THREE.LinearFilter
   texture.magFilter = THREE.LinearFilter
-  texture.repeat.setScalar(2 * radius / extent)
-  texture.offset.set((-radius - minX) / extent, (-radius - minY) / extent)
+  texture.repeat.setScalar(repeat)
+  texture.offset.set(...offset)
   texture.needsUpdate = true
   return texture
+}
+
+export async function loadGroundEnvironmentOcclusion(
+  document: GroundEnvironmentOcclusionDoc,
+): Promise<THREE.DataTexture> {
+  const response = await fetch(document.url)
+  const { resolution, repeat, offset } = document
+  if (!response.ok) throw new Error('Ground occlusion asset could not be loaded')
+  const visibility = new Uint8Array(await response.arrayBuffer())
+  if (!Number.isInteger(resolution) || resolution < 1 || visibility.length !== resolution * resolution) {
+    throw new Error('Invalid ground occlusion asset size')
+  }
+  return makeTexture(visibility, resolution, repeat, offset)
 }

@@ -5,8 +5,13 @@ Aether renders the equirectangular HDRI at its authored yaw using Three.js image
 The fixed exposure is 1. The baseline uses Three.js ACES Filmic, SMAA, and a solid backdrop.
 The matte floor receives the HDRI and this fixture has no analytical lights.
 A 256-by-256 static ambient occlusion map accounts for the Lantern blocking the HDR environment.
-The bake projects the imported opaque triangles along 128 cosine-weighted directions weighted by the HDR image luminance.
-It scales the floor's indirect lighting in its PBR material, including in linear HDR captures.
+The bake projects the imported opaque triangles along 1,024 directions importance sampled using the HDR luminance and the Lambert cosine.
+The renderer loads the baked linear R8 texels and scales the floor's indirect lighting in its PBR material.
+The model material, including its emission, is unaffected in PNG and linear HDR captures.
+
+Recreate the texture and metadata with `node scripts/bake-photoreal-ground.mjs` using Node.js 22.18 or later.
+Pass `--check` to verify the current texture against the original asset hashes, scene transforms, floor dimensions, and sample count.
+Build the app with `npm run build` and run `node scripts/capture-photoreal-studio.mjs <evidence-dir>` with hardware-accelerated Chrome to record the 1280-by-720 display and HDR frames.
 
 ## Lantern
 
