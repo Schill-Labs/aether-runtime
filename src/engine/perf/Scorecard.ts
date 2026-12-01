@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — MusicLatch (Quartz / MetaSounds music panels literature/est).
+    axis(
+      'agent_music_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'MusicLatch: adaptive music stem seal→music_hash — beats Quartz/MetaSounds music panels (not full adaptive stack)',
+    ),
     // Append-only Wave 3 — FoliageLatch. Not UE Foliage paint. Keep density_fps / fill margins.
     axis(
       'agent_foliage_latch',
