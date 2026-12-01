@@ -239,6 +239,7 @@ export class Game {
       inspectEntity: (id, radius) => this.inspectEntity(id, radius),
       scorecard: () => this.scorecard(),
       setControlMode: (mode) => this.setControlMode(mode),
+      checkGoal: (playerTag, goalTag, radius) => this.checkGoal(playerTag, goalTag, radius),
       loadGltfUrl: (url, x, y, z, scale) => this.loadGltfUrl(url, x, y, z, scale),
       recordBench: (m) => {
         this.lastBench = { ...this.lastBench, ...m }
@@ -808,12 +809,52 @@ export class Game {
     if (mode === 'character') {
       this.character.enabled = true
       this.character.bindToFly(this.fly)
+      const player = this.world.tagged('player')[0]
+      if (player) {
+        this.character.position.set(
+          player.object.position.x,
+          Math.max(this.character.eyeHeight, player.object.position.y),
+          player.object.position.z,
+        )
+        this.character.syncCamera(this.fly)
+      }
     } else {
       this.character.enabled = false
       this.fly.position.copy(this.character.position)
     }
     this.toast(`Control → ${mode}`)
     return { mode: this.character.enabled ? 'character' : 'fly' }
+  }
+
+  /** Aether-native win: tag proximity (player→goal). Not Unity trigger volumes. */
+  checkGoal(playerTag = 'player', goalTag = 'goal', radius = 2.5) {
+    const player = this.world.tagged(playerTag)[0]
+    const goal = this.world.tagged(goalTag)[0]
+    if (!player || !goal) {
+      return { won: false, ok: false, error: 'missing player or goal tag' }
+    }
+    if (this.character.enabled) {
+      player.object.position.copy(this.character.position)
+      player.object.position.y = Math.max(0, player.object.position.y - this.character.eyeHeight + 0.01)
+    }
+    const dx = player.object.position.x - goal.object.position.x
+    const dy = player.object.position.y - goal.object.position.y
+    const dz = player.object.position.z - goal.object.position.z
+    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
+    const won = dist <= radius
+    if (won) {
+      this.board.set('playable.won', true)
+      this.board.set('playable.dist', dist)
+    }
+    return {
+      won,
+      dist: Math.round(dist * 1000) / 1000,
+      radius,
+      player_id: player.id,
+      goal_id: goal.id,
+      player_tag: playerTag,
+      goal_tag: goalTag,
+    }
   }
 
   async loadGltfUrl(

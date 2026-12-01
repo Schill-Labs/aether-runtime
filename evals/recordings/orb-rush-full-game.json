@@ -1,0 +1,56 @@
+{
+  "command_log": {
+    "entries": [
+      {
+        "ms": 0.139,
+        "ok": true,
+        "seq": 1,
+        "t": 0.0,
+        "tool": "plan"
+      },
+      {
+        "ms": 0.643,
+        "ok": true,
+        "seq": 2,
+        "t": 2.3499999046325684,
+        "tool": "run_plan"
+      },
+      {
+        "ms": 0.009,
+        "ok": true,
+        "seq": 3,
+        "t": 2.3499999046325684,
+        "tool": "query"
+      },
+      {
+        "ms": 0.007,
+        "ok": true,
+        "seq": 4,
+        "t": 2.3499999046325684,
+        "tool": "query"
+      },
+      {
+        "ms": 0.007,
+        "ok": true,
+        "seq": 5,
+        "t": 2.3499999046325684,
+        "tool": "check_goal"
+      }
+    ],
+    "fingerprint": "1:plan:1|2:run_plan:1|3:query:1|4:query:1|5:check_goal:1",
+    "seq": 5,
+    "size": 5
+  },
+  "dist": 1.281000018119812,
+  "goal": "orb rush playable full game",
+  "id": "orb-rush-full-game",
+  "invented_loop": [
+    "check_goal",
+    "tag_player_drive",
+    "command_log"
+  ],
+  "note": "Aether-native playable proof — not a Unity editor workflow copy",
+  "scene": "agent_demo",
+  "won": true,
+  "world_hash": "2007858a"
+}

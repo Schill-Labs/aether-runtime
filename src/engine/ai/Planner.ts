@@ -29,6 +29,28 @@ export function planGoal(goal: string): Plan {
   steps.push({ tool: 'observe', args: { limit: 16, compact: true } })
   rationale.push('Sense world before acting (compact).')
 
+  // Aether-native playable loop — tags + inject + check_goal (not editor babysitting).
+  if (/orb rush|playable|reach the goal|win the game|full game|agent demo play/.test(g)) {
+    steps.push({ tool: 'list_scenes', args: {} })
+    steps.push({ tool: 'load_scene', args: { name: 'agent_demo' } })
+    steps.push({ tool: 'set_control_mode', args: { mode: 'character' } })
+    steps.push({ tool: 'query', args: { tag: 'player', limit: 4 } })
+    steps.push({ tool: 'query', args: { tag: 'goal', limit: 4 } })
+    steps.push({ tool: 'set_camera', args: { yaw: 0, pitch: -0.2 } })
+    steps.push({ tool: 'inject_key', args: { code: 'KeyW', down: true } })
+    steps.push({ tool: 'sim_step', args: { seconds: 2.0 } })
+    steps.push({ tool: 'sim_step', args: { seconds: 0.35 } })
+    steps.push({
+      tool: 'check_goal',
+      args: { player_tag: 'player', goal_tag: 'goal', radius: 2.5 },
+    })
+    steps.push({ tool: 'command_log', args: { limit: 32 } })
+    steps.push({ tool: 'observe', args: { limit: 16, compact: true } })
+    rationale.push('Playable orb-rush: agent_demo → character → KeyW → check_goal.')
+    efficiency_notes.push('Invented Aether loop: tags + inject_key + sim_step + check_goal.')
+    return { goal, rationale, steps, efficiency_notes }
+  }
+
   const builtinHit = Object.keys(DEMO_SCENES).find(
     (s) => g.includes(s.replace('_', ' ')) || g.includes(s),
   )

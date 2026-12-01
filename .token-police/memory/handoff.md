@@ -4,10 +4,15 @@
 - Bench: cargo bench -p aether-render --bench frame_smoke (lavapipe OK with VK_ICD_FILENAMES)
 - Not PBR/Lumen/Nanite — clear path only
 
+## 2026-12-01 (AE-15 hard done-gate)
+- Invented: check_goal + character→tagged player on sim_step + command_log recording
+- Hard gate: orb-rush-full-game won; recording evals/recordings/orb-rush-full-game.json
+- Native: query/inspect/set_control_mode/command_log/check_goal
+- Report: docs/agent-game-build-eval.md (market-takeover item 2)
+
 ## 2026-12-01 (AE-15 agent game-build eval)
 - Harness: evals/ + scripts/eval-agent-game-build.mjs + Rust tests/eval_game_build.rs
 - Loop proven: goal → run_plan/compose → world_hash/undo → inject/sim
-- Gaps in docs/tool-parity.md (query/physics/nav/character/scripts)
 - Report: Project store docs/agent-game-build-eval.md
 
 ## 2026-12-01

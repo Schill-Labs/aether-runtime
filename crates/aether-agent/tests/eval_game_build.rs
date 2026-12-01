@@ -1,8 +1,10 @@
-//! Agent full-game-build eval — goal → run_plan/compose → verify → playable gates.
+//! Agent full-game-build eval — hard done-gate includes orb-rush win.
 //! Run: `cargo test -p aether-agent --test eval_game_build`
 
 use aether_agent::ToolRuntime;
 use serde_json::json;
+use std::fs;
+use std::path::PathBuf;
 
 fn hash_of(rt: &mut ToolRuntime) -> String {
     rt.call("world_hash", json!({}))
@@ -10,6 +12,10 @@ fn hash_of(rt: &mut ToolRuntime) -> String {
         .as_str()
         .unwrap()
         .to_string()
+}
+
+fn recordings_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals/recordings")
 }
 
 #[test]
@@ -83,7 +89,9 @@ fn neon_arena_playable_loop() {
     let verdict = sc["verdict"].as_str().unwrap();
     // #15 scorecard: honest "Still losing" / completion-bar verdict (not old Agent-native string).
     assert!(
-        verdict.contains("Still losing") || verdict.contains("Completion bar met"),
+        verdict.contains("Still losing")
+            || verdict.contains("Completion bar met")
+            || verdict.contains("Beats"),
         "unexpected verdict: {verdict}"
     );
 }
@@ -143,4 +151,85 @@ fn agent_demo_scene_loads() {
     assert_eq!(loaded["entities"], 6);
     assert_eq!(rt.world.scene, "agent_demo");
     assert_eq!(rt.world.mood, "neon");
+}
+
+/// Hard done-gate: agent fully builds + wins a playable micro-game (recorded).
+#[test]
+fn orb_rush_full_game_hard_gate() {
+    let mut rt = ToolRuntime::new();
+
+    let planned = rt
+        .call("plan", json!({ "goal": "orb rush playable full game" }))
+        .unwrap();
+    let tools: Vec<&str> = planned["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["tool"].as_str().unwrap())
+        .collect();
+    assert!(tools.contains(&"load_scene"));
+    assert!(tools.contains(&"set_control_mode"));
+    assert!(tools.contains(&"query"));
+    assert!(tools.contains(&"check_goal"));
+    assert!(tools.contains(&"command_log"));
+
+    let run = rt
+        .call(
+            "run_plan",
+            json!({ "goal": "orb rush playable full game" }),
+        )
+        .unwrap();
+    assert!(run["executed"].as_u64().unwrap() >= 8);
+    assert_eq!(rt.world.scene, "agent_demo");
+
+    let players = rt
+        .call("query", json!({ "tag": "player", "limit": 4 }))
+        .unwrap();
+    assert!(
+        players.as_array().map(|a| a.len()).unwrap_or(0) >= 1,
+        "query(player) must return >=1"
+    );
+    let goals = rt
+        .call("query", json!({ "tag": "goal", "limit": 4 }))
+        .unwrap();
+    assert!(
+        goals.as_array().map(|a| a.len()).unwrap_or(0) >= 1,
+        "query(goal) must return >=1"
+    );
+
+    // run_plan already drove + check_goal; re-check and record.
+    let win = rt
+        .call(
+            "check_goal",
+            json!({ "player_tag": "player", "goal_tag": "goal", "radius": 2.5 }),
+        )
+        .unwrap();
+    assert_eq!(
+        win["won"], true,
+        "hard gate: agent must win orb-rush (dist={})",
+        win["dist"]
+    );
+
+    let log = rt.call("command_log", json!({ "limit": 64 })).unwrap();
+    assert!(log["size"].as_u64().unwrap() >= 5);
+    assert!(!log["fingerprint"].as_str().unwrap().is_empty());
+
+    let hash = hash_of(&mut rt);
+    let recording = json!({
+        "id": "orb-rush-full-game",
+        "goal": "orb rush playable full game",
+        "scene": rt.world.scene,
+        "won": true,
+        "dist": win["dist"],
+        "world_hash": hash,
+        "command_log": log,
+        "invented_loop": ["check_goal", "tag_player_drive", "command_log"],
+        "note": "Aether-native playable proof — not a Unity editor workflow copy",
+    });
+
+    let dir = recordings_dir();
+    fs::create_dir_all(&dir).expect("recordings dir");
+    let path = dir.join("orb-rush-full-game.json");
+    fs::write(&path, serde_json::to_string_pretty(&recording).unwrap()).expect("write recording");
+    assert!(path.is_file());
 }

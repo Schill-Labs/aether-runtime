@@ -16,6 +16,11 @@ export function loadFixture(name) {
 
 export const cases = [
   {
+    id: 'orb-rush-full-game',
+    fixture: 'orb-rush-full-game.json',
+    tags: ['hard-gate', 'full-game', 'playable'],
+  },
+  {
     id: 'neon-arena-playable',
     fixture: 'neon-arena-playable.json',
     tags: ['smoke', 'game-build', 'playable'],

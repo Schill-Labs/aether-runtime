@@ -7,6 +7,7 @@ mod dispatch;
 mod hash;
 mod net;
 mod plan;
+mod play;
 mod undo;
 mod world;
 
@@ -214,6 +215,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "navmesh_path",
     "build_navmesh",
     "rebuild_nav",
+    "set_control_mode",
+    "command_log",
+    "check_goal", // Aether-native tag-proximity win (not Unity triggers)
 ];
 
 #[cfg(test)]
