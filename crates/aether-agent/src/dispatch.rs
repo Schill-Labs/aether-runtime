@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::grapple_latch::GrappleLatch;
 use crate::melee_latch::MeleeLatch;
 use crate::reload_latch::ReloadLatch;
 use crate::glide_latch::GlideLatch;
@@ -302,6 +303,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    grapple_latch: GrappleLatch,
     interact_latch: InteractLatch,
     throw_latch: ThrowLatch,
     melee_latch: MeleeLatch,
@@ -484,6 +486,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            grapple_latch: GrappleLatch::default(),
             interact_latch: InteractLatch::default(),
             throw_latch: ThrowLatch::default(),
             melee_latch: MeleeLatch::default(),
@@ -976,6 +979,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.grapple_latch.clear();
                     self.interact_latch.clear();
                     self.throw_latch.clear();
                     self.melee_latch.clear();
@@ -1305,6 +1309,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.grapple_latch.clear();
                 self.interact_latch.clear();
                 self.throw_latch.clear();
                 self.melee_latch.clear();
@@ -2637,6 +2642,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "grapple_latch" => self.grapple_latch_call(args),
             "interact_latch" => self.interact_latch_call(args),
             "throw_latch" => self.throw_latch_call(args),
             "melee_latch" => self.melee_latch_call(args),
@@ -5488,6 +5494,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn grapple_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let anchor_key = args
+            .get("anchor_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "anchor_key required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        self.grapple_latch.seal(id, anchor_key, mode)
     }
 
     /// InteractLatch — agent use/interact seal. Not interact/use panels.

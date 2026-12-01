@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod grapple_latch;
 mod interact_latch;
 mod throw_latch;
 mod melee_latch;
@@ -187,6 +188,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use grapple_latch::GrappleLatch;
 pub use interact_latch::InteractLatch;
 pub use throw_latch::ThrowLatch;
 pub use melee_latch::MeleeLatch;
@@ -490,6 +492,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "grapple_latch", // GrappleLatch: grapple/hook seal (not grapple/hook panels)
     "interact_latch", // InteractLatch: use/interact seal (not use panels)
     "throw_latch", // ThrowLatch: throw/lob seal (not projectile panels)
     "melee_latch", // MeleeLatch: melee strike seal (not melee/attack panels)
@@ -1163,6 +1166,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn grapple_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "grapple_latch",
+                json!({
+                    "id": "yard_hook",
+                    "anchor_key": "anchor.ledge",
+                    "mode": "zip",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "grapple_latch");
+        assert_eq!(out["not"], "ue_grapple_unity_hook_panels");
+        assert_eq!(out["mode"], "zip");
+        assert!(out["grapple_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_grapple_latch"));
+    }
     #[test]
     fn throw_latch_throw_seal() {
         let mut rt = ToolRuntime::new();
