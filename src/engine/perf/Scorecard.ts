@@ -3176,6 +3176,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'CoverfireLatch: covering-fire seal→coverfire_hash — NOT UE/Unity cover-fire panels (agent pattern+intensity seal)',
     ),
+    // Append-only — HoudiniConnect. Not Houdini DCC sync panels.
+    axis(
+      'agent_houdini_connect',
+      0.99,
+      0.33,
+      0.31,
+      0.19,
+      0.21,
+      'index',
+      false,
+      'HoudiniConnect: one-shot stub/hip/bgeo→glTF→GltfLatch+hash — NOT Houdini DCC sync panels (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

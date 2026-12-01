@@ -963,6 +963,7 @@ export class Game {
         'agent_zbrush_connect', // ZbrushConnect — not ZBrush DCC sync panels
         'agent_breachseal_latch', // BreachsealLatch — not breach-seal panels
         'agent_coverfire_latch', // CoverfireLatch — not cover-fire panels
+        'agent_houdini_connect', // HoudiniConnect — not Houdini DCC sync panels
       ],
       loses_at: [],
       shipping_not_winning: [],

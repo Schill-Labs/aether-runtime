@@ -300,7 +300,9 @@
     "zbrush_connect",
     "zbrush_export",
     "breachseal_latch",
-    "coverfire_latch"
+    "coverfire_latch",
+    "houdini_connect",
+    "houdini_export"
   ],
-  "tool_count": 287
+  "tool_count": 289
 }

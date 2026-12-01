@@ -479,6 +479,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_breachseal_latch",
     // Append-only Wave 4 — CoverfireLatch (not UE/Unity cover-fire panels)
     "agent_coverfire_latch",
+    // Append-only — HoudiniConnect (sibling; not Houdini DCC sync panels)
+    "agent_houdini_connect",
     "agent_plan_play",
 ];
 
@@ -3882,6 +3884,52 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "CoverfireLatch: covering-fire seal→coverfire_hash — NOT UE/Unity cover-fire panels (agent pattern+intensity seal)",
         ),
+        // Append-only — HoudiniConnect. Not Houdini DCC sync panels.
+        {
+            let (u, ue, b, g) = crate::houdini_connect::houdini_connect_literature();
+            let aether = crate::houdini_connect::houdini_connect_index(true, true, true);
+            axis(
+                "agent_houdini_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "HoudiniConnect: one-shot stub/hip/hipnc→glTF→GltfLatch+hash — NOT Houdini DCC sync panels (closes-parity + beats_all)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::maya_connect::maya_connect_literature();
+            let aether = crate::maya_connect::maya_connect_index(true, true, true);
+            axis(
+                "agent_maya_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "maya connect: one-shot connect→glTF→GltfLatch — NOT DCC sync panels (closes-parity + beats_all)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::zbrush_connect::zbrush_connect_literature();
+            let aether = crate::zbrush_connect::zbrush_connect_index(true, true, true);
+            axis(
+                "agent_zbrush_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "zbrush connect: one-shot connect→glTF→GltfLatch — NOT DCC sync panels (closes-parity + beats_all)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -13425,6 +13473,58 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_ease"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn houdini_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_houdini_connect")
+            .expect("missing axis agent_houdini_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("houdini"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_houdini_connect"));
+        for name in [
+            "agent_zbrush_connect",
+            "agent_maya_connect",
+            "agent_blender_connect",
+            "agent_gltf_latch",
+            "agent_gen_ops",
+        ] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_houdini_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

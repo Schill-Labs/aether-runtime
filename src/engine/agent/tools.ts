@@ -6851,6 +6851,69 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'houdini_connect',
+      description:
+        'HoudiniConnect: Houdini→glTF seal/export/invoke/verify feeding GltfLatch. NOT Houdini DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.',
+      x_aether_tip:
+        'Prefer houdini_export one-shot. Or op=invoke with source=stub://fx or file://fx.hip.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'export', 'invoke', 'verify'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          source: {
+            type: 'string',
+            description:
+              'hip|bgeo|stub|pack (seal) or stub:// / pack:// / file://.hip|.bgeo (export/invoke)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['export', 'import', 'roundtrip'],
+            default: 'export',
+          },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string', description: 'Expected mesh_hash (verify)' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'houdini_export',
+      description:
+        'One-shot HoudiniConnect: stub/hip/bgeo → glTF → GltfLatch + mesh/world hash verify. Beats Houdini→Unity FBX / Houdini→UE Interchange panels.',
+      x_aether_tip:
+        'source=stub://fx or file://fx.hip. Defaults latch+verify. Fixture proves seal without Houdini install.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod houdini_connect;
 mod coverfire_latch;
 mod breachseal_latch;
 mod zbrush_connect;
@@ -250,6 +251,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use houdini_connect::{HoudiniConnect, FIXTURE_GLTF_URL as HOUDINI_FIXTURE_GLTF_URL};
 pub use coverfire_latch::CoverfireLatch;
 pub use breachseal_latch::BreachsealLatch;
 pub use zbrush_connect::{ZbrushConnect, FIXTURE_GLTF_URL as ZBRUSH_FIXTURE_GLTF_URL};
@@ -666,6 +668,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "houdini_connect", // HoudiniConnect: seal|export|invoke|verify (not Houdini DCC panels)
+    "houdini_export",  // one-shot stub/hip/hipnc → glTF → GltfLatch + hash verify
     "coverfire_latch", // CoverfireLatch: covering-fire seal (not cover-fire panels)
     "breachseal_latch", // BreachsealLatch: post-breach seal-off (not breach-seal panels)
     "zbrush_connect", // ZbrushConnect: seal|export|invoke|verify (not ZBrush DCC panels)
@@ -6601,6 +6605,46 @@ mod tests {
             .iter()
             .any(|v| v == "agent_ease"));
     }
+    #[test]
+    fn houdini_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "houdini_export",
+                json!({
+                    "source": "stub://fx",
+                    "latch": true,
+                    "verify": true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "houdini_connect");
+        assert_eq!(out["not"], "houdini_dcc_sync_panels");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert_eq!(out["steps"], 1);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("houdini_connect"));
+        assert!(out["beats_houdini_unity_fbx"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "houdini_connect",
+                json!({ "op": "seal", "id": "fx", "source": "hip", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_houdini_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
 }
 
 #[cfg(test)]
