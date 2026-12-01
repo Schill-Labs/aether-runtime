@@ -55,6 +55,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::steady_latch::SteadyLatch;
 use crate::strafe_latch::StrafeLatch;
 use crate::holster_latch::HolsterLatch;
 use crate::blind_latch::BlindLatch;
@@ -320,6 +321,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    steady: SteadyLatch,
     peek: PeekLatch,
     blind: BlindLatch,
     foot: FootLatch,
@@ -539,6 +541,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            steady: SteadyLatch::default(),
             peek: PeekLatch::default(),
             blind: BlindLatch::default(),
             foot: FootLatch::default(),
@@ -1088,6 +1091,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.steady.clear();
                     self.flinch_latch.clear();
                     self.strafe_latch.clear();
                     self.vault_up_latch.clear();
@@ -1454,6 +1458,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.steady.clear();
                 self.flinch_latch.clear();
                 self.strafe_latch.clear();
                 self.vault_up_latch.clear();
@@ -2822,6 +2827,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "steady_latch" => self.steady_latch(args),
             "flinch_latch" => self.flinch_latch_call(args),
             "strafe_latch" => self.strafe_latch_call(args),
             "vault_up_latch" => self.vault_up_latch_call(args),
@@ -5710,6 +5716,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SteadyLatch — steady-aim seal. Not UE Steady / Unity breath panels.
+    fn steady_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .unwrap_or("hold");
+        let sway = args
+            .get("sway")
+            .and_then(|v| v.as_str())
+            .unwrap_or("narrow");
+        self.steady.seal(id, hold, sway)
     }
 
     fn flinch_latch_call(&mut self, args: Value) -> Result<Value, String> {
