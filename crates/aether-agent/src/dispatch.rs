@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::trace_digest::TraceDigest;
 use crate::shader_intent::ShaderIntent;
 use crate::cue_seal::CueSeal;
 use crate::bounce_field::{gi_seal_index, parse_probes, BounceField};
@@ -189,6 +190,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    trace_digest: TraceDigest,
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
@@ -275,6 +277,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            trace_digest: TraceDigest::default(),
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
@@ -671,6 +674,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.trace_digest.clear();
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
@@ -903,6 +907,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.trace_digest.clear();
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
@@ -2115,6 +2120,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "trace_digest" => self.trace_digest(args),
             "shader_intent" => {
                 let intent = args
                     .get("intent")
@@ -4804,6 +4810,18 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn trace_digest(&mut self, args: Value) -> Result<Value, String> {
+        let frame_ms = args
+            .get("frame_ms")
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| "frame_ms required".to_string())? as f32;
+        let draw_calls = args
+            .get("draw_calls")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "draw_calls required".to_string())? as u32;
+        self.trace_digest.digest(frame_ms, draw_calls)
     }
 
     fn ik_intent(&mut self, args: Value) -> Result<Value, String> {
