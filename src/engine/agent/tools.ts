@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'codex_latch',
+      description:
+        'CodexLatch: lore/codex seal (id+entry_key+category → codex_hash). NOT UE Codex / Unity encyclopedia panels.',
+      x_aether_tip:
+        'One-shot codex_hash seal — beats UE Codex / Unity encyclopedia panels (agent_codex_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'entry_key', 'category'],
+        properties: {
+          id: { type: 'string', description: 'Codex entry id' },
+          entry_key: { type: 'string', description: 'Lore entry key' },
+          category: {
+            type: 'string',
+            enum: ['lore', 'bestiary', 'item', 'character', 'place'],
+            description: 'Category lore|bestiary|item|character|place',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'pet_latch',
       description:
         'PetLatch: companion/pet seal → pet_hash. NOT UE Pet / Unity companion panels — agent companions without pet UI.',

@@ -70,6 +70,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::codex_latch::CodexLatch;
 use crate::pet_latch::PetLatch;
 use crate::bounty_latch::BountyLatch;
 use crate::shop_latch::ShopLatch;
@@ -284,6 +285,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    codex_latch: CodexLatch,
     pet: PetLatch,
     bounty_latch: BountyLatch,
     stealth_latch: StealthLatch,
@@ -448,6 +450,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            codex_latch: CodexLatch::default(),
             pet: PetLatch::default(),
             bounty_latch: BountyLatch::default(),
             stealth_latch: StealthLatch::default(),
@@ -922,6 +925,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.codex_latch.clear();
                     self.pet.clear();
                     self.bounty_latch.clear();
                     self.stealth_latch.clear();
@@ -1233,6 +1237,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.codex_latch.clear();
                 self.pet.clear();
                 self.bounty_latch.clear();
                 self.stealth_latch.clear();
@@ -2547,6 +2552,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "codex_latch" => self.codex_latch_call(args),
             "pet_latch" => self.pet_latch(args),
             "bounty_latch" => self.bounty_latch_call(args),
             "stealth_latch" => self.stealth_latch_call(args),
@@ -5380,6 +5386,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CodexLatch — agent lore/codex seal. Not encyclopedia panels.
+    fn codex_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let entry_key = args
+            .get("entry_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "entry_key required".to_string())?;
+        let category = args
+            .get("category")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "category required".to_string())?;
+        self.codex_latch.seal(id, entry_key, category)
     }
 
     /// PetLatch — companion/pet seal. Not UE Pet / Unity companion panels.
