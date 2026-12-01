@@ -1364,6 +1364,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'bait_latch': {
+        // BaitLatch — NOT UE/Unity bait panels.
+        const id = String(args.id ?? '').trim()
+        const lure = String(args.lure ?? '')
+          .trim()
+          .toLowerCase()
+        const pull = String(args.pull ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['loot', 'distress', 'idle'].includes(lure)) {
+          throw new Error('lure must be loot|distress|idle')
+        }
+        if (!['soft', 'strong', 'forced'].includes(pull)) {
+          throw new Error('pull must be soft|strong|forced')
+        }
+        const payload = `bait|${id}|${lure}|${pull}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const bait_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _baitHash?: string })._baitHash = bait_hash
+        return {
+          ok: true,
+          bait_hash,
+          id,
+          lure,
+          pull,
+          technique: 'bait_latch',
+          not: 'ue_unity_bait_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'bait_latch',
+      description:
+        'BaitLatch: bait/lure seal (id+lure+pull → bait_hash). NOT UE/Unity bait panels.',
+      x_aether_tip:
+        'One-shot bait_hash seal — beats UE/Unity bait panels (agent_bait_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'lure', 'pull'],
+        properties: {
+          id: { type: 'string', description: 'Bait action id' },
+          lure: {
+            type: 'string',
+            enum: ['loot', 'distress', 'idle'],
+            description: 'Lure loot|distress|idle',
+          },
+          pull: {
+            type: 'string',
+            enum: ['soft', 'strong', 'forced'],
+            description: 'Pull soft|strong|forced',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
