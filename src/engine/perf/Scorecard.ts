@@ -4461,6 +4461,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CurtainLatch: rod at y=2.25 spanning 1.5 and a hem at y=0.25 — NOT a curtain prefab + drape + hem',
     ),
+    axis('ghee_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'GheeCard: ghee|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

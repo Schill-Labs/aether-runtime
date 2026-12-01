@@ -9485,6 +9485,19 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ghee_card',
+      description: 'GheeCard: ghee|n. Omit args for n=1.',
+      x_aether_tip: 'ghee|n',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { n: { type: 'integer', minimum: 0, maximum: 9 } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

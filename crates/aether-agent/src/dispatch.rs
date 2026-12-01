@@ -4862,6 +4862,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "ghee_card" => {
+                let n = crate::ghee_card::level(&args)?;
+                self.blackboard.insert("session.ghee".into(), json!(n));
+                Ok(crate::ghee_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
