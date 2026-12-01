@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'foot_latch',
+      description:
+        'FootLatch: footstep/surface seal → foot_hash. NOT UE Footstep / Unity surface panels — agent footsteps without surface UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Footstep context id (e.g. yard_step)',
+          },
+          surface: {
+            type: 'string',
+            enum: ['stone', 'dirt', 'metal', 'wood', 'water'],
+            default: 'stone',
+            description: 'Surface material',
+          },
+          weight: {
+            type: 'string',
+            enum: ['light', 'normal', 'heavy'],
+            default: 'normal',
+            description: 'Step weight',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'whistle_latch',
       description:
         'WhistleLatch: whistle/call seal (id+call+range → whistle_hash). NOT UE Whistle / Unity callout panels.',
