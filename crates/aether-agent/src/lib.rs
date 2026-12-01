@@ -32,6 +32,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod save_latch;
 mod ecs_pack;
 mod mat_latch;
 mod job_latch;
@@ -112,6 +113,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use save_latch::SaveLatch;
 pub use ecs_pack::EcsPack;
 pub use mat_latch::MatLatch;
 pub use job_latch::JobLatch;
@@ -365,6 +367,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "save_latch", // SaveLatch: save/load slot seal (not UE SaveGame / PlayerPrefs)
     "quest_latch", // QuestLatch: objective seal (not UE/Unity quest panels)
     "market_latch", // MarketLatch marketplace import seal — not Asset Store/Fab panels
     "ecs_pack",   // EcsPack: ECS composition pack seal (not DOTS/Mass panels)
@@ -974,6 +977,40 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn save_latch_seal_and_load() {
+        let mut rt = ToolRuntime::new();
+        let sealed = rt
+            .call(
+                "save_latch",
+                json!({
+                    "op": "seal",
+                    "slot": "slot_0",
+                    "world_digest": "wh_abc",
+                    "version": "1",
+                }),
+            )
+            .unwrap();
+        assert_eq!(sealed["ok"], true);
+        assert_eq!(sealed["technique"], "save_latch");
+        assert_eq!(sealed["not"], "ue_savegame_playerprefs_panels");
+        let sh = sealed["save_hash"].as_str().unwrap().to_string();
+        assert!(sh.len() >= 8);
+        let loaded = rt
+            .call(
+                "save_latch",
+                json!({ "op": "load", "slot": "slot_0", "save_hash": sh }),
+            )
+            .unwrap();
+        assert_eq!(loaded["ok"], true);
+        assert_eq!(loaded["technique"], "save_latch");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_save_latch"));
+    }
     #[test]
     fn slice_gate_accept_seal() {
         let mut rt = ToolRuntime::new();
