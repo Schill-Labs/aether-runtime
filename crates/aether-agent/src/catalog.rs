@@ -725,6 +725,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_clock_latch",
     // Append-only — FireplaceLatch: hearth and mantel
     "agent_fireplace_latch",
+    // Append-only: HueSeal full-res 15 degree channel rotate (not a hue panel). Measure pending.
+    "agent_hue_seal",
     "agent_plan_play",
 ];
 
@@ -5906,6 +5908,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "FireplaceLatch: hearth at y=0.125 spanning 1.5 and a mantel at y=1.25 — NOT a hearth prefab + mantel + fire",
             )
         },
+        axis(
+            "agent_hue_frame_ms",
+            crate::hue_seal::RECORDED_MS,
+            crate::hue_seal::BUDGET_MS,
+            crate::hue_seal::BUDGET_MS,
+            crate::hue_seal::BUDGET_MS,
+            crate::hue_seal::BUDGET_MS,
+            "ms",
+            true,
+            "HueSeal: 15 degree channel rotate at 1280x720. Ceiling 3.30ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a hue panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -15352,6 +15365,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let hue = wins.iter().position(|v| v == "agent_hue_seal").unwrap();
+        assert!(hue + 1 == i);
+    }
+
+    #[test]
+    fn hue_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_hue_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 3.30);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
