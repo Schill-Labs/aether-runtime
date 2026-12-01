@@ -8,6 +8,8 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **Honest limits:** do not claim Lumen / Nanite / full Recast / photoreal parity. Prefer `loses_at` and `shipping_not_winning` over fake wins.
 
+**ECS wedge (invention, not Bevy parity):** coding agents get an SoA **component catalog + skill snippets** (`ecs_catalog` / `list_catalog.ecs`) — compact schemas and ordered tool recipes (`knockable`, `patrol_mover`, …) they compose via `run_plan`. Bevy still wins plugin culture / crates / tutorials (`ecs_ecosystem_maturity` remains a lose). Catalog status: **`agent_ecs_catalog` ∈ `shipping_not_winning`** until a measured agent-compose win vs Bevy plugin hunting.
+
 **Rust track:** custom SoA + `glam` + `serde`/`schemars` + in-process `ToolRuntime` + **wgpu GGX MR PBR mesh/GPU instancing** + offscreen readback (no IBL/SSR/Lumen/Nanite). MSRV 1.87: [`docs/msrv.md`](./docs/msrv.md). PBR: [`docs/pbr.md`](./docs/pbr.md). Tool parity: [`docs/tool-parity.md`](./docs/tool-parity.md). Browser Three.js remains the interactive delivery surface. Free-stack: Project store `docs/free-stack-research.md`.
 
 ## Published measurable axes (subset)
@@ -15,10 +17,10 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | Axis | Bench | Lower better? |
 |------|-------|---------------|
 | `agent_rtt_ms` | `bench:agent` / native `tool_dispatch` | yes |
-| `soa_step_ms` | `bench:soa` / `aether-core` soa_step | yes |
+| `soa_step_ms` | `bench:soa:native` / `bench:scorecard` (prefers native) | yes |
 | `cold_start_ms` | `bench:cold` | yes |
 | `observe_tokens` | `bench:agent` digest chars/4 (+ delta idle) | yes |
-| `verify_loop_ms` | `bench:verify` | yes |
+| `verify_loop_ms` | `bench:verify` / native `tool_dispatch` (compact FNV + SoA + pool) | yes |
 | `density_fps_5k` | `bench:density` (CPU proxy) / browser `benchmark` | no |
 
 Full axis list + methodology: Project store `docs/completion-bar.md`. Competitor numbers: `literature_agent_workflow_v1` until shared harness exists.

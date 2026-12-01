@@ -14,15 +14,16 @@ Status legend: **done** = native handler Â· **stub** = accepted but incomplete Â
 | set_transform | done | |
 | despawn | done | id or tag; frees physics/path/flow |
 | clear | done | ai vs all props; clears instances + SoA + followers |
-| world_hash | done | FNV-1a name-sorted (TS WorldHash parity) |
-| undo_checkpoint | done | WorldSnap stack (incl. camera/quality/accent) |
+| world_hash | done | Compact FNV-1a name-sorted + SoA centi pack (TS WorldHash parity) |
+| undo_checkpoint | done | Pooled WorldSnap stack (incl. camera/quality/accent) |
 | undo | done | |
 | undo_status | done | |
 | sim_pause | done | clock flag |
 | sim_resume | done | |
 | sim_step | done | clock + SoA physics + path/flow tick |
 | bb_set / bb_get / bb_list | done | in-process map |
-| list_catalog | done | wins_at/loses_at + scenes/prefabs/materials/clips/moods/tools |
+| list_catalog | done | wins_at/loses_at + scenes/prefabs/materials/clips/moods/tools + `ecs` summary |
+| ecs_catalog | done | SoA component schemas + skill snippets; shipping_not_winning (not Bevy parity) |
 | list_scenes | done | embedded demos + arena/vault |
 | load_scene | done | SceneDoc apply + camera; no mesh/auto-nav yet |
 | scorecard | done | Scorecard.ts axes; browser_zero_install=false on native |

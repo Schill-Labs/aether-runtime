@@ -2,6 +2,15 @@
 - observe({digest:true}): schema-min rows + coupled world_hash `h`; delta for loops
 - before/after: compact 173 tok → digest 94 tok (delta idle 15); beats_all vs Bevy 2500
 - PR #21 cursor/observe-token-digests-bc31; reconciles with budget_observe/probe/seal
+## 2026-12-01 (AE-32 agent ECS catalog)
+- Invented `ecs_catalog` + `list_catalog.ecs` (SoA schemas + skill snippets)
+- shipping_not_winning: agent_ecs_catalog; ecs_ecosystem_maturity still loses (not Bevy parity)
+- Skill: .agents/skills/aether-ecs; tests in ecs_catalog.rs + catalog honesty
+
+## 2026-12-01 (AE-24 soa_step_ms)
+- aether-core: direct 2D grid + counting-sort buckets + AVX2 integrate + ground sleep
+- cargo bench soa_step ≈ 0.026ms/2k sustained (beats Bevy lit. 0.25); scorecard prefers native
+- JS SoA still ~1ms — not the published win path
 
 ## 2026-12-01 (AE-23 agent-loop RTT benches)
 - ToolRuntime p50/p99 + observe_tokens + verify_loop; `npm run bench:agent-loop` / `cargo bench-agent`; competitors literature/est
@@ -34,11 +43,15 @@
 - Loop proven: goal → run_plan/compose → world_hash/undo → inject/sim
 - Report: Project store docs/agent-game-build-eval.md
 
+## 2026-12-01 (AE-28 verify_loop_ms)
+- Compact FNV (centi i32 LE) + SoA transform pack + checkpoint pooling in TS + Rust ToolRuntime
+- Measured win vs Unity/Unreal/Bevy/Godot literature baselines (`bench:verify` + native `tool_dispatch`)
+
 ## 2026-12-01
 - Free-stack research → PR `cursor/free-stack-research-b892`: glam+serde/schemars only; custom SoA; wgpu deferred (MSRV)
 - Report: Project store docs/free-stack-research.md
 - Closed-loop verify: undo_checkpoint/undo + world_hash (name-sorted, no clock) + inject_key/look + capture_frame
-- Undo hot path: InstancedField.restoreCount — 0.5ms vs 2.8s refill
+- Undo hot path: InstancedField.restoreCount — 0.5ms vs 2.8s refill; UndoStack/WorldSnap pooled
 - Sell wedge: zero-install agent loop; do not claim Lumen/Nanite/full Recast
 - 76 tools; benches agent/soa/verify green
 

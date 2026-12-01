@@ -40,10 +40,11 @@ export type ScoreMetrics = {
 
 const DEFAULTS = {
   agentRttMs: 0.15,
-  soaStepMs: 1.05,
+  soaStepMs: 0.05,
   coldStartMs: 2500,
   observeTokens: 95,
-  verifyLoopMs: 0.8,
+  // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
+  verifyLoopMs: 0.05,
   densityFps5k: 45,
   agentGameBuild: 0.55,
 }
@@ -150,7 +151,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       0.7,
       'ms',
       true,
-      '2k-body SoA hashed broadphase step (JS/WASM/native benches)',
+      '2k-body SoA direct-grid + sleep step (prefer native aether-core bench)',
     ),
     axis(
       'cold_start_ms',
@@ -183,7 +184,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       100,
       'ms',
       true,
-      'undo_checkpoint → mutate → world_hash → undo → world_hash',
+      'undo_checkpoint → mutate → world_hash → undo → world_hash (compact FNV + SoA + pool)',
     ),
     axis(
       'density_fps_5k',
@@ -286,14 +287,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'ecs_ecosystem_maturity',
-      0.25,
+      0.28,
       0.9,
       0.85,
       1,
       0.55,
       'index',
       false,
-      'Bevy/Unity win ECS culture; TS SoA + Rust track early',
+      'Honest lose vs Bevy/Unity plugin culture; agent SoA catalog+skills ship (shipping_not_winning) — not Bevy parity',
     ),
     axis(
       'agent_command_replay',

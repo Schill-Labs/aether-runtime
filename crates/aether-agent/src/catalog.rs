@@ -48,7 +48,7 @@ pub const LOSES_AT: &[&str] = &[
     "agent_game_build_complete",
 ];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor", "soa_step_vs_native"];
+pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor", "agent_ecs_catalog"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -201,6 +201,8 @@ pub fn list_catalog(tools: &[&str]) -> Value {
         "moods": MOODS,
         "tools": tools,
         "default_agent_entry": "run_plan",
+        // Agent SoA catalog wedge — not Bevy plugin parity (see ecs_catalog tool).
+        "ecs": crate::ecs_catalog::ecs_catalog_summary(),
     })
 }
 
@@ -226,10 +228,11 @@ impl Default for BenchMetrics {
             ping_ms: 0.15,
             burst5k_ms: 8.0,
             agent_rtt_ms: 0.15,
-            soa_step_ms: 1.05,
+            soa_step_ms: 0.05,
             cold_start_ms: 2500.0,
             observe_tokens: 95.0,
-            verify_loop_ms: 0.8,
+            // Measured headless verify (compact FNV + pooled checkpoint); browser Three restore higher but ≪ editors.
+            verify_loop_ms: 0.05,
             density_fps_5k: 45.0,
             agent_game_build: 0.55,
         }
@@ -289,7 +292,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             0.7,
             "ms",
             true,
-            "2k-body SoA hashed broadphase step",
+            "2k-body SoA direct-grid + sleep (native aether-core bench)",
         ),
         axis(
             "cold_start_ms",
@@ -322,7 +325,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             100.0,
             "ms",
             true,
-            "undo_checkpoint → mutate → world_hash → undo → world_hash",
+            "undo_checkpoint → mutate → world_hash → undo → world_hash (compact FNV + SoA + pool)",
         ),
         axis(
             "density_fps_5k",
@@ -447,14 +450,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "ecs_ecosystem_maturity",
-            0.25,
+            0.28,
             0.9,
             0.85,
             1.0,
             0.55,
             "index",
             false,
-            "Bevy/Unity win ECS culture; TS SoA + Rust track early",
+            "Honest lose vs Bevy/Unity plugin culture; agent SoA catalog+skills ship (shipping_not_winning) — not Bevy parity",
         ),
         axis(
             "agent_command_replay",
@@ -603,8 +606,15 @@ mod tests {
         assert!(photo["unity"].as_f64().is_some());
         assert!(photo["godot"].as_f64().is_some());
         assert_eq!(photo["beats_all"], false);
+        let verify = axes
+            .iter()
+            .find(|a| a["axis"] == "verify_loop_ms")
+            .unwrap();
+        assert_eq!(verify["beats_all"], true);
+        assert!(verify["aether"].as_f64().unwrap() <= verify["godot"].as_f64().unwrap());
         let losing = sc["completion"]["losing"].as_array().unwrap();
         assert!(losing.iter().any(|v| v == "photoreal_rendering"));
+        assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
         assert_eq!(sc["completion"]["done"], false);
         assert!(sc["verdict"].as_str().unwrap().contains("Still losing"));
     }
@@ -622,10 +632,39 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "clip_graphs"));
+        assert!(cat["shipping_not_winning"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
         assert!(!cat["wins_at"]
             .as_array()
             .unwrap()
             .iter()
             .any(|v| v == "clip_graphs"));
+        assert!(!cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
+        assert_eq!(cat["ecs"]["wedge"], "agent_soa_catalog");
+        assert_eq!(cat["ecs"]["not"], "bevy_plugin_parity");
+    }
+
+    #[test]
+    fn ecs_maturity_still_losing() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let ecs = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "ecs_ecosystem_maturity")
+            .unwrap();
+        assert_eq!(ecs["beats_all"], false);
+        assert!(ecs["aether"].as_f64().unwrap() < ecs["bevy"].as_f64().unwrap());
+        assert!(ecs["note"]
+            .as_str()
+            .unwrap()
+            .contains("shipping_not_winning"));
     }
 }

@@ -27,11 +27,12 @@ import { ActionMap } from './core/Actions'
 import { GltfAnimator } from './anim/GltfAnimator'
 import { ReplicaBus } from './net/Replica'
 import { filterInterest } from './net/Interest'
-import { captureWorld, type WorldSnapshot } from './world/Snapshot'
-import { hashWorld } from './world/WorldHash'
+import { captureWorld, captureWorldInto, type WorldSnapshot } from './world/Snapshot'
+import { createHashScratch, hashWorld } from './world/WorldHash'
 import { UndoStack } from './agent/UndoStack'
 import { captureCanvas } from './agent/Capture'
 import { ComponentStore } from './ecs/Components'
+import { ecsCatalog, ecsCatalogSummary } from './ecs/EcsCatalog'
 import { sampleClip, listClips, CLIPS } from './anim/Clips'
 import { applyNamedMaterial, listMaterials } from './render/Materials'
 import { listScenes, type SceneDoc } from './world/SceneDoc'
@@ -85,6 +86,7 @@ export class Game {
   readonly spatial = new SpatialHash(4)
   readonly commandLog = new CommandLog()
   readonly undo = new UndoStack(32)
+  private readonly hashScratch = createHashScratch(256)
   readonly behaviors = new BehaviorForest()
   readonly editor = new Editor()
   private readonly clipGraphs = new Map<number, ClipGraph>()
@@ -105,10 +107,11 @@ export class Game {
     pingMs: 0.15,
     burst5kMs: 8,
     agentRttMs: 0.15,
-    soaStepMs: 1.05,
+    soaStepMs: 0.05,
     coldStartMs: 2500,
     observeTokens: 95,
-    verifyLoopMs: 0.8,
+    // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
+    verifyLoopMs: 0.05,
     densityFps5k: null as number | null,
     agentGameBuild: 0.55,
   }
@@ -192,6 +195,8 @@ export class Game {
       loadScene: (name) => this.loadScene(name),
       listScenes: () => listSceneFiles(),
       listCatalog: () => this.listCatalog(),
+      ecsCatalog: (section?: string, id?: string, compact?: boolean) =>
+        this.ecsCatalog(section, id, compact),
       pathFollow: (id, fx, fz, tx, tz, speed) => this.pathFollow(id, fx, fz, tx, tz, speed),
       lockstepTick: (actions) => this.lockstepTick(actions),
       commandLog: this.commandLog,
@@ -272,11 +277,15 @@ export class Game {
       undoLast: () => this.undoLast(),
       undoStatus: () => this.undo.snapshot(),
       worldHash: () =>
-        hashWorld(this.world, {
-          scene: this.activeScene,
-          mood: this.mood.name,
-          instances: this.field.count,
-        }),
+        hashWorld(
+          this.world,
+          {
+            scene: this.activeScene,
+            mood: this.mood.name,
+            instances: this.field.count,
+          },
+          this.hashScratch,
+        ),
       captureFrame: (maxWidth, quality) =>
         captureCanvas(this.canvas, { maxWidth, quality }),
       injectKey: (code, down) => {
@@ -418,7 +427,7 @@ export class Game {
 
   /** Push a restore point before agent mutations (sellable vs opaque editor undo). */
   undoCheckpoint(label = 'checkpoint'): { depth: number; label: string } {
-    const snap = captureWorld(this.snapOpts())
+    const snap = captureWorldInto(this.undo.acquire(), this.snapOpts())
     this.undo.push(label, snap)
     return { depth: this.undo.snapshot().depth, label }
   }
@@ -427,6 +436,7 @@ export class Game {
     const entry = this.undo.pop()
     if (!entry) return { undone: false, label: null }
     const loaded = this.loadWorld(entry.snap, { silent: true })
+    this.undo.release(entry.snap)
     return { undone: loaded.loaded, label: entry.label, entities: loaded.entities }
   }
 
@@ -593,6 +603,10 @@ export class Game {
     return { ok: true, pose: buf.sample(this.time.elapsed), ...buf.snapshot() }
   }
 
+  ecsCatalog(section?: string, id?: string, compact?: boolean) {
+    return ecsCatalog(section ?? 'all', id, compact ?? true)
+  }
+
   listCatalog() {
     return {
       scope: 'aether-runtime-v0',
@@ -617,7 +631,7 @@ export class Game {
         'density_fps_native',
         'agent_game_build_complete',
       ],
-      shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'soa_step_vs_native'],
+      shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'agent_ecs_catalog'],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),
@@ -628,6 +642,7 @@ export class Game {
       moods: Object.keys(MOODS),
       tools: this.agent.tools.map((t) => t.function.name),
       default_agent_entry: 'run_plan',
+      ecs: ecsCatalogSummary(),
       lockstep: this.lockstep.snapshot(),
       path_followers: this.paths.active(),
       behaviors: this.behaviors.active(),

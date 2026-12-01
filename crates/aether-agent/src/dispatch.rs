@@ -9,7 +9,8 @@ use crate::catalog::{
     BenchMetrics, MOODS,
 };
 use crate::compose::compose;
-use crate::hash::world_hash;
+use crate::ecs_catalog::ecs_catalog;
+use crate::hash::{world_hash_into, HashScratch};
 use crate::net::{filter_interest, EntityPose, NetState};
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
 use crate::plan::plan_goal;
@@ -57,6 +58,7 @@ pub struct ToolRuntime {
     pub editor_enabled: bool,
     pub selected_id: Option<i32>,
     undo: UndoStack,
+    hash_scratch: HashScratch,
     blackboard: std::collections::BTreeMap<String, Value>,
     last_bench: BenchMetrics,
     last_save: Option<WorldSnap>,
@@ -99,6 +101,7 @@ impl ToolRuntime {
             editor_enabled: false,
             selected_id: None,
             undo: UndoStack::default(),
+            hash_scratch: HashScratch::default(),
             blackboard: std::collections::BTreeMap::new(),
             last_bench: BenchMetrics::default(),
             last_save: None,
@@ -213,7 +216,7 @@ impl ToolRuntime {
                             .map(|e| (e.id, e.name.clone(), round3(e.x), round3(e.z)))
                             .collect()
                     };
-                    let (hash, _) = world_hash(&self.world);
+                    let (hash, _) = world_hash_into(&self.world, &mut self.hash_scratch);
                     let t = round3(self.elapsed);
                     let n = self.world.size();
                     if delta {
@@ -391,7 +394,7 @@ impl ToolRuntime {
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
-                let (hash, entity_count) = world_hash(&self.world);
+                let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
                 Ok(json!({ "hash": hash, "entity_count": entity_count }))
             }
             "undo_checkpoint" => {
@@ -400,15 +403,17 @@ impl ToolRuntime {
                         label: "checkpoint".into(),
                     });
                 self.undo
-                    .push(a.label.clone(), self.world.snapshot(self.elapsed));
+                    .checkpoint(a.label.clone(), &self.world, self.elapsed);
                 Ok(json!({ "depth": self.undo.depth(), "label": a.label }))
             }
             "undo" => {
                 let entry = self.undo.pop().ok_or_else(|| "undo stack empty".to_string())?;
-                self.elapsed = self.world.restore(entry.snap);
+                self.elapsed = self.world.restore_from(&entry.snap);
+                let label = entry.label.clone();
+                self.undo.recycle(entry.snap);
                 Ok(json!({
                     "undone": true,
-                    "label": entry.label,
+                    "label": label,
                     "entities": self.world.size(),
                 }))
             }
@@ -483,6 +488,18 @@ impl ToolRuntime {
                 Ok(json!({ "keys": keys, "n": keys.len() }))
             }
             "list_catalog" => Ok(list_catalog(NATIVE_DONE)),
+            "ecs_catalog" => {
+                let section = args
+                    .get("section")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("all");
+                let id = args.get("id").and_then(|v| v.as_str());
+                let compact = args
+                    .get("compact")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                Ok(ecs_catalog(section, id, compact))
+            }
             "list_scenes" => Ok(json!({ "scenes": list_scene_names() })),
             "load_scene" => {
                 let name = args
@@ -551,16 +568,38 @@ impl ToolRuntime {
                     .unwrap_or(0);
                 let observe_tokens = (observe_bytes as f64 / 4.0).ceil();
 
+                // Warm + multi-iter mean for honest verify_loop_ms.
+                for _ in 0..8 {
+                    let _ = self.call("undo_checkpoint", json!({ "label": "warm" }));
+                    let _ = self.call(
+                        "spawn",
+                        json!({ "kind": "orb", "x": 0.1, "y": 1.0, "z": 0.1 }),
+                    );
+                    let _ = self.call("world_hash", json!({}));
+                    let _ = self.call("undo", json!({}));
+                    let _ = self.call("world_hash", json!({}));
+                }
+                let verify_iters = 64u32;
                 let v0 = std::time::Instant::now();
-                let _ = self.call("undo_checkpoint", json!({ "label": "bench_verify" }));
-                let _ = self.call(
-                    "spawn",
-                    json!({ "kind": "orb", "x": 0.1, "y": 1.0, "z": 0.1 }),
-                );
-                let h1 = self.call("world_hash", json!({}))?;
-                let _ = self.call("undo", json!({}));
-                let h2 = self.call("world_hash", json!({}))?;
-                let verify_loop_ms = round3_f64(v0.elapsed().as_secs_f64() * 1000.0);
+                let mut h1 = Value::Null;
+                let mut h2 = Value::Null;
+                for i in 0..verify_iters {
+                    let _ = self.call("undo_checkpoint", json!({ "label": "bench_verify" }));
+                    let _ = self.call(
+                        "spawn",
+                        json!({
+                            "kind": "orb",
+                            "x": 0.1 + (i as f64) * 0.001,
+                            "y": 1.0,
+                            "z": 0.1
+                        }),
+                    );
+                    h1 = self.call("world_hash", json!({}))?;
+                    let _ = self.call("undo", json!({}));
+                    h2 = self.call("world_hash", json!({}))?;
+                }
+                let verify_loop_ms =
+                    round3_f64(v0.elapsed().as_secs_f64() * 1000.0 / f64::from(verify_iters));
 
                 self.last_bench = BenchMetrics {
                     observe_ms,
@@ -1921,7 +1960,7 @@ impl ToolRuntime {
                 }
             }
             let exec_us = t_exec.elapsed().as_micros() as u64;
-            let (hash, entity_count) = world_hash(&self.world);
+            let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
             let digest = budget_observe(&self.world, self.elapsed, self.fps, budget, None);
             let tokens_est = digest.get("tokens_est").and_then(|v| v.as_u64()).unwrap_or(0);
             let pruned = digest.get("pruned").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -2014,7 +2053,7 @@ impl ToolRuntime {
             }
         }
         let exec_us = t0.elapsed().as_micros() as u64;
-        let (hash, entity_count) = world_hash(&self.world);
+        let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
         let digest = budget_observe(&self.world, self.elapsed, self.fps, budget, None);
         let tokens_est = digest.get("tokens_est").and_then(|v| v.as_u64()).unwrap_or(0);
         let pruned = digest.get("pruned").and_then(|v| v.as_u64()).unwrap_or(0);

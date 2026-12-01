@@ -4,6 +4,7 @@ mod assets;
 mod catalog;
 mod compose;
 mod dispatch;
+mod ecs_catalog;
 mod hash;
 mod net;
 mod observe;
@@ -17,9 +18,10 @@ pub use assets::{AssetStore, AudioBus, ClipGraph};
 pub use catalog::{
     agent_scorecard, export_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
 };
+pub use ecs_catalog::{ecs_catalog, ecs_catalog_summary, COMPONENTS as ECS_COMPONENTS, SKILLS as ECS_SKILLS};
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
-pub use hash::world_hash;
+pub use hash::{world_hash, world_hash_into, HashScratch, quant_centi};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
@@ -176,6 +178,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bb_get",
     "bb_list",
     "list_catalog",
+    "ecs_catalog",
     "list_scenes",
     "load_scene",
     "scorecard",
@@ -349,6 +352,22 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "photoreal"));
+        assert_eq!(cat["ecs"]["wedge"], "agent_soa_catalog");
+        assert!(cat["shipping_not_winning"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
+
+        let ecs = rt
+            .call(
+                "ecs_catalog",
+                json!({ "section": "skills", "id": "knockable", "compact": false }),
+            )
+            .unwrap();
+        assert_eq!(ecs["ok"], true);
+        assert_eq!(ecs["skills"][0]["id"], "knockable");
+        assert!(ecs["skills"][0]["steps"].as_array().unwrap().len() >= 2);
 
         let scenes = rt.call("list_scenes", json!({})).unwrap();
         let names = scenes["scenes"].as_array().unwrap();
