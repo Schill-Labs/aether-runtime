@@ -47,6 +47,10 @@ impl PathFollower {
         self.jobs.len()
     }
 
+    pub fn following(&self, entity_id: i32) -> bool {
+        self.jobs.contains_key(&entity_id)
+    }
+
     /// Advance followers; returns (id, x, z, yaw) updates for the host world.
     pub fn tick(
         &mut self,
