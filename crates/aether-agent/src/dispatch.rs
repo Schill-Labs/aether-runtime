@@ -4560,6 +4560,11 @@ impl ToolRuntime {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
                 self.pulse.seal(instances)
             }
+            "sleet_card" => {
+                let n = crate::sleet_card::level(&args)?;
+                self.blackboard.insert("session.sleet".into(), json!(n));
+                Ok(crate::sleet_card::tip(n))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
