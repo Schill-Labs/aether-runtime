@@ -637,8 +637,9 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
-      name: 'define_clip_graph',
-      description: 'Define a clip state machine on a glTF entity (nodes + edges with fade).',
+      name: 'clip_graph_define',
+      description:
+        'Agent motion recipe: define clip graph on glTF entity (nodes, 1D blends, gated edges). Prefer over AnimBP-style editors.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -650,12 +651,21 @@ export const AGENT_TOOLS = [
             minItems: 1,
             items: {
               type: 'object',
-              required: ['name', 'clip'],
+              required: ['name'],
               properties: {
                 name: { type: 'string' },
                 clip: { type: 'string' },
                 loop: { type: 'boolean' },
                 speed: { type: 'number' },
+                blend: {
+                  type: 'object',
+                  required: ['a', 'b', 'param'],
+                  properties: {
+                    a: { type: 'string' },
+                    b: { type: 'string' },
+                    param: { type: 'string' },
+                  },
+                },
               },
             },
           },
@@ -668,6 +678,104 @@ export const AGENT_TOOLS = [
                 from: { type: 'string' },
                 to: { type: 'string' },
                 fade: { type: 'number' },
+                when_param: { type: 'string' },
+                when_gte: { type: 'number' },
+                when_lte: { type: 'number' },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'clip_play',
+      description:
+        'Play a graph node or raw clip with optional fade/blend; state feeds world_hash for verify.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'integer' },
+          node: { type: 'string' },
+          clip: { type: 'string' },
+          force: { type: 'boolean', default: false },
+          fade: { type: 'number' },
+          blend: { type: 'number', description: '0..1 weight when node has 1D blend' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'clip_blend',
+      description: 'Set named blend param(s) on an agent motion recipe (0..1). Hash-verifiable.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'integer' },
+          param: { type: 'string' },
+          value: { type: 'number' },
+          params: {
+            type: 'object',
+            additionalProperties: { type: 'number' },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'define_clip_graph',
+      description: 'Alias of clip_graph_define (legacy).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'nodes'],
+        properties: {
+          id: { type: 'integer' },
+          nodes: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'object',
+              required: ['name'],
+              properties: {
+                name: { type: 'string' },
+                clip: { type: 'string' },
+                loop: { type: 'boolean' },
+                speed: { type: 'number' },
+                blend: {
+                  type: 'object',
+                  required: ['a', 'b', 'param'],
+                  properties: {
+                    a: { type: 'string' },
+                    b: { type: 'string' },
+                    param: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          edges: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['from', 'to'],
+              properties: {
+                from: { type: 'string' },
+                to: { type: 'string' },
+                fade: { type: 'number' },
+                when_param: { type: 'string' },
+                when_gte: { type: 'number' },
+                when_lte: { type: 'number' },
               },
             },
           },
@@ -679,7 +787,7 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'clip_graph_go',
-      description: 'Transition a clip graph to a named node (respects edges unless force).',
+      description: 'Alias of clip_play with node (legacy).',
       parameters: {
         type: 'object',
         additionalProperties: false,

@@ -3,7 +3,7 @@ import type { World } from '../ecs/World'
 /** Fast FNV-1a world fingerprint for agent verify (no pixels, no clock). */
 export function hashWorld(
   world: World,
-  extras: { scene: string; mood: string; instances: number },
+  extras: { scene: string; mood: string; instances: number; motion?: string },
 ): { hash: string; entity_count: number } {
   let h = 2166136261 >>> 0
   const feed = (s: string) => {
@@ -27,5 +27,6 @@ export function hashWorld(
     feed(e.object.rotation.y.toFixed(2))
     feed(e.object.scale.x.toFixed(2))
   }
+  if (extras.motion) feed(extras.motion)
   return { hash: h.toString(16).padStart(8, '0'), entity_count: ents.length }
 }

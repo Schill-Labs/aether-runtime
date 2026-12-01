@@ -10,7 +10,7 @@ mod plan;
 mod undo;
 mod world;
 
-pub use assets::{AssetStore, AudioBus, ClipGraph};
+pub use assets::{AssetStore, AudioBus, ClipBlend, ClipGraph, ClipNode, ClipEdge};
 pub use catalog::{
     agent_scorecard, export_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
 };
@@ -197,6 +197,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
+    "clip_graph_define",
+    "clip_play",
+    "clip_blend",
     "lockstep_tick",
     "publish_replica", // in-process bus; no BroadcastChannel
     "net_predict",
@@ -529,43 +532,93 @@ mod tests {
 
         let graph = rt
             .call(
-                "define_clip_graph",
+                "clip_graph_define",
                 json!({
                     "id": sid,
                     "nodes": [
                         { "name": "Idle", "clip": "idle" },
-                        { "name": "Walk", "clip": "walk" }
+                        { "name": "Walk", "clip": "walk" },
+                        {
+                            "name": "Locomotion",
+                            "blend": { "a": "idle", "b": "walk", "param": "speed" }
+                        }
                     ],
-                    "edges": [{ "from": "Idle", "to": "Walk", "fade": 0.2 }]
+                    "edges": [
+                        { "from": "Idle", "to": "Walk", "fade": 0.2 },
+                        {
+                            "from": "Idle",
+                            "to": "Locomotion",
+                            "fade": 0.15,
+                            "when_param": "speed",
+                            "when_gte": 0.3
+                        }
+                    ]
                 }),
             )
             .unwrap();
         assert_eq!(graph["ok"], true);
         assert_eq!(graph["state"]["current"], "Idle");
 
+        let h0 = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
         let go = rt
-            .call(
-                "clip_graph_go",
-                json!({ "id": sid, "node": "Walk" }),
-            )
+            .call("clip_play", json!({ "id": sid, "node": "Walk" }))
             .unwrap();
         assert_eq!(go["state"]["current"], "Walk");
 
+        let h1 = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(h0, h1, "clip_play must change world_hash");
+
         // Edge required unless force.
         assert!(rt
-            .call(
-                "clip_graph_go",
-                json!({ "id": sid, "node": "Idle" }),
-            )
+            .call("clip_play", json!({ "id": sid, "node": "Idle" }))
             .unwrap_err()
-            .contains("clip_graph_go failed"));
+            .contains("clip_play failed"));
         let forced = rt
             .call(
-                "clip_graph_go",
+                "clip_play",
                 json!({ "id": sid, "node": "Idle", "force": true }),
             )
             .unwrap();
         assert_eq!(forced["state"]["current"], "Idle");
+
+        // Param gate: speed < 0.3 blocks Locomotion.
+        assert!(rt
+            .call("clip_play", json!({ "id": sid, "node": "Locomotion" }))
+            .unwrap_err()
+            .contains("clip_play failed"));
+        rt.call(
+            "clip_blend",
+            json!({ "id": sid, "param": "speed", "value": 0.5 }),
+        )
+        .unwrap();
+        let loco = rt
+            .call(
+                "clip_play",
+                json!({ "id": sid, "node": "Locomotion", "blend": 0.6 }),
+            )
+            .unwrap();
+        assert_eq!(loco["state"]["current"], "Locomotion");
+        assert!((loco["state"]["blend"].as_f64().unwrap() - 0.6).abs() < 1e-6);
+
+        let h2 = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(h1, h2, "clip_blend/play must change world_hash");
+
+        // Legacy aliases still work.
+        rt.call(
+            "clip_graph_go",
+            json!({ "id": sid, "node": "Idle", "force": true }),
+        )
+        .unwrap();
     }
 
     #[test]

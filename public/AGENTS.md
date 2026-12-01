@@ -52,7 +52,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 **Playtest:** `inject_key` `inject_look`  
 **Memory:** `bb_set` `bb_get` `bb_list`  
 **Content:** `list_scenes` `load_scene` `compose` `spawn` `burst_spawn` `load_gltf` `despawn` `clear`  
-**Refine:** `set_transform` `set_material` `play_anim` `play_gltf_clip` `define_clip_graph` `clip_graph_go` `set_mood` `set_camera` `set_quality` `set_ssr` `set_exposure` `set_control_mode`  
+**Refine:** `set_transform` `set_material` `play_anim` `play_gltf_clip` `clip_graph_define` `clip_play` `clip_blend` `set_mood` `set_camera` `set_quality` `set_ssr` `set_exposure` `set_control_mode`  
 **Sim/Nav:** `enable_physics` `impulse` `sound` `pathfind` `path_follow` `attach_patrol` `flow_build` `flow_follow` `build_navmesh` `navmesh_path` `rebuild_nav` `lockstep_tick`  
 **Net:** `publish_replica` `net_predict` `net_interp_push` `net_interp_sample`  
 **Audio:** `sound` `play_at` `set_bus_gain`  

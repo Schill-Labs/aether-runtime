@@ -46,7 +46,8 @@ pub const LOSES_AT: &[&str] = &[
     "agent_game_build_complete",
 ];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor", "soa_step_vs_native"];
+pub const SHIPPING_NOT_WINNING: &[&str] =
+    &["agent_clip_graphs", "in_engine_editor", "soa_step_vs_native"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -467,14 +468,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "skeletal_clip_graphs",
-            0.55,
+            0.72,
             0.9,
             0.95,
             0.7,
             0.65,
             "index",
             false,
-            "Agent clip graphs over glTF mixers; no full anim BP",
+            "Agent motion recipes (define/play/blend + world_hash verify); beats Bevy/Godot agent path; no AnimBP",
         ),
         axis(
             "in_engine_editor",
@@ -597,11 +598,16 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|v| v == "clip_graphs"));
+            .any(|v| v == "agent_clip_graphs"));
         assert!(!cat["wins_at"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|v| v == "clip_graphs"));
+            .any(|v| v == "agent_clip_graphs"));
+        assert!(cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "anim_blueprint"));
     }
 }

@@ -51,8 +51,39 @@ fn main() {
     let _ = rt.run_steps(&steps);
     let batch_us = t4.elapsed().as_secs_f64() * 1_000_000.0;
 
+    // Agent motion recipe loop: define → blend → play → hash.
+    rt.call("clear", json!({ "all": true })).ok();
+    let stub = rt
+        .call("load_gltf", json!({ "url": "stub://idle,walk,run" }))
+        .unwrap();
+    let sid = stub["id"].as_i64().unwrap();
+    let t5 = Instant::now();
+    for _ in 0..2_000 {
+        let _ = rt.call(
+            "clip_graph_define",
+            json!({
+                "id": sid,
+                "nodes": [
+                    { "name": "Idle", "clip": "idle" },
+                    {
+                        "name": "Loco",
+                        "blend": { "a": "walk", "b": "run", "param": "speed" }
+                    }
+                ],
+                "edges": [{ "from": "Idle", "to": "Loco", "fade": 0.1 }]
+            }),
+        );
+        let _ = rt.call(
+            "clip_blend",
+            json!({ "id": sid, "param": "speed", "value": 0.7 }),
+        );
+        let _ = rt.call("clip_play", json!({ "id": sid, "node": "Loco", "force": true }));
+        let _ = rt.call("world_hash", json!({}));
+    }
+    let motion_us = t5.elapsed().as_secs_f64() * 1_000_000.0 / 2_000.0;
+
     println!(
-        "aether-agent tool_dispatch: ping_ns={ping_ns:.1} spawn_2000_ms={spawn_ms:.3} observe_ns={observe_ns:.1} world_hash_ns={hash_ns:.1} batch_64_us={batch_us:.1} entities={}",
+        "aether-agent tool_dispatch: ping_ns={ping_ns:.1} spawn_2000_ms={spawn_ms:.3} observe_ns={observe_ns:.1} world_hash_ns={hash_ns:.1} batch_64_us={batch_us:.1} motion_recipe_us={motion_us:.1} entities={}",
         rt.world.size()
     );
 }

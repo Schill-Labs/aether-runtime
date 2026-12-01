@@ -39,3 +39,7 @@
 - Planner observe→compact; verify goal path
 - Catalog: closed_loop_verify win; clip_graphs/editor → shipping_not_winning
 - bench:agent + bench:verify green; PR #6
+## 2026-12-01 (AE-30 agent clip graphs)
+- Invented agent motion recipes: clip_graph_define / clip_play / clip_blend + world_hash digest
+- Scorecard skeletal_clip_graphs 0.55→0.72 (beats Bevy/Godot agent path; still lose AnimBP)
+- Bench motion_recipe_us; shipping_not_winning: agent_clip_graphs

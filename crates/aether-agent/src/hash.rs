@@ -2,8 +2,9 @@
 
 use crate::world::World;
 
-/// Hash entities + scene extras. Sort by name so recreate-after-undo still verifies.
-pub fn world_hash(world: &World) -> (String, usize) {
+/// Hash entities + scene extras + optional motion digest (clip graphs / anims).
+/// Empty `motion` preserves pre-motion hash stability for worlds with no recipes.
+pub fn world_hash(world: &World, motion: &str) -> (String, usize) {
     let mut h: u32 = 2166136261;
     let mut feed = |s: &str| {
         for b in s.bytes() {
@@ -27,6 +28,9 @@ pub fn world_hash(world: &World) -> (String, usize) {
         feed(&format!("{:.2}", e.z));
         feed(&format!("{:.2}", e.yaw));
         feed(&format!("{:.2}", e.scale));
+    }
+    if !motion.is_empty() {
+        feed(motion);
     }
     (format!("{h:08x}"), ents.len())
 }

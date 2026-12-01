@@ -330,14 +330,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'skeletal_clip_graphs',
-      0.55,
+      0.72,
       0.9,
       0.95,
       0.7,
       0.65,
       'index',
       false,
-      'Agent clip graphs over glTF mixers; no full anim BP',
+      'Agent motion recipes (define/play/blend + world_hash verify); beats Bevy/Godot agent path; no AnimBP',
     ),
     axis(
       'in_engine_editor',

@@ -202,6 +202,8 @@ export class Game {
       buildNavmesh: () => this.buildNavmesh(),
       defineClipGraph: (id, nodes, edges) => this.defineClipGraph(id, nodes, edges),
       clipGraphGo: (id, node, force) => this.clipGraphGo(id, node, force),
+      clipPlay: (id, opts) => this.clipPlay(id, opts),
+      clipBlend: (id, opts) => this.clipBlend(id, opts),
       editorSelect: (id) => this.editor.select(this.world, id),
       editorPick: (nx, ny) => this.editor.pick(this.world, this.fly.camera, nx, ny),
       editorTranslate: (dx, dy, dz) => this.editor.translateSelected(this.world, dx, dy, dz),
@@ -275,6 +277,7 @@ export class Game {
           scene: this.activeScene,
           mood: this.mood.name,
           instances: this.field.count,
+          motion: this.motionDigest() || undefined,
         }),
       captureFrame: (maxWidth, quality) =>
         captureCanvas(this.canvas, { maxWidth, quality }),
@@ -616,7 +619,7 @@ export class Game {
         'density_fps_native',
         'agent_game_build_complete',
       ],
-      shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'soa_step_vs_native'],
+      shipping_not_winning: ['agent_clip_graphs', 'in_engine_editor', 'soa_step_vs_native'],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),
@@ -980,8 +983,21 @@ export class Game {
 
   defineClipGraph(
     id: number,
-    nodes: Array<{ name: string; clip: string; loop?: boolean; speed?: number }>,
-    edges: Array<{ from: string; to: string; fade?: number }> = [],
+    nodes: Array<{
+      name: string
+      clip?: string
+      loop?: boolean
+      speed?: number
+      blend?: { a: string; b: string; param: string }
+    }>,
+    edges: Array<{
+      from: string
+      to: string
+      fade?: number
+      when_param?: string
+      when_gte?: number
+      when_lte?: number
+    }> = [],
   ): { ok: boolean; state?: unknown } {
     const e = this.world.get(id)
     const clips = this.gltfClips.get(id)
@@ -992,17 +1008,73 @@ export class Game {
       this.clipGraphs.set(id, graph)
     }
     graph.bind(id, e.object, clips)
-    graph.define(nodes, edges)
-    const first = nodes[0]?.name
+    const normalized = nodes.map((n) => ({
+      ...n,
+      clip: n.clip || n.blend?.a || '',
+    }))
+    graph.define(normalized, edges)
+    const first = normalized[0]?.name
     if (first) graph.start(this.animator, first)
     return { ok: true, state: graph.state() }
   }
 
   clipGraphGo(id: number, node: string, force = false): { ok: boolean; state?: unknown } {
+    return this.clipPlay(id, { node, force })
+  }
+
+  clipPlay(
+    id: number,
+    opts: { node?: string; clip?: string; force?: boolean; fade?: number; blend?: number },
+  ): { ok: boolean; state?: unknown } {
+    const e = this.world.get(id)
+    const clips = this.gltfClips.get(id)
+    if (!e || !clips?.length) return { ok: false }
+    let graph = this.clipGraphs.get(id)
+    if (!graph) {
+      graph = new ClipGraph()
+      this.clipGraphs.set(id, graph)
+      graph.bind(id, e.object, clips)
+    }
+    let ok = false
+    if (opts.node) ok = graph.playNode(this.animator, opts.node, opts.force ?? false, opts.fade)
+    else if (opts.clip) ok = graph.playClip(this.animator, opts.clip, opts.fade ?? 0.2)
+    if (!ok) return { ok: false }
+    if (opts.blend != null) {
+      const st = graph.state() as { blend_param?: string | null; playing_b?: string | null }
+      if (st.blend_param) {
+        graph.setParam(st.blend_param, opts.blend)
+        this.animator.setBlendWeight(id, opts.blend)
+      } else if (st.playing_b) {
+        this.animator.setBlendWeight(id, opts.blend)
+      }
+    }
+    return { ok: true, state: graph.state() }
+  }
+
+  clipBlend(
+    id: number,
+    opts: { param?: string; value?: number; params?: Record<string, number> },
+  ): { ok: boolean; state?: unknown } {
     const graph = this.clipGraphs.get(id)
     if (!graph) return { ok: false }
-    const ok = graph.go(this.animator, node, force)
-    return { ok, state: graph.state() }
+    if (opts.params) graph.setParams(opts.params)
+    else if (opts.param != null && opts.value != null) graph.setParam(opts.param, opts.value)
+    else return { ok: false }
+    const st = graph.state() as { blend?: number }
+    if (st.blend != null) this.animator.setBlendWeight(id, st.blend)
+    return { ok: true, state: graph.state() }
+  }
+
+  /** Sorted motion digests for world_hash (empty when no recipes). */
+  motionDigest(): string {
+    const lines: string[] = []
+    for (const g of this.clipGraphs.values()) lines.push(g.digest())
+    for (const id of this.components.query('animate')) {
+      const a = this.components.get('animate', id)
+      if (a) lines.push(`${id}:anim:${a.clip}:${Number(a.speed).toFixed(2)}`)
+    }
+    lines.sort()
+    return lines.join('|')
   }
 
   editorExport(name?: string): SceneDoc {

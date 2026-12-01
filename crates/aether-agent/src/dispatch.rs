@@ -2,7 +2,7 @@
 
 use crate::assets::{
     clips_for_url, known_anim_clip, known_material, known_sound, valid_gltf_url, AnimState,
-    AssetStore, ClipEdge, ClipGraph, ClipNode,
+    AssetStore, ClipBlend, ClipEdge, ClipGraph, ClipNode,
 };
 use crate::catalog::{
     agent_scorecard, apply_scene, export_scene, get_scene, list_catalog, list_scene_names,
@@ -28,6 +28,64 @@ const QUALITY_TIERS: &[&str] = &["ultra", "high", "balanced", "fast", "auto"];
 
 fn round3(n: f32) -> f32 {
     (n * 1000.0).round() / 1000.0
+}
+
+fn parse_clip_nodes(arr: &[Value]) -> Result<Vec<ClipNode>, String> {
+    let mut nodes = Vec::with_capacity(arr.len());
+    for n in arr {
+        let name = n
+            .get("name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "node name required".to_string())?;
+        let clip = n
+            .get("clip")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let blend = n.get("blend").and_then(|b| {
+            let a = b.get("a")?.as_str()?.to_string();
+            let bb = b.get("b")?.as_str()?.to_string();
+            let param = b.get("param")?.as_str()?.to_string();
+            Some(ClipBlend { a, b: bb, param })
+        });
+        if clip.is_empty() && blend.is_none() {
+            return Err("node clip or blend required".into());
+        }
+        let clip = if clip.is_empty() {
+            blend
+                .as_ref()
+                .map(|b| b.a.clone())
+                .unwrap_or_default()
+        } else {
+            clip
+        };
+        nodes.push(ClipNode {
+            name: name.to_string(),
+            clip,
+            loop_: n.get("loop").and_then(|v| v.as_bool()).unwrap_or(true),
+            speed: n.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
+            blend,
+        });
+    }
+    Ok(nodes)
+}
+
+fn parse_clip_edges(arr: &[Value]) -> Vec<ClipEdge> {
+    arr.iter()
+        .filter_map(|e| {
+            Some(ClipEdge {
+                from: e.get("from")?.as_str()?.to_string(),
+                to: e.get("to")?.as_str()?.to_string(),
+                fade: e.get("fade").and_then(|v| v.as_f64()).unwrap_or(0.25) as f32,
+                when_param: e
+                    .get("when_param")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                when_gte: e.get("when_gte").and_then(|v| v.as_f64()).map(|f| f as f32),
+                when_lte: e.get("when_lte").and_then(|v| v.as_f64()).map(|f| f as f32),
+            })
+        })
+        .collect()
 }
 
 fn kind_name(k: &SpawnKind) -> &'static str {
@@ -320,7 +378,8 @@ impl ToolRuntime {
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
-                let (hash, entity_count) = world_hash(&self.world);
+                let motion = self.assets.motion_digest();
+                let (hash, entity_count) = world_hash(&self.world, &motion);
                 Ok(json!({ "hash": hash, "entity_count": entity_count }))
             }
             "undo_checkpoint" => {
@@ -1142,111 +1201,10 @@ impl ToolRuntime {
                 self.assets.gltf_playing.insert(id, clip.to_string());
                 Ok(json!({ "id": id, "clip": clip }))
             }
-            "define_clip_graph" => {
-                let id = args
-                    .get("id")
-                    .and_then(|v| v.as_i64())
-                    .ok_or_else(|| "id required".to_string())? as i32;
-                if self.world.get(id).is_none() {
-                    return Err("define_clip_graph failed (need glTF clips)".into());
-                }
-                let available = self
-                    .assets
-                    .gltf_clips
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_default();
-                if available.is_empty() {
-                    return Err("define_clip_graph failed (need glTF clips)".into());
-                }
-                let nodes_v = args
-                    .get("nodes")
-                    .and_then(|v| v.as_array())
-                    .ok_or_else(|| "nodes required".to_string())?;
-                if nodes_v.is_empty() {
-                    return Err("nodes required".into());
-                }
-                let mut nodes = Vec::new();
-                for n in nodes_v {
-                    let name = n
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| "node name required".to_string())?;
-                    let clip = n
-                        .get("clip")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| "node clip required".to_string())?;
-                    nodes.push(ClipNode {
-                        name: name.to_string(),
-                        clip: clip.to_string(),
-                        loop_: n.get("loop").and_then(|v| v.as_bool()).unwrap_or(true),
-                        speed: n
-                            .get("speed")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0) as f32,
-                    });
-                }
-                let edges = args
-                    .get("edges")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|e| {
-                                Some(ClipEdge {
-                                    from: e.get("from")?.as_str()?.to_string(),
-                                    to: e.get("to")?.as_str()?.to_string(),
-                                    fade: e
-                                        .get("fade")
-                                        .and_then(|v| v.as_f64())
-                                        .unwrap_or(0.25)
-                                        as f32,
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                let mut graph = ClipGraph {
-                    entity_id: id,
-                    ..Default::default()
-                };
-                graph.define(nodes.clone(), edges);
-                if let Some(first) = nodes.first() {
-                    let _ = graph.start(&first.name, &available);
-                }
-                let state = graph.state();
-                self.assets.clip_graphs.insert(id, graph);
-                Ok(json!({ "ok": true, "state": state }))
-            }
-            "clip_graph_go" => {
-                let id = args
-                    .get("id")
-                    .and_then(|v| v.as_i64())
-                    .ok_or_else(|| "id required".to_string())? as i32;
-                let node = args
-                    .get("node")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| "id and node required".to_string())?;
-                let force = args
-                    .get("force")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                let available = self
-                    .assets
-                    .gltf_clips
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_default();
-                let graph = self
-                    .assets
-                    .clip_graphs
-                    .get_mut(&id)
-                    .ok_or_else(|| "clip_graph_go failed".to_string())?;
-                let ok = graph.go(node, force, &available);
-                if !ok {
-                    return Err("clip_graph_go failed".into());
-                }
-                Ok(json!({ "ok": true, "state": graph.state() }))
-            }
+            // Agent motion recipes — primary names + legacy aliases.
+            "clip_graph_define" | "define_clip_graph" => self.clip_graph_define(args),
+            "clip_play" | "clip_graph_go" => self.clip_play(args),
+            "clip_blend" => self.clip_blend(args),
             "lockstep_tick" => {
                 let actions = args
                     .get("actions")
@@ -1576,6 +1534,151 @@ impl ToolRuntime {
                 "entities": self.world.size(),
             },
         })
+    }
+
+    fn clip_graph_define(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| "id required".to_string())? as i32;
+        if self.world.get(id).is_none() {
+            return Err("clip_graph_define failed (need glTF clips)".into());
+        }
+        let available = self
+            .assets
+            .gltf_clips
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        if available.is_empty() {
+            return Err("clip_graph_define failed (need glTF clips)".into());
+        }
+        let nodes = parse_clip_nodes(
+            args.get("nodes")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| "nodes required".to_string())?,
+        )?;
+        if nodes.is_empty() {
+            return Err("nodes required".into());
+        }
+        let edges = args
+            .get("edges")
+            .and_then(|v| v.as_array())
+            .map(|arr| parse_clip_edges(arr))
+            .unwrap_or_default();
+        let mut graph = ClipGraph {
+            entity_id: id,
+            ..Default::default()
+        };
+        graph.define(nodes.clone(), edges);
+        if let Some(first) = nodes.first() {
+            let _ = graph.start(&first.name, &available);
+        }
+        let state = graph.state();
+        self.assets.clip_graphs.insert(id, graph);
+        Ok(json!({ "ok": true, "state": state }))
+    }
+
+    fn clip_play(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| "id required".to_string())? as i32;
+        let force = args
+            .get("force")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let fade = args.get("fade").and_then(|v| v.as_f64()).map(|f| f as f32);
+        let blend = args
+            .get("blend")
+            .and_then(|v| v.as_f64())
+            .map(|f| f as f32);
+        let available = self
+            .assets
+            .gltf_clips
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        let node = args.get("node").and_then(|v| v.as_str());
+        let clip = args.get("clip").and_then(|v| v.as_str());
+        if node.is_none() && clip.is_none() {
+            return Err("clip_play requires node or clip".into());
+        }
+        // Ensure graph exists for hash-tracked play when only clip given.
+        if self.assets.clip_graphs.get(&id).is_none() {
+            if available.is_empty() {
+                return Err("clip_play failed (need glTF clips)".into());
+            }
+            self.assets.clip_graphs.insert(
+                id,
+                ClipGraph {
+                    entity_id: id,
+                    ..Default::default()
+                },
+            );
+        }
+        let graph = self
+            .assets
+            .clip_graphs
+            .get_mut(&id)
+            .ok_or_else(|| "clip_play failed".to_string())?;
+        let ok = if let Some(n) = node {
+            graph.play_node(n, force, fade, &available)
+        } else if let Some(c) = clip {
+            graph.play_clip(c, fade.unwrap_or(0.2), &available)
+        } else {
+            false
+        };
+        if !ok {
+            return Err("clip_play failed".into());
+        }
+        if let Some(w) = blend {
+            let w = w.clamp(0.0, 1.0);
+            let param_name = graph
+                .current
+                .as_ref()
+                .and_then(|c| graph.nodes.get(c))
+                .and_then(|n| n.blend.as_ref().map(|b| b.param.clone()));
+            if let Some(p) = param_name {
+                graph.set_param(&p, w);
+            } else {
+                graph.blend_weight = w;
+            }
+        }
+        let playing = graph.playing_clip.clone().unwrap_or_default();
+        let state = graph.state();
+        self.assets.gltf_playing.insert(id, playing);
+        Ok(json!({ "ok": true, "state": state }))
+    }
+
+    fn clip_blend(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| "id required".to_string())? as i32;
+        let graph = self
+            .assets
+            .clip_graphs
+            .get_mut(&id)
+            .ok_or_else(|| "clip_blend failed (no graph)".to_string())?;
+        if let Some(obj) = args.get("params").and_then(|v| v.as_object()) {
+            let pairs: Vec<(String, f32)> = obj
+                .iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_f64()? as f32)))
+                .collect();
+            graph.set_params(&pairs);
+        } else {
+            let param = args
+                .get("param")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "param or params required".to_string())?;
+            let value = args
+                .get("value")
+                .and_then(|v| v.as_f64())
+                .ok_or_else(|| "value required".to_string())? as f32;
+            graph.set_param(param, value);
+        }
+        Ok(json!({ "ok": true, "state": graph.state() }))
     }
 
     fn detach_entity(&mut self, id: i32) {
