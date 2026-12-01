@@ -41,6 +41,7 @@ use crate::rune_latch::{
 };
 use crate::gltf_latch::GltfLatch;
 use crate::cluster_latch::ClusterLatch;
+use crate::wire_latch::WireLatch;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -180,6 +181,7 @@ pub struct ToolRuntime {
     height: HeightIntent,
     root_seal: RootSeal,
     bounce: BounceField,
+    wire_latch: WireLatch,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -255,6 +257,7 @@ impl ToolRuntime {
             height: HeightIntent::default(),
             root_seal: RootSeal::default(),
             bounce: BounceField::default(),
+            wire_latch: WireLatch::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -640,6 +643,7 @@ impl ToolRuntime {
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
+self.wire_latch.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -2134,6 +2138,17 @@ impl ToolRuntime {
             }
             "publish_replica" => self.publish_replica_cal(args),
             "net_sync" => self.net_sync_cal(args),
+            "wire_latch" => {
+                let peers = args
+                    .get("peers")
+                    .and_then(|v| v.as_u64())
+                    .ok_or_else(|| "peers required".to_string())? as u32;
+                let payload = args
+                    .get("payload")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                self.wire_latch.latch(peers, payload)
+            }
             "replay_commands" => self.replay_commands_cal(args),
             "net_predict" => {
                 let id = args

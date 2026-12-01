@@ -80,3 +80,7 @@ harness = false
 [[bench]]
 name = "height_intent"
 harness = false
+
+[[bench]]
+name = "wire_latch"
+harness = false

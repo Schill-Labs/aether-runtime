@@ -90,6 +90,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_bounce_field",
     // Append-only Wave 3 — ClusterLatch (NOT Nanite)
     "agent_cluster_latch",
+    // Append-only Wave 3 — WireLatch (CAL stays; not NGO/EOS)
+    "agent_wire_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1136,6 +1138,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "ClusterLatch: dense mesh cluster bind+hash + world_hash — NOT Nanite; agent LOD/cluster recipes only",
             )
         },
+        // Append-only Wave 3 — WireLatch transport; CAL invent stays (not NGO/EOS).
+        {
+            let (u, ue, b, g) = crate::wire_latch::literature_axis_baselines();
+            let aether = crate::wire_latch::wire_latch_index(0.05);
+            axis(
+                "agent_wire_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "WireLatch: socket/WebRTC stub + CAL checksum seal — beats NGO/EOS panel loops; keeps lockstep_checksum_ms",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -2147,5 +2165,46 @@ mod tests {
             .iter()
             .any(|v| v == "agent_cluster_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn wire_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_wire_latch")
+            .expect("missing agent_wire_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_wire_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "production_netcode"));
+        let cs = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "lockstep_checksum_ms")
+            .expect("missing lockstep_checksum_ms");
+        assert_eq!(cs["beats_all"], true);
     }
 }
