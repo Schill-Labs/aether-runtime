@@ -3062,6 +3062,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'fish_latch',
+      description:
+        'FishLatch: while the player stays within 2 units of the first entity tagged water, sim_step fills N seconds. Leaving resets the timer. At N the water gains tag caught and playable.caught. NOT a rod + bobber + bite UI.',
+      x_aether_tip: 'Spawn water and the player first. One call: id + n (1..9).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'n'],
+        properties: {
+          id: { type: 'string' },
+          n: { type: 'integer', minimum: 1, maximum: 9 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

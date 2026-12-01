@@ -97,6 +97,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod fish_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -550,6 +551,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "fish_latch", // FishLatch: stay by water to catch; leaving resets
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -661,6 +663,32 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn fish_latch_resets_when_you_leave() {
+        let mut rt = ToolRuntime::new();
+        let water = rt.call("spawn", json!({"kind": "orb", "tag": "water"})).unwrap();
+        let player = rt.call("spawn", json!({"kind": "monolith", "tag": "player"})).unwrap();
+        let out = rt.call("fish_latch", json!({"id": "f", "n": 2})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 4);
+        assert_eq!(out["caught"], false);
+        rt.call("sim_step", json!({"seconds": 0.5})).unwrap();
+        rt.call("set_transform", json!({"id": player["id"], "x": 8.0})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.5})).unwrap();
+        rt.call("set_transform", json!({"id": player["id"], "x": 0.0})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.5})).unwrap();
+        let early = rt.call("inspect_entity", json!({"id": water["id"]})).unwrap();
+        assert!(!early["tags"].as_array().unwrap().iter().any(|t| t == "caught"));
+        rt.call("sim_step", json!({"seconds": 1.6})).unwrap();
+        let caught = rt.call("inspect_entity", json!({"id": water["id"]})).unwrap();
+        assert!(caught["tags"].as_array().unwrap().iter().any(|t| t == "caught"));
+        let bb = rt.call("bb_get", json!({"key": "playable.caught"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_fish_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

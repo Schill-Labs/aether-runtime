@@ -62,6 +62,7 @@ use crate::hud_compose::{
     hud_compose_index, literature_baselines as hud_literature,
     literature_axis_baselines as hud_axis_baselines, parse_hud_op, HudStore, WIDGETS as HUD_WIDGETS,
 };
+use crate::fish_latch::FishLatch;
 use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
@@ -371,6 +372,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    fish: FishLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -538,6 +540,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            fish: FishLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -1015,6 +1018,7 @@ impl ToolRuntime {
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.fish.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -1093,6 +1097,7 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.fish.tick(&mut self.world, &mut self.blackboard, secs);
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
                 let frames = ((secs * 60.0).round() as u32).max(1);
@@ -1327,6 +1332,7 @@ impl ToolRuntime {
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                self.fish.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2657,6 +2663,11 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "fish_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);
+                self.fish.seal(&self.world, id, n)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

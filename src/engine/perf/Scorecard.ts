@@ -2003,6 +2003,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_fish_latch',
+      4,
+      61,
+      63,
+      43,
+      37,
+      'tokens',
+      true,
+      'FishLatch: stay by water to catch, leaving resets, measured schema tokens — NOT a rod + bobber + bite UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
