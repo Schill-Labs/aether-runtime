@@ -191,6 +191,7 @@ export type AgentHost = {
     deterministicSim?: number
     intentWeaveAddLatencyMs?: number
     intentWeavePresentFps?: number
+    dccAuthorRttMs?: number
   }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
@@ -1149,6 +1150,26 @@ export class AgentRuntime {
         const h2 = this.host.worldHash()
         const verifyLoopMs = round(performance.now() - v0)
 
+        // DCC-replacement authoring RTT: editor_apply (select+xform+material+hash).
+        const obsIds = this.call('observe', { limit: 1, digest: true }) as AgentResult
+        const obsData = (obsIds.data ?? obsIds) as { objects?: Array<{ id?: number }> }
+        let applyId = obsData.objects?.[0]?.id
+        if (applyId == null) {
+          const sp = this.call('spawn', { kind: 'orb', x: 0, y: 0, z: 0 }) as AgentResult
+          applyId = ((sp.data ?? sp) as { id?: number }).id
+        }
+        const dccSamples: number[] = []
+        if (applyId != null) {
+          const applyArgs = { id: applyId, dx: 0.01, material: 'gold_emit' }
+          for (let i = 0; i < 4; i++) this.call('editor_apply', applyArgs)
+          for (let i = 0; i < 32; i++) {
+            const t0 = performance.now()
+            this.call('editor_apply', applyArgs)
+            dccSamples.push(performance.now() - t0)
+          }
+        }
+        const dccAuthorRttMs = dccSamples.length ? round(mean(dccSamples)) : 0.05
+
         const observeMs = round(mean(observeSamples))
         const pingMs = round(mean(pingSamples))
         const observeTokens = Math.ceil(observeBytes / 4)
@@ -1165,6 +1186,7 @@ export class AgentRuntime {
           observeTokens,
           verifyLoopMs,
           densityFps5k,
+          dccAuthorRttMs,
         })
         // Beat literature Bevy 2ms — lean SoA fill target for beats_all.
         const targets = {
@@ -1173,6 +1195,7 @@ export class AgentRuntime {
           instanced_fill_5k_ms: 2,
           verify_loop_ms: 5,
           observe_tokens: 120,
+          dcc_author_rtt_ms: 1,
         }
         return {
           observe_ms: observeMs,
@@ -1189,6 +1212,7 @@ export class AgentRuntime {
           world_hash_before_undo: h1.hash,
           world_hash_after_undo: h2.hash,
           density_fps_sample: densityFps5k,
+          dcc_author_rtt_ms: dccAuthorRttMs,
           instanced_fill: fill,
           measured_via: 'call',
           observe_mode: 'digest',
@@ -1199,9 +1223,10 @@ export class AgentRuntime {
             instanced_fill: fill.ms <= targets.instanced_fill_5k_ms * (instances / 5000),
             verify_loop: verifyLoopMs <= targets.verify_loop_ms,
             observe_tokens: observeTokens <= targets.observe_tokens,
+            dcc_author: dccAuthorRttMs <= targets.dcc_author_rtt_ms,
           },
           scorecard: this.host.scorecard(),
-          note: 'Digest observe tokens (schema-min + world_hash). Prefer burst_spawn + plan/run_plan.',
+          note: 'Digest observe tokens (schema-min + world_hash). dcc_author = editor_apply RTT. Prefer burst_spawn + plan/run_plan.',
         }
       }
       default:

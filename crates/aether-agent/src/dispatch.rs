@@ -801,6 +801,36 @@ impl ToolRuntime {
 
                 // Mini lockstep soak — crash-free gate evidence for scorecard.
                 let soak = crate::stability::lockstep_soak(0xBE44C4, 128, 8);
+                // Measured DCC-replacement authoring RTT (editor_apply one-shot + hash).
+                let mut apply_id = self.world.values().next().map(|e| e.id);
+                if apply_id.is_none() {
+                    apply_id = self
+                        .call("spawn", json!({ "kind": "orb", "x": 0.0, "y": 0.0, "z": 0.0 }))
+                        .ok()
+                        .and_then(|v| v["id"].as_i64().map(|i| i as i32));
+                }
+                let mut dcc_samples = Vec::with_capacity(64);
+                if let Some(aid) = apply_id {
+                    let apply_args = json!({
+                        "id": aid,
+                        "dx": 0.01,
+                        "material": "gold_emit",
+                    });
+                    for _ in 0..8 {
+                        let _ = self.call("editor_apply", apply_args.clone());
+                    }
+                    for _ in 0..64 {
+                        let t0 = Instant::now();
+                        let _ = self.call("editor_apply", apply_args.clone())?;
+                        dcc_samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+                    }
+                }
+                let dcc_author_rtt_ms = if dcc_samples.is_empty() {
+                    self.last_bench.dcc_author_rtt_ms
+                } else {
+                    round3_f64(mean(&dcc_samples))
+                };
+
                 self.last_bench = BenchMetrics {
                     observe_ms,
                     ping_ms,
@@ -816,6 +846,7 @@ impl ToolRuntime {
                     deterministic_sim: if soak.ok { 1.0 } else { 0.5 },
                     intent_weave_add_latency_ms: self.last_bench.intent_weave_add_latency_ms,
                     intent_weave_present_fps: self.last_bench.intent_weave_present_fps,
+                    dcc_author_rtt_ms,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -826,6 +857,7 @@ impl ToolRuntime {
                     "instanced_fill_5k_ms": fill_target_5k,
                     "verify_loop_ms": 5,
                     "observe_tokens": 120,
+                    "dcc_author_rtt_ms": 1.0,
                 });
                 let obs_p50 = round3_f64(percentile(&observe_samples, 0.5));
                 let ping_p50 = round3_f64(percentile(&ping_samples, 0.5));
@@ -842,6 +874,7 @@ impl ToolRuntime {
                     "observe_tokens": observe_tokens,
                     "verify_loop_ms": verify_loop_ms,
                     "verify_hash_match_after_undo": h1.get("hash") == h2.get("hash"),
+                    "dcc_author_rtt_ms": dcc_author_rtt_ms,
                     "instanced_fill": {
                         "count": filled,
                         "drawCalls": 0,
@@ -857,13 +890,14 @@ impl ToolRuntime {
                             <= fill_target_5k * (instances as f64 / 5000.0),
                         "verify_loop": verify_loop_ms <= 5.0,
                         "observe_tokens": observe_tokens <= 120.0,
+                        "dcc_author": dcc_author_rtt_ms <= 1.0,
                     },
                     "scorecard": agent_scorecard(
                         self.last_bench,
                         NATIVE_DONE.len(),
                         false,
                     ),
-                    "note": "Digest observe tokens (schema-min + world_hash). Instanced fill = lean InstanceSoa (no GPU).",
+                    "note": "Digest observe tokens (schema-min + world_hash). Instanced fill = lean InstanceSoa (no GPU). dcc_author = editor_apply RTT.",
                 }))
             }
             "set_mood" => {

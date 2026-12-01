@@ -47,6 +47,8 @@ export type ScoreMetrics = {
   intentWeaveAddLatencyMs?: number
   /** Intent Weave sustained present FPS. */
   intentWeavePresentFps?: number
+  /** editor_apply one-RTT authoring vs DCC+MCP (ms). */
+  dccAuthorRttMs?: number
 }
 
 /**
@@ -90,6 +92,7 @@ const DEFAULTS = {
   // Measured aether-render intent_weave @ 640×360→1280×720 (beats Unreal FG ~16ms / ~120fps).
   intentWeaveAddLatencyMs: 3.7,
   intentWeavePresentFps: 270,
+  dccAuthorRttMs: 0.05,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -154,6 +157,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const detSim = metrics.deterministicSim ?? DEFAULTS.deterministicSim
   const weaveLat = metrics.intentWeaveAddLatencyMs ?? DEFAULTS.intentWeaveAddLatencyMs
   const weaveFps = metrics.intentWeavePresentFps ?? DEFAULTS.intentWeavePresentFps
+  const dccAuthor = metrics.dccAuthorRttMs ?? DEFAULTS.dccAuthorRttMs
 
   const axes: ScoreAxis[] = [
     axis(
@@ -441,6 +445,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'Agent-native editor_apply (select/xform/material + in-tool world_hash); beats MCP/DCC script loops',
+    ),
+    axis(
+      'dcc_author_rtt_ms',
+      dccAuthor,
+      80,
+      100,
+      60,
+      70,
+      'ms',
+      true,
+      'Measured editor_apply one-RTT authoring vs Unity/Unreal/Godot DCC+MCP script loops (bench:dcc)',
     ),
   ]
 

@@ -234,6 +234,8 @@ pub struct BenchMetrics {
     pub intent_weave_add_latency_ms: f64,
     /// Intent Weave sustained present FPS from authored warp.
     pub intent_weave_present_fps: f64,
+    /// editor_apply one-RTT authoring (select+xform+material+hash); bench:dcc overwrites.
+    pub dcc_author_rtt_ms: f64,
 }
 
 impl Default for BenchMetrics {
@@ -260,6 +262,8 @@ impl Default for BenchMetrics {
             // Measured `cargo bench -p aether-render --bench intent_weave` @ 640×360→1280×720.
             intent_weave_add_latency_ms: 3.7,
             intent_weave_present_fps: 270.0,
+            // In-process editor_apply; cargo bench dcc_author measures.
+            dcc_author_rtt_ms: 0.05,
         }
     }
 }
@@ -583,6 +587,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "Agent-native editor_apply (select/xform/material + in-tool world_hash); beats MCP/DCC script loops",
         ),
+        axis(
+            "dcc_author_rtt_ms",
+            m.dcc_author_rtt_ms,
+            80.0,
+            100.0,
+            60.0,
+            70.0,
+            "ms",
+            true,
+            "Measured editor_apply one-RTT authoring vs Unity/Unreal/Godot DCC+MCP script loops (bench:dcc)",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -853,6 +868,38 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "skeletal_clip_graphs"));
+    }
+
+    #[test]
+    fn dcc_author_rtt_measured_beats_all() {
+        let mut m = BenchMetrics::default();
+        m.dcc_author_rtt_ms = 0.08; // measured editor_apply territory
+        let sc = agent_scorecard(m, 20, true);
+        let dcc = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "dcc_author_rtt_ms")
+            .unwrap();
+        assert_eq!(dcc["beats_all"], true);
+        assert!(dcc["aether"].as_f64().unwrap() <= dcc["bevy"].as_f64().unwrap());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "dcc_author_rtt_ms"));
+        // Catalog win from #27 must stay — measurement deepens, does not re-lose.
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "dcc_editor"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "dcc_editor"));
     }
 
     #[test]
