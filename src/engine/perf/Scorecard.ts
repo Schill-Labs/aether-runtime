@@ -780,6 +780,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HudCompose: agent HUD/widgets + hud_hash/world_hash — beats UMG/uGUI/Control panels',
     ),
+    // Append-only — MezzanineLatch. 10 = measured canonical schema tokens; others literature/est.
+    axis(
+      'agent_mezzanine_latch',
+      10,
+      640,
+      960,
+      420,
+      480,
+      'tokens',
+      true,
+      'MezzanineLatch: one-shot mezzanine seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

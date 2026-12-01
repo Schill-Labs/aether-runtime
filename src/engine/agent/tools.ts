@@ -893,6 +893,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mezzanine_latch',
+      description:
+        'MezzanineLatch: one-shot mezzanine seal → mezzanine_hash. NOT UE/Unity CQB panels. 3 fields, 1 step.',
+      x_aether_tip:
+        'One call: id + span + rail. Read schema_tokens (chars/4) and mezzanine_hash. Keeps steps_to_playable.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'span', 'rail'],
+        properties: {
+          id: { type: 'string', description: 'Mezzanine id (e.g. m1)' },
+          span: {
+            type: 'string',
+            enum: ['short', 'mid', 'long'],
+            description: 'Overlook span',
+          },
+          rail: {
+            type: 'string',
+            enum: ['solid', 'pipe', 'open'],
+            description: 'Rail type',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
