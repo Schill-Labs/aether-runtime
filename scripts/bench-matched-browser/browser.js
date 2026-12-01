@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import * as pc from 'playcanvas'
 import { loadGltf } from '../../src/engine/assets/Gltf.ts'
 import { Renderer } from '../../src/engine/render/Renderer.ts'
-import { camera, cameraPosition, fixtureName, viewport } from './fixture.mjs'
+import { camera, cameraPosition, fixtureName, playcanvasLightScale, viewport } from './fixture.mjs'
 
 const canvas = document.querySelector('canvas')
 const fixtureUrl = new URL(fixtureName, location.href).href
@@ -50,6 +50,7 @@ async function playcanvas() {
   const root = asset.resource.instantiateRenderEntity()
   const lights = root.findComponents('light')
   if (lights.length !== 1) throw new Error('Expected one imported directional light')
+  lights[0].intensity *= playcanvasLightScale
   lights[0].enabled = true
   app.root.addChild(root)
   const device = app.graphicsDevice
@@ -145,7 +146,7 @@ window.createMatchedRenderer = async (name) => {
       gpu_timer_status: !timer ? 'unsupported' : disjoint ? 'disjoint' : queries.length || gpuMs.length !== frames ? 'partial' : 'complete',
     }
   }
-  window.captureMatchedFrame = async (frame, cycle) => {
+  window.captureMatchedFrame = async (frame, cycle, withPixels = false) => {
     await nextFrame()
     position(cameraPosition(frame, cycle))
     render(true)
@@ -153,10 +154,23 @@ window.createMatchedRenderer = async (name) => {
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
     let visible = 0
     for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i] || pixels[i + 1] || pixels[i + 2]) visible++
+      if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) > 1) visible++
+    }
+    // Return pixels in the same top-to-bottom order as the saved PNG.
+    if (withPixels) {
+      const stride = width * 4
+      const row = new Uint8Array(stride)
+      for (let y = 0; y < height / 2; y++) {
+        const top = y * stride
+        const bottom = (height - y - 1) * stride
+        row.set(pixels.subarray(top, top + stride))
+        pixels.copyWithin(top, bottom, bottom + stride)
+        pixels.set(row, bottom)
+      }
     }
     return {
       non_black_pixels: visible,
+      rgba: withPixels ? pixels.toBase64() : undefined,
       png: canvas.toDataURL('image/png').split(',')[1],
       draw_calls: draws(),
       triangles: triangles(),

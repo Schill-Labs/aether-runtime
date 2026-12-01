@@ -1,6 +1,8 @@
 import { BoxGeometry, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three'
 
-export const fixtureName = 'pbr-direct.gltf'
+export const fixtureName = 'pbr-diffuse-calibrated.gltf'
+// The PlayCanvas direct Lambert diffuse omits Three's reciprocal-pi normalization.
+export const playcanvasLightScale = 1 / Math.PI
 export const viewport = { width: 1280, height: 720 }
 export const camera = { fov: 45, near: 0.1, far: 80, target: [0, 0.8, 0] }
 
@@ -10,24 +12,25 @@ export function cameraPosition(frame, cycle) {
 }
 
 export function fixture() {
-  const material = (name, color, metallicFactor, roughnessFactor) => ({
+  const material = (name, color, roughnessFactor) => ({
     name,
-    pbrMetallicRoughness: { baseColorFactor: [...color, 1], metallicFactor, roughnessFactor },
+    pbrMetallicRoughness: { baseColorFactor: [...color, 1], metallicFactor: 0, roughnessFactor },
+    extensions: { KHR_materials_specular: { specularFactor: 0 } },
   })
   const doc = {
     asset: { version: '2.0', generator: 'Aether matched browser fixture' },
-    extensionsUsed: ['KHR_lights_punctual'],
+    extensionsUsed: ['KHR_lights_punctual', 'KHR_materials_specular'],
     extensions: { KHR_lights_punctual: { lights: [{ type: 'directional', color: [1, 1, 1], intensity: 1.7 }] } },
     scene: 0,
     scenes: [{ nodes: [] }],
     nodes: [],
     meshes: [],
     materials: [
-      material('copper', [0.83, 0.31, 0.14], 0.9, 0.28),
-      material('slate', [0.10, 0.22, 0.45], 0.1, 0.44),
-      material('sand', [0.59, 0.45, 0.26], 0.0, 0.78),
-      material('steel', [0.55, 0.64, 0.71], 0.78, 0.34),
-      material('floor', [0.16, 0.17, 0.18], 0.0, 0.85),
+      material('terracotta', [0.83, 0.31, 0.14], 0.28),
+      material('slate', [0.10, 0.22, 0.45], 0.44),
+      material('sand', [0.59, 0.45, 0.26], 0.78),
+      material('chalk', [0.55, 0.64, 0.71], 0.34),
+      material('floor', [0.16, 0.17, 0.18], 0.85),
     ],
     accessors: [],
     bufferViews: [],
