@@ -2963,6 +2963,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_bench_latch',
+      6,
+      62,
+      66,
+      43,
+      39,
+      'tokens',
+      true,
+      'BenchLatch: seat at y=0.5 and back at y=1, measured schema tokens — NOT a bench prefab + sit + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
