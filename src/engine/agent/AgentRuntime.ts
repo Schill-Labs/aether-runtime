@@ -10369,6 +10369,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'mark_on': {
+        if (args.i != null) throw new Error('mark on takes no args')
+        this.dispatch('mark_latch', { id: 'player', target_key: 'foe.1', style: 'enemy' })
+        this.dispatch('bb_set', { key: 'session.mark', value: 'enemy' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
