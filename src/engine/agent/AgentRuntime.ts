@@ -1451,6 +1451,35 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'parry_latch': {
+        // ParryLatch — NOT UE Parry / Unity block panels.
+        const id = String(args.id ?? '').trim()
+        const window_ms = Math.floor(Number(args.window_ms ?? 120))
+        const result = String(args.result ?? 'parry').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!(window_ms >= 1 && window_ms <= 2000)) throw new Error('window_ms must be 1..=2000')
+        if (!['parry', 'block', 'miss', 'punish'].includes(result)) {
+          throw new Error('result must be parry|block|miss|punish')
+        }
+        const payload = `parry|${id}|${window_ms}|${result}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const parry_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _parryHash?: string })._parryHash = parry_hash
+        return {
+          ok: true,
+          parry_hash,
+          id,
+          window_ms,
+          result,
+          technique: 'parry_latch',
+          not: 'ue_parry_unity_block_panels',
+          one_shot: true,
+        }
+      }
       case 'climb_latch': {
         // ClimbLatch — NOT UE Climb / Unity mantle panels.
         const id = String(args.id ?? '').trim()

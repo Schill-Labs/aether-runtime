@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — ParryLatch. Not parry/block panels (dual-tag).
+    axis(
+      'agent_parry_latch',
+      1.06,
+      0.30,
+      0.34,
+      0.14,
+      0.20,
+      'index',
+      false,
+      'ParryLatch: parry/block seal→parry_hash — NOT UE Parry / Unity block panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — ClimbLatch. Not climb/mantle panels.
     axis(
       'agent_climb_latch',
