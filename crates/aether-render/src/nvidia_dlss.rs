@@ -182,7 +182,24 @@ impl Drop for NvidiaDlss {
 }
 
 fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str().encode_wide().chain([0]).collect()
+    use std::path::{Component, Prefix};
+    // NGX searches ordinary absolute Windows paths. Preserve other path kinds unchanged.
+    let skip = match path.components().next() {
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_)) => 4,
+        _ => 0,
+    };
+    path.as_os_str()
+        .encode_wide()
+        .skip(skip)
+        .chain([0])
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn ngx_search_paths_normalize_verbatim_drive_prefixes() {
+    let path = wide(Path::new(r"\\?\C:\Aether\SDK"));
+    assert_eq!(path, wide(Path::new(r"C:\Aether\SDK")));
 }
 
 fn check(step: &str, status: u32) -> Result<(), Box<dyn Error>> {

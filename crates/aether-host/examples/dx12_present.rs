@@ -6,9 +6,16 @@
 #[path = "dx12_present/temporal_smoke.rs"]
 mod temporal_smoke;
 
-#[cfg(all(windows, feature = "amd-fsr"))]
-#[path = "dx12_present/fsr.rs"]
-mod fsr;
+#[cfg(windows)]
+#[path = "dx12_present/game.rs"]
+mod game;
+
+#[cfg(all(
+    windows,
+    any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")
+))]
+#[path = "dx12_present/upscale.rs"]
+mod upscale;
 
 #[cfg(not(windows))]
 fn main() {
@@ -23,7 +30,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(windows)]
 mod win {
-    use aether_render::{reflection_scene, Camera, SurfaceRenderer};
+    use super::game::{Scene, MOVEMENT_KEYS};
+    use aether_render::SurfaceRenderer;
+    #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+    use aether_render::{RenderError, Renderer};
     use serde_json::json;
     use std::error::Error;
     use std::num::NonZeroIsize;
@@ -33,141 +43,220 @@ mod win {
     use windows::core::w;
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        GetClientRect, LoadCursorW, PeekMessageW, PostQuitMessage, RegisterClassW, ShowWindow,
-        TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, PM_REMOVE, SW_SHOWNOACTIVATE,
-        WINDOW_EX_STYLE, WM_CLOSE, WM_QUIT, WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
+        GetClientRect, GetForegroundWindow, LoadCursorW, PeekMessageW, PostQuitMessage,
+        RegisterClassW, SetWindowTextW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
+        MSG, PM_REMOVE, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WM_CLOSE, WM_QUIT, WNDCLASSW,
+        WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
     };
 
-    pub fn run() -> Result<(), Box<dyn Error>> {
-        let mut frames = None;
-        let mut fsr_loader = None;
-        let mut capture = None;
-        let mut temporal_smoke = false;
-        let mut args = std::env::args_os().skip(1);
-        while let Some(flag) = args.next() {
-            match flag.to_str() {
-                Some("--frames") if frames.is_none() => {
-                    frames = Some(
-                        args.next()
-                            .and_then(|val| val.into_string().ok())
-                            .ok_or("--frames requires a count")?
-                            .parse::<u32>()?,
-                    );
-                }
-                Some("--fsr") if fsr_loader.is_none() => {
-                    fsr_loader = Some(PathBuf::from(
-                        args.next()
-                            .ok_or("--fsr requires the AMD loader DLL path")?,
-                    ));
-                }
-                Some("--temporal-smoke") if !temporal_smoke => temporal_smoke = true,
-                Some("--capture-fsr") if capture.is_none() => {
-                    capture = Some(PathBuf::from(args.next().ok_or("--capture-fsr requires an output path")?));
-                }
-                _ => {
-                    return Err(
-                        "usage: dx12_present [--frames COUNT] [--fsr AMD_LOADER_DLL [--capture-fsr PATH]] | --temporal-smoke".into(),
-                    )
-                }
+    #[derive(Clone, Copy)]
+    pub(super) enum Provider {
+        Fsr,
+        Dlss,
+        Xess,
+    }
+
+    impl Provider {
+        fn feature(self) -> &'static str {
+            match self {
+                Self::Fsr => "amd-fsr",
+                Self::Dlss => "nvidia-dlss",
+                Self::Xess => "intel-xess",
             }
         }
-        if frames == Some(0) {
-            return Err("--frames must be positive".into());
+
+        fn built(self) -> bool {
+            match self {
+                Self::Fsr => cfg!(feature = "amd-fsr"),
+                Self::Dlss => cfg!(feature = "nvidia-dlss"),
+                Self::Xess => cfg!(feature = "intel-xess"),
+            }
         }
-        if fsr_loader.is_some() && !cfg!(feature = "amd-fsr") {
-            return Err("rebuild aether-host with --features amd-fsr to use the AMD SDK".into());
-        }
-        if capture.is_some() && fsr_loader.is_none() {
-            return Err("--capture-fsr requires --fsr".into());
-        }
-        if temporal_smoke && (frames.is_some() || fsr_loader.is_some()) {
-            return Err("--temporal-smoke runs on its own".into());
+    }
+
+    #[derive(Default)]
+    struct Options {
+        frames: Option<u32>,
+        provider: Option<(Provider, PathBuf)>,
+        capture: Option<PathBuf>,
+        temporal_smoke: bool,
+        headless: bool,
+        orb_rush: bool,
+    }
+
+    impl Options {
+        fn parse() -> Result<Self, Box<dyn Error>> {
+            let mut options = Self::default();
+            let mut args = std::env::args_os().skip(1);
+            while let Some(flag) = args.next() {
+                match flag.to_str() {
+                    Some("--frames") if options.frames.is_none() => {
+                        options.frames = Some(args.next().and_then(|val| val.into_string().ok())
+                            .ok_or("--frames requires a count")?.parse()?);
+                    }
+                    Some(name @ ("--fsr" | "--dlss" | "--xess")) if options.provider.is_none() => {
+                        let kind = match name { "--fsr" => Provider::Fsr, "--dlss" => Provider::Dlss, _ => Provider::Xess };
+                        let path = args.next().ok_or("the selected upscaler requires a DLL path")?;
+                        if !kind.built() {
+                            return Err(format!("rebuild aether-host with --features {}", kind.feature()).into());
+                        }
+                        options.provider = Some((kind, path.into()));
+                    }
+                    Some("--temporal-smoke") if !options.temporal_smoke => options.temporal_smoke = true,
+                    Some("--headless") if !options.headless => options.headless = true,
+                    Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
+                    Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
+                        options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
+                    }
+                    _ => return Err("usage: dx12_present [--orb-rush] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL] [--headless] [--capture-upscaled PATH] | --temporal-smoke".into()),
+                }
+            }
+            if options.frames == Some(0) {
+                return Err("--frames must be positive".into());
+            }
+            if options.capture.is_some() && options.provider.is_none() {
+                return Err("capture requires an upscaler".into());
+            }
+            if options.temporal_smoke
+                && (options.frames.is_some()
+                    || options.provider.is_some()
+                    || options.headless
+                    || options.orb_rush)
+            {
+                return Err("--temporal-smoke runs on its own".into());
+            }
+            if options.headless && (options.frames.is_none() || options.provider.is_none()) {
+                return Err("--headless requires a frame count and an upscaler".into());
+            }
+            Ok(options)
         }
 
-        let window = Window::open()?;
-        let (width, height) = window.size()?;
+        fn output(&self) -> [u32; 2] {
+            if self.orb_rush || matches!(self.provider, Some((Provider::Dlss | Provider::Xess, _)))
+            {
+                [1280, 720]
+            } else {
+                [640, 360]
+            }
+        }
+    }
+
+    pub fn run() -> Result<(), Box<dyn Error>> {
+        let options = Options::parse()?;
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
+        #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+        if options.headless {
+            return run_headless(&instance, options);
+        }
+
+        let window = Window::open(options.output(), options.orb_rush)?;
+        let (width, height) = window.size()?;
         let surface = window.surface(&instance)?;
-        let use_upscaler = fsr_loader.is_some();
-        let mut renderer = if temporal_smoke || use_upscaler {
-            pollster::block_on(SurfaceRenderer::open_temporal(
+        if options.temporal_smoke {
+            let renderer = pollster::block_on(SurfaceRenderer::open_temporal(
                 &instance,
                 surface,
                 width,
                 height,
                 [width / 2, height / 2],
-            ))?
-        } else {
-            pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?
-        };
-        require_dx12(&renderer)?;
-        if temporal_smoke {
+            ))?;
+            require_dx12(&renderer)?;
             unsafe {
                 let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
             }
             super::temporal_smoke::run(renderer, [width, height], quit_requested)?;
             return Ok(());
         }
+        #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+        let (mut renderer, mut upscaler) = if let Some((kind, loader)) = &options.provider {
+            let (renderer, upscaler) = pollster::block_on(SurfaceRenderer::open_temporal_with(
+                &instance,
+                surface,
+                [width, height],
+                |device, queue, output| open_upscaler(device, queue, *kind, loader, output),
+            ))?;
+            (renderer, Some(upscaler))
+        } else {
+            (
+                pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?,
+                None,
+            )
+        };
+        #[cfg(not(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")))]
+        let mut renderer =
+            pollster::block_on(SurfaceRenderer::open(&instance, surface, width, height))?;
+        require_dx12(&renderer)?;
         let adapter = renderer.adapter_info();
-        let receipt = json!({
+        let mut scene = Scene::load(options.orb_rush)?;
+        let mut receipt = json!({
             "backend": format!("{:?}", adapter.backend),
             "adapter": adapter.name,
             "driver": adapter.driver,
             "format": format!("{:?}", renderer.format()),
             "width": width, "height": height,
             "present_mode": "Fifo",
-            "scene": "reflection_scene",
+            "scene": scene.name(),
         });
-        let camera = Camera {
-            eye: [7.5, 4.2, 8.5],
-            target: [0.0, 0.4, 0.0],
-            ..Camera::default()
-        };
-        let meshes = reflection_scene();
-        #[cfg(feature = "amd-fsr")]
-        let mut upscaler = if let Some(loader) = fsr_loader {
-            Some(super::fsr::Preview::open(
-                &renderer,
-                &loader,
-                [width, height],
-                camera,
-                &meshes,
-            )?)
-        } else {
-            None
-        };
-        #[cfg(feature = "amd-fsr")]
-        let receipt = if let Some(session) = &upscaler {
-            let mut receipt = receipt;
-            receipt["upscaler"] = json!({"name": "AMD FSR", "provider": session.provider(),
-                "render_size": [width / 2, height / 2], "output_size": [width, height]});
-            receipt
-        } else {
-            receipt
-        };
-        if !use_upscaler {
-            renderer.set_scene(camera, &meshes);
+        #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+        let display = upscaler.as_ref().map(|session| {
+            super::upscale::Display::new(renderer.device_queue().0, renderer.format(), session)
+        });
+        if options.provider.is_none() {
+            set_scene(&mut renderer, &scene);
         }
         unsafe {
             let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
         }
 
         let started = Instant::now();
+        let mut last_frame = started;
+        let mut goal_announced = false;
         let mut presented = 0u64;
-        while !quit_requested() && frames.is_none_or(|n| presented < u64::from(n)) {
-            if frames.is_some() && started.elapsed() > Duration::from_secs(10) {
+        while !quit_requested() && options.frames.is_none_or(|n| presented < u64::from(n)) {
+            if options.frames.is_some() && started.elapsed() > Duration::from_secs(10) {
                 return Err(format!("timed out after {presented} present calls").into());
             }
-            #[cfg(feature = "amd-fsr")]
-            let drew = match &mut upscaler {
-                Some(upscaler) => upscaler.present(&mut renderer, presented as u32)?,
-                None => renderer.present()?,
+            let now = Instant::now();
+            let seconds = now.duration_since(last_frame).as_secs_f64().min(0.1);
+            last_frame = now;
+            scene.update(
+                presented as u32,
+                options.provider.is_some(),
+                if options.orb_rush {
+                    window.movement()
+                } else {
+                    0
+                },
+                seconds,
+            )?;
+            if !goal_announced && scene.goal().is_some_and(|goal| goal["won"] == true) {
+                unsafe {
+                    SetWindowTextW(window.0, w!("Aether | Orb Rush - goal reached"))?;
+                }
+                goal_announced = true;
+            }
+            if options.orb_rush && options.provider.is_none() {
+                set_scene(&mut renderer, &scene);
+            }
+            #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+            let drew = if let (Some(upscaler), Some(display)) = (&mut upscaler, &display) {
+                renderer.set_temporal_scene(scene.camera(), &scene.instances())?;
+                renderer.set_temporal_jitter(upscaler.jitter(presented as u32)?)?;
+                renderer.present_composited(|frame, surface| {
+                    let (device, queue) = (frame.device, frame.queue);
+                    upscaler.dispatch(frame)?;
+                    display.draw(device, queue, surface);
+                    Ok(())
+                })?
+            } else {
+                renderer.present()?
             };
-            #[cfg(not(feature = "amd-fsr"))]
+            #[cfg(not(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")))]
             let drew = renderer.present()?;
             if drew {
                 presented += 1;
@@ -176,16 +265,22 @@ mod win {
             }
         }
         renderer.wait_idle(Duration::from_secs(3))?;
-        if frames.is_some_and(|n| presented != u64::from(n)) {
+        if options.frames.is_some_and(|n| presented != u64::from(n)) {
             return Err(format!("window closed after {presented} present calls").into());
         }
         let elapsed_wall_ms = started.elapsed().as_secs_f64() * 1000.0;
-        #[cfg(feature = "amd-fsr")]
-        if let (Some(session), Some(path)) = (&upscaler, capture) {
-            if presented == 0 {
-                return Err("no FSR frame was presented".into());
+        #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+        if let Some(session) = &upscaler {
+            receipt["upscaler"] = session.info(session.input(), [width, height]);
+            if let Some(path) = &options.capture {
+                if presented == 0 {
+                    return Err("no upscaled frame was presented".into());
+                }
+                session.capture(path)?;
             }
-            session.capture(&path)?;
+        }
+        if let Some(goal) = scene.goal() {
+            receipt["goal"] = goal.clone();
         }
         println!(
             "{}",
@@ -194,6 +289,71 @@ mod win {
                 "presented_frames": presented,
                 "elapsed_wall_ms": elapsed_wall_ms,
             })
+        );
+        Ok(())
+    }
+
+    fn set_scene(renderer: &mut SurfaceRenderer<'_>, scene: &Scene) {
+        let meshes: Vec<_> = scene
+            .instances()
+            .iter()
+            .map(|instance| instance.mesh)
+            .collect();
+        renderer.set_scene(scene.camera(), &meshes);
+    }
+
+    #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+    fn open_upscaler(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kind: Provider,
+        loader: &std::path::Path,
+        output: [u32; 2],
+    ) -> Result<([u32; 2], super::upscale::Upscaler), RenderError> {
+        let input = [output[0] / 2, output[1] / 2];
+        let session = super::upscale::Upscaler::open(device, queue, kind, loader, input, output)
+            .map_err(|error| RenderError::Temporal(error.to_string()))?;
+        Ok((session.input(), session))
+    }
+
+    #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
+    fn run_headless(instance: &wgpu::Instance, options: Options) -> Result<(), Box<dyn Error>> {
+        let output = options.output();
+        let (kind, loader) = options.provider.ok_or("missing upscaler")?;
+        let frames = options.frames.ok_or("missing frame count")?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))?;
+        let info = adapter.get_info();
+        let (mut renderer, mut upscaler) =
+            pollster::block_on(Renderer::open_temporal_with(&adapter, |device, queue| {
+                open_upscaler(device, queue, kind, &loader, output)
+            }))?;
+        let mut scene = Scene::load(options.orb_rush)?;
+        let started = Instant::now();
+        for index in 0..frames {
+            // Headless gameplay replays forward input at a fixed simulation rate.
+            scene.update(index, true, u8::from(options.orb_rush), 1.0 / 60.0)?;
+            renderer.set_temporal_scene(scene.camera(), &scene.instances())?;
+            renderer.set_temporal_jitter(upscaler.jitter(index)?)?;
+            renderer.render_temporal(|frame| upscaler.dispatch(frame))?;
+        }
+        let (device, queue) = renderer.device_queue().ok_or("DX12 device missing")?;
+        let completion = queue.submit([]);
+        device.poll(wgpu::PollType::Wait {
+            submission_index: Some(completion),
+            timeout: Some(Duration::from_secs(10)),
+        })?;
+        let elapsed_wall_ms = started.elapsed().as_secs_f64() * 1000.0;
+        if let Some(path) = options.capture {
+            upscaler.capture(&path)?;
+        }
+        println!(
+            "{}",
+            json!({ "headless": true, "rendered_frames": frames, "elapsed_wall_ms": elapsed_wall_ms,
+            "scene": scene.name(), "goal": scene.goal(), "adapter": info.name, "backend": format!("{:?}", info.backend),
+            "driver": info.driver, "upscaler": upscaler.info(upscaler.input(), output) })
         );
         Ok(())
     }
@@ -214,7 +374,7 @@ mod win {
     struct Window(HWND);
 
     impl Window {
-        fn open() -> windows::core::Result<Self> {
+        fn open([width, height]: [u32; 2], orb_rush: bool) -> windows::core::Result<Self> {
             unsafe {
                 let module = GetModuleHandleW(None)?;
                 let instance = HINSTANCE(module.0);
@@ -231,15 +391,19 @@ mod win {
                 }
                 let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
                 let mut rect = RECT {
-                    right: 640,
-                    bottom: 360,
+                    right: width as i32,
+                    bottom: height as i32,
                     ..Default::default()
                 };
                 AdjustWindowRect(&mut rect, style, false)?;
                 CreateWindowExW(
                     WINDOW_EX_STYLE::default(),
                     class,
-                    w!("Aether | DX12 PBR Preview"),
+                    if orb_rush {
+                        w!("Aether | Orb Rush - WASD to move")
+                    } else {
+                        w!("Aether | DX12 PBR Preview")
+                    },
                     style,
                     CW_USEDEFAULT,
                     CW_USEDEFAULT,
@@ -287,6 +451,19 @@ mod win {
             unsafe {
                 let _ = DestroyWindow(self.0);
             }
+        }
+    }
+
+    impl Window {
+        fn movement(&self) -> u8 {
+            if unsafe { GetForegroundWindow() } != self.0 {
+                return 0;
+            }
+            const KEYS: [u8; MOVEMENT_KEYS.len()] = *b"WASD";
+            KEYS.iter().enumerate().fold(0, |held, (index, &key)| {
+                let down = unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+                held | (u8::from(down) << index)
+            })
         }
     }
 

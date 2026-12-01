@@ -1,7 +1,4 @@
-use crate::{
-    Camera, Light, MeshInstance, RenderError, Renderer, TemporalFrame, TemporalInstance,
-    MAX_INSTANCES,
-};
+use crate::{Camera, Light, MeshInstance, RenderError, Renderer, TemporalFrame, TemporalInstance};
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
 pub struct SurfaceRenderer<'window> {
@@ -18,7 +15,11 @@ impl<'window> SurfaceRenderer<'window> {
         width: u32,
         height: u32,
     ) -> Result<Self, RenderError> {
-        Self::open_inner(instance, surface, width, height, None).await
+        Self::open_inner(instance, surface, [width, height], false, |_, _, output| {
+            Ok((output, ()))
+        })
+        .await
+        .map(|(renderer, ())| renderer)
     }
 
     /// Open a temporal renderer with independent render and presentation dimensions.
@@ -34,16 +35,30 @@ impl<'window> SurfaceRenderer<'window> {
                 "render extent must be nonzero".into(),
             ));
         }
-        Self::open_inner(instance, surface, width, height, Some(render_extent)).await
+        Self::open_temporal_with(instance, surface, [width, height], |_, _, _| {
+            Ok((render_extent, ()))
+        })
+        .await
+        .map(|(renderer, ())| renderer)
     }
 
-    async fn open_inner(
+    /// Let the temporal consumer negotiate an input extent on the presentation device.
+    pub async fn open_temporal_with<T>(
         instance: &wgpu::Instance,
         surface: wgpu::Surface<'window>,
-        width: u32,
-        height: u32,
-        render_extent: Option<[u32; 2]>,
-    ) -> Result<Self, RenderError> {
+        output: [u32; 2],
+        setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
+    ) -> Result<(Self, T), RenderError> {
+        Self::open_inner(instance, surface, output, true, setup).await
+    }
+
+    async fn open_inner<T>(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        [width, height]: [u32; 2],
+        temporal: bool,
+        setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
+    ) -> Result<(Self, T), RenderError> {
         let (width, height) = (width.max(1), height.max(1));
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -64,15 +79,15 @@ impl<'window> SurfaceRenderer<'window> {
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or(RenderError::Surface("no sRGB surface format"))?;
         config.present_mode = wgpu::PresentMode::Fifo;
-        let [render_width, render_height] = render_extent.unwrap_or([width, height]);
-        let renderer = Renderer::on_adapter(
-            render_width,
-            render_height,
-            &adapter,
-            config.format,
-            render_extent.is_some(),
-        )
-        .await?;
+        let (device, queue) = Renderer::request_device(&adapter).await?;
+        let (extent, consumer) = setup(&device, &queue, [width, height])?;
+        if extent.contains(&0) {
+            return Err(RenderError::Temporal(
+                "render extent must be nonzero".into(),
+            ));
+        }
+        let renderer =
+            Renderer::on_device(extent[0], extent[1], device, queue, config.format, temporal)?;
         let presentation = Self {
             renderer,
             config,
@@ -80,7 +95,7 @@ impl<'window> SurfaceRenderer<'window> {
             adapter: adapter.get_info(),
         };
         presentation.configure()?;
-        Ok(presentation)
+        Ok((presentation, consumer))
     }
 
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
@@ -92,16 +107,12 @@ impl<'window> SurfaceRenderer<'window> {
     }
 
     pub fn device_queue(&self) -> (&wgpu::Device, &wgpu::Queue) {
-        let gpu = self.renderer.gpu.as_ref().unwrap();
-        (&gpu.device, &gpu.queue)
+        self.renderer.device_queue().unwrap()
     }
 
     pub fn set_scene(&mut self, camera: Camera, instances: &[MeshInstance]) {
         self.renderer.set_camera(camera);
         self.renderer.set_instances(instances);
-        if let Some(temporal) = &mut self.renderer.gpu.as_mut().unwrap().temporal {
-            temporal.set_ordered_ids(self.renderer.instances.len());
-        }
     }
 
     pub fn set_light(&mut self, light: Light) {
@@ -114,46 +125,17 @@ impl<'window> SurfaceRenderer<'window> {
         camera: Camera,
         instances: &[TemporalInstance],
     ) -> Result<(), RenderError> {
-        if instances.len() > MAX_INSTANCES as usize {
-            return Err(RenderError::Temporal("too many instances".into()));
-        }
-        self.renderer
-            .gpu
-            .as_mut()
-            .unwrap()
-            .temporal
-            .as_mut()
-            .ok_or_else(temporal_disabled)?
-            .set_ids(instances)?;
-        self.renderer.set_camera(camera);
-        self.renderer.instances.clear();
-        self.renderer
-            .instances
-            .extend(instances.iter().map(|instance| instance.mesh));
-        Ok(())
+        self.renderer.set_temporal_scene(camera, instances)
     }
 
     /// Projection offset in render pixels, positive right/down. Motion excludes this offset.
     pub fn set_temporal_jitter(&mut self, jitter: [f32; 2]) -> Result<(), RenderError> {
-        if !jitter.iter().all(|value| value.is_finite()) {
-            return Err(RenderError::Temporal("jitter must be finite".into()));
-        }
-        self.renderer
-            .gpu
-            .as_mut()
-            .unwrap()
-            .temporal
-            .as_mut()
-            .ok_or_else(temporal_disabled)?
-            .jitter = jitter;
-        Ok(())
+        self.renderer.set_temporal_jitter(jitter)
     }
 
     /// Clear prior transforms after a scene change, camera cut, or provider failure.
     pub fn reset_temporal_history(&mut self) {
-        if let Some(temporal) = &mut self.renderer.gpu.as_mut().unwrap().temporal {
-            temporal.reset();
-        }
+        self.renderer.reset_temporal_history();
     }
 
     /// Returns true after a successful acquire, draw submission and present call.
@@ -183,27 +165,9 @@ impl<'window> SurfaceRenderer<'window> {
         draw_post: bool,
         after_draw: impl FnOnce(TemporalFrame<'_>, &wgpu::TextureView) -> Result<(), RenderError>,
     ) -> Result<bool, RenderError> {
-        if self.renderer.gpu.as_ref().unwrap().temporal.is_none() {
-            return Err(temporal_disabled());
-        }
+        self.renderer.temporal_frame()?;
         self.present_after(draw_post, |renderer, output_view| {
-            let gpu = renderer.gpu.as_ref().unwrap();
-            let temporal = gpu.temporal.as_ref().unwrap();
-            after_draw(
-                TemporalFrame {
-                    device: &gpu.device,
-                    queue: &gpu.queue,
-                    color: &temporal.color,
-                    depth: &gpu.pbr.depth_tex,
-                    motion_vectors: &temporal.motion,
-                    width: renderer.width,
-                    height: renderer.height,
-                    camera: renderer.camera,
-                    jitter: temporal.jitter,
-                    reset: temporal.reset,
-                },
-                output_view,
-            )
+            after_draw(renderer.temporal_frame()?, output_view)
         })
     }
 
@@ -264,8 +228,4 @@ impl<'window> SurfaceRenderer<'window> {
         }
         Ok(())
     }
-}
-
-fn temporal_disabled() -> RenderError {
-    RenderError::Temporal("surface was opened without temporal inputs".into())
 }

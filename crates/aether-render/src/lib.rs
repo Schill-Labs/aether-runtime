@@ -6,17 +6,17 @@
 
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
-#[cfg(all(windows, feature = "nvidia-dlss"))]
-pub mod nvidia_dlss;
-#[cfg(all(windows, feature = "intel-xess"))]
-pub mod intel_xess;
+mod density;
 #[cfg(all(
     windows,
     any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")
 ))]
 mod dx12_upscale;
-mod density;
+#[cfg(all(windows, feature = "intel-xess"))]
+pub mod intel_xess;
 mod knee_frame;
+#[cfg(all(windows, feature = "nvidia-dlss"))]
+pub mod nvidia_dlss;
 mod pbr;
 mod post;
 mod quality;
@@ -26,11 +26,11 @@ mod surface;
 mod temporal;
 mod weave;
 
-pub use knee_frame::KneeFrame;
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
 };
+pub use knee_frame::KneeFrame;
 
 pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, MAX_INSTANCES};
 pub use quality::{
@@ -41,9 +41,7 @@ pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
 pub use rt_engine::{TraceSealStats, TraceSealer};
 pub use surface::SurfaceRenderer;
 pub use temporal::{TemporalFrame, TemporalInstance};
-pub use weave::{
-    demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats,
-};
+pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 
 use bytemuck::{cast_slice, Pod};
 use pbr::{
@@ -253,9 +251,14 @@ impl Renderer {
         output_format: wgpu::TextureFormat,
         temporal: bool,
     ) -> Result<Self, RenderError> {
-        let width = width.max(1);
-        let height = height.max(1);
-        let (device, queue) = adapter
+        let (device, queue) = Self::request_device(adapter).await?;
+        Self::on_device(width, height, device, queue, output_format, temporal)
+    }
+
+    async fn request_device(
+        adapter: &wgpu::Adapter,
+    ) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
+        adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("aether-render"),
                 required_features: wgpu::Features::empty(),
@@ -266,8 +269,19 @@ impl Renderer {
                 experimental_features: wgpu::ExperimentalFeatures::default(),
             })
             .await
-            .map_err(|e| RenderError::RequestDevice(e.to_string()))?;
+            .map_err(|e| RenderError::RequestDevice(e.to_string()))
+    }
 
+    fn on_device(
+        width: u32,
+        height: u32,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output_format: wgpu::TextureFormat,
+        temporal: bool,
+    ) -> Result<Self, RenderError> {
+        let width = width.max(1);
+        let height = height.max(1);
         let bytes_per_row = aligned_bytes_per_row(width);
         let buffer_size = u64::from(bytes_per_row) * u64::from(height);
         let extent = wgpu::Extent3d {
@@ -662,6 +676,105 @@ impl Renderer {
         })
     }
 
+    /// Set up a temporal consumer and headless PBR renderer on the same device.
+    pub async fn open_temporal_with<T>(
+        adapter: &wgpu::Adapter,
+        setup: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> Result<([u32; 2], T), RenderError>,
+    ) -> Result<(Self, T), RenderError> {
+        let (device, queue) = Self::request_device(adapter).await?;
+        let (extent, consumer) = setup(&device, &queue)?;
+        if extent.contains(&0) {
+            return Err(RenderError::Temporal(
+                "render extent must be nonzero".into(),
+            ));
+        }
+        let renderer = Self::on_device(
+            extent[0],
+            extent[1],
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            true,
+        )?;
+        Ok((renderer, consumer))
+    }
+
+    pub fn device_queue(&self) -> Option<(&wgpu::Device, &wgpu::Queue)> {
+        self.gpu.as_ref().map(|gpu| (&gpu.device, &gpu.queue))
+    }
+
+    /// Replace the scene while preserving prior transforms for matching object IDs.
+    pub fn set_temporal_scene(
+        &mut self,
+        camera: Camera,
+        instances: &[TemporalInstance],
+    ) -> Result<(), RenderError> {
+        if instances.len() > MAX_INSTANCES as usize {
+            return Err(RenderError::Temporal("too many instances".into()));
+        }
+        self.gpu
+            .as_mut()
+            .and_then(|gpu| gpu.temporal.as_mut())
+            .ok_or_else(temporal::disabled)?
+            .set_ids(instances)?;
+        self.set_camera(camera);
+        self.instances.clear();
+        self.instances
+            .extend(instances.iter().map(|instance| instance.mesh));
+        Ok(())
+    }
+
+    /// Projection offset in render pixels, positive right/down. Motion excludes this offset.
+    pub fn set_temporal_jitter(&mut self, jitter: [f32; 2]) -> Result<(), RenderError> {
+        if !jitter.iter().all(|value| value.is_finite()) {
+            return Err(RenderError::Temporal("jitter must be finite".into()));
+        }
+        self.gpu
+            .as_mut()
+            .and_then(|gpu| gpu.temporal.as_mut())
+            .ok_or_else(temporal::disabled)?
+            .jitter = jitter;
+        Ok(())
+    }
+
+    /// Clear prior transforms after a scene change, camera cut, or consumer failure.
+    pub fn reset_temporal_history(&mut self) {
+        if let Some(temporal) = self.gpu.as_mut().and_then(|gpu| gpu.temporal.as_mut()) {
+            temporal.reset();
+        }
+    }
+
+    fn temporal_frame(&self) -> Result<TemporalFrame<'_>, RenderError> {
+        let gpu = self.gpu.as_ref().ok_or_else(temporal::disabled)?;
+        let inputs = gpu.temporal.as_ref().ok_or_else(temporal::disabled)?;
+        Ok(TemporalFrame {
+            device: &gpu.device,
+            queue: &gpu.queue,
+            color: &inputs.color,
+            depth: &gpu.pbr.depth_tex,
+            motion_vectors: &inputs.motion,
+            width: self.width,
+            height: self.height,
+            camera: self.camera,
+            jitter: inputs.jitter,
+            reset: inputs.reset,
+        })
+    }
+
+    /// Render game geometry and submit its HDR, depth and motion buffers before invoking the consumer.
+    pub fn render_temporal<T>(
+        &mut self,
+        consume: impl FnOnce(TemporalFrame<'_>) -> Result<T, RenderError>,
+    ) -> Result<T, RenderError> {
+        self.temporal_frame()?;
+        self.upload_and_draw(None, false);
+        let result = consume(self.temporal_frame()?);
+        if result.is_err() {
+            self.reset_temporal_history();
+        }
+        result
+    }
+
     /// Prefer wgpu; fall back to stub. `force_fallback` helps lavapipe / CI.
     pub async fn open(width: u32, height: u32, force_fallback: bool) -> Self {
         match Self::try_wgpu(width, height, force_fallback).await {
@@ -698,6 +811,9 @@ impl Renderer {
         let n = instances.len().min(MAX_INSTANCES as usize);
         self.instances.clear();
         self.instances.extend_from_slice(&instances[..n]);
+        if let Some(temporal) = self.gpu.as_mut().and_then(|gpu| gpu.temporal.as_mut()) {
+            temporal.set_ordered_ids(n);
+        }
     }
 
     pub fn set_ssr(&mut self, enabled: bool) {
@@ -987,11 +1103,11 @@ impl Renderer {
             }
             RenderBackend::Wgpu => {
                 let gpu = self.gpu.as_ref().expect("wgpu backend without GpuState");
-                let mut encoder = gpu
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("aether-copy"),
-                    });
+                let mut encoder =
+                    gpu.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("aether-copy"),
+                        });
                 encoder.copy_texture_to_buffer(
                     wgpu::TexelCopyTextureInfo {
                         texture: &gpu.texture,
@@ -1039,7 +1155,9 @@ impl Renderer {
     }
 
     /// Draw reflection scene, capture, return measured photoreal index + quality.
-    pub async fn measure_photoreal(&mut self) -> Result<(f64, CaptureQuality, FrameStats), RenderError> {
+    pub async fn measure_photoreal(
+        &mut self,
+    ) -> Result<(f64, CaptureQuality, FrameStats), RenderError> {
         self.set_instances(&reflection_scene());
         self.set_camera(Camera {
             eye: [7.5, 4.2, 8.5],
@@ -1181,7 +1299,10 @@ mod tests {
             );
             assert!((idx - PHOTOREAL_INDEX_MEASURED).abs() < 1e-9);
         } else {
-            assert!(idx < 1.0, "stub index should remain below the full renderer feature score");
+            assert!(
+                idx < 1.0,
+                "stub index should remain below the full renderer feature score"
+            );
         }
     }
 }

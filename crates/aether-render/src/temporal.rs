@@ -3,6 +3,10 @@ use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use std::collections::{HashMap, HashSet};
 
+pub(crate) fn disabled() -> RenderError {
+    RenderError::Temporal("renderer was opened without temporal inputs".into())
+}
+
 /// Stable object identity across temporal frames. Do not reuse a removed ID for a new object.
 #[derive(Clone, Copy, Debug)]
 pub struct TemporalInstance {
@@ -10,7 +14,7 @@ pub struct TemporalInstance {
     pub mesh: MeshInstance,
 }
 
-/// Render inputs owned by this renderer, valid for the duration of the present callback.
+/// Render inputs owned by this renderer, valid for the duration of the render callback.
 pub struct TemporalFrame<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,

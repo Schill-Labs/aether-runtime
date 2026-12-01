@@ -20,7 +20,9 @@ pollster.workspace = true
 
 [features]
 amd-fsr = ["aether-render/amd-fsr"]
+nvidia-dlss = ["aether-render/nvidia-dlss"]
+intel-xess = ["aether-render/intel-xess"]
 
 [target.'cfg(windows)'.dev-dependencies]
 wgpu.workspace = true
-windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
