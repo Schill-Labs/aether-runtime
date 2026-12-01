@@ -1451,6 +1451,30 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'camp_latch': {
+        // CampLatch — NOT UE Camp / Unity rest panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const services = String(args.services ?? '').trim()
+        const safe = args.safe === undefined ? true : Boolean(args.safe)
+        const payload = `camp|${id}|${services}|${safe ? '1' : '0'}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const camp_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _campHash?: string })._campHash = camp_hash
+        return {
+          ok: true,
+          camp_hash,
+          id,
+          safe,
+          technique: 'camp_latch',
+          not: 'ue_camp_unity_rest_panels',
+          one_shot: true,
+        }
+      }
       case 'toast_latch': {
         // ToastLatch — NOT UE Notification / Unity toast panels.
         const id = String(args.id ?? '').trim()
