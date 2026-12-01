@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod worktop_latch;
 mod couch_latch;
 mod desk_latch;
 mod bed_latch;
@@ -825,6 +826,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "worktop_latch", // WorktopLatch: L counter at y=1 (counter_latch is the riposte seal)
     "couch_latch", // CouchLatch: two seats and a back behind the middle
     "desk_latch", // DeskLatch: 2-unit surface at y=0.75
     "bed_latch", // BedLatch: head y=0.5, foot y=0.25 two units on
@@ -9026,6 +9028,27 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_couch_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn worktop_latch_places_ell() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("worktop_latch", json!({"id": "o", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let corner = rt.call("inspect_entity", json!({"id": out["corner"]})).unwrap();
+        let run = rt.call("inspect_entity", json!({"id": out["run"]})).unwrap();
+        let arm = rt.call("inspect_entity", json!({"id": out["arm"]})).unwrap();
+        assert_eq!(corner["position"]["y"].as_f64(), Some(1.0));
+        assert_eq!(corner["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(run["position"]["x"].as_f64(), Some(3.5));
+        assert_eq!(arm["position"]["z"].as_f64(), Some(1.0));
+        assert!(corner["tags"].as_array().unwrap().iter().any(|t| t == "worktop"));
+        let bb = rt.call("bb_get", json!({"key": "playable.countered"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_worktop_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

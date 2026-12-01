@@ -4296,6 +4296,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CouchLatch: two seats two units apart and a back behind the middle — NOT a couch prefab + back + snap',
     ),
+    axis(
+      'agent_worktop_latch',
+      6,
+      63,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'WorktopLatch: L-shaped counter at y=1 — NOT a counter prefab + run + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
