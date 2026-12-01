@@ -3213,6 +3213,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "wire_off" => self.wire_off(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4647,6 +4648,19 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn wire_off(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("wire off takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("wire off takes no args".into());
+        }
+        self.wire_latch.clear();
+        self.blackboard.insert("session.wire".into(), json!(false));
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {

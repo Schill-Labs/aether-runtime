@@ -218,6 +218,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod wire_off;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -828,6 +829,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "wire_off", // WireOff: omitted args close the transport wire
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -945,6 +947,22 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn wire_off_clears_the_latch() {
+        let mut rt = ToolRuntime::new();
+        rt.call("wire_latch", json!({ "peers": 2, "payload": "on" })).unwrap();
+        rt.call("bb_set", json!({ "key": "session.wire", "value": true })).unwrap();
+        assert_eq!(rt.call("wire_off", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.wire" })).unwrap();
+        assert_eq!(after["value"], false);
+        assert!(rt.call("wire_off", json!({ "i": 1 })).is_err());
+        let still = rt.call("bb_get", json!({ "key": "session.wire" })).unwrap();
+        assert_eq!(still["value"], false);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_wire_off"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

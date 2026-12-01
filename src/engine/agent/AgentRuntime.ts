@@ -6140,6 +6140,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'wire_off': {
+        if (args.i != null) throw new Error('wire off takes no args')
+        this.dispatch('bb_set', { key: 'session.wire', value: false })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
