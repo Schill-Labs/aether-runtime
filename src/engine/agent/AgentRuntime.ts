@@ -9769,6 +9769,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'heal_on': {
+        if (args.i != null) throw new Error('heal on takes no args')
+        this.dispatch('heal_latch', { id: 'player', target_key: 'stat.health', kind: 'potion' })
+        this.dispatch('bb_set', { key: 'session.heal', value: 'potion' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
