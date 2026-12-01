@@ -112,6 +112,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::trap_latch::TrapLatch;
 use crate::ambush_latch::AmbushLatch;
 use crate::rally_latch::RallyLatch;
 use crate::overwatch_latch::OverwatchLatch;
@@ -371,6 +372,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    trap_latch: TrapLatch,
     ambush_latch: AmbushLatch,
     resupply_latch: ResupplyLatch,
     rally_latch: RallyLatch,
@@ -611,6 +613,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            trap_latch: TrapLatch::default(),
             ambush_latch: AmbushLatch::default(),
             resupply_latch: ResupplyLatch::default(),
             rally_latch: RallyLatch::default(),
@@ -1151,6 +1154,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.trap_latch.clear();
                     self.ambush_latch.clear();
                     self.resupply_latch.clear();
                     self.rally_latch.clear();
@@ -1538,6 +1542,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.trap_latch.clear();
                 self.ambush_latch.clear();
                 self.resupply_latch.clear();
                 self.rally_latch.clear();
@@ -2927,6 +2932,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "trap_latch" => self.trap_latch_call(args),
             "ambush_latch" => self.ambush_latch_call(args),
             "resupply_latch" => self.resupply_latch_call(args),
             "rally_latch" => self.rally_latch_call(args),
@@ -5836,6 +5842,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// TrapLatch — agent trap/place seal. Not trap panels.
+    fn trap_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let kind = args
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "kind required".to_string())?;
+        let arm = args
+            .get("arm")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "arm required".to_string())?;
+        self.trap_latch.seal(id, kind, arm)
     }
 
     /// AmbushLatch — agent ambush setup seal. Not UE/Unity ambush AI panels.

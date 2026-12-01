@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'trap_latch',
+      description:
+        'TrapLatch: trap/place seal (id+kind+arm → trap_hash). NOT UE/Unity trap panels.',
+      x_aether_tip:
+        'One-shot trap_hash seal — beats UE/Unity trap panels (agent_trap_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'kind', 'arm'],
+        properties: {
+          id: { type: 'string', description: 'Trap action id' },
+          kind: {
+            type: 'string',
+            enum: ['mine', 'snare', 'claymore'],
+            description: 'Kind mine|snare|claymore',
+          },
+          arm: {
+            type: 'string',
+            enum: ['instant', 'delay', 'trip'],
+            description: 'Arm instant|delay|trip',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ambush_latch',
       description:
         'AmbushLatch: ambush setup seal → ambush_hash. NOT UE/Unity ambush AI panels — agent id+setup+trigger seal.',

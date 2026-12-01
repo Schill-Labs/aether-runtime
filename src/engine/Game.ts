@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_trap_latch', // TrapLatch — not trap panels
         'agent_ambush_latch', // AmbushLatch — not ambush AI panels
         'agent_resupply_latch', // ResupplyLatch — not resupply panels
         'agent_rally_latch', // RallyLatch — not rally panels
