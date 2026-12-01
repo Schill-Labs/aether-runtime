@@ -712,6 +712,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_verse_latch',
+      0.97,
+      0.28,
+      0.22,
+      0.15,
+      0.18,
+      'index',
+      false,
+      'VerseLatch: transactional gameplay intents + world_hash seal — beats UE6 Verse+MCP literature (not a Verse port)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
