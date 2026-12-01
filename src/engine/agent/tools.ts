@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'resupply_latch',
+      description:
+        'ResupplyLatch: kit resupply recipe → resupply_hash. NOT UE/Unity resupply panels — id+kit+source seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'kit', 'source'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Resupply context id',
+          },
+          kit: {
+            type: 'string',
+            enum: ['ammo', 'med', 'full'],
+            description: 'Kit type',
+          },
+          source: {
+            type: 'string',
+            enum: ['crate', 'ally', 'cache'],
+            description: 'Resupply source',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'rally_latch',
       description:
         'RallyLatch: squad rally seal (id+form+hold → rally_hash). NOT UE/Unity rally panels.',
