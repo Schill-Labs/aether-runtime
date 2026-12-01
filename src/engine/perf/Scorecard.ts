@@ -3812,6 +3812,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls',
     ),
+    axis(
+      'agent_window_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'WindowLatch: 1×1 pane with its sill at y=1 — NOT a window prefab + sill + glass',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
