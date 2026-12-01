@@ -725,6 +725,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_clock_latch",
     // Append-only — FireplaceLatch: hearth and mantel
     "agent_fireplace_latch",
+    // Append-only — SpoonLatch: bowl and rising handle. plan_play stays last.
+    "agent_spoon_latch",
     "agent_plan_play",
 ];
 
@@ -5904,6 +5906,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "FireplaceLatch: hearth at y=0.125 spanning 1.5 and a mantel at y=1.25 — NOT a hearth prefab + mantel + fire",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::spoon_latch::literature_token_baselines();
+            let aether = crate::spoon_latch::schema_tokens();
+            axis(
+                "agent_spoon_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "SpoonLatch: bowl at y=0.125 and a rising handle to y=0.5 — NOT a spoon prefab + bowl + stir",
             )
         },
     ];
@@ -15352,6 +15369,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+    }
+
+    #[test]
+    fn spoon_latch_beats_all_before_plan_play() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_spoon_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 6.0);
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_spoon_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_spoon_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert_eq!(i + 1, plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
