@@ -1,14 +1,20 @@
+## 2026-12-01 (AE-45 PackLatch cross-engine assets)
+- Invented PackLatch: import_asset / list_imported / bind_prefab / pack_latch one-shot
+- Measured cross_engine_import_rtt_ms ~0.005ms p50; margin ~26k× vs Bevy-floor 120ms
+- Catalog append: pack_latch + cross_engine_asset_import; LOSES=[]; preserved net/paid/RT/ECS
+- Branch cursor/packlatch-cross-engine-assets-2383 on tip 74b3077 (#40 TraceSeal + #38 CAL + #42 paid)
+
 ## 2026-12-01 (AE-34 TraceSeal hybrid RT)
 - Standalone TraceSealer HwRayQuery/ComputeRt/CpuFallback; agent_rt_verify_ms p50≈0.23 vs Unreal 450
 - photoreal_rendering **stays 1.05 / wins_at** (not 0.58); append-only onto tip after #38 CAL
 - Preserves PoseSeal+LaneBake+dcc+ECS 1.1+paid+production_netcode+density; LOSES_AT stays []
-- PR #40 rebased onto main@9949640; Evidence: Project store internal/traceseal-hybrid-rt.md
+- Merged as #40 @74b3077; Evidence: Project store internal/traceseal-hybrid-rt.md
 
 ## 2026-12-01 (AE-42 production_netcode)
 - Invented CAL: net_sync + replay_commands; command batches authority, checksum gate, delta recovery
 - Measured: checksum ~0.02ms, bandwidth ~337B, fidelity 1.0 → beats_all; catalog wins_at
 - Evidence: Project store internal/production-netcode-win.md; bench:net / net_cal
-- Merged as #38 @9949640; LOSES_AT empty
+- Merged as #38 @9949640; LOSES_AT=[]
 
 ## 2026-12-01 (AE-33 photoreal beat Unreal)
 - EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX; agent capture gates
