@@ -1,0 +1,38 @@
+{
+  "id": "nav-physics-playable",
+  "enrichment": true,
+  "hard_gate": false,
+  "description": "Enrichment: plan → spawn → rebuild_nav/pathfind/path_follow → enable_physics/impulse → world_hash → inject_key (beyond orb-rush hard-gate)",
+  "goal": "pathfollow scout with physics knock",
+  "tags": ["enrichment", "nav", "physics", "game-build"],
+  "phases": ["boot", "plan", "spawn", "nav", "path", "physics", "verify", "playtest", "record"],
+  "criteria": {
+    "min_path_length": 2,
+    "path_follow_ok": true,
+    "physics_slots_min": 1,
+    "world_hash_changes_on_path_or_impulse": true,
+    "inject_key": "KeyW",
+    "sim_step_seconds": 0.05
+  },
+  "required_tools": [
+    "plan",
+    "spawn",
+    "rebuild_nav",
+    "pathfind",
+    "path_follow",
+    "enable_physics",
+    "impulse",
+    "sim_step",
+    "sim_stats",
+    "world_hash",
+    "observe",
+    "inject_key",
+    "query"
+  ],
+  "optional_tools": ["flow_build", "flow_follow", "navmesh_path", "set_control_mode", "check_goal"],
+  "competitive": {
+    "beats": ["unity_navmesh_editor_clicks", "bevy_recompile_for_path_test"],
+    "axes": ["deterministic_sim_step", "agent_closed_loop_verify", "agent_nav_follow"],
+    "invented": ["native_path_follow_plus_soa_impulse_verify"]
+  }
+}

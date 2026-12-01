@@ -59,7 +59,8 @@ npm run bench:agent
 npm run bench:verify
 npm run bench:cold
 npm run bench:density
-npm run eval:game-build   # goal → run_plan → world_hash/undo → playable gates
+npm run eval:game-build      # hard-gate + nav/physics enrichment
+npm run ci:eval-game-build   # CI wrapper → evals/recordings/*
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
 cargo bench -p aether-agent --bench tool_dispatch # in-process tool RTT

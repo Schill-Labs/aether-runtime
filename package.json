@@ -20,7 +20,8 @@
     "bench:cold": "node scripts/bench-cold.mjs",
     "bench:density": "node scripts/bench-density.mjs",
     "bench:scorecard": "node scripts/bench-scorecard.mjs",
-    "eval:game-build": "node scripts/eval-agent-game-build.mjs"
+    "eval:game-build": "node scripts/eval-agent-game-build.mjs",
+    "ci:eval-game-build": "bash scripts/ci-eval-game-build.sh"
   },
   "dependencies": {
     "three": "^0.187.0"

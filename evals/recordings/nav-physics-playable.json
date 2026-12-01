@@ -1,0 +1,29 @@
+{
+  "enrichment": true,
+  "entity_id": 1,
+  "goal": "pathfollow scout with physics knock",
+  "hard_gate": false,
+  "id": "nav-physics-playable",
+  "inject_key": "KeyW",
+  "loop": [
+    "plan",
+    "spawn",
+    "rebuild_nav",
+    "pathfind",
+    "path_follow",
+    "enable_physics",
+    "impulse",
+    "sim_step",
+    "world_hash",
+    "inject_key"
+  ],
+  "note": "Nav/physics enrichment beyond orb-rush — not a scorecard full win",
+  "pass": true,
+  "path_follow_ok": true,
+  "path_length": 2,
+  "path_via": "navmesh",
+  "scorecard_agent_game_build_beats_all": false,
+  "soa_slots": 1,
+  "world_hash_after": "ba57b00c",
+  "world_hash_before": "da052899"
+}
