@@ -1469,7 +1469,7 @@ mod tests {
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert_eq!(cat["scope"], "aether-runtime-v0");
         assert!(cat["wins_at"].as_array().unwrap().len() >= 5);
-        assert!(cat["wins_at"]
+        assert!(cat["shipping_not_winning"]
             .as_array()
             .unwrap()
             .iter()
@@ -1532,10 +1532,9 @@ mod tests {
             .iter()
             .find(|a| a["axis"] == "photoreal_rendering")
             .unwrap();
-        assert!(photo["aether"].as_f64().unwrap() >= photo["unreal"].as_f64().unwrap());
-        assert_eq!(photo["beats_all"], true);
-        assert!(photo["unity"].as_f64().is_some());
-        assert!(photo["godot"].as_f64().is_some());
+        assert_eq!(photo["aether"], 1.16);
+        assert_eq!(photo["comparison_pending"], true);
+        assert_eq!(photo["beats_all"], false);
 
         assert!(rt
             .call("load_scene", json!({ "name": "nope" }))

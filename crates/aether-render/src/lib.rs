@@ -1066,7 +1066,7 @@ mod tests {
     }
 
     #[test]
-    fn wgpu_photoreal_measure_beats_unreal_or_stub() {
+    fn wgpu_photoreal_measure_reports_local_capture_quality() {
         let mut r = pollster::block_on(Renderer::open(256, 256, false));
         let (idx, q, stats) = pollster::block_on(r.measure_photoreal()).expect("measure");
         if stats.gpu {
@@ -1080,14 +1080,9 @@ mod tests {
                 q.specular_hotspot_ratio,
                 q.edge_energy
             );
-            assert!(
-                idx >= 1.0,
-                "photoreal index {idx} must beat Unreal 1.0 (gates_pass={})",
-                q.gates_pass
-            );
             assert!((idx - PHOTOREAL_INDEX_MEASURED).abs() < 1e-9);
         } else {
-            assert!(idx < 1.0, "stub must not claim photoreal win");
+            assert!(idx < 1.0, "stub index should remain below the full renderer feature score");
         }
     }
 }

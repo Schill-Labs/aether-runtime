@@ -5,13 +5,14 @@ export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes' | '
 export type ScoreAxis = {
   axis: string
   aether: number
-  unity: number
-  unreal: number
-  bevy: number
-  godot: number
+  unity: number | null
+  unreal: number | null
+  bevy: number | null
+  godot: number | null
   unit: ScoreUnit
   lower_is_better: boolean
   beats_all: boolean
+  comparison_pending?: true
   note: string
 }
 
@@ -188,18 +189,38 @@ function axis(
   }
 }
 
-/**
- * Competitive scorecard vs Unity / Unreal / Bevy / Godot.
- * Done bar: beat all four on every published axis + agent game build.
- * No fake Lumen/Nanite. Recast-class won via MIT LaneBake (not GPL Recast).
- */
+function pendingAxis(
+  name: string,
+  aether: number,
+  unit: ScoreUnit,
+  lowerIsBetter: boolean,
+  note: string,
+): ScoreAxis {
+  return {
+    axis: name,
+    aether,
+    unity: null,
+    unreal: null,
+    bevy: null,
+    godot: null,
+    unit,
+    lower_is_better: lowerIsBetter,
+    beats_all: false,
+    comparison_pending: true,
+    note,
+  }
+}
+
+/** Competitive scorecard and local evidence pending a shared workload. */
 export function agentScorecard(metrics: ScoreMetrics): {
   axes: ScoreAxis[]
   baseline_source: typeof BASELINE_SOURCE
   completion: {
     published: number
+    compared: number
     beats_all_count: number
     losing: string[]
+    pending: string[]
     done: boolean
     agent_game_build_done: boolean
   }
@@ -450,27 +471,19 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'Lean InstanceSoa 5k fill. Default is evals/recordings/instanced-fill-5k.json (release bench). Lower is better; Bevy lit. is 2ms.',
     ),
-    axis(
+    pendingAxis(
       'agent_rt_verify_ms',
       rtVerify,
-      400,
-      450,
-      180,
-      220,
       'ms',
       true,
-      'TraceSeal hybrid RT frame+capture (64×64/n16/Shadows1). Measured cargo bench trace_seal. Unreal=Lumen editor/PIE agent-capture lit. — ZERO-LOSE RT axis',
+      'Aether TraceSeal frame and capture at 64×64, 16 cubes and one shadow sample. Shared-workload comparison pending.',
     ),
-    axis(
+    pendingAxis(
       'photoreal_rendering',
       1.16,
-      0.75,
-      1,
-      0.55,
-      0.45,
       'index',
       false,
-      'EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade + GGX (measured capture gates); TraceSeal is agent_rt_verify_ms — no Lumen/Nanite',
+      'Aether feature and capture-gate rubric from the native photoreal benchmark. Shared-scene image-quality comparison pending.',
     ),
     axis(
       'ecs_ecosystem_maturity',
@@ -4807,23 +4820,29 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
   ]
 
-  const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
-  const beats = axes.length - losing.length
+  const pending = axes.filter((a) => a.comparison_pending).map((a) => a.axis)
+  const losing = axes.filter((a) => !a.comparison_pending && !a.beats_all).map((a) => a.axis)
+  const compared = axes.length - pending.length
+  const beats = compared - losing.length
   const agentGameDone = axes.find((a) => a.axis === 'agent_game_build')?.beats_all === true
   const done = losing.length === 0 && agentGameDone
+
+  const verdict = done
+    ? `Completion bar met on ${compared} compared axes. Agent game build ready.`
+    : `Meets baselines on ${beats}/${compared} compared axes. Still losing: ${losing.join(', ')}.`
 
   return {
     axes,
     baseline_source: BASELINE_SOURCE,
     completion: {
       published: axes.length,
+      compared,
       beats_all_count: beats,
       losing,
+      pending,
       done,
       agent_game_build_done: agentGameDone,
     },
-    verdict: done
-      ? `Completion bar met: beats Unity/Unreal/Bevy/Godot on all ${axes.length} published axes; agent game build ready.`
-      : `Beats all-four on ${beats}/${axes.length} axes. Still losing: ${losing.join(', ')}. No Lumen/Nanite claims. Path: dominate tool-loop + verify; Rust core closes sim/render/density.`,
+    verdict: `${verdict} Comparison pending: ${pending.join(', ')}.`,
   }
 }

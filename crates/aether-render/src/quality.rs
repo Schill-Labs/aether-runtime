@@ -173,8 +173,7 @@ pub fn measure_capture_quality(rgba: &[u8], width: u32, height: u32) -> CaptureQ
     }
 }
 
-/// Photoreal index in \[0, 1.16\]. Unreal literature baseline = 1.0; ≥1.0 flips beats_all;
-/// ≥1.15 clears the decent-margin bar (+0.15).
+/// Aether feature and capture-gate index in \[0, 1.16\].
 pub fn photoreal_index(features: PhotorealFeatures, quality: CaptureQuality) -> f64 {
     let raw = features.feature_score() + quality.gate_score();
     (raw * 100.0).round() / 100.0
@@ -206,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn shipped_plus_gates_beats_unreal_ceiling() {
+    fn shipped_plus_gates_matches_measured_index() {
         let q = CaptureQuality {
             width: 128,
             height: 128,
@@ -218,7 +217,6 @@ mod tests {
             gates_pass: true,
         };
         let idx = photoreal_index(PhotorealFeatures::SHIPPED, q);
-        assert!(idx >= 1.0, "expected ≥ Unreal 1.0, got {idx}");
         assert!((idx - PHOTOREAL_INDEX_MEASURED).abs() < 1e-9);
     }
 

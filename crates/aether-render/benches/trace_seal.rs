@@ -1,7 +1,7 @@
 //! TraceSeal agent RT verify bench — feeds `agent_rt_verify_ms` scorecard axis.
 //!
 //! Scene: 64×64, 16 neon cubes, Shadows soft_samples=1.
-//! Literature Unreal Lumen agent-capture proxy: 450ms (see docs/rt.md).
+//! Local engine workload for tracking frame and capture performance.
 
 use aether_render::{neon_grid, Camera, RtBackend, RtMode, TraceSealer};
 use std::time::Instant;
@@ -46,6 +46,6 @@ fn main() {
     );
     assert!(
         p50 < 450.0,
-        "ZERO-LOSE: agent_rt_verify_ms p50={p50} must beat Unreal 450ms"
+        "TraceSeal p50={p50} ms exceeds the local 450 ms smoke ceiling"
     );
 }

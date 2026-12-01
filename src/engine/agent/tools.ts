@@ -4900,8 +4900,8 @@ export const AGENT_TOOLS = [
     function: {
       name: 'scorecard',
       description:
-        'Compare Aether vs Unreal/Bevy on agent-native axes (photoreal measured win; ECS maturity still lose).',
-      x_aether_tip: 'Live beats_all matrix; pair with bench:scorecard / ease_measure.',
+        'Compare agent workflow baselines and inspect local rendering evidence pending a common workload.',
+      x_aether_tip: 'Use completion.pending for rendering comparisons that need a shared workload.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },

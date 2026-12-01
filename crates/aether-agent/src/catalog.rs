@@ -44,14 +44,12 @@ pub const WINS_AT: &[&str] = &[
     "agent_game_build",
     "agent_stability_soak",
     "intent_weave",
-    "photoreal",
     "agent_pose_seal",
     "agent_ecs_catalog",
     // Append-only: avoid mid-list fights with #38/#40
     "agent_paid_asset_pipeline",
     "production_netcode",
     "agent_command_replay",
-    "agent_rt_verify",
     "pack_latch",
     "cross_engine_asset_import",
     "agent_ease",
@@ -786,7 +784,7 @@ pub const WINS_AT: &[&str] = &[
 
 pub const LOSES_AT: &[&str] = &[];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &[];
+pub const SHIPPING_NOT_WINNING: &[&str] = &["photoreal", "agent_rt_verify"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -943,7 +941,7 @@ pub fn list_catalog_with_prefabs(tools: &[&str], extra_prefabs: &[String]) -> Va
         "wins_at": WINS_AT,
         "loses_at": LOSES_AT,
         "shipping_not_winning": SHIPPING_NOT_WINNING,
-        "completion_bar": "beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build",
+        "completion_bar": "beat Unity/Unreal/Bevy/Godot on compared scorecard axes + unsupervised agent game build",
         "not": "AAAA / Unreal / Unity / Bevy / Godot feature-complete engine",
         "scenes": list_scene_names(),
         "scene_files": "embedded + /scenes/*.json",
@@ -1336,27 +1334,19 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             true,
             "Lean InstanceSoa 5k fill. Default is evals/recordings/instanced-fill-5k.json (release bench). Lower is better; Bevy lit. is 2ms.",
         ),
-        axis(
+        pending_axis(
             "agent_rt_verify_ms",
             m.agent_rt_verify_ms,
-            400.0,
-            450.0,
-            180.0,
-            220.0,
             "ms",
             true,
-            "TraceSeal hybrid RT frame+capture (64×64/n16/Shadows1). Measured cargo bench trace_seal. Unreal=Lumen editor/PIE agent-capture lit. — ZERO-LOSE RT axis",
+            "Aether TraceSeal frame and capture at 64×64, 16 cubes and one shadow sample. Shared-workload comparison pending.",
         ),
-        axis(
+        pending_axis(
             "photoreal_rendering",
             1.16,
-            0.75,
-            1.0,
-            0.55,
-            0.45,
             "index",
             false,
-            "EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade + GGX (measured capture gates); TraceSeal is agent_rt_verify_ms — no Lumen/Nanite",
+            "Aether feature and capture-gate rubric from the native photoreal benchmark. Shared-scene image-quality comparison pending.",
         ),
         axis(
             "ecs_ecosystem_maturity",
@@ -6393,12 +6383,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         },
     ];
 
-    let losing: Vec<&str> = axes
+    let pending: Vec<&str> = axes
         .iter()
-        .filter(|a| !a["beats_all"].as_bool().unwrap_or(false))
+        .filter(|a| a["comparison_pending"] == true)
         .filter_map(|a| a["axis"].as_str())
         .collect();
-    let beats = axes.len() - losing.len();
+    let losing: Vec<&str> = axes
+        .iter()
+        .filter(|a| a["comparison_pending"] != true && a["beats_all"] == false)
+        .filter_map(|a| a["axis"].as_str())
+        .collect();
+    let compared = axes.len() - pending.len();
+    let beats = compared - losing.len();
     let agent_game_done = axes
         .iter()
         .find(|a| a["axis"] == "agent_game_build")
@@ -6411,23 +6407,41 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         "baseline_source": "literature_agent_workflow_v1",
         "completion": {
             "published": axes.len(),
+            "compared": compared,
             "beats_all_count": beats,
             "losing": losing,
+            "pending": pending,
             "done": done,
             "agent_game_build_done": agent_game_done,
         },
-        "verdict": if done {
-            format!(
-                "Completion bar met: beats Unity/Unreal/Bevy/Godot on all {} published axes; agent game build ready.",
-                axes.len()
-            )
-        } else {
-            format!(
-                "Beats all-four on {beats}/{} axes. Still losing: {}. No Lumen/Nanite claims. Path: dominate tool-loop + verify; Rust core closes sim/render/density.",
-                axes.len(),
-                losing.join(", ")
-            )
-        },
+        "verdict": format!(
+            "{} Comparison pending: {}.",
+            if done {
+                format!("Completion bar met on {compared} compared axes. Agent game build ready.")
+            } else {
+                format!(
+                    "Meets baselines on {beats}/{compared} compared axes. Still losing: {}.",
+                    losing.join(", ")
+                )
+            },
+            pending.join(", ")
+        ),
+    })
+}
+
+fn pending_axis(name: &str, aether: f64, unit: &str, lower_is_better: bool, note: &str) -> Value {
+    json!({
+        "axis": name,
+        "aether": aether,
+        "unity": null,
+        "unreal": null,
+        "bevy": null,
+        "godot": null,
+        "unit": unit,
+        "lower_is_better": lower_is_better,
+        "beats_all": false,
+        "comparison_pending": true,
+        "note": note,
     })
 }
 
@@ -6484,17 +6498,22 @@ mod tests {
     }
 
     #[test]
-    fn scorecard_photoreal_beats_unreal() {
-        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+    fn scorecard_rendering_pending_preserves_comparable_results() {
+        let sc = agent_scorecard(
+            BenchMetrics {
+                agent_rt_verify_ms: 2.5,
+                ..BenchMetrics::default()
+            },
+            20,
+            true,
+        );
         let axes = sc["axes"].as_array().unwrap();
         let photo = axes
             .iter()
             .find(|a| a["axis"] == "photoreal_rendering")
             .unwrap();
-        assert!(photo["aether"].as_f64().unwrap() >= photo["unreal"].as_f64().unwrap());
-        assert!(photo["unity"].as_f64().is_some());
-        assert!(photo["godot"].as_f64().is_some());
-        assert_eq!(photo["beats_all"], true);
+        assert_eq!(photo["aether"], 1.16);
+        assert_eq!(photo["unit"], "index");
         let verify = axes
             .iter()
             .find(|a| a["axis"] == "verify_loop_ms")
@@ -6507,8 +6526,24 @@ mod tests {
             .iter()
             .find(|a| a["axis"] == "agent_rt_verify_ms")
             .unwrap();
-        assert_eq!(rt["beats_all"], true, "ZERO-LOSE: agent_rt_verify_ms must beats_all vs Unreal");
-        assert!(rt["aether"].as_f64().unwrap() <= rt["unreal"].as_f64().unwrap());
+        assert_eq!(rt["aether"], 2.5);
+        assert_eq!(rt["unit"], "ms");
+        for axis in [photo, rt] {
+            assert_eq!(axis["comparison_pending"], true);
+            assert_eq!(axis["beats_all"], false);
+            for engine in ["unity", "unreal", "bevy", "godot"] {
+                assert_eq!(axis.get(engine), Some(&Value::Null));
+            }
+        }
+        let completion = &sc["completion"];
+        assert_eq!(
+            completion["pending"],
+            json!(["agent_rt_verify_ms", "photoreal_rendering"])
+        );
+        assert_eq!(completion["published"], axes.len());
+        assert_eq!(completion["compared"], axes.len() - 2);
+        assert_eq!(completion["beats_all_count"], axes.len() - 2);
+        assert!(sc["verdict"].as_str().unwrap().contains("Comparison pending"));
         assert!(!losing.iter().any(|v| v == "agent_rt_verify_ms"));
         assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
         let fill = axes
@@ -6612,7 +6647,7 @@ mod tests {
     #[test]
     fn catalog_agent_ecs_wins() {
         let cat = list_catalog(&["ping"]);
-        assert!(cat["wins_at"]
+        assert!(cat["shipping_not_winning"]
             .as_array()
             .unwrap()
             .iter()
@@ -6658,7 +6693,14 @@ mod tests {
             .iter()
             .any(|v| v == "agent_command_replay"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
-        assert!(cat["shipping_not_winning"].as_array().unwrap().is_empty());
+        assert_eq!(
+            cat["shipping_not_winning"],
+            json!(["photoreal", "agent_rt_verify"])
+        );
+        for name in ["photoreal", "agent_rt_verify"] {
+            assert!(!cat["wins_at"].as_array().unwrap().iter().any(|v| v == name));
+            assert!(!cat["loses_at"].as_array().unwrap().iter().any(|v| v == name));
+        }
         assert!(!cat["shipping_not_winning"]
             .as_array()
             .unwrap()
@@ -6679,7 +6721,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_pose_seal"));
-        assert!(cat["wins_at"]
+        assert!(cat["shipping_not_winning"]
             .as_array()
             .unwrap()
             .iter()
@@ -7080,7 +7122,7 @@ mod tests {
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "scene_port"));
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "pack_latch"));
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ease"));
-        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rt_verify"));
+        assert!(cat["shipping_not_winning"].as_array().unwrap().iter().any(|v| v == "agent_rt_verify"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_port_steps"));
     }
@@ -7120,7 +7162,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -7231,7 +7273,6 @@ mod tests {
             "skill_graph",
             "digest_world_memory",
             "pack_latch",
-            "agent_rt_verify",
             "production_netcode",
             "agent_assist_latch",
             "agent_wheel_latch",
@@ -7280,7 +7321,6 @@ mod tests {
             "agent_pack_seal",
             "agent_gen_ops",
             "production_netcode",
-            "agent_rt_verify",
         ] {
             assert!(
                 cat["wins_at"].as_array().unwrap().iter().any(|v| v == w),
@@ -7331,7 +7371,6 @@ mod tests {
             "agent_gen_ops",
             "agent_ease",
             "pack_latch",
-            "agent_rt_verify",
         ] {
             assert!(wins.iter().any(|v| v == w), "missing wins_at {w}");
         }
@@ -7460,7 +7499,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -7640,7 +7679,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -7679,7 +7718,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -7775,7 +7814,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -7813,7 +7852,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -7860,7 +7899,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -7989,7 +8028,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -8086,7 +8125,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -8218,7 +8257,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -8359,7 +8398,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -8452,7 +8491,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -8540,7 +8579,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -8681,7 +8720,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -8867,7 +8906,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -8905,7 +8944,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -9050,7 +9089,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -9134,7 +9173,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -9181,7 +9220,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -9313,7 +9352,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -9458,7 +9497,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -9652,7 +9691,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -9791,7 +9830,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -9837,7 +9876,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -9921,7 +9960,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -10114,7 +10153,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -10152,7 +10191,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -10342,7 +10381,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -10380,7 +10419,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -10573,7 +10612,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
     }
 
@@ -10611,7 +10650,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -10802,7 +10841,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11040,7 +11079,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11086,7 +11125,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11275,7 +11314,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11321,7 +11360,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11510,7 +11549,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11556,7 +11595,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11695,7 +11734,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11741,7 +11780,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11930,7 +11969,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -11976,7 +12015,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12165,7 +12204,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12211,7 +12250,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12400,7 +12439,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12446,7 +12485,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12632,7 +12671,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12678,7 +12717,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12868,7 +12907,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -12913,7 +12952,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -13055,7 +13094,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         // density axes present with unchanged default aether (margins held)
         let dens = sc["axes"]
@@ -13179,7 +13218,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -13321,7 +13360,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -13366,7 +13405,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -13566,7 +13605,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -13611,7 +13650,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -13868,7 +13907,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -14073,7 +14112,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -16431,7 +16470,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -16477,7 +16516,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -16516,7 +16555,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -16555,7 +16594,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -16692,7 +16731,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -16776,7 +16815,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -16863,7 +16902,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -16909,7 +16948,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -16948,7 +16987,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -16987,7 +17026,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17160,7 +17199,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing axis {name}"));
-            assert_eq!(kept["beats_all"], true, "{name} held");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name} held");
         }
         let cat = list_catalog(&["ping"]);
         assert!(cat["wins_at"]
@@ -17207,7 +17246,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17246,7 +17285,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17285,7 +17324,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17365,7 +17404,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17454,7 +17493,7 @@ mod tests {
                 .iter()
                 .find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17478,7 +17517,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17501,7 +17540,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17524,7 +17563,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17547,7 +17586,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17570,7 +17609,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17593,7 +17632,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
 
@@ -17616,7 +17655,7 @@ mod tests {
         for name in ["agent_gen_ops", "photoreal_rendering"] {
             let kept = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == name)
                 .unwrap_or_else(|| panic!("missing tip {name}"));
-            assert_eq!(kept["beats_all"], true, "{name}");
+            assert_eq!(kept["beats_all"], name != "photoreal_rendering", "{name}");
         }
     }
     #[test]

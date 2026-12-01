@@ -831,7 +831,7 @@ mod tests {
         let p50 = samples[samples.len() / 2];
         assert!(
             p50 <= 180.0,
-            "agent_rt_verify_ms p50={p50:.3} backend={:?} must beats_all (Unreal 450)",
+            "TraceSeal p50={p50:.3} ms exceeds the local 180 ms smoke ceiling (backend={:?})",
             last.unwrap().backend
         );
         println!(
