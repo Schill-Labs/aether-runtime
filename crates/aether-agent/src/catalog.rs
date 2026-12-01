@@ -613,6 +613,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_hold_latch",
     // Append-only — SwapLatch: exchange the player and a tagged decoy
     "agent_swap_latch",
+    // see_act reply tokens. Tip stays agent_plan_play.
+    "agent_see_reply",
     "agent_plan_play",
 ];
 
@@ -4951,6 +4953,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::see_act::round_token_literature();
+            axis(
+                "see_act_reply_tokens",
+                crate::see_act::reply_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "see_act reply {w,h} vs one editor dump plus later act calls. The combined round stays see_act_round_tokens.",
             )
         },
     ];
@@ -14399,6 +14415,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_see_reply");
+        let reply = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "see_act_reply_tokens").unwrap();
+        assert_eq!(reply["beats_all"], true);
+        assert_eq!(reply["aether"], 6.0);
+        let best = [reply["unity"].as_f64().unwrap(), reply["unreal"].as_f64().unwrap(), reply["bevy"].as_f64().unwrap(), reply["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 6.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
