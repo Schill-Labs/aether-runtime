@@ -3514,6 +3514,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_rug_latch',
+      6,
+      60,
+      64,
+      42,
+      39,
+      'tokens',
+      true,
+      'RugLatch: 1x1 pile at y=0.125 — NOT a rug prefab + edge + lay',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

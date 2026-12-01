@@ -226,6 +226,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod rug_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -945,6 +946,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "rug_latch", // RugLatch: 1x1 pile at y=0.125
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -1058,6 +1060,27 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn rug_latch_places_pile() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("rug_latch", json!({"id": "u", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let corners = out["corners"].as_array().unwrap();
+        assert_eq!(corners.len(), 4);
+        let a = rt.call("inspect_entity", json!({"id": corners[0]})).unwrap();
+        let d = rt.call("inspect_entity", json!({"id": corners[3]})).unwrap();
+        assert_eq!(a["position"]["y"].as_f64(), Some(0.125));
+        assert_eq!(d["position"]["x"].as_f64(), Some(3.0));
+        assert_eq!(d["position"]["z"].as_f64(), Some(1.0));
+        assert!(a["tags"].as_array().unwrap().iter().any(|t| t == "rug"));
+        let bb = rt.call("bb_get", json!({"key": "playable.spread"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_rug_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
