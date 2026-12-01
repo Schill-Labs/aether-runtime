@@ -189,6 +189,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod worktop_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -828,6 +829,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "worktop_latch", // WorktopLatch: L counter at y=1 (counter_latch is the riposte seal)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -941,6 +943,27 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn worktop_latch_places_ell() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("worktop_latch", json!({"id": "o", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let corner = rt.call("inspect_entity", json!({"id": out["corner"]})).unwrap();
+        let run = rt.call("inspect_entity", json!({"id": out["run"]})).unwrap();
+        let arm = rt.call("inspect_entity", json!({"id": out["arm"]})).unwrap();
+        assert_eq!(corner["position"]["y"].as_f64(), Some(1.0));
+        assert_eq!(corner["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(run["position"]["x"].as_f64(), Some(3.5));
+        assert_eq!(arm["position"]["z"].as_f64(), Some(1.0));
+        assert!(corner["tags"].as_array().unwrap().iter().any(|t| t == "worktop"));
+        let bb = rt.call("bb_get", json!({"key": "playable.countered"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_worktop_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
