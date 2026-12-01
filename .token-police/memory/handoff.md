@@ -4,6 +4,12 @@
 - Bench: cargo bench -p aether-render --bench frame_smoke (lavapipe OK with VK_ICD_FILENAMES)
 - Not PBR/Lumen/Nanite — clear path only
 
+## 2026-12-01 (AE-15 agent game-build eval)
+- Harness: evals/ + scripts/eval-agent-game-build.mjs + Rust tests/eval_game_build.rs
+- Loop proven: goal → run_plan/compose → world_hash/undo → inject/sim
+- Gaps in docs/tool-parity.md (query/physics/nav/character/scripts)
+- Report: Project store docs/agent-game-build-eval.md
+
 ## 2026-12-01
 - Free-stack research → PR `cursor/free-stack-research-b892`: glam+serde/schemars only; custom SoA; wgpu deferred (MSRV)
 - Report: Project store docs/free-stack-research.md

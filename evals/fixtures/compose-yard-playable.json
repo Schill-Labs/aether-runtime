@@ -1,0 +1,28 @@
+{
+  "id": "compose-yard-playable",
+  "description": "Fuzzy compose authoring then verify + undo (no packaged scene required)",
+  "goal": "8 golden monoliths with cinematic camera",
+  "tags": ["game-build", "compose"],
+  "phases": ["boot", "plan", "compose", "verify", "undo"],
+  "criteria": {
+    "min_spawned_or_entities": 8,
+    "world_hash_changes_on_mutate": true,
+    "world_hash_restores_after_undo": true,
+    "observe_compact": true
+  },
+  "required_tools": [
+    "plan",
+    "run_plan",
+    "compose",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo",
+    "set_camera",
+    "set_mood"
+  ],
+  "competitive": {
+    "beats": ["unity_scene_clicks", "unreal_blueprint_babysit"],
+    "axes": ["hot_scene_json", "agent_closed_loop_verify", "first_class_llm_tools"]
+  }
+}

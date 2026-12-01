@@ -3,7 +3,7 @@
 use crate::catalog::list_scene_names;
 use serde_json::{json, Value};
 
-const HOT_SCENES: &[&str] = &["arena", "vault"];
+const HOT_SCENES: &[&str] = &["arena", "vault", "agent_demo"];
 
 /// Compile a natural-language goal into ordered tool envelopes (no LLM).
 pub fn plan_goal(goal: &str) -> Value {
@@ -42,6 +42,7 @@ pub fn plan_goal(goal: &str) -> Value {
                 "ember field",
                 "showcase",
                 "demo scene",
+                "agent demo",
                 "arena",
                 "vault",
             ],
@@ -58,11 +59,13 @@ pub fn plan_goal(goal: &str) -> Value {
                     "vault"
                 } else if g.contains("arena") {
                     "arena"
+                } else if g.contains("agent_demo") || g.contains("agent demo") {
+                    "agent_demo"
                 } else {
                     "atrium"
                 }
             });
-        if hot_hit.is_some() || name == "arena" || name == "vault" {
+        if hot_hit.is_some() || name == "arena" || name == "vault" || name == "agent_demo" {
             steps.push(json!({ "tool": "list_scenes", "args": {} }));
         }
         steps.push(json!({ "tool": "load_scene", "args": { "name": name } }));

@@ -16,7 +16,8 @@
     "bench:navmesh": "node scripts/bench-navmesh.mjs",
     "bench:raster": "node scripts/bench-raster.mjs",
     "bench:agent": "node scripts/bench-agent.mjs",
-    "bench:verify": "node scripts/bench-verify.mjs"
+    "bench:verify": "node scripts/bench-verify.mjs",
+    "eval:game-build": "node scripts/eval-agent-game-build.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

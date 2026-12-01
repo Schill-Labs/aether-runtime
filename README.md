@@ -56,6 +56,7 @@ npm run bench:navmesh
 npm run bench:raster
 npm run bench:agent
 npm run bench:verify
+npm run eval:game-build   # goal → run_plan → world_hash/undo → playable gates
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
 cargo bench -p aether-agent --bench tool_dispatch # in-process tool RTT

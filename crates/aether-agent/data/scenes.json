@@ -479,5 +479,101 @@
         "material": "metal_dark"
       }
     ]
+  },
+  "agent_demo": {
+    "version": 1,
+    "name": "agent_demo",
+    "mood": "neon",
+    "camera": {
+      "x": 0,
+      "y": 6,
+      "z": 14,
+      "yaw": 0,
+      "pitch": -0.3
+    },
+    "entities": [
+      {
+        "name": "goal_orb",
+        "prefab": "orb",
+        "position": [
+          0,
+          1,
+          -8
+        ],
+        "material": "gold_emit",
+        "tags": [
+          "goal",
+          "playable"
+        ]
+      },
+      {
+        "name": "gate",
+        "prefab": "arch",
+        "position": [
+          0,
+          0,
+          4
+        ],
+        "scale": 1.2,
+        "material": "teal_glass",
+        "tags": [
+          "playable"
+        ]
+      },
+      {
+        "name": "left_pylon",
+        "prefab": "spire",
+        "position": [
+          -6,
+          0,
+          0
+        ],
+        "material": "ice",
+        "tags": [
+          "playable"
+        ]
+      },
+      {
+        "name": "right_pylon",
+        "prefab": "spire",
+        "position": [
+          6,
+          0,
+          0
+        ],
+        "material": "ice",
+        "tags": [
+          "playable"
+        ]
+      },
+      {
+        "name": "scout",
+        "prefab": "drone",
+        "position": [
+          2,
+          2,
+          2
+        ],
+        "material": "ember",
+        "tags": [
+          "ai",
+          "playable"
+        ]
+      },
+      {
+        "name": "player_start",
+        "prefab": "crystal",
+        "position": [
+          0,
+          0,
+          10
+        ],
+        "material": "ceramic",
+        "tags": [
+          "player",
+          "playable"
+        ]
+      }
+    ]
   }
 }
