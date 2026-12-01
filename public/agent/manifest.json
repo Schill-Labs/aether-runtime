@@ -422,7 +422,8 @@
     "painting_latch",
     "vo_latch",
     "console_host",
-    "clock_latch"
+    "clock_latch",
+    "flag_win"
   ],
-  "tool_count": 409
+  "tool_count": 410
 }

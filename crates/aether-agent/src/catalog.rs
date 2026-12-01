@@ -723,6 +723,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_console_host",
     // Append-only — ClockLatch: face and pendulum
     "agent_clock_latch",
+    // Append-only — flag_win: where the goal flag sits. plan_play stays the tip.
+    "agent_flag_win",
     "agent_plan_play",
 ];
 
@@ -5887,6 +5889,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ClockLatch: face at y=1.75 and a pendulum at y=1.25 — NOT a clock prefab + hands + chime",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::flag_win::flag_literature();
+            axis(
+                "flag_win_tokens",
+                crate::flag_win::flag_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "flag_win schema {g:win} plus {f,w} receipt vs Godot/Unity/Unreal/Bevy flag rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

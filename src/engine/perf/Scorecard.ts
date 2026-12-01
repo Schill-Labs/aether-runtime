@@ -4494,6 +4494,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ClockLatch: face at y=1.75 and a pendulum at y=1.25 — NOT a clock prefab + hands + chime',
     ),
+    axis(
+      'flag_win_tokens',
+      7,
+      19,
+      21,
+      17,
+      19,
+      'tokens',
+      true,
+      'flag_win schema {g:win} plus {f,w} receipt vs flag rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
