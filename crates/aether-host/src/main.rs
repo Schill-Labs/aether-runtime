@@ -1,14 +1,79 @@
-//! Smoke host: SoA step + native tool dispatch + wgpu/stub render.
+//! Native Aether host: smoke runner + live AI control plane (`--agent-stdio` / `--agent-http`).
 
 use aether_agent::{observe_schema_json, ToolRuntime, PROTOCOL};
 use aether_core::SoaStore;
+use aether_host::app::{serve_http, serve_stdio, AppConfig, NativeAgentSession};
 use aether_render::{
     demo_intent_grid, ClearColor, IntentWeaver, Renderer, WeaveConfig,
 };
 use glam::Vec3;
 use serde_json::json;
 
+fn maybe_run_agent_mode() -> Option<Result<(), String>> {
+    let mut args = std::env::args().skip(1).peekable();
+    args.peek()?;
+    let mut stdio = false;
+    let mut http_addr: Option<String> = None;
+    let mut config = AppConfig::default();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--agent-stdio" => stdio = true,
+            "--agent-http" => {
+                let Some(addr) = args.next() else {
+                    return Some(Err("--agent-http requires a host:port address".into()));
+                };
+                http_addr = Some(addr);
+            }
+            "--vulkan" => config.backend = wgpu::Backends::VULKAN,
+            "--dx12" => config.backend = wgpu::Backends::DX12,
+            "--metal" => config.backend = wgpu::Backends::METAL,
+            "--taa" => config.taa = true,
+            "--no-taa" => config.taa = false,
+            "--ray-shadows" => config.ray_traced_shadows = true,
+            "--width" => {
+                let Some(val) = args.next().and_then(|v| v.parse::<u32>().ok()) else {
+                    return Some(Err("--width requires a positive integer".into()));
+                };
+                config.width = val.max(1);
+            }
+            "--height" => {
+                let Some(val) = args.next().and_then(|v| v.parse::<u32>().ok()) else {
+                    return Some(Err("--height requires a positive integer".into()));
+                };
+                config.height = val.max(1);
+            }
+            other => {
+                return Some(Err(format!(
+                    "unknown flag '{other}'; usage: aether-host [--agent-stdio | --agent-http HOST:PORT] [--vulkan | --dx12 | --metal] [--taa | --no-taa] [--ray-shadows] [--width W] [--height H]"
+                )));
+            }
+        }
+    }
+    if stdio && http_addr.is_some() {
+        return Some(Err("choose either --agent-stdio or --agent-http".into()));
+    }
+    if !stdio && http_addr.is_none() {
+        return Some(Err("specify --agent-stdio or --agent-http HOST:PORT".into()));
+    }
+    let session = match NativeAgentSession::open(config) {
+        Ok(s) => s,
+        Err(e) => return Some(Err(e)),
+    };
+    if stdio {
+        Some(serve_stdio(session))
+    } else {
+        Some(serve_http(session, &http_addr.unwrap()))
+    }
+}
+
 fn main() {
+    if let Some(result) = maybe_run_agent_mode() {
+        if let Err(err) = result {
+            eprintln!("aether-host error: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     println!("protocol={PROTOCOL}");
     println!("msrv_hint=rustc>=1.87 (wgpu)");
 

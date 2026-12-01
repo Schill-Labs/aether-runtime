@@ -1,0 +1,734 @@
+//! Cross-platform native AI-driven engine session bridging `aether-agent` (`ToolRuntime`)
+//! directly to the native `aether-render` wgpu pipeline (Vulkan / DX12 / Metal).
+
+use crate::studio::StudioScene;
+use aether_agent::{ToolRuntime, PROTOCOL};
+use aether_render::{
+    measure_capture_quality, Camera, Light, MeshInstance, RenderBackend, Renderer,
+    TemporalInstance,
+};
+use glam::{EulerRot, Quat, Vec3};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::time::Instant;
+
+const FALLBACK_MATERIAL: &str = "metal_dark";
+const MATERIALS: &str = include_str!("../../../src/engine/render/materials.json");
+
+#[derive(Clone, Copy, Debug)]
+struct Material {
+    albedo: [f32; 3],
+    metallic: f32,
+    roughness: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct AppConfig {
+    pub width: u32,
+    pub height: u32,
+    pub backend: wgpu::Backends,
+    pub ray_traced_shadows: bool,
+    pub taa: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            width: 1280,
+            height: 720,
+            backend: wgpu::Backends::PRIMARY,
+            ray_traced_shadows: false,
+            taa: true,
+        }
+    }
+}
+
+/// Live native engine session combining `aether-agent::ToolRuntime` and hardware `wgpu` rendering.
+pub struct NativeAgentSession {
+    runtime: ToolRuntime,
+    renderer: Renderer,
+    adapter_info: Option<wgpu::AdapterInfo>,
+    materials: BTreeMap<String, Material>,
+    studio: Option<StudioScene>,
+    studio_mode: bool,
+    camera_override: Option<Camera>,
+    last_gpu_ms: Option<(f64, f64)>,
+}
+
+impl NativeAgentSession {
+    pub fn open(config: AppConfig) -> Result<Self, String> {
+        let materials = load_materials()?;
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = config.backend;
+        let instance = wgpu::Instance::new(desc);
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        }))
+        .ok();
+
+        let (renderer, adapter_info) = match adapter {
+            Some(adapter) => {
+                let info = adapter.get_info();
+                let mut renderer = if config.taa {
+                    pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+                        config.width,
+                        config.height,
+                        &adapter,
+                        config.ray_traced_shadows,
+                    ))
+                    .map_err(|e| format!("open_offscreen_taa_on_adapter: {e}"))?
+                } else {
+                    pollster::block_on(Renderer::open_offscreen_on_adapter(
+                        config.width,
+                        config.height,
+                        &adapter,
+                        config.ray_traced_shadows,
+                    ))
+                    .map_err(|e| format!("open_offscreen_on_adapter: {e}"))?
+                };
+                if config.ray_traced_shadows {
+                    let _ = renderer.set_ray_traced_skylight_samples(if config.taa { 4 } else { 32 });
+                    let _ = renderer.set_ray_traced_reflections(1);
+                }
+                (renderer, Some(info))
+            }
+            None => (Renderer::stub(config.width, config.height), None),
+        };
+
+        Ok(Self {
+            runtime: ToolRuntime::new(),
+            renderer,
+            adapter_info,
+            materials,
+            studio: None,
+            studio_mode: false,
+            camera_override: None,
+            last_gpu_ms: None,
+        })
+    }
+
+    pub fn runtime(&self) -> &ToolRuntime {
+        &self.runtime
+    }
+
+    pub fn renderer(&self) -> &Renderer {
+        &self.renderer
+    }
+
+    /// Dispatch either a native GPU/host tool (`native_*`) or any `aether.agent.v1` tool.
+    pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        match tool {
+            "native_list_tools" => Ok(json!({
+                "protocol": PROTOCOL,
+                "native_tools": [
+                    "native_list_tools",
+                    "native_render_status",
+                    "native_render_config",
+                    "native_render_frame",
+                    "native_capture_png",
+                    "native_profile_gpu"
+                ],
+                "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
+            })),
+            "native_render_status" => Ok(self.status_json()),
+            "native_render_config" => self.configure(&args),
+            "native_render_frame" => self.render_frame(&args),
+            "native_capture_png" => self.capture_png(&args),
+            "native_profile_gpu" => self.profile_gpu(&args),
+            _ => self.runtime.call(tool, args),
+        }
+    }
+
+    fn status_json(&mut self) -> Value {
+        let (width, height) = self.renderer.size();
+        let hash = self
+            .runtime
+            .call("world_hash", json!({}))
+            .ok()
+            .and_then(|v| v["hash"].as_str().map(str::to_owned));
+        let (adapter, backend, driver) = match &self.adapter_info {
+            Some(info) => (
+                info.name.clone(),
+                format!("{:?}", info.backend),
+                info.driver.clone(),
+            ),
+            None => ("Stub".into(), "Stub".into(), String::new()),
+        };
+        json!({
+            "protocol": PROTOCOL,
+            "adapter": adapter,
+            "backend": backend,
+            "driver": driver,
+            "gpu": self.renderer.backend() == RenderBackend::Wgpu,
+            "extent": [width, height],
+            "taa": self.renderer.temporal_aa(),
+            "ray_traced_skylight_samples": self.renderer.ray_traced_skylight_samples(),
+            "ray_traced_reflection_samples": self.renderer.ray_traced_reflection_samples(),
+            "studio_mode": self.studio_mode,
+            "world_scene": self.runtime.world.scene,
+            "entity_count": self.runtime.world.size(),
+            "world_hash": hash,
+            "last_gpu_ms": self.last_gpu_ms.map(|(pbr, total)| json!({ "pbr_ms": pbr, "total_ms": total })),
+        })
+    }
+
+    fn configure(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(enabled) = args["taa"].as_bool() {
+            self.renderer
+                .set_temporal_aa(enabled)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(samples) = args["skylight_samples"].as_u64() {
+            self.renderer
+                .set_ray_traced_skylight_samples(samples as u32)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(samples) = args["reflection_samples"].as_u64() {
+            self.renderer
+                .set_ray_traced_reflections(samples as u32)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(deg) = args["sun_angular_radius_deg"].as_f64() {
+            self.renderer
+                .set_sun_angular_radius(deg as f32)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(ssr) = args["ssr"].as_bool() {
+            self.renderer.set_ssr(ssr);
+        }
+        if let Some(bounce) = args["bounce_field"].as_bool() {
+            self.renderer.set_bounce_field(bounce);
+        }
+        if let Some(ibl) = args["ibl_intensity"].as_f64() {
+            self.renderer.set_ibl_intensity(ibl as f32);
+        }
+        if let Some(light) = args["light"].as_object() {
+            let mut l = Light::default();
+            if let Some(dir) = read_vec3(light.get("direction")) {
+                l.direction = dir;
+            }
+            if let Some(col) = read_vec3(light.get("color")) {
+                l.color = col;
+            }
+            if let Some(intensity) = light.get("intensity").and_then(Value::as_f64) {
+                l.intensity = intensity as f32;
+            }
+            self.renderer.set_light(l);
+        }
+        if let Some(cam) = args["camera"].as_object() {
+            let mut c = self.camera_override.unwrap_or_else(|| self.world_camera());
+            if let Some(eye) = read_vec3(cam.get("eye")) {
+                c.eye = eye;
+            }
+            if let Some(target) = read_vec3(cam.get("target")) {
+                c.target = target;
+            }
+            if let Some(fovy) = cam.get("fovy_deg").and_then(Value::as_f64) {
+                c.fovy_deg = fovy as f32;
+            }
+            self.camera_override = Some(c);
+        } else if args["camera"].is_null() && args.get("camera").is_some() {
+            self.camera_override = None;
+        }
+        if let Some(studio_mode) = args["studio_mode"].as_bool() {
+            self.set_studio_mode(studio_mode, args["studio_assets"].as_str())?;
+        }
+        if args["reset_history"].as_bool().unwrap_or(false) {
+            self.renderer.reset_temporal_history();
+        }
+        Ok(self.status_json())
+    }
+
+    fn set_studio_mode(&mut self, enabled: bool, asset_root: Option<&str>) -> Result<(), String> {
+        if enabled {
+            if self.studio.is_none() {
+                let root = match asset_root {
+                    Some(path) => std::path::PathBuf::from(path),
+                    None => StudioScene::default_asset_root().map_err(|e| e.to_string())?,
+                };
+                self.studio = Some(StudioScene::load(&root).map_err(|e| e.to_string())?);
+            }
+            let studio = self.studio.as_ref().unwrap();
+            let use_baked = !self.renderer.ray_traced_skylight();
+            self.renderer
+                .set_indexed_materials(
+                    &[studio.geometry.clone(), studio.floor.geometry.clone()],
+                    &[
+                        Some(studio.indexed_material()),
+                        Some(studio.floor.material(use_baked).into()),
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            self.renderer.set_clear(studio.clear);
+            self.renderer.set_light(Light {
+                intensity: 0.0,
+                ..Light::default()
+            });
+            self.renderer
+                .set_hdr_environment(Some(studio.hdr_environment()))
+                .map_err(|e| e.to_string())?;
+            self.renderer.set_ibl_intensity(studio.environment_intensity);
+            self.renderer.set_ssr(false);
+            self.renderer.set_bounce_field(false);
+            self.renderer.reset_temporal_history();
+            self.studio_mode = true;
+        } else if self.studio_mode {
+            self.renderer
+                .set_indexed_meshes(&[])
+                .map_err(|e| e.to_string())?;
+            self.renderer
+                .set_hdr_environment(None)
+                .map_err(|e| e.to_string())?;
+            self.renderer.set_light(Light::default());
+            self.renderer.set_ibl_intensity(1.15);
+            self.renderer.reset_temporal_history();
+            self.studio_mode = false;
+        }
+        Ok(())
+    }
+
+    fn sync_scene(&mut self) -> Result<(), String> {
+        if self.studio_mode {
+            let studio = self.studio.as_ref().ok_or("studio not loaded")?;
+            let camera = self.camera_override.unwrap_or(studio.camera);
+            let instances = [studio.instance, studio.floor.instance];
+            if self.renderer.temporal_aa() {
+                self.renderer
+                    .set_temporal_scene(camera, &instances)
+                    .map_err(|e| e.to_string())?;
+            } else {
+                self.renderer.set_camera(camera);
+                self.renderer
+                    .set_instances(&[studio.instance.mesh, studio.floor.instance.mesh]);
+            }
+            return Ok(());
+        }
+        let camera = self.camera_override.unwrap_or_else(|| self.world_camera());
+        let instances = self.world_temporal_instances();
+        if self.renderer.temporal_aa() {
+            self.renderer
+                .set_temporal_scene(camera, &instances)
+                .map_err(|e| e.to_string())?;
+        } else {
+            let meshes: Vec<_> = instances.iter().map(|i| i.mesh).collect();
+            self.renderer.set_camera(camera);
+            self.renderer.set_instances(&meshes);
+        }
+        Ok(())
+    }
+
+    fn render_frame(&mut self, args: &Value) -> Result<Value, String> {
+        let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 256) as u32;
+        let started = Instant::now();
+        let mut stats = None;
+        for _ in 0..frames {
+            self.sync_scene()?;
+            stats = Some(self.renderer.frame_stats());
+        }
+        let wall_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let stats = stats.unwrap();
+        let hash = self
+            .runtime
+            .call("world_hash", json!({}))
+            .ok()
+            .and_then(|v| v["hash"].as_str().map(str::to_owned));
+        Ok(json!({
+            "frames": frames,
+            "gpu": stats.gpu,
+            "width": stats.width,
+            "height": stats.height,
+            "instances": stats.instances,
+            "triangles": stats.triangles,
+            "wall_ms": wall_ms,
+            "world_hash": hash,
+        }))
+    }
+
+    fn capture_png(&mut self, args: &Value) -> Result<Value, String> {
+        let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 128) as u32;
+        for _ in 0..frames {
+            self.sync_scene()?;
+            self.renderer.frame();
+        }
+        let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+        let (width, height) = self.renderer.size();
+        let quality = measure_capture_quality(&rgba, width, height);
+        let png_bytes = encode_png(&rgba, width, height)?;
+        let sha256 = hex_sha256(&png_bytes);
+        if let Some(path) = args["path"].as_str() {
+            let path = Path::new(path);
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+            }
+            fs::write(path, &png_bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(json!({
+            "width": width,
+            "height": height,
+            "frames_rendered": frames,
+            "png_bytes": png_bytes.len(),
+            "sha256": sha256,
+            "path": args["path"].as_str(),
+            "quality": {
+                "unique_rgb_bins": quality.unique_rgb_bins,
+                "mean_luma": quality.mean_luma,
+                "luma_variance": quality.luma_variance,
+                "specular_hotspot_ratio": quality.specular_hotspot_ratio,
+                "edge_energy": quality.edge_energy,
+                "gates_pass": quality.gates_pass,
+            }
+        }))
+    }
+
+    pub fn capture_png_bytes(&mut self, frames: u32) -> Result<Vec<u8>, String> {
+        for _ in 0..frames.max(1) {
+            self.sync_scene()?;
+            self.renderer.frame();
+        }
+        let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+        let (width, height) = self.renderer.size();
+        encode_png(&rgba, width, height)
+    }
+
+    fn profile_gpu(&mut self, args: &Value) -> Result<Value, String> {
+        let warmup = args["warmup"].as_u64().unwrap_or(16).min(120) as u32;
+        let frames = args["frames"].as_u64().unwrap_or(60).clamp(1, 240) as u32;
+        self.sync_scene()?;
+        for _ in 0..warmup {
+            self.renderer.frame();
+        }
+        let samples = self
+            .renderer
+            .profile_gpu_frames(frames, |_, _, _| Ok(()))
+            .map_err(|e| e.to_string())?;
+        let mut pbr: Vec<f64> = samples.iter().map(|s| s.pbr_ms).collect();
+        let mut total: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
+        pbr.sort_by(f64::total_cmp);
+        total.sort_by(f64::total_cmp);
+        let p50_idx = total.len() / 2;
+        let p95_idx = ((total.len() as f64) * 0.95).floor().min((total.len() - 1) as f64) as usize;
+        let pbr_p50 = pbr[p50_idx];
+        let total_p50 = total[p50_idx];
+        self.last_gpu_ms = Some((pbr_p50, total_p50));
+        Ok(json!({
+            "warmup_frames": warmup,
+            "measured_frames": samples.len(),
+            "pbr_median_ms": pbr_p50,
+            "pbr_p95_ms": pbr[p95_idx],
+            "total_median_ms": total_p50,
+            "total_p95_ms": total[p95_idx],
+            "effective_gpu_fps": if total_p50 > 0.0 { 1000.0 / total_p50 } else { 0.0 },
+            "taa": self.renderer.temporal_aa(),
+            "skylight_samples": self.renderer.ray_traced_skylight_samples(),
+            "reflection_samples": self.renderer.ray_traced_reflection_samples(),
+        }))
+    }
+
+    fn world_camera(&self) -> Camera {
+        let view = self.runtime.world.camera;
+        let eye = Vec3::new(view.x, view.y, view.z);
+        let rotation = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, 0.0);
+        Camera {
+            eye: eye.to_array(),
+            target: (eye + rotation * Vec3::NEG_Z).to_array(),
+            up: Vec3::Y.to_array(),
+            fovy_deg: 65.0,
+            znear: 0.1,
+            zfar: 400.0,
+        }
+    }
+
+    fn world_temporal_instances(&self) -> Vec<TemporalInstance> {
+        let fallback = self.materials[FALLBACK_MATERIAL];
+        self.runtime
+            .world
+            .values()
+            .map(|entity| {
+                let material = self
+                    .runtime
+                    .entity_material(entity.id)
+                    .and_then(|name| self.materials.get(name))
+                    .copied()
+                    .unwrap_or(fallback);
+                TemporalInstance {
+                    id: entity.id as u64,
+                    mesh: MeshInstance {
+                        position: [entity.x, entity.y, entity.z],
+                        scale: entity.scale,
+                        yaw: entity.yaw,
+                        albedo: material.albedo,
+                        metallic: material.metallic,
+                        roughness: material.roughness,
+                    },
+                }
+            })
+            .collect()
+    }
+}
+
+/// Run newline-delimited JSON-RPC (`{"id": ..., "tool": "...", "args": {...}}`) on stdin/stdout.
+pub fn serve_stdio(mut session: NativeAgentSession) -> Result<(), String> {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Value>(trimmed) {
+            Ok(req) => {
+                let id = req.get("id").cloned().unwrap_or(Value::Null);
+                let tool = req["tool"].as_str().unwrap_or("");
+                let args = req.get("args").cloned().unwrap_or_else(|| json!({}));
+                if tool == "quit" || tool == "shutdown" {
+                    let _ = writeln!(out, "{}", json!({ "id": id, "ok": true, "result": { "bye": true } }));
+                    let _ = out.flush();
+                    break;
+                }
+                match session.call(tool, args) {
+                    Ok(result) => json!({ "id": id, "ok": true, "result": result }),
+                    Err(error) => json!({ "id": id, "ok": false, "error": error }),
+                }
+            }
+            Err(error) => json!({ "id": Value::Null, "ok": false, "error": format!("invalid JSON: {error}") }),
+        };
+        writeln!(out, "{response}").map_err(|e| e.to_string())?;
+        out.flush().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Minimal zero-dependency localhost HTTP/1.1 control plane (`GET /health`, `POST /aether/call`, `GET /frame.png`).
+pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<(), String> {
+    let listener = TcpListener::bind(bind_addr).map_err(|e| format!("bind {bind_addr}: {e}"))?;
+    let actual = listener.local_addr().map_err(|e| e.to_string())?;
+    println!("{}", json!({ "listening": actual.to_string(), "protocol": PROTOCOL, "endpoints": ["GET /health", "POST /aether/call", "GET /frame.png"] }));
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
+        let mut request_line = String::new();
+        if reader.read_line(&mut request_line).is_err() {
+            continue;
+        }
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or("");
+        let path = parts.next().unwrap_or("/");
+        let mut content_length = 0usize;
+        loop {
+            let mut header = String::new();
+            if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" || header == "\n" {
+                break;
+            }
+            if let Some((k, v)) = header.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    content_length = v.trim().parse().unwrap_or(0);
+                }
+            }
+        }
+        let mut body = vec![0u8; content_length.min(4 * 1024 * 1024)];
+        if content_length > 0 {
+            let _ = reader.read_exact(&mut body);
+        }
+        match (method, path) {
+            ("GET", "/health") => {
+                let payload = session.status_json().to_string();
+                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+            }
+            ("GET", "/frame.png") => match session.capture_png_bytes(1) {
+                Ok(png) => {
+                    let _ = write_http(&mut stream, "200 OK", "image/png", &png);
+                }
+                Err(err) => {
+                    let payload = json!({ "ok": false, "error": err }).to_string();
+                    let _ = write_http(&mut stream, "500 Internal Server Error", "application/json", payload.as_bytes());
+                }
+            },
+            ("POST", "/aether/call") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(req) => {
+                        let tool = req["tool"].as_str().unwrap_or("");
+                        let args = req.get("args").cloned().unwrap_or_else(|| json!({}));
+                        if tool == "shutdown" {
+                            let resp = json!({ "ok": true, "result": { "bye": true } }).to_string();
+                            let _ = write_http(&mut stream, "200 OK", "application/json", resp.as_bytes());
+                            break;
+                        }
+                        match session.call(tool, args) {
+                            Ok(result) => ("200 OK", json!({ "ok": true, "result": result }).to_string()),
+                            Err(error) => ("400 Bad Request", json!({ "ok": false, "error": error }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            _ => {
+                let payload = json!({ "ok": false, "error": "not found" }).to_string();
+                let _ = write_http(&mut stream, "404 Not Found", "application/json", payload.as_bytes());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_http(stream: &mut impl Write, status: &str, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    stream.write_all(body)?;
+    stream.flush()
+}
+
+fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .map_err(|e| e.to_string())?
+            .write_image_data(rgba)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut s = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s
+}
+
+fn read_vec3(value: Option<&Value>) -> Option<[f32; 3]> {
+    let arr = value?.as_array()?;
+    if arr.len() != 3 {
+        return None;
+    }
+    Some([
+        arr[0].as_f64()? as f32,
+        arr[1].as_f64()? as f32,
+        arr[2].as_f64()? as f32,
+    ])
+}
+
+fn load_materials() -> Result<BTreeMap<String, Material>, String> {
+    let definitions: BTreeMap<String, Value> =
+        serde_json::from_str(MATERIALS).map_err(|error| format!("materials: {error}"))?;
+    definitions
+        .into_iter()
+        .map(|(name, definition)| {
+            let color = definition["color"]
+                .as_str()
+                .and_then(|value| value.strip_prefix('#'))
+                .filter(|hex| hex.len() == 6)
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .ok_or_else(|| format!("Invalid PBR color for {name}"))?;
+            let fraction = |field: &str| {
+                definition[field]
+                    .as_f64()
+                    .filter(|value| (0.0..=1.0).contains(value))
+                    .map(|value| value as f32)
+                    .ok_or_else(|| format!("Invalid PBR {field} for {name}"))
+            };
+            let rgb = [16, 8, 0]
+                .map(|shift| srgb_to_linear(((color >> shift) & 0xff) as f32 / 255.0));
+            let metallic = fraction("metalness")?;
+            let roughness = fraction("roughness")?;
+            Ok((
+                name,
+                Material {
+                    albedo: rgb,
+                    metallic,
+                    roughness,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn srgb_to_linear(color: f32) -> f32 {
+    if color <= 0.04045 {
+        color / 12.92
+    } else {
+        ((color + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_agent_session_boots_edits_captures_and_profiles_on_gpu() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 320,
+            height: 180,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: true,
+            taa: true,
+        })
+        .expect("open native agent session");
+
+        let status = session.call("native_render_status", json!({})).unwrap();
+        assert_eq!(status["protocol"], PROTOCOL);
+        assert_eq!(status["taa"], true);
+
+        session
+            .call("boot_playable", json!({ "goal": "orb rush" }))
+            .unwrap();
+        let before = session.call("world_hash", json!({})).unwrap();
+        session
+            .call("undo_checkpoint", json!({ "label": "pre-spawn" }))
+            .unwrap();
+        session
+            .call(
+                "spawn",
+                json!({ "kind": "monolith", "x": 2.0, "y": 1.0, "z": -1.5 }),
+            )
+            .unwrap();
+        let after = session.call("world_hash", json!({})).unwrap();
+        assert_ne!(before["hash"], after["hash"]);
+
+        let frame = session
+            .call("native_render_frame", json!({ "frames": 4 }))
+            .unwrap();
+        assert_eq!(frame["width"], 320);
+        assert!(frame["instances"].as_u64().unwrap() >= 1);
+
+        let capture = session
+            .call("native_capture_png", json!({ "frames": 2 }))
+            .unwrap();
+        assert!(capture["png_bytes"].as_u64().unwrap() > 100);
+        assert_eq!(capture["sha256"].as_str().unwrap().len(), 64);
+
+        if status["gpu"] == true {
+            let prof = session
+                .call("native_profile_gpu", json!({ "warmup": 4, "frames": 16 }))
+                .unwrap();
+            assert!(prof["total_median_ms"].as_f64().unwrap() > 0.0);
+        }
+
+        session.call("undo", json!({})).unwrap();
+        let restored = session.call("world_hash", json!({})).unwrap();
+        assert_eq!(before["hash"], restored["hash"]);
+    }
+}
