@@ -61,6 +61,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::ping_latch::PingLatch;
 use crate::map_latch::MapLatch;
 use crate::dialog_latch::DialogLatch;
 use crate::crowd_latch::CrowdLatch;
@@ -260,6 +261,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    ping_latch: PingLatch,
     party_latch: PartyLatch,
     map: MapLatch,
     build_latch: BuildLatch,
@@ -401,6 +403,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            ping_latch: PingLatch::default(),
             party_latch: PartyLatch::default(),
             map: MapLatch::default(),
             build_latch: BuildLatch::default(),
@@ -852,6 +855,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.ping_latch.clear();
                     self.party_latch.clear();
                     self.map.clear();
                     self.build_latch.clear();
@@ -1140,6 +1144,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.ping_latch.clear();
                 self.party_latch.clear();
                 self.map.clear();
                 self.build_latch.clear();
@@ -2432,6 +2437,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "ping_latch" => self.ping_latch_call(args),
             "party_latch" => self.party_latch_call(args),
             "map_latch" => self.map_latch(args),
             "emote_latch" => self.emote_latch_call(args),
@@ -5242,6 +5248,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PingLatch — agent world ping seal. Not UE/Unity ping widgets.
+    fn ping_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let kind = args
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "kind required".to_string())?;
+        let target = args
+            .get("target")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target required".to_string())?;
+        let from = args
+            .get("from")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "from required".to_string())?;
+        self.ping_latch.seal(kind, target, from)
     }
 
     /// PartyLatch — agent party/squad seal. Not Party / Lobby panels.
