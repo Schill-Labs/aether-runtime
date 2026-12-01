@@ -101,3 +101,9 @@
 - convert_unity_pack / convert_unreal_export / import_paid_pack; DRM refuse + official export recipes
 - Catalog/scorecard append-only agent_paid_asset_pipeline beats_all; tip 38e293b; avoid #38/#40 fights
 - PR #42 cursor/paid-store-asset-recipes-eed4; evidence internal/paid-store-asset-recipes.md
+
+## 2026-12-01 (AE-47 decent-margin deepen)
+- Tip base: 9949640 (#38 CAL net; LOSES_AT empty)
+- PoseLatch pose 1.12; ContactShade photoreal 1.16; ECS 1.25; nav latch 1.12–1.15; density no-depth lean
+- Remaining FAIL: density ≥2× needs gpu_measured ≥240
+- Branch cursor/decent-margin-deepen-b0f5; store docs/margin-audit.md
