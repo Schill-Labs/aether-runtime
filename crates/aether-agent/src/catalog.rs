@@ -733,6 +733,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pillow_latch",
     // Append-only — BlanketLatch: a 1x1 cloth
     "agent_blanket_latch",
+    // Append-only — ChalCard: chal|n tip; plan_play stays the tip
+    "agent_chal_card",
     "agent_plan_play",
 ];
 
@@ -5973,6 +5975,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "BlanketLatch: 1x1 cloth at y=0.25 — NOT a blanket prefab + hem + tuck",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::chal_card::literature_round_baselines();
+            axis("chal_card_round_tokens", crate::chal_card::round_tokens(), u, ue, b, g, "tokens", true, "ChalCard: chal|n tip, at most five tokens")
         },
     ];
 
@@ -19139,3 +19145,21 @@ fn console_host_beats_all_keep_tip() {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
 }
+
+    #[test]
+    fn chal_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "chal_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let jet = wins.iter().position(|v| v == "agent_blanket_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_chal_card").unwrap();
+        assert!(jet < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }

@@ -4549,6 +4549,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BlanketLatch: 1x1 cloth at y=0.25 — NOT a blanket prefab + hem + tuck',
     ),
+    axis('chal_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'ChalCard: chal|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
