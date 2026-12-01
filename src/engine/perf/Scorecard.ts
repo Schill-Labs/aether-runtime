@@ -727,6 +727,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_hack_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'HackLatch: hack/breach seal→hack_hash — NOT UE Hack / Unity minigame panels (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — LeanLatch. Not lean/peek panels.
     axis(
       'agent_lean_latch',

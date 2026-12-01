@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'hack_latch': {
+        // HackLatch — NOT UE Hack / Unity minigame panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const difficulty = String(args.difficulty ?? 'normal').trim().toLowerCase()
+        if (!id || !target_key) throw new Error('id and target_key required')
+        if (!['easy', 'normal', 'hard', 'elite'].includes(difficulty)) {
+          throw new Error('difficulty must be easy|normal|hard|elite')
+        }
+        const payload = `hack|${id}|${target_key}|${difficulty}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const hack_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _hackHash?: string })._hackHash = hack_hash
+        return {
+          ok: true,
+          hack_hash,
+          id,
+          target_key,
+          difficulty,
+          technique: 'hack_latch',
+          not: 'ue_hack_unity_minigame_panels',
+          one_shot: true,
+        }
+      }
       case 'lean_latch': {
         // LeanLatch — NOT UE Lean / Unity peek panels.
         const id = String(args.id ?? '').trim()
