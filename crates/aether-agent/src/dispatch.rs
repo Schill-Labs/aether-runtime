@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::cue_seal::CueSeal;
 use crate::bounce_field::{gi_seal_index, parse_probes, BounceField};
 use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
@@ -181,6 +182,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    cue_seal: CueSeal,
     volume: VolumeIntent,
     host_seal: HostSeal,
     height: HeightIntent,
@@ -260,6 +262,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            cue_seal: CueSeal::default(),
             volume: VolumeIntent::default(),
             host_seal: HostSeal::default(),
             height: HeightIntent::default(),
@@ -649,6 +652,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.cue_seal.clear();
                     self.volume.clear();
                     self.host_seal.clear();
                     self.shade.clear();
@@ -874,6 +878,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.cue_seal.clear();
                 self.volume.clear();
                 self.host_seal.clear();
                 self.shade.clear();
@@ -2078,6 +2083,7 @@ self.wire_latch.clear();
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
             "bounce_bake" => self.bounce_bake(args),
@@ -4717,6 +4723,22 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn cue_seal(&mut self, args: Value) -> Result<Value, String> {
+        let cue_id = args
+            .get("cue_id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cue_id required".to_string())?;
+        let freq_hz = args
+            .get("freq_hz")
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| "freq_hz required".to_string())? as f32;
+        let dur_ms = args
+            .get("dur_ms")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "dur_ms required".to_string())? as u32;
+        self.cue_seal.seal(cue_id, freq_hz, dur_ms)
     }
 
     fn volume_intent(&mut self, args: Value) -> Result<Value, String> {

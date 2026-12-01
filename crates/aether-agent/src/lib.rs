@@ -21,6 +21,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod cue_seal;
 mod joint_latch;
 mod sound_latch;
 mod hud_compose;
@@ -63,6 +64,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use cue_seal::CueSeal;
 pub use wire_latch::WireLatch;
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
 pub use sound_latch::{SoundStore, CUES as SOUND_CUES};
@@ -278,6 +280,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
     "volume_intent", // VolumeIntent: volume/fog field+seal (not Niagara fog)
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
@@ -945,6 +948,27 @@ mod tests {
         assert!(!listed["scripts"].as_array().unwrap().is_empty());
     }
 
+
+    #[test]
+    fn cue_seal_recipe_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "cue_seal",
+                json!({ "cue_id": "blip", "freq_hz": 880.0, "dur_ms": 120 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "cue_seal");
+        assert_eq!(out["not"], "metasounds");
+        assert!(out["cue_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cue_seal"));
+    }
 
     #[test]
     fn root_seal_delta_hash() {
