@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::overwatchfire_latch::OverwatchfireLatch;
 use crate::breachhold_latch::BreachholdLatch;
 use crate::stun_latch::StunLatch;
 use crate::houdini_connect::{HoudiniConnect, OPS as HOUDINI_OPS};
@@ -374,6 +375,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    overwatchfire_latch: OverwatchfireLatch,
     breachhold_latch: BreachholdLatch,
     stun_latch: StunLatch,
     houdini_connect: HoudiniConnect,
@@ -644,6 +646,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            overwatchfire_latch: OverwatchfireLatch::default(),
             breachhold_latch: BreachholdLatch::default(),
             stun_latch: StunLatch::default(),
             houdini_connect: HoudiniConnect::default(),
@@ -1246,6 +1249,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.overwatchfire_latch.clear();
                     self.breachhold_latch.clear();
                     self.stun_latch.clear();
                     self.houdini_connect.clear();
@@ -1665,6 +1669,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.overwatchfire_latch.clear();
                     self.breachhold_latch.clear();
                     self.stun_latch.clear();
                     self.houdini_connect.clear();
@@ -3082,6 +3087,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "overwatchfire_latch" => self.overwatchfire_latch_call(args),
             "breachhold_latch" => self.breachhold_latch_call(args),
             "stun_latch" => self.stun_latch_call(args),
             "houdini_connect" => self.houdini_connect_tool(args),
@@ -10116,6 +10122,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "posture required".to_string())?;
         self.breachhold_latch.seal(id, entry, posture)
+    }
+
+    /// OverwatchfireLatch — agent overwatch-fire seal. Not UE/Unity overwatch-fire panels.
+    fn overwatchfire_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let arc = args
+            .get("arc")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "arc required".to_string())?;
+        let discipline = args
+            .get("discipline")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "discipline required".to_string())?;
+        self.overwatchfire_latch.seal(id, arc, discipline)
     }
 
 }

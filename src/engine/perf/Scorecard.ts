@@ -3212,6 +3212,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'BreachholdLatch: breach-and-hold recipe→breachhold_hash — NOT UE/Unity breach-hold panels',
     ),
+    // Append-only Wave 4 — OverwatchfireLatch. Not overwatch-fire panels.
+    axis(
+      'agent_overwatchfire_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'OverwatchfireLatch: overwatch-fire seal→overwatchfire_hash — NOT UE/Unity overwatch-fire panels (agent arc+discipline seal)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

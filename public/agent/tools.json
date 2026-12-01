@@ -10219,5 +10219,46 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "overwatchfire_latch",
+      "description": "OverwatchfireLatch: overwatch-fire seal \u2192 overwatchfire_hash. NOT UE/Unity overwatch-fire panels \u2014 agent id+arc+discipline seal.",
+      "x_aether_tip": "One-shot overwatch fire \u2014 id + arc + discipline; verify overwatchfire_hash; keeps agent_ease.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "arc",
+          "discipline"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Overwatchfire id (e.g. ow1)"
+          },
+          "arc": {
+            "type": "string",
+            "enum": [
+              "narrow",
+              "sector",
+              "full"
+            ],
+            "description": "Watch arc"
+          },
+          "discipline": {
+            "type": "string",
+            "enum": [
+              "hold",
+              "engage",
+              "free"
+            ],
+            "description": "Fire discipline"
+          }
+        }
+      }
+    }
   }
 ]

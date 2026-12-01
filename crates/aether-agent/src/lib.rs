@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod overwatchfire_latch;
 mod breachhold_latch;
 mod stun_latch;
 mod houdini_connect;
@@ -253,6 +254,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use overwatchfire_latch::OverwatchfireLatch;
 pub use breachhold_latch::BreachholdLatch;
 pub use stun_latch::StunLatch;
 pub use houdini_connect::{HoudiniConnect, FIXTURE_GLTF_URL as HOUDINI_FIXTURE_GLTF_URL};
@@ -672,6 +674,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "overwatchfire_latch", // OverwatchfireLatch: overwatch-fire seal (not overwatch-fire panels)
     "breachhold_latch", // BreachholdLatch: breach-and-hold seal (not breach-hold panels)
     "stun_latch", // StunLatch: stun/disable seal (not stun panels)
     "houdini_connect", // HoudiniConnect: seal|export|invoke|verify (not Houdini DCC panels)
@@ -6698,6 +6701,35 @@ mod tests {
             .any(|v| v == "agent_breachhold_latch"));
     }
 
+    #[test]
+    fn overwatchfire_latch_overwatchfire_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "overwatchfire_latch",
+                json!({
+                    "id": "ow1",
+                    "arc": "sector",
+                    "discipline": "hold"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "overwatchfire_latch");
+        assert_eq!(out["not"], "ue_unity_overwatch_fire_panels");
+        assert!(out["overwatchfire_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_overwatchfire_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
 }
 
 #[cfg(test)]
