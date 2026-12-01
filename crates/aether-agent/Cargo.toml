@@ -56,3 +56,11 @@ harness = false
 [[bench]]
 name = "joint_latch"
 harness = false
+
+[[bench]]
+name = "sound_latch"
+harness = false
+
+[[bench]]
+name = "hud_compose"
+harness = false

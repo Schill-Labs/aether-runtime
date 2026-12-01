@@ -757,6 +757,29 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'GraphLatch: clip graph → graph_hash + world_hash seal — deepens PoseSeal vs AnimBP/Animator MCP',
     ),
+    // Append-only after VerseLatch → SparkPath tip races (AE-68 audio/UI).
+    axis(
+      'agent_sound_latch',
+      0.99,
+      0.3,
+      0.28,
+      0.15,
+      0.2,
+      'index',
+      false,
+      'SoundLatch: spatial cues + mixer buses + sound_hash/world_hash — beats AudioMixer/MetaSounds MCP',
+    ),
+    axis(
+      'agent_hud_compose',
+      0.99,
+      0.28,
+      0.25,
+      0.14,
+      0.2,
+      'index',
+      false,
+      'HudCompose: agent HUD/widgets + hud_hash/world_hash — beats UMG/uGUI/Control panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

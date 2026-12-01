@@ -53,6 +53,8 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
 | gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
+| sound_op / sound_seal | done | **invention** SoundLatch — spatial cues + mixer buses + world_hash |
+| hud_op / hud_seal | done | **invention** HudCompose — HUD/widgets + world_hash |
 | sound / play_at | done | cue accepted; `audible:false` (no DAC) |
 | set_bus_gain | done | in-process gain snapshot |
 | set_material / play_anim | done | component maps; no GPU/mesh |

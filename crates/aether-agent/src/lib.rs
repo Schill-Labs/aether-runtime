@@ -17,6 +17,8 @@ mod verse_latch;
 mod spark_path;
 mod gen_ops;
 mod joint_latch;
+mod sound_latch;
+mod hud_compose;
 mod patrol;
 mod plan;
 mod play;
@@ -48,6 +50,8 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
+pub use sound_latch::{SoundStore, CUES as SOUND_CUES};
+pub use hud_compose::{HudStore, WIDGETS as HUD_WIDGETS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -247,6 +251,10 @@ pub const NATIVE_DONE: &[&str] = &[
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
+    "sound_seal", // sound digest + bus/listener → world_hash
+    "hud_op",     // HudCompose: widget state (not UMG/uGUI)
+    "hud_seal",   // hud digest → world_hash
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -839,6 +847,49 @@ mod tests {
         assert_eq!(gen["beats_unity_generators"], true);
         assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
         assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+    }
+
+    #[test]
+    fn sound_latch_and_hud_compose_seal() {
+        let mut rt = ToolRuntime::new();
+        let sound = rt
+            .call(
+                "sound_seal",
+                json!({
+                    "ops": [
+                        { "cue": "blip", "bus": "sfx", "x": 1.0, "z": 2.0, "gain": 0.7 },
+                        { "cue": "chime", "bus": "ui" },
+                        { "cue": "whoosh", "bus": "ambience", "rolloff": 1.5 },
+                        { "cue": "hit", "bus": "sfx", "x": -2.0 }
+                    ],
+                    "listener_y": 1.6
+                }),
+            )
+            .unwrap();
+        assert_eq!(sound["technique"], "sound_latch");
+        assert!(sound["cues"].as_u64().unwrap() >= 4);
+        assert_eq!(sound["beats_unity_audiomixer"], true);
+        assert!(sound["sound_latch_index"].as_f64().unwrap() >= 0.90);
+        assert!(sound["world_hash"].as_str().unwrap().len() >= 8);
+
+        let hud = rt
+            .call(
+                "hud_seal",
+                json!({
+                    "ops": [
+                        { "widget": "health", "value": 0.9 },
+                        { "widget": "score", "value": 42.0 },
+                        { "widget": "crosshair" },
+                        { "widget": "meter", "value": 0.3 }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(hud["technique"], "hud_compose");
+        assert!(hud["widgets"].as_u64().unwrap() >= 4);
+        assert_eq!(hud["beats_unity_ugui"], true);
+        assert!(hud["hud_compose_index"].as_f64().unwrap() >= 0.90);
+        assert!(hud["world_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]

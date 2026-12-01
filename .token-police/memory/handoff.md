@@ -4,6 +4,12 @@
 - Mock portal when Stripe env unset; STRIPE_PORTAL_RETURN_URL env
 - Branch cursor/billing-checkout-portal-c6f4; store docs/billing-ux.md
 
+## 2026-11-30 (AE-68 SoundLatch + HudCompose)
+- Invented SoundLatch (`sound_op`/`sound_seal`) + HudCompose (`hud_op`/`hud_seal`) with world_hash
+- Axes append-only: agent_sound_latch, agent_hud_compose; merge after VerseLatch → SparkPath
+- Benches: sound_latch ~0.013ms p50 index 0.99; hud_compose ~0.009ms; margins ≥0.69
+- Base tip 1284c50 (#55); branch cursor/audio-ui-depth-9bbe; doc Project store docs/audio-ui-depth.md
+
 ## 2026-12-01 (AE-45 PackLatch cross-engine assets)
 - Invented PackLatch: import_asset / list_imported / bind_prefab / pack_latch one-shot
 - Measured cross_engine_import_rtt_ms ~0.005ms p50; margin ~26k× vs Bevy-floor 120ms

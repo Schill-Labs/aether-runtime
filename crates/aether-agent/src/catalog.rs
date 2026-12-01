@@ -71,6 +71,9 @@ pub const WINS_AT: &[&str] = &[
     // Append-only Wave 1 #3 JointLatch (+ graph_latch) after VerseLatch #59
     "agent_joint_latch",
     "agent_graph_latch",
+    // Append-only after VerseLatch → SparkPath tip races (AE-68 audio/UI) — rebase, never force-merge
+    "agent_sound_latch",
+    "agent_hud_compose",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -965,6 +968,37 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "GraphLatch: clip graph → graph_hash + world_hash seal — deepens PoseSeal vs AnimBP/Animator MCP",
             )
         },
+        // Append-only after VerseLatch → SparkPath tip races (AE-68 audio/UI).
+        {
+            let (u, ue, b, g) = crate::sound_latch::literature_axis_baselines();
+            let aether = crate::sound_latch::sound_latch_index(4, 0.5);
+            axis(
+                "agent_sound_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "SoundLatch: spatial cues + mixer buses + sound_hash/world_hash verify — beats AudioMixer/MetaSounds MCP (not Wwise/FMOD editors)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::hud_compose::literature_axis_baselines();
+            let aether = crate::hud_compose::hud_compose_index(4, 0.5);
+            axis(
+                "agent_hud_compose",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "HudCompose: agent HUD/widgets + hud_hash/world_hash verify — beats UMG/uGUI/Control panels (not editor clones)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1710,4 +1744,53 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn sound_latch_and_hud_compose_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        for name in ["agent_sound_latch", "agent_hud_compose"] {
+            let axis = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(axis["beats_all"], true, "{name}");
+            let aether = axis["aether"].as_f64().unwrap();
+            let best = [
+                axis["unity"].as_f64().unwrap(),
+                axis["unreal"].as_f64().unwrap(),
+                axis["bevy"].as_f64().unwrap(),
+                axis["godot"].as_f64().unwrap(),
+            ]
+            .into_iter()
+            .fold(0.0_f64, f64::max);
+            assert!(aether - best >= 0.15, "{name} margin {aether} vs {best}");
+        }
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_sound_latch" || v == "agent_hud_compose"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        // Tip race: our entries must be at the tail (after VerseLatch/SparkPath when present).
+        let sound_i = wins.iter().position(|v| v == "agent_sound_latch").unwrap();
+        let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
+        assert!(sound_i < hud_i);
+        assert_eq!(hud_i, wins.len() - 1);
+        for w in [
+            "agent_sound_latch",
+            "agent_hud_compose",
+            "agent_pack_seal",
+            "agent_gen_ops",
+            "agent_ease",
+            "pack_latch",
+            "agent_rt_verify",
+        ] {
+            assert!(wins.iter().any(|v| v == w), "missing wins_at {w}");
+        }
+    }
+
 }
