@@ -170,6 +170,7 @@ use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
+use crate::stance_card::StanceCard;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -422,6 +423,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    stance_card: StanceCard,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -622,6 +624,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            stance_card: StanceCard::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -1132,6 +1135,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.stance_card.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -1479,6 +1483,7 @@ impl ToolRuntime {
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.stance_card.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2893,6 +2898,7 @@ impl ToolRuntime {
             "listener_latch" => self.listener_latch_tool(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "stance_card" => self.stance_card_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -7930,6 +7936,14 @@ impl ToolRuntime {
             );
         }
     }
+
+
+    fn stance_card_tool(&mut self, args: Value) -> Result<Value, String> {
+        let stance = args.get("stance").and_then(|v| v.as_str()).unwrap_or("");
+        let ok = args.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+        self.stance_card.card(stance, ok)
+    }
+
 }
 
 struct FoundPath {
