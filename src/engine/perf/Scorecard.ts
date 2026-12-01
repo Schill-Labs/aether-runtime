@@ -2738,6 +2738,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_roof_latch',
+      6,
+      63,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'RoofLatch: slab at y=3 over xz..x+2, z..z+2, measured schema tokens — NOT a roof prefab + cover + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -3029,6 +3029,12 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "roof_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                crate::roof_latch::seal(&mut self.world, &mut self.blackboard, id, x, z)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

@@ -4409,6 +4409,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'roof_latch',
+      description:
+        'RoofLatch: place a roof slab at y=3 covering x..x+2 and z..z+2, and set playable.roofed. NOT a roof prefab + cover + snap.',
+      x_aether_tip: 'One call: id + x + z. Both axes must sit in -64..62 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
