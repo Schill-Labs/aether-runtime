@@ -647,6 +647,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_barter_latch",
     // Append-only — FenceLatch: two posts at xz
     "agent_fence_latch",
+    // CullCompose outer steps. Tip stays agent_plan_play.
+    "agent_cull_steps",
     "agent_plan_play",
 ];
 
@@ -5242,6 +5244,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "FenceLatch: two posts at xz, measured schema tokens — NOT a fence prefab + snap + link",
             )
         },
+        axis(
+            "cull_compose_steps",
+            f64::from(crate::cull_compose::STEPS),
+            f64::from(crate::cull_compose::UNITY.steps),
+            f64::from(crate::cull_compose::UNREAL.steps),
+            f64::from(crate::cull_compose::BEVY.steps),
+            f64::from(crate::cull_compose::GODOT.steps),
+            "steps",
+            true,
+            "CullCompose outer steps vs the literature LOD/cull step counts on LitLoop. Token axis stays separate. Not Nanite.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14688,6 +14701,12 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_cull_steps");
+        let steps = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "cull_compose_steps").unwrap();
+        assert_eq!(steps["beats_all"], true);
+        assert_eq!(steps["aether"], 1.0);
+        assert_eq!(steps["godot"], 4.0);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
