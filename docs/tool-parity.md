@@ -54,6 +54,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
 | prefab_seal | done | **invention** PrefabSeal — instance bind+hash (NOT Unity Prefab panels; extends pack_seal) |
 | gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
+| ik_intent | done | **invention** IkIntent — agent IK bone goal+seal (not Control Rig) |
 | ability_seal | done | **invention** AbilitySeal — GAS-class grant+hash (not GameplayAbilities panels) |
 | beat_track | done | **invention** BeatTrack — agent bpm+beats seal (not Timeline/Sequencer panels) |
 | volume_intent | done | **invention** VolumeIntent — agent volume/fog field+seal (not Niagara fog) |

@@ -46,7 +46,8 @@
     "ci:eval-game-build": "bash scripts/ci-eval-game-build.sh",
     "saas": "node saas/server.mjs",
     "test:saas": "node saas/self-check.mjs",
-    "bench:volume-intent": "cargo bench -p aether-agent --bench volume_intent"
+    "bench:volume-intent": "cargo bench -p aether-agent --bench volume_intent",
+    "bench:ik-intent": "cargo bench -p aether-agent --bench ik_intent"
   },
   "dependencies": {
     "three": "^0.187.0"

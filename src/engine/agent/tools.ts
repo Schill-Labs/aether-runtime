@@ -37,6 +37,27 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ik_intent',
+      description:
+        'IkIntent: bind an IK effector (id, bone, xyz target) and seal ik_hash (not Control Rig / SkeletonIK panels).',
+      x_aether_tip:
+        'One-shot IK goal+seal — extends pose_seal; not Unreal Control Rig or Unity Animation Rigging panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', default: 'hero' },
+          bone: { type: 'string', default: 'hand_r' },
+          x: { type: 'number', default: 0.5 },
+          y: { type: 'number', default: 1.2 },
+          z: { type: 'number', default: -0.1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ability_seal',
       description:
         'AbilitySeal: grant an actor ability (ability_id + cooldown_ms) → ability_hash. Not GameplayAbilities panels.',

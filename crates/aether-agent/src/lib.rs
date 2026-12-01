@@ -32,6 +32,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod play;
+mod ik_intent;
 mod playtest_critic;
 mod pose_seal;
 mod post_latch;
@@ -69,6 +70,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use ik_intent::IkIntent;
 pub use cue_seal::CueSeal;
 pub use wire_latch::WireLatch;
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
@@ -290,6 +292,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ik_intent",  // IkIntent: bone goal+seal (not Control Rig)
     "beat_track", // BeatTrack: agent timeline/sequencer seal (not Timeline/Sequencer panels)
     "post_latch", // PostLatch post recipe+hash — not URP/UE PP volumes
     "cue_seal",   // CueSeal: procedural audio cue recipe→hash (not MetaSounds)
@@ -1051,6 +1054,24 @@ mod tests {
         assert_eq!(gen["beats_unity_generators"], true);
         assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
         assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+
+        let ik = rt
+            .call(
+                "ik_intent",
+                json!({
+                    "id": "hero",
+                    "bone": "hand_r",
+                    "x": 0.5,
+                    "y": 1.2,
+                    "z": -0.1
+                }),
+            )
+            .unwrap();
+        assert_eq!(ik["technique"], "ik_intent");
+        assert_eq!(ik["ok"], true);
+        assert_eq!(ik["not"], "control_rig");
+        assert!(ik["ik_hash"].as_str().unwrap().len() >= 8);
+        assert!(ik["ik_intent_index"].as_f64().unwrap() >= 0.90);
 
         let vol = rt
             .call(

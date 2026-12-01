@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — IkIntent (not Control Rig; extends pose_seal).
+    axis(
+      'agent_ik_intent',
+      0.95,
+      0.28,
+      0.32,
+      0.14,
+      0.20,
+      'index',
+      false,
+      'IkIntent: ik_intent bone+target goal + ik_hash — beats Control Rig / Animation Rigging MCP (not SkeletonIK panels)',
+    ),
     // Append-only SkillPack (Wave 2) — ease distribution vs Unity 7 CLI skills
     axis(
       'skill_pack_distribution',
