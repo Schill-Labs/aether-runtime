@@ -10509,6 +10509,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'weather_on': {
+        if (args.i != null) throw new Error('weather on takes no args')
+        this.dispatch('weather_latch', { preset: 'clear', intensity: 0, time_of_day: 'day' })
+        this.dispatch('bb_set', { key: 'session.weather', value: 'clear' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
