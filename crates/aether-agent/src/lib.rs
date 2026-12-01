@@ -39,6 +39,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod rank_latch;
 mod load_latch;
 mod farm_latch;
 mod gate_latch;
@@ -154,6 +155,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use rank_latch::RankLatch;
 pub use load_latch::LoadLatch;
 pub use farm_latch::FarmLatch;
 pub use gate_latch::GateLatch;
@@ -434,6 +436,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "rank_latch", // RankLatch XP/rank seal — not progression panels
     "dock_latch",  // DockLatch: vehicle dock seal (not hangar/garage panels)
     "load_latch", // LoadLatch: loading screen seal (not splash panels)
     "farm_latch", // FarmLatch: gather node seal (not harvest/gather panels)
@@ -2415,6 +2418,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn rank_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "rank_latch",
+                json!({ "owner": "player", "level": 5, "xp": 1200 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_progression_unity_xp_panels");
+        assert_eq!(out["technique"], "rank_latch");
+        assert!(out["rank_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_rank_latch"));
     }
 
     #[test]

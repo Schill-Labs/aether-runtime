@@ -66,6 +66,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::rank_latch::RankLatch;
 use crate::dock_latch::DockLatch;
 use crate::load_latch::LoadLatch;
 use crate::wave_latch::WaveLatch;
@@ -274,6 +275,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    rank_latch: RankLatch,
     dock: DockLatch,
     load_latch: LoadLatch,
     farm_latch: FarmLatch,
@@ -428,6 +430,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            rank_latch: RankLatch::default(),
             dock: DockLatch::default(),
             load_latch: LoadLatch::default(),
             farm_latch: FarmLatch::default(),
@@ -892,6 +895,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.rank_latch.clear();
                     self.dock.clear();
                     self.load_latch.clear();
                     self.farm_latch.clear();
@@ -1193,6 +1197,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.rank_latch.clear();
                 self.dock.clear();
                 self.load_latch.clear();
                 self.farm_latch.clear();
@@ -2497,6 +2502,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "rank_latch" => self.rank_latch_call(args),
             "dock_latch" => self.dock_latch(args),
             "load_latch" => self.load_latch_call(args),
             "farm_latch" => self.farm_latch_call(args),
@@ -5320,6 +5326,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// RankLatch — agent rank/XP seal. Not progression panels.
+    fn rank_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let owner = args
+            .get("owner")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "owner required".to_string())?;
+        let level = args
+            .get("level")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "level required".to_string())? as u16;
+        let xp = args
+            .get("xp")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        self.rank_latch.seal(owner, level, xp)
     }
 
     /// DockLatch — vehicle dock seal. Not UE Hangar / Unity garage panels.

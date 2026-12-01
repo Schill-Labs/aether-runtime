@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only AAA easy — RankLatch (not XP/progression panels)
+    "agent_rank_latch",
     // Append-only Wave 4 — DockLatch (not UE Hangar / Unity garage panels)
     "agent_dock_latch",
     // Append-only Wave 4 — LoadLatch (not UE Loading / Unity splash panels)
@@ -1135,6 +1137,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only AAA easy — RankLatch. Not XP/progression panels.
+        axis(
+            "agent_rank_latch",
+            1.05,
+            0.45,
+            0.50,
+            0.22,
+            0.25,
+            "index",
+            false,
+            "RankLatch: owner+level+xp → rank_hash — NOT UE Progression / Unity XP panels",
+        ),
         // Append-only Wave 4 — DockLatch (hangar/garage panels literature/est).
         axis(
             "agent_dock_latch",
@@ -3356,6 +3370,51 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn rank_latch_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_rank_latch")
+            .expect("missing axis agent_rank_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && (note.contains("xp") || note.contains("progression")));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_rank_latch"));
+        for name in ["agent_gen_ops", "photoreal_rendering"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_rank_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
