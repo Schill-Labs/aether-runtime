@@ -33,7 +33,7 @@ export class CharacterController {
       return
     }
 
-    if (input.mouse.locked) {
+    if (input.mouse.dx || input.mouse.dy) {
       fly.yaw -= input.mouse.dx * fly.lookSensitivity
       fly.pitch -= input.mouse.dy * fly.lookSensitivity
       fly.pitch = Math.max(-1.45, Math.min(1.45, fly.pitch))
@@ -42,28 +42,24 @@ export class CharacterController {
     this.forward.set(-Math.sin(fly.yaw), 0, -Math.cos(fly.yaw))
     this.right.set(Math.cos(fly.yaw), 0, -Math.sin(fly.yaw))
     this.wish.set(0, 0, 0)
-    if (input.keys.has('KeyW')) this.wish.add(this.forward)
-    if (input.keys.has('KeyS')) this.wish.sub(this.forward)
-    if (input.keys.has('KeyD')) this.wish.add(this.right)
-    if (input.keys.has('KeyA')) this.wish.sub(this.right)
+    if (input.pressed('KeyW')) this.wish.add(this.forward)
+    if (input.pressed('KeyS')) this.wish.sub(this.forward)
+    if (input.pressed('KeyD')) this.wish.add(this.right)
+    if (input.pressed('KeyA')) this.wish.sub(this.right)
     if (this.wish.lengthSq() > 0) this.wish.normalize()
 
-    const sprint = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight') ? this.sprintMul : 1
+    const sprint = input.pressed('ShiftLeft') || input.pressed('ShiftRight') ? this.sprintMul : 1
     this.position.addScaledVector(this.wish, this.speed * sprint * dt)
 
     const grounded = this.position.y <= this.eyeHeight + 0.001
     if (grounded) {
       this.position.y = this.eyeHeight
-      this.velocityY = 0
-      if (input.keys.has('Space')) this.velocityY = this.jumpSpeed
+      this.velocityY = input.pressed('Space') ? this.jumpSpeed : 0
     } else {
       this.velocityY += this.gravity * dt
-      this.position.y += this.velocityY * dt
-      if (this.position.y < this.eyeHeight) {
-        this.position.y = this.eyeHeight
-        this.velocityY = 0
-      }
     }
+    this.position.y = Math.max(this.eyeHeight, this.position.y + this.velocityY * dt)
+    if (this.position.y === this.eyeHeight) this.velocityY = 0
 
     this.syncCamera(fly)
     fly.camera.position.copy(fly.position)

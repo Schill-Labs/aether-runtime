@@ -8,18 +8,20 @@ export class Synth {
   }
 
   /** Create/resume AudioContext (call from user gesture or intentional SFX). */
-  ensureContext(): AudioContext {
-    return this.ensure()
-  }
-
-  private ensure(): AudioContext {
-    if (!this.ctx) this.ctx = new AudioContext()
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+  ensureContext(): AudioContext | null {
+    if (!this.ctx) {
+      const Context = window.AudioContext ??
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!Context) return null
+      this.ctx = new Context()
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
     return this.ctx
   }
 
   tone(freq: number, dur = 0.08, type: OscillatorType = 'sine', gain = 0.04): void {
-    const ctx = this.ensure()
+    const ctx = this.ensureContext()
+    if (!ctx) return
     const osc = ctx.createOscillator()
     const g = ctx.createGain()
     osc.type = type

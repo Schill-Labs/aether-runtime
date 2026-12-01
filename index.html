@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Aether Runtime — agent-native 3D</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -43,6 +43,16 @@
         <div class="center-toast" id="toast" hidden></div>
 
         <footer class="bottom">
+          <div class="touch-controls" id="touch-controls" role="group" aria-label="Touch controls">
+            <div class="touch-move" role="group" aria-label="Movement">
+              <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
+              <button type="button" data-key="KeyA" aria-label="Move left">←</button>
+              <button type="button" data-key="KeyS" aria-label="Move back">↓</button>
+              <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+            </div>
+            <p>Drag the scene to look</p>
+            <button class="touch-jump" type="button" data-key="Space" aria-label="Jump or fly up">Jump / Up</button>
+          </div>
           <form id="ai-form" class="ai-bar" autocomplete="off">
             <label class="sr-only" for="prompt">Describe the world</label>
             <span class="ai-badge">AI</span>

@@ -56,6 +56,7 @@ export class AudioBus {
     const g = this.gains.master * this.gains[channel]
     if (g <= 0.001) return true
     const ctx = this.synth.ensureContext()
+    if (!ctx) return true
 
     const dist = Math.hypot(x - this.listenerPos.x, y - this.listenerPos.y, z - this.listenerPos.z)
     // Soft gate far sounds

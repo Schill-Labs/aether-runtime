@@ -24,7 +24,7 @@ export class FlyCamera {
   }
 
   update(dt: number, input: Input): void {
-    if (input.mouse.locked) {
+    if (input.mouse.dx || input.mouse.dy) {
       this.yaw -= input.mouse.dx * this.lookSensitivity
       this.pitch -= input.mouse.dy * this.lookSensitivity
       this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch))
@@ -34,15 +34,15 @@ export class FlyCamera {
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
     this.wish.set(0, 0, 0)
 
-    if (input.keys.has('KeyW')) this.wish.add(this.forward)
-    if (input.keys.has('KeyS')) this.wish.sub(this.forward)
-    if (input.keys.has('KeyD')) this.wish.add(this.right)
-    if (input.keys.has('KeyA')) this.wish.sub(this.right)
-    if (input.keys.has('Space')) this.wish.y += 1
-    if (input.keys.has('ControlLeft') || input.keys.has('KeyC')) this.wish.y -= 1
+    if (input.pressed('KeyW')) this.wish.add(this.forward)
+    if (input.pressed('KeyS')) this.wish.sub(this.forward)
+    if (input.pressed('KeyD')) this.wish.add(this.right)
+    if (input.pressed('KeyA')) this.wish.sub(this.right)
+    if (input.pressed('Space')) this.wish.y += 1
+    if (input.pressed('ControlLeft') || input.pressed('KeyC')) this.wish.y -= 1
 
     if (this.wish.lengthSq() > 0) this.wish.normalize()
-    const sprint = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight') ? 2.2 : 1
+    const sprint = input.pressed('ShiftLeft') || input.pressed('ShiftRight') ? 2.2 : 1
     this.position.addScaledVector(this.wish, this.speed * sprint * dt)
     this.position.y = Math.max(0.6, this.position.y)
     this.sync()

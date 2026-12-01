@@ -35,7 +35,7 @@ export class ActionMap {
 
   pressed(input: Input, action: ActionName): boolean {
     const keys = this.binds.get(action) ?? []
-    return keys.some((k) => input.keys.has(k))
+    return keys.some((k) => input.pressed(k))
   }
 
   rebind(action: ActionName, keys: string[]): void {

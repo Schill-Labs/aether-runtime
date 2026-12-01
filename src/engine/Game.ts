@@ -168,9 +168,9 @@ export class Game {
   private readonly toastEl: HTMLElement | null
   private readonly agentLogEl: HTMLElement | null
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, touchControls?: HTMLElement | null) {
     this.canvas = canvas
-    this.input = new Input(canvas)
+    this.input = new Input(canvas, touchControls)
     this.fly = new FlyCamera(window.innerWidth / window.innerHeight)
     this.renderer = new Renderer(canvas)
     this.renderer.attach(this.scene, this.fly.camera)

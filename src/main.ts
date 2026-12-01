@@ -5,7 +5,7 @@ import { AGENT_TOOLS } from './engine/agent/tools'
 const canvas = document.querySelector<HTMLCanvasElement>('#viewport')
 if (!canvas) throw new Error('Missing #viewport canvas')
 
-const game = new Game(canvas)
+const game = new Game(canvas, document.getElementById('touch-controls'))
 game.start()
 
 const form = document.querySelector<HTMLFormElement>('#ai-form')
