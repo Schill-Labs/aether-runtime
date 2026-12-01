@@ -145,6 +145,10 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_sun_angular_radius(degrees)
     }
 
+    pub fn set_ray_traced_skylight(&mut self, enabled: bool) -> Result<(), RenderError> {
+        self.renderer.set_ray_traced_skylight(enabled)
+    }
+
     pub fn set_clear(&mut self, clear: ClearColor) {
         self.renderer.set_clear(clear);
     }

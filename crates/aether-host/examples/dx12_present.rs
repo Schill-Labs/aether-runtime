@@ -196,13 +196,12 @@ mod win {
             }
             if options.studio
                 && (options.orb_rush
-                    || options.ray_shadows
                     || options.temporal_smoke
                     || options.headless
                     || options.provider.is_some()
                     || options.framegen.is_some())
             {
-                return Err("--studio selects the windowed DX12 PBR preview".into());
+                return Err("--studio selects the windowed PBR preview".into());
             }
             if let Some(degrees) = options.sun_radius {
                 if !options.ray_shadows {
@@ -218,9 +217,11 @@ mod win {
                     || options.temporal_smoke
                     || options.headless
                 {
-                    return Err("--ray-shadows selects the windowed Vulkan game. The vendor temporal providers require DX12.".into());
+                    return Err("--ray-shadows selects the windowed Vulkan preview. The vendor temporal providers require DX12.".into());
                 }
-                options.orb_rush = true;
+                if !options.studio {
+                    options.orb_rush = true;
+                }
             }
             if options.frames == Some(0) {
                 return Err("--frames must be positive".into());
@@ -393,7 +394,7 @@ mod win {
                 &[studio.geometry.clone(), studio.floor.geometry.clone()],
                 &[
                     Some(studio.indexed_material()),
-                    Some(studio.floor.material(true).into()),
+                    Some(studio.floor.material(!options.ray_shadows).into()),
                 ],
             )?;
             renderer.set_clear(studio.clear);
@@ -404,6 +405,7 @@ mod win {
             renderer.set_hdr_environment(Some(studio.hdr_environment()))?;
             renderer.set_environment_yaw(options.environment_yaw.unwrap_or(0.0))?;
             renderer.set_ibl_intensity(studio.environment_intensity);
+            renderer.set_ray_traced_skylight(options.ray_shadows)?;
             renderer.set_ssr(false);
             renderer.set_bounce_field(false);
         } else if let Some(geometry) = scene.geometry() {
@@ -423,7 +425,8 @@ mod win {
         let adapter = renderer.adapter_info();
         let mut receipt = json!({
             "backend": format!("{:?}", adapter.backend),
-            "hardware_ray_traced_sun": options.ray_shadows,
+            "hardware_ray_traced_sun": !options.studio && options.ray_shadows,
+            "hardware_ray_traced_skylight": options.studio && options.ray_shadows,
             "sun_angular_radius_degrees": options.sun_radius.unwrap_or(0.0),
             "adapter": adapter.name,
             "driver": adapter.driver,

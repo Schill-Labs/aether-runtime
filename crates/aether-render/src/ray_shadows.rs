@@ -60,8 +60,13 @@ fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f) -> vec3
         let phi = f32(i) * 2.39996323;
         let direction = sqrt(1.0 - radial_sq) * normal
             + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
-        let lookup = panorama_direction(direction);
-        let sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, 0.0).rgb;
+        var sample: vec3f;
+        if frame.environment.w != 0.0 {
+            let lookup = panorama_direction(direction);
+            sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, 0.0).rgb;
+        } else {
+            sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+        }
         unoccluded += sample;
         if dot(direction, geometric) > 0.0 {
             visible += sample * trace_visibility(origin, direction);

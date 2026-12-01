@@ -491,7 +491,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     let NoV = max(dot(n, v), 0.0);
     let F = F_Schlick_roughness(NoV, f0, roughness);
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
-    let diffuse_ibl = kd * albedo * irradiance;
+    let diffuse_ibl = kd * albedo * irradiance * skylight_visibility(position, geometric, n);
 
     // Specular: sample env along reflection with roughness lobe blur (analytic).
     let r = reflect(-v, n);
