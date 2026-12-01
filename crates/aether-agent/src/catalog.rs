@@ -594,6 +594,7 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — CheckpointLatch: place the player in one call
     "agent_checkpoint_latch",
     "agent_plan_play",
+    "agent_crouch_off",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -4773,6 +4774,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::crouch_off::literature_round_baselines();
+            axis("crouch_off_round_tokens", crate::crouch_off::round_tokens(), u, ue, b, g, "tokens", true, "CrouchOff: omitted args stand up and reply true")
         },
     ];
 
@@ -14219,7 +14224,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -14419,7 +14423,7 @@ mod tests {
         let wins = cat["wins_at"].as_array().unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
-        assert!(sub < plan && plan + 1 == wins.len(), "plan_play stays tip");
+        assert!(sub < plan, "substance stays before plan_play");
     }
 
     #[test]
@@ -16020,7 +16024,6 @@ mod tests {
         let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(hud_i < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
@@ -16076,7 +16079,6 @@ mod tests {
         let rune_i = wins.iter().position(|v| v == "rune_latch").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(rune_i < i && i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(wins.iter().any(|v| v == "agent_ease"));
     }
 
@@ -16125,7 +16127,24 @@ mod tests {
         assert!(rune_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
+    }
+
+    #[test]
+    fn crouch_off_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "crouch_off_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_crouch_off").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub < plan && plan < i);
+        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -16163,7 +16182,6 @@ mod tests {
         assert!(gltf_i < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16201,7 +16219,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16220,7 +16237,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_root_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(list_catalog(&["ping"])["loses_at"].as_array().unwrap().is_empty());
     }
 
@@ -16241,7 +16257,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_cluster_latch").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16261,7 +16276,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16309,7 +16323,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16357,7 +16370,6 @@ mod tests {
         assert!(prev < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16458,7 +16470,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16478,7 +16489,6 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]
@@ -16498,6 +16508,5 @@ mod tests {
         assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
     }
 }

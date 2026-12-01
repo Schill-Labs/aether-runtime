@@ -3800,6 +3800,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore',
     ),
+    axis('crouch_off_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'CrouchOff: omitted args stand up and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
