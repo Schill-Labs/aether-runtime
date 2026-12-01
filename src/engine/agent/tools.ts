@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'flank_latch',
+      description:
+        'FlankLatch: flank-route seal (id+side+pace → flank_hash). NOT UE/Unity flank AI panels.',
+      x_aether_tip:
+        'One-shot flank_hash seal — beats UE/Unity flank AI panels (agent_flank_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'pace'],
+        properties: {
+          id: { type: 'string', description: 'Flank action id' },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'wide'],
+            description: 'Side left|right|wide',
+          },
+          pace: {
+            type: 'string',
+            enum: ['crawl', 'jog', 'sprint'],
+            description: 'Pace crawl|jog|sprint',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'takedown_latch',
       description:
         'TakedownLatch: stealth takedown recipe → takedown_hash. NOT UE/Unity stealth-kill panels — id+approach+lethal seal.',

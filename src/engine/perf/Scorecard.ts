@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — FlankLatch. Not flank AI panels.
+    axis(
+      'agent_flank_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'FlankLatch: id+side+pace → flank_hash — NOT UE/Unity flank AI panels',
+    ),
     // Append-only Wave 4 — TakedownLatch. Not stealth-kill panels.
     axis(
       'agent_takedown_latch',
