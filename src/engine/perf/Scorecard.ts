@@ -3295,6 +3295,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HallclearLatch: hallway-clear seal→hallclear_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_crisscross_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'CrisscrossLatch: crisscross entry seal→crisscross_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

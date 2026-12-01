@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::crisscross_latch::CrisscrossLatch;
 use crate::hallclear_latch::HallclearLatch;
 use crate::doorwedge_latch::DoorwedgeLatch;
 use crate::slice_latch::SliceLatch;
@@ -381,6 +382,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    crisscross: CrisscrossLatch,
     hallclear: HallclearLatch,
     doorwedge_latch: DoorwedgeLatch,
     slice_latch: SliceLatch,
@@ -658,6 +660,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            crisscross: CrisscrossLatch::default(),
             hallclear: HallclearLatch::default(),
             doorwedge_latch: DoorwedgeLatch::default(),
             slice_latch: SliceLatch::default(),
@@ -1267,6 +1270,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.crisscross.clear();
                     self.hallclear.clear();
                     self.doorwedge_latch.clear();
                     self.slice_latch.clear();
@@ -1693,6 +1697,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.crisscross.clear();
                     self.hallclear.clear();
                     self.doorwedge_latch.clear();
                     self.slice_latch.clear();
@@ -3117,6 +3122,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "crisscross_latch" => self.crisscross_latch(args),
             "hallclear_latch" => self.hallclear_latch(args),
             "doorwedge_latch" => self.doorwedge_latch_call(args),
             "slice_latch" => self.slice_latch_call(args),
@@ -10275,6 +10281,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.hallclear.seal(id, width, pace)
+    }
+
+    /// CrisscrossLatch — crisscross entry seal. Not UE/Unity CQB panels.
+    fn crisscross_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let lead = args
+            .get("lead")
+            .and_then(|v| v.as_str())
+            .unwrap_or("point");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.crisscross.seal(id, lead, pace)
     }
 
 }

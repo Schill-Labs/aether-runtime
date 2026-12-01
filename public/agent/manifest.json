@@ -312,7 +312,8 @@
     "stackup_latch",
     "slice_latch",
     "doorwedge_latch",
-    "hallclear_latch"
+    "hallclear_latch",
+    "crisscross_latch"
   ],
-  "tool_count": 299
+  "tool_count": 300
 }

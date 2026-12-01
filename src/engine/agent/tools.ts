@@ -7087,6 +7087,37 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'crisscross_latch',
+      description:
+        'CrisscrossLatch: crisscross entry seal → crisscross_hash. NOT UE/Unity CQB panels — agent crisscross without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Crisscross context id (e.g. x1)',
+          },
+          lead: {
+            type: 'string',
+            enum: ['left', 'right', 'point'],
+            default: 'point',
+            description: 'Lead side',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            default: 'flow',
+            description: 'Entry pace',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

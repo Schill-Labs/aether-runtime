@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod crisscross_latch;
 mod hallclear_latch;
 mod doorwedge_latch;
 mod slice_latch;
@@ -260,6 +261,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use crisscross_latch::CrisscrossLatch;
 pub use hallclear_latch::HallclearLatch;
 pub use doorwedge_latch::DoorwedgeLatch;
 pub use slice_latch::SliceLatch;
@@ -686,6 +688,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "crisscross_latch", // CrisscrossLatch: crisscross entry seal (not CQB panels)
     "hallclear_latch", // HallclearLatch: hallway-clear seal (not CQB panels)
     "doorwedge_latch",  // DoorwedgeLatch door-wedge seal — not door panels
     "slice_latch", // SliceLatch: pie-slice peek seal (not slice panels)
@@ -6886,6 +6889,26 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_hallclear_latch"));
+    }
+    #[test]
+    fn crisscross_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "crisscross_latch",
+                json!({ "id": "x1", "lead": "point", "pace": "flow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "crisscross_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["crisscross_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_crisscross_latch"));
     }
 }
 
