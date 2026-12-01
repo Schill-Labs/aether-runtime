@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::melee_latch::MeleeLatch;
 use crate::reload_latch::ReloadLatch;
 use crate::glide_latch::GlideLatch;
 use crate::swim_latch::SwimLatch;
@@ -299,6 +300,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    melee_latch: MeleeLatch,
     vault_latch: VaultLatch,
     sprint: SprintLatch,
     mark_latch: MarkLatch,
@@ -478,6 +480,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            melee_latch: MeleeLatch::default(),
             vault_latch: VaultLatch::default(),
             sprint: SprintLatch::default(),
             mark_latch: MarkLatch::default(),
@@ -967,6 +970,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.melee_latch.clear();
                     self.vault_latch.clear();
                     self.sprint.clear();
                     self.mark_latch.clear();
@@ -1293,6 +1297,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.melee_latch.clear();
                 self.vault_latch.clear();
                 self.sprint.clear();
                 self.mark_latch.clear();
@@ -2622,6 +2627,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "melee_latch" => self.melee_latch_call(args),
             "vault_latch" => self.vault_latch_call(args),
             "sprint_latch" => self.sprint_latch(args),
             "mark_latch" => self.mark_latch_call(args),
@@ -5470,6 +5476,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn melee_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let weapon_key = args
+            .get("weapon_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "weapon_key required".to_string())?;
+        let strike = args
+            .get("strike")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "strike required".to_string())?;
+        self.melee_latch.seal(id, weapon_key, strike)
     }
 
     /// VaultLatch — agent vault-over seal. Not vault/obstacle panels.

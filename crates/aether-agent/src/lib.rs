@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod melee_latch;
 mod vault_latch;
 mod mark_latch;
 mod heal_latch;
@@ -184,6 +185,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use melee_latch::MeleeLatch;
 pub use vault_latch::VaultLatch;
 pub use mark_latch::MarkLatch;
 pub use heal_latch::HealLatch;
@@ -484,6 +486,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "melee_latch", // MeleeLatch: melee strike seal (not melee/attack panels)
     "vault_latch", // VaultLatch vault-over seal — not vault/obstacle panels
     "sprint_latch", // SprintLatch: sprint/stamina seal (not stamina panels)
     "mark_latch", // MarkLatch: enemy mark/tag seal (not mark/tag panels)
@@ -1154,6 +1157,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn melee_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "melee_latch",
+                json!({
+                    "id": "yard_slash",
+                    "weapon_key": "wpn.blade",
+                    "strike": "light",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "melee_latch");
+        assert_eq!(out["not"], "ue_melee_unity_attack_panels");
+        assert_eq!(out["strike"], "light");
+        assert!(out["melee_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_melee_latch"));
+    }
     #[test]
     fn heal_latch_heal_seal() {
         let mut rt = ToolRuntime::new();
