@@ -561,6 +561,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_courtyard_latch",
     // Append-only — AlleyLatch (not UE/Unity CQB panels)
     "agent_alley_latch",
+    // Measured orb-rush command_log ms. Tip stays agent_plan_play.
+    "agent_round_ms",
     "agent_plan_play",
 ];
 
@@ -4506,6 +4508,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "AlleyLatch: alley seal→alley_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
+        {
+            let (u, ue, b, g) = crate::round_ms::literature();
+            axis(
+                "game_build_round_ms",
+                crate::round_ms::round_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "Sum of command_log ms in evals/recordings/orb-rush-full-game.json vs agent_ping_ms baselines × steps_literature",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -13952,6 +13968,11 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_round_ms");
+        let round = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "game_build_round_ms").unwrap();
+        assert_eq!(round["beats_all"], true);
+        let ms = round["aether"].as_f64().unwrap();
+        assert!((ms - 3.389).abs() < 1e-6, "{ms}");
     }
 
     #[test]
