@@ -54,6 +54,11 @@
 - Catalog append agent_mobile_host; scorecard; LOSES=[]; keep cold_start_ms
 - NOT Unity/UE mobile packaging UI; branch cursor/mobile-host-ee96; store docs/mobile-host.md
 
+## 2026-12-01 (AE-119 JobLatch)
+- Invented JobLatch: job_latch tool (id+deps+priority → job_hash)
+- Catalog append agent_job_latch; scorecard; LOSES=[]; keep soa_step_ms
+- NOT Unity Job / UE TaskGraph; branch cursor/job-latch-ee96; store docs/job-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

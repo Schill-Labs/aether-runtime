@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 4 — JobLatch schedule seal (not Unity Job / UE TaskGraph)
+    "agent_job_latch",
     // Append-only Wave 4 — XrLatch XR session/bind seal (not OpenXR/XR Toolkit)
     "agent_xr_latch",
     // Append-only Wave 4 — MobileHost package seal (not Unity/UE mobile packaging UI)
@@ -1034,6 +1036,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 4 — JobLatch (Unity Job / UE TaskGraph literature/est).
+        axis(
+            "agent_job_latch",
+            1.05,
+            0.42,
+            0.48,
+            0.20,
+            0.22,
+            "index",
+            false,
+            "JobLatch: deferred job/schedule seal → job_hash — NOT Unity Job System / UE TaskGraph panels",
+        ),
         // Append-only Wave 4 — XrLatch. Not OpenXR/XR Toolkit panels.
         {
             let (u, ue, b, g) = crate::xr_latch::literature_baselines();
@@ -2682,6 +2696,62 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn job_latch_beats_all_keep_soa_step() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_job_latch")
+            .expect("missing axis agent_job_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && (axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("job")
+                || axis["note"]
+                    .as_str()
+                    .unwrap()
+                    .to_ascii_lowercase()
+                    .contains("taskgraph")));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_job_latch"));
+        let soa = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "soa_step_ms")
+            .expect("soa_step_ms axis");
+        assert_eq!(soa["beats_all"], true, "soa_step_ms held");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_job_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

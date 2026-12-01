@@ -37,6 +37,38 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'job_latch',
+      description:
+        'JobLatch: deferred job/schedule seal → job_hash. NOT Unity Job System / UE TaskGraph — agent id+deps+priority recipe.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Job id',
+          },
+          deps: {
+            type: 'array',
+            maxItems: 64,
+            items: { type: 'string' },
+            description: 'Dependency job ids (≤64)',
+          },
+          priority: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 15,
+            default: 0,
+            description: 'Priority 0..15',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'xr_latch',
       description:
         'XrLatch: bind XR session recipe (form_factor+tracking) → xr_hash. NOT OpenXR/XR Toolkit panels — agent XR seal.',

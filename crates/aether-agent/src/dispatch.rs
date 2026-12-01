@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::job_latch::JobLatch;
 use crate::mobile_host::MobileHost;
 use crate::content_weave::ContentWeave;
 use crate::assist_apply::AssistApply;
@@ -222,6 +223,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    job_latch: JobLatch,
     mobile_host: MobileHost,
     content_weave: ContentWeave,
     assist_apply: AssistApply,
@@ -334,6 +336,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            job_latch: JobLatch::default(),
             mobile_host: MobileHost::default(),
             content_weave: ContentWeave::default(),
             assist_apply: AssistApply::default(),
@@ -756,6 +759,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.job_latch.clear();
                     self.mobile_host.clear();
                     self.content_weave.clear();
                     self.assist_apply.clear();
@@ -1014,6 +1018,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.job_latch.clear();
                 self.mobile_host.clear();
                 self.content_weave.clear();
                 self.assist_apply.clear();
@@ -2282,6 +2287,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "job_latch" => self.job_latch_call(args),
             "xr_latch" => self.xr_latch(args),
             "mobile_host" => self.mobile_host_call(args),
             "ship_artifact" => self.ship_artifact(args),
@@ -5017,6 +5023,33 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// JobLatch — agent deferred job/schedule seal. Not Unity Job / UE TaskGraph.
+    fn job_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let deps = args
+            .get("deps")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .map(|v| {
+                        v.as_str()
+                            .map(|s| s.to_string())
+                            .ok_or_else(|| "deps must be strings".to_string())
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let priority = args
+            .get("priority")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u8;
+        self.job_latch.seal(id, &deps, priority)
     }
 
     /// XrLatch — agent XR session/bind seal. Not OpenXR/XR Toolkit panels.

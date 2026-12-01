@@ -30,6 +30,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod job_latch;
 mod mobile_host;
 mod content_weave;
 mod assist_apply;
@@ -101,6 +102,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use job_latch::JobLatch;
 pub use mobile_host::MobileHost;
 pub use content_weave::ContentWeave;
 pub use assist_apply::AssistApply;
@@ -348,6 +350,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "job_latch",  // JobLatch: deferred job/schedule seal (not Unity Job / UE TaskGraph)
     "xr_latch",   // XrLatch XR session/bind seal — not OpenXR/XR Toolkit panels
     "mobile_host", // MobileHost: mobile package seal (not Unity/UE mobile packaging UI)
     "ship_artifact", // ShipArtifact publish digest beyond stub — not Hub/UBT
@@ -1452,6 +1455,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_mobile_host"));
+    }
+
+    #[test]
+    fn job_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "job_latch",
+                json!({
+                    "id": "frame_post",
+                    "deps": ["physics", "anim"],
+                    "priority": 3,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "job_latch");
+        assert_eq!(out["not"], "unity_job_ue_taskgraph");
+        assert_eq!(out["dep_count"], 2);
+        assert!(out["job_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_job_latch"));
     }
 
     #[test]
