@@ -1059,8 +1059,47 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const clock = (this as unknown as { _timer?: { left: number; done: boolean } })._timer
+        if (clock && !clock.done) {
+          clock.left -= Math.max(0, seconds)
+          if (clock.left <= 0) {
+            clock.left = 0
+            clock.done = true
+            this.host.blackboard.set('playable.timeup', true)
+          }
+        }
+        return step
+      }
+      case 'timer_latch': {
+        const id = String(args.id ?? '').trim()
+        const secs = num(args.secs)
+        if (!id) throw new Error('id required')
+        if (secs == null || secs < 1 || secs > 180) throw new Error('secs must be 1..=180')
+        const n = Math.floor(secs)
+        ;(this as unknown as { _timer?: { left: number; done: boolean } })._timer = { left: n, done: false }
+        const payload = `timer|${id}|${n}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          timer_hash: h.toString(16).padStart(8, '0'),
+          id,
+          secs: n,
+          left: n,
+          done: false,
+          technique: 'timer_latch',
+          not: 'timer_script_hud_mode',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, secs: n }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

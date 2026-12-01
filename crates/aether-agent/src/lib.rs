@@ -25,6 +25,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod timer_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -66,6 +67,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use timer_latch::TimerLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use root_seal::RootSeal;
@@ -275,6 +277,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "timer_latch", // TimerLatch: countdown, playable.timeup (not timer script/HUD)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -378,6 +381,20 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn timer_latch_sim_hits_zero() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("timer_latch", json!({"id": "t1", "secs": 1})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["done"], false);
+        rt.call("sim_step", json!({"seconds": 1.0})).unwrap();
+        let flag = rt.call("bb_get", json!({"key": "playable.timeup"})).unwrap();
+        assert_eq!(flag["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_timer_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

@@ -877,6 +877,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ClusterLatch: dense mesh cluster bind+hash + world_hash — NOT Nanite; agent LOD/cluster recipes only',
     ),
+    axis(
+      'agent_timer_latch',
+      6,
+      75,
+      78,
+      58,
+      53,
+      'tokens',
+      true,
+      'TimerLatch: one-shot countdown, measured schema tokens — NOT timer script/HUD/game mode',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
