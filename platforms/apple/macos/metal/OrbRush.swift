@@ -1,8 +1,12 @@
+#if os(macOS)
 import AppKit
+#endif
 import CoreGraphics
 import Foundation
 import Metal
+#if canImport(MetalFX)
 import MetalFX
+#endif
 import MetalKit
 import QuartzCore
 import simd
@@ -73,7 +77,7 @@ struct LiveFrame {
     let won: Bool
 }
 
-private final class NativeOrbRush {
+final class NativeOrbRush {
     private let session: OpaquePointer
     private let names: [String]
     private var entities: [AetherOrbRushEntity]
@@ -147,12 +151,13 @@ final class OrbRushRenderer {
     let device: any MTLDevice
     let scene: Scene
     let color, motion, depth, scaled: any MTLTexture
-    let width = 1280
-    let height = 720
-    let renderWidth = 640
-    let renderHeight = 360
+    let width, height, renderWidth, renderHeight: Int
+    let supportsMetalFX: Bool
+    let usesMetalFX: Bool
     private let queue: any MTLCommandQueue
-    private let scaler: any MTLFXTemporalScaler
+#if canImport(MetalFX)
+    private let scaler: (any MTLFXTemporalScaler)?
+#endif
     private let scenePipeline, presentationPipeline: any MTLRenderPipelineState
     private let depthState: any MTLDepthStencilState
     private let meshes: [Mesh]
@@ -160,43 +165,60 @@ final class OrbRushRenderer {
     private var previousModels: [Int32: simd_float4x4] = [:]
     private var frameIndex = 0
 
-    init(scene: Scene, shader: String) throws {
+    init(scene: Scene, shader: String, width: Int = 1280, height: Int = 720,
+         allowNativeFallback: Bool = false) throws {
         let device = require(MTLCreateSystemDefaultDevice(), "No Metal GPU")
-        guard MTLFXTemporalScalerDescriptor.supportsDevice(device) else {
-            throw CocoaError(.featureUnsupported)
-        }
         self.device = device
         self.scene = scene
+        self.width = width
+        self.height = height
         queue = require(device.makeCommandQueue(), "Could not create Metal queue")
 
+        let usages: (color: MTLTextureUsage, depth: MTLTextureUsage, motion: MTLTextureUsage, output: MTLTextureUsage)
+#if canImport(MetalFX)
+        let supported = MTLFXTemporalScalerDescriptor.supportsDevice(device)
         let descriptor = MTLFXTemporalScalerDescriptor()
-        descriptor.inputWidth = renderWidth
-        descriptor.inputHeight = renderHeight
+        descriptor.inputWidth = width / 2
+        descriptor.inputHeight = height / 2
         descriptor.outputWidth = width
         descriptor.outputHeight = height
         descriptor.colorTextureFormat = .rgba16Float
         descriptor.depthTextureFormat = .depth32Float
         descriptor.motionTextureFormat = .rg16Float
         descriptor.outputTextureFormat = .rgba16Float
-        let scaler = require(descriptor.makeTemporalScaler(device: device), "Could not create MetalFX temporal scaler")
+        let scaler = supported ? descriptor.makeTemporalScaler(device: device) : nil
         self.scaler = scaler
-        let color = Self.texture(device, .rgba16Float, renderWidth, renderHeight, scaler.colorTextureUsage.union(.renderTarget))
-        let depth = Self.texture(device, .depth32Float, renderWidth, renderHeight, scaler.depthTextureUsage.union(.renderTarget))
-        let motion = Self.texture(device, .rg16Float, renderWidth, renderHeight, scaler.motionTextureUsage.union(.renderTarget))
-        let scaled = Self.texture(device, .rgba16Float, width, height, scaler.outputTextureUsage.union(.shaderRead))
+        supportsMetalFX = supported
+        usesMetalFX = scaler != nil
+        usages = (scaler?.colorTextureUsage ?? .shaderRead, scaler?.depthTextureUsage ?? [],
+                  scaler?.motionTextureUsage ?? [], scaler?.outputTextureUsage ?? [])
+#else
+        supportsMetalFX = false
+        usesMetalFX = false
+        usages = (.shaderRead, [], [], [])
+#endif
+        guard usesMetalFX || allowNativeFallback else { throw CocoaError(.featureUnsupported) }
+        renderWidth = usesMetalFX ? width / 2 : width
+        renderHeight = usesMetalFX ? height / 2 : height
+        let color = Self.texture(device, .rgba16Float, renderWidth, renderHeight, usages.color.union(.renderTarget))
+        let depth = Self.texture(device, .depth32Float, renderWidth, renderHeight, usages.depth.union(.renderTarget))
+        let motion = Self.texture(device, .rg16Float, renderWidth, renderHeight, usages.motion.union(.renderTarget))
+        let scaled = usesMetalFX ? Self.texture(device, .rgba16Float, width, height, usages.output.union(.shaderRead)) : color
         self.color = color
         self.depth = depth
         self.motion = motion
         self.scaled = scaled
-        scaler.colorTexture = color
-        scaler.depthTexture = depth
-        scaler.motionTexture = motion
-        scaler.outputTexture = scaled
-        scaler.inputContentWidth = renderWidth
-        scaler.inputContentHeight = renderHeight
-        scaler.motionVectorScaleX = 1
-        scaler.motionVectorScaleY = 1
-        scaler.preExposure = 1
+#if canImport(MetalFX)
+        scaler?.colorTexture = color
+        scaler?.depthTexture = depth
+        scaler?.motionTexture = motion
+        scaler?.outputTexture = scaled
+        scaler?.inputContentWidth = renderWidth
+        scaler?.inputContentHeight = renderHeight
+        scaler?.motionVectorScaleX = 1
+        scaler?.motionVectorScaleY = 1
+        scaler?.preExposure = 1
+#endif
 
         let library = try device.makeLibrary(source: shader, options: nil)
         let scenePass = MTLRenderPipelineDescriptor()
@@ -254,7 +276,7 @@ final class OrbRushRenderer {
         let projection = camera.viewProjection(aspect: Float(width) / Float(height))
         let sequence: [SIMD2<Float>] = [SIMD2(-0.25, 0.25), SIMD2(0.25, -0.25),
                                         SIMD2(-0.375, -0.125), SIMD2(0.375, 0.125)]
-        let jitter = sequence[frameIndex % sequence.count]
+        let jitter = usesMetalFX ? sequence[frameIndex % sequence.count] : .zero
         let currentModels = Dictionary(uniqueKeysWithValues: (live?.poses.values.map { ($0.id, $0.matrix) }) ?? [])
         let reset = previousProjection == nil || Set(currentModels.keys) != Set(previousModels.keys)
         var frame = Frame(viewProjection: projection, previousViewProjection: reset ? projection : (previousProjection ?? projection),
@@ -296,10 +318,12 @@ final class OrbRushRenderer {
         }
         raster.endEncoding()
 
-        scaler.reset = reset
-        scaler.jitterOffsetX = jitter.x
-        scaler.jitterOffsetY = jitter.y
-        scaler.encode(commandBuffer: command)
+#if canImport(MetalFX)
+        scaler?.reset = reset
+        scaler?.jitterOffsetX = jitter.x
+        scaler?.jitterOffsetY = jitter.y
+        scaler?.encode(commandBuffer: command)
+#endif
         previousProjection = projection
         previousModels = currentModels
         frameIndex += 1
@@ -317,6 +341,7 @@ final class OrbRushRenderer {
     }
 }
 
+#if os(macOS)
 private struct Readback {
     let buffer: any MTLBuffer
     let stride: Int
@@ -571,3 +596,4 @@ struct OrbRush {
         }
     }
 }
+#endif
