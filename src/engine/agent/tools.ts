@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ragdoll_latch',
+      description:
+        'RagdollLatch: ragdoll seal → ragdoll_hash. NOT UE Ragdoll / Unity puppet panels — agent id+mode+blend seal.',
+      x_aether_tip:
+        'One-shot ragdoll — id + mode + blend; verify ragdoll_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'mode', 'blend'],
+        properties: {
+          id: { type: 'string', description: 'Ragdoll id (e.g. yard_rag)' },
+          mode: {
+            type: 'string',
+            enum: ['full', 'partial', 'getup'],
+            description: 'Ragdoll mode',
+          },
+          blend: {
+            type: 'string',
+            enum: ['snap', 'smooth', 'driven'],
+            description: 'Blend style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'blind_latch',
       description:
         'BlindLatch: blindfire seal → blind_hash. NOT UE BlindFire / Unity hipfire panels — agent blindfire without hipfire UI.',

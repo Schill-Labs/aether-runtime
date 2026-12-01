@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'ragdoll_latch': {
+        // RagdollLatch — NOT UE Ragdoll / Unity puppet panels.
+        const id = String(args.id ?? '').trim()
+        const mode = String(args.mode ?? '')
+          .trim()
+          .toLowerCase()
+        const blend = String(args.blend ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['full', 'partial', 'getup'].includes(mode)) {
+          throw new Error('mode must be full|partial|getup')
+        }
+        if (!['snap', 'smooth', 'driven'].includes(blend)) {
+          throw new Error('blend must be snap|smooth|driven')
+        }
+        const payload = `ragdoll|${id}|${mode}|${blend}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const ragdoll_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _ragdollHash?: string })._ragdollHash = ragdoll_hash
+        return {
+          ok: true,
+          ragdoll_hash,
+          id,
+          mode,
+          blend,
+          technique: 'ragdoll_latch',
+          not: 'ue_ragdoll_unity_puppet_panels',
+          one_shot: true,
+        }
+      }
       case 'blind_latch': {
         // BlindLatch — NOT UE BlindFire / Unity hipfire panels.
         const id = String(args.id ?? '').trim()

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_ragdoll_latch', // RagdollLatch — not puppet panels
         'agent_rope_latch', // RopeLatch — not swing panels
         'agent_blind_latch', // BlindLatch — not hipfire panels
         'agent_finisher_latch', // FinisherLatch — not execute panels
