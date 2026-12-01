@@ -585,6 +585,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_path_latch",
     // Append-only: FrameSeal one-shot frame-gen recipe (not DLSS/FSR/XeSS)
     "agent_frame_seal",
+    // Append-only: CullCompose LOD bands + cull distance (not Nanite / LOD Group)
+    "agent_cull_compose",
     "agent_plan_play",
 ];
 
@@ -4708,6 +4710,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "FrameSeal: 1 call seals base_fps*factor. schema_tokens measured. Competitor steps are literature plugin/settings claims — not DLSS/FSR/XeSS. Intent Weave keeps present-latency benches.",
+        ),
+        // Append-only: CullCompose agent-loop index. Not Nanite and not a GPU cull bench.
+        axis(
+            "agent_cull_compose",
+            crate::cull_compose::agent_index(),
+            crate::cull_compose::lit_index(crate::cull_compose::UNITY),
+            crate::cull_compose::lit_index(crate::cull_compose::UNREAL),
+            crate::cull_compose::lit_index(crate::cull_compose::BEVY),
+            crate::cull_compose::lit_index(crate::cull_compose::GODOT),
+            "index",
+            false,
+            "CullCompose: 1 call seals LOD bands + cull_m. schema_tokens measured. Competitor steps are literature LOD/cull editor claims — not Nanite.",
         ),
     ];
 
@@ -16347,5 +16361,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_frame_seal"));
+    }
+
+    #[test]
+    fn cull_compose_agent_loop_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let a = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["axis"] == "agent_cull_compose")
+            .unwrap();
+        assert_eq!(a["beats_all"], true);
+        let best = ["unity", "unreal", "bevy", "godot"]
+            .into_iter()
+            .map(|k| a[k].as_f64().unwrap())
+            .fold(0.0, f64::max);
+        let margin = a["aether"].as_f64().unwrap() - best;
+        assert!(margin >= 0.15, "margin {margin}");
+        assert!(crate::cull_compose::step_advantage() >= 2.0);
+        assert!(crate::cull_compose::schema_tokens() <= 16);
+        assert!(WINS_AT.contains(&"agent_cull_compose"));
+        assert!(LOSES_AT.is_empty());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cull_compose"));
     }
 }

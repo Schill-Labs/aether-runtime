@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::cull_compose::CullCompose;
 use crate::frame_seal::FrameSeal;
 use crate::path_latch::PathLatch;
 use crate::loop_latch::LoopLatch;
@@ -429,6 +430,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    cull_compose: CullCompose,
     frame_seal: FrameSeal,
     path_latch: PathLatch,
     game_loop: LoopLatch,
@@ -747,6 +749,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            cull_compose: CullCompose::default(),
             frame_seal: FrameSeal::default(),
             path_latch: PathLatch::default(),
             game_loop: LoopLatch::default(),
@@ -1390,6 +1393,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.cull_compose.clear();
                     self.frame_seal.clear();
                     self.path_latch.clear();
                     self.timer.clear();
@@ -1866,6 +1870,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.cull_compose.clear();
                     self.frame_seal.clear();
                     self.path_latch.clear();
                     self.timer.clear();
@@ -3336,6 +3341,21 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "cull_compose" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let lods = args
+                    .get("lods")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "lods required".to_string())?;
+                let cull_m = args
+                    .get("cull_m")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| "cull_m required".to_string())? as f32;
+                self.cull_compose.seal(id, lods, cull_m)
+            }
             "frame_seal" => {
                 let id = args
                     .get("id")
