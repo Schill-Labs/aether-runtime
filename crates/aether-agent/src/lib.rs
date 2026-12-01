@@ -30,6 +30,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod slice_gate;
 mod studio_latch;
 mod fracture_latch;
 mod locale_latch;
@@ -95,6 +96,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use slice_gate::SliceGate;
 pub use studio_latch::StudioLatch;
 pub use assist_latch::{assist_latch_index, AssistLatch};
 pub use fracture_latch::FractureLatch;
@@ -336,6 +338,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "slice_gate", // SliceGate: AAA vertical-slice acceptance (not UTF/Gauntlet panels)
     "studio_latch", // StudioLatch: AAA content director (not Editor/DCC boards)
     "genre_pack",  // GenrePack: AAA genre recipe kits (not Hub templates)
     "assist_latch", // AssistLatch AAA vertical-slice one-shot — not Hub/wizard checklists
@@ -930,6 +933,33 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn slice_gate_accept_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "slice_gate",
+                json!({
+                    "title": "Neon Yard",
+                    "goal_ok": true,
+                    "critic_ok": true,
+                    "digest_budget": 4096
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "slice_gate");
+        assert_eq!(out["not"], "utf_gauntlet_panels");
+        assert_eq!(out["accepted"], true);
+        assert_eq!(out["aaa_easy"], true);
+        assert!(out["slice_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slice_gate"));
+    }
     #[test]
     fn studio_latch_aaa_director() {
         let mut rt = ToolRuntime::new();

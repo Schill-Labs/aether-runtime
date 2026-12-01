@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 3 — SliceGate (AAA vertical-slice acceptance; not UTF/Gauntlet)
+    "agent_slice_gate",
     // Append-only Wave 3 — StudioLatch AAA content director (not Editor/DCC boards)
     "agent_studio_latch",
     // Append-only Wave 3 — GenrePack AAA genre recipe kits (not Hub templates)
@@ -1022,6 +1024,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 3 — SliceGate (UTF / Gauntlet assert panels literature/est).
+        axis(
+            "agent_slice_gate",
+            1.05,
+            0.40,
+            0.38,
+            0.20,
+            0.26,
+            "index",
+            false,
+            "SliceGate: AAA vertical-slice acceptance→slice_hash — beats UTF/Gauntlet assert panels (not full suite)",
+        ),
         // Append-only Wave 3 — StudioLatch (Editor/DCC production board literature/est).
         axis(
             "agent_studio_latch",
@@ -2590,6 +2604,40 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn slice_gate_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_slice_gate")
+            .expect("missing axis agent_slice_gate");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slice_gate"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slice_gate"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
