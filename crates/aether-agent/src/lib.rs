@@ -43,6 +43,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod mark_latch;
 mod heal_latch;
 mod reload_latch;
 mod lock_latch;
@@ -180,6 +181,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use mark_latch::MarkLatch;
 pub use heal_latch::HealLatch;
 pub use reload_latch::ReloadLatch;
 pub use lock_latch::LockLatch;
@@ -478,6 +480,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mark_latch", // MarkLatch: enemy mark/tag seal (not mark/tag panels)
     "heal_latch", // HealLatch: heal/revive seal (not health panels)
     "reload_latch", // ReloadLatch: reload/ammo seal (not reload/ammo panels)
     "lock_latch", // LockLatch target-lock seal — not lock-on panels
@@ -2802,6 +2805,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn mark_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "mark_latch",
+                json!({ "id": "yard_tag", "target_key": "npc.thief", "style": "enemy" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "mark_latch");
+        assert_eq!(out["not"], "ue_mark_unity_tag_panels");
+        assert_eq!(out["style"], "enemy");
+        assert!(out["mark_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_mark_latch"));
     }
 
     #[test]

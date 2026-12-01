@@ -45,6 +45,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::mark_latch::MarkLatch;
 use crate::dash_latch::DashLatch;
 use crate::climb_latch::ClimbLatch;
 use crate::stealth_latch::StealthLatch;
@@ -296,6 +297,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    mark_latch: MarkLatch,
     heal_latch: HealLatch,
     reload_latch: ReloadLatch,
     lock_latch: LockLatch,
@@ -472,6 +474,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            mark_latch: MarkLatch::default(),
             heal_latch: HealLatch::default(),
             reload_latch: ReloadLatch::default(),
             lock_latch: LockLatch::default(),
@@ -958,6 +961,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.mark_latch.clear();
                     self.heal_latch.clear();
                     self.reload_latch.clear();
                     self.lock_latch.clear();
@@ -1281,6 +1285,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.mark_latch.clear();
                 self.heal_latch.clear();
                 self.reload_latch.clear();
                 self.lock_latch.clear();
@@ -2607,6 +2612,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "mark_latch" => self.mark_latch_call(args),
             "heal_latch" => self.heal_latch_call(args),
             "reload_latch" => self.reload_latch_call(args),
             "lock_latch" => self.lock_latch_call(args),
@@ -5452,6 +5458,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MarkLatch — agent mark/tag seal. Not mark/tag panels.
+    fn mark_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let target_key = args
+            .get("target_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "target_key required".to_string())?;
+        let style = args
+            .get("style")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "style required".to_string())?;
+        self.mark_latch.seal(id, target_key, style)
     }
 
     /// HealLatch — agent heal/revive seal. Not UE Heal / Unity health panels.
