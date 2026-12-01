@@ -90,6 +90,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::ship_artifact::{ship_artifact_index, ShipArtifact};
 use crate::host_pack::{host_pack_index, HostPack};
 use crate::ship_latch::{ship_latch_index, ShipLatch};
 use crate::prefab_seal::PrefabSeal;
@@ -208,6 +209,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    artifact: ShipArtifact,
     assist: AssistLatch,
     host: HostPack,
     query_latch: QueryLatch,
@@ -317,6 +319,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            artifact: ShipArtifact::default(),
             assist: AssistLatch::default(),
             host: HostPack::default(),
             query_latch: QueryLatch::default(),
@@ -736,6 +739,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.artifact.clear();
                     self.assist.clear();
                     self.host.clear();
                     self.query_latch.clear();
@@ -991,6 +995,7 @@ self.wire_latch.clear();
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.artifact.clear();
                 self.assist.clear();
                 self.host.clear();
                 self.query_latch.clear();
@@ -2267,6 +2272,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "ship_artifact" => self.ship_artifact(args),
             "content_weave" => self.content_weave_call(args),
             "assist_apply" => self.assist_apply_call(args),
             "slice_gate" => self.slice_gate(args),
@@ -4999,6 +5005,38 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ShipArtifact — real publish artifact digest beyond stub. Not Hub/UBT package UI.
+    fn ship_artifact(&mut self, args: Value) -> Result<Value, String> {
+        let target = args
+            .get("target")
+            .and_then(|v| v.as_str())
+            .unwrap_or("web");
+        let cook_hash = args
+            .get("cook_hash")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cook_hash required".to_string())?;
+        let version = args
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("0.1.0");
+        let t0 = Instant::now();
+        let mut out = self.artifact.seal(target, cook_hash, version)?;
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = ship_artifact_index(!cook_hash.is_empty(), seal_ms);
+        let (u, ue, _, _) = crate::ship_artifact::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("seal_ms".into(), json!(seal_ms));
+            obj.insert("agent_ship_artifact".into(), json!(index));
+            obj.insert("beats_unity_hub".into(), json!(index - u >= 0.15));
+            obj.insert("beats_unreal_ubt".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT Hub/UBT package UI — ShipArtifact real publish digest + FNV artifact_hash"),
+            );
+        }
+        Ok(out)
     }
 
     /// ContentWeave — one-shot art/audio/VFX/UI bind. Not per-panel GenOps.

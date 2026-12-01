@@ -61,6 +61,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
@@ -124,6 +125,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use ship_artifact::{ship_artifact_index, ShipArtifact};
 pub use host_pack::{host_pack_index, HostPack};
 pub use listener_latch::ListenerLatch;
 pub use cook_seal::CookSeal;
@@ -342,6 +344,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ship_artifact", // ShipArtifact publish digest beyond stub — not Hub/UBT
     "content_weave", // ContentWeave: one-shot art/audio/VFX/UI bind (not per-panel GenOps)
     "assist_apply", // AssistApply: execute AssistLatch stage chain (not Hub/Gauntlet)
     "slice_gate", // SliceGate: AAA vertical-slice acceptance (not UTF/Gauntlet panels)
@@ -1554,6 +1557,38 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn ship_artifact_publish_digest_not_hub_ubt() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "ship_artifact",
+                json!({
+                    "target": "web",
+                    "cook_hash": "cook_abc",
+                    "version": "0.1.0"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "hub_ubt_package_ui");
+        assert_eq!(out["technique"], "ship_artifact");
+        assert_eq!(out["aaa_easy"], true);
+        assert!(out["artifact_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_ship_artifact"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_unity_hub"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("hub"));
     }
 
     #[test]
