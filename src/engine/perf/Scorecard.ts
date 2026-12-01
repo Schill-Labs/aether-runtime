@@ -3999,6 +3999,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LockpickLatch: stay near a lock to open it, measured schema tokens — NOT a lock prefab + pick script + pin UI',
     ),
+    axis(
+      'agent_fish_latch',
+      4,
+      61,
+      63,
+      43,
+      37,
+      'tokens',
+      true,
+      'FishLatch: stay by water to catch, leaving resets, measured schema tokens — NOT a rod + bobber + bite UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

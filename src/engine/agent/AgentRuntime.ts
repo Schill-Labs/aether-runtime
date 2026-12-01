@@ -9006,6 +9006,52 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, n }).length / 4),
         }
       }
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const fish = (this as unknown as { _fish?: { id: number; need: number; have: number; done: boolean } | null })._fish
+        const water = fish ? this.host.world.get(fish.id) : undefined
+        const player = this.host.world.tagged('player')[0]
+        if (fish && water && !fish.done) {
+          const dx = (player?.object.position.x ?? 99) - water.object.position.x
+          const dz = (player?.object.position.z ?? 99) - water.object.position.z
+          if (!player || dx * dx + dz * dz > 4) fish.have = 0
+          else {
+            fish.have = Math.min(fish.need, fish.have + Math.max(0, seconds))
+            if (fish.have + 1e-4 >= fish.need) {
+              fish.done = true
+              water.tags.add('caught')
+            }
+          }
+        }
+        return step
+      }
+      case 'fish_latch': {
+        const id = String(args.id ?? '').trim()
+        const n = Number(args.n)
+        if (!id) throw new Error('id required')
+        if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error('n must be 1..=9')
+        const water = this.host.world.tagged('water')[0]
+        if (!water) throw new Error('water missing')
+        ;(this as unknown as { _fish?: { id: number; need: number; have: number; done: boolean } | null })._fish = {
+          id: water.id,
+          need: n,
+          have: 0,
+          done: false,
+        }
+        return {
+          ok: true,
+          id,
+          n,
+          water_id: water.id,
+          caught: false,
+          technique: 'fish_latch',
+          not: 'rod_bobber_bite_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, n }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

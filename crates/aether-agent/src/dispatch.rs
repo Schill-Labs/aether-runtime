@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::fish_latch::FishLatch;
 use crate::lockpick_latch::LockpickLatch;
 use crate::toss_latch::TossLatch;
 use crate::ride_latch::RideLatch;
@@ -440,6 +441,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    fish: FishLatch,
     lockpick: LockpickLatch,
     toss: TossLatch,
     ride: RideLatch,
@@ -770,6 +772,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            fish: FishLatch::default(),
             lockpick: LockpickLatch::default(),
             toss: TossLatch::default(),
             ride: RideLatch::default(),
@@ -1425,6 +1428,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.fish.clear();
                     self.lockpick.clear();
                     self.toss.clear();
                     self.ride.clear();
@@ -1757,6 +1761,7 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.fish.tick(&mut self.world, &mut self.blackboard, secs);
                 self.lockpick.tick(&mut self.world, &mut self.blackboard, secs);
                 self.toss.tick(&mut self.world, &mut self.blackboard, secs);
                 self.ride.tick(&mut self.world);
@@ -1936,6 +1941,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.fish.clear();
                     self.lockpick.clear();
                     self.toss.clear();
                     self.ride.clear();
@@ -3418,6 +3424,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "fish_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);
+                self.fish.seal(&self.world, id, n)
+            }
             "lockpick_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let n = args.get("n").and_then(|v| v.as_i64()).unwrap_or(0);
