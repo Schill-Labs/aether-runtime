@@ -146,3 +146,8 @@
 - Axes agent_port_steps=2 (19× vs Godot rewrite) + port_fidelity~0.76–0.88 beats_all; LOSES_AT=[]
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
+
+## 2026-12-01 (AE-85 HostSeal)
+- Headless ToolRuntime host digest: host_seal(tick_hz,max_entities)→host_hash; not UE dedicated panels
+- Append WINS_AT agent_host_seal; scorecard axis agent_host_seal 1.05 beats_all; LOSES=[]
+- Branch cursor/host-seal-34d3; paste→host_seal.rs; cargo test host_seal 4/4 + full aether-agent green

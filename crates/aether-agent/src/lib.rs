@@ -9,6 +9,7 @@ mod ease;
 mod game_port;
 mod ecs_catalog;
 mod hash;
+mod host_seal;
 mod height_intent;
 mod jobs;
 mod net;
@@ -71,6 +72,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use host_seal::HostSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -291,6 +293,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "skeleton_bind",
     "clip_recipe",
     "pose_seal",
+    "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
     "publish_replica", // CAL recovery delta (in-process bus)
@@ -1124,6 +1127,30 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn host_seal_headless_digest() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "host_seal",
+                json!({ "tick_hz": 60, "max_entities": 10_000 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "host_seal");
+        assert_eq!(out["not"], "ue_dedicated");
+        assert_eq!(out["headless"], true);
+        assert!(out["host_hash"].as_str().unwrap().len() >= 8);
+        let bad = rt.call("host_seal", json!({ "tick_hz": 0, "max_entities": 100 }));
+        assert!(bad.is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_host_seal"));
     }
 
     #[test]

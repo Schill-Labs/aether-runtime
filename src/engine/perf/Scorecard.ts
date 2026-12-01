@@ -901,6 +901,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    // Append-only Wave 3 — HostSeal (not UE dedicated-server panels).
+    axis(
+      'agent_host_seal',
+      1.05,
+      0.38,
+      0.42,
+      0.48,
+      0.32,
+      'index',
+      false,
+      'HostSeal: headless ToolRuntime tick_hz+max_entities host digest — not UE dedicated-server panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -1021,6 +1021,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'host_seal',
+      description:
+        'HostSeal: seal a headless ToolRuntime host profile (tick_hz + max_entities) → host_hash. Not UE dedicated-server panels.',
+      x_aether_tip:
+        'One-shot headless host digest for soak/cold_start — not dedicated-server UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          tick_hz: { type: 'integer', minimum: 1, maximum: 240, default: 60 },
+          max_entities: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000000,
+            default: 10000,
+          },
+        },
+      },
+    },
+  },
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
