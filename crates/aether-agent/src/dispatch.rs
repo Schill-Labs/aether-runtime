@@ -86,6 +86,7 @@ use crate::play::{check_goal, drive_pawn};
 use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
+use crate::op_card::OpCard;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -236,6 +237,7 @@ pub struct ToolRuntime {
     shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
+    op_card: OpCard,
     beat_track: BeatTrack,
     post: PostLatch,
     prefab_seal: PrefabSeal,
@@ -344,6 +346,7 @@ impl ToolRuntime {
             shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
+            op_card: OpCard::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
             prefab_seal: PrefabSeal::default(),
@@ -762,6 +765,7 @@ impl ToolRuntime {
                     self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
+                    self.op_card.clear();
                     self.beat_track.clear();
                     self.post.clear();
                     self.prefab_seal.clear();
@@ -1016,6 +1020,7 @@ self.wire_latch.clear();
                 self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
+                self.op_card.clear();
                 self.beat_track.clear();
                 self.post.clear();
                 self.prefab_seal.clear();
@@ -2337,6 +2342,7 @@ self.wire_latch.clear();
             "listener_latch" => self.listener_latch_tool(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
+            "op_card" => self.op_card_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
@@ -5586,6 +5592,14 @@ self.wire_latch.clear();
         }
         Ok(out)
     }
+
+
+    fn op_card_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args.get("op").and_then(|v| v.as_str()).unwrap_or("");
+        let arg = args.get("arg").and_then(|v| v.as_str()).unwrap_or("");
+        self.op_card.card(op, arg)
+    }
+
 }
 
 struct FoundPath {
