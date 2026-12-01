@@ -1061,8 +1061,54 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const hold = (this as unknown as { _hold?: { r: number; need: number; acc: number; won: boolean } })._hold
+        const player = this.host.world.tagged('player')[0]
+        if (hold && !hold.won) {
+          const inside = player
+            ? player.object.position.x ** 2 + player.object.position.z ** 2 <= hold.r * hold.r
+            : false
+          if (inside) {
+            hold.acc += Math.max(0, seconds)
+            if (hold.acc >= hold.need) {
+              hold.won = true
+              this.host.blackboard.set('playable.won', true)
+            }
+          } else {
+            hold.acc = 0
+          }
+        }
+        return step
+      }
+      case 'hold_latch': {
+        const id = String(args.id ?? '').trim()
+        const r = num(args.r)
+        const secs = num(args.secs)
+        if (!id) throw new Error('id required')
+        if (r == null || r < 1 || r > 32) throw new Error('r must be 1..=32')
+        if (secs == null || secs < 1 || secs > 30) throw new Error('secs must be 1..=30')
+        const ri = Math.floor(r)
+        const s = Math.floor(secs)
+        ;(this as unknown as { _hold?: { r: number; need: number; acc: number; won: boolean } })._hold = {
+          r: ri,
+          need: s,
+          acc: 0,
+          won: false,
+        }
+        return {
+          ok: true,
+          id,
+          r: ri,
+          secs: s,
+          technique: 'hold_latch',
+          not: 'zone_prefab_timer_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, r: ri, secs: s }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

@@ -48,6 +48,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::hold_latch::HoldLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
@@ -267,6 +268,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    hold: HoldLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -383,6 +385,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            hold: HoldLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -809,6 +812,7 @@ self.wire_latch.clear();
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.hold.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -887,6 +891,9 @@ self.wire_latch.clear();
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.hold.tick(&self.world, secs) {
+                    self.blackboard.insert("playable.won".into(), json!(true));
+                }
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
                 let frames = ((secs * 60.0).round() as u32).max(1);
@@ -1069,6 +1076,7 @@ self.wire_latch.clear();
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                    self.hold.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2346,6 +2354,12 @@ self.wire_latch.clear();
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "hold_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let r = args.get("r").and_then(|v| v.as_u64()).ok_or_else(|| "r required".to_string())? as u32;
+                let secs = args.get("secs").and_then(|v| v.as_u64()).ok_or_else(|| "secs required".to_string())? as u32;
+                self.hold.seal(id, r, secs)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

@@ -1951,6 +1951,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'hold_latch',
+      description:
+        'HoldLatch: stay inside a radius of the origin for secs to win. Leaving resets the timer. NOT a zone prefab + timer script + HUD.',
+      x_aether_tip: 'One call: id + r (1..32) + secs (1..30). Needs a player inside the disk.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'r', 'secs'],
+        properties: {
+          id: { type: 'string' },
+          r: { type: 'integer', minimum: 1, maximum: 32 },
+          secs: { type: 'integer', minimum: 1, maximum: 30 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
