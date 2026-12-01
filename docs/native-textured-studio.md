@@ -7,9 +7,9 @@ It multiplies the existing linear base-color factor by sampled sRGB RGB.
 Each draw without a map samples a shared white texture. A supplied map requires
 one finite UV per vertex and exactly four bytes per texel.
 
-The fixture uses the Lantern body from the browser studio's GLB, including the
-authored node transform, manifest model transform, and camera. It exercises opaque
-albedo with trilinear repeat filtering under the native analytic environment.
+The fixture uses the browser studio's Lantern GLB, including its authored node
+transforms, manifest model transform, and camera. It exercises opaque albedo with
+trilinear repeat filtering under the native analytic environment.
 The full browser studio additionally uses the metallic-roughness, normal, and
 emissive maps, HDRI, and baked ground visibility.
 
@@ -20,13 +20,13 @@ Base-color mipmaps are generated on the GPU when a texture is uploaded. Each lev
 ```powershell
 cargo test --locked -p aether-render --lib texture_requires_exact_uv_and_pixel_counts
 cargo test --locked -p aether-render --lib odd_srgb_mip_preserves_linear_edge_energy -- --ignored
-cargo test --locked -p aether-host --example textured_studio
-cargo run --locked -p aether-host --example textured_studio -- vulkan evidence/aether-native-textured-studio/vulkan
-cargo run --locked -p aether-host --example textured_studio -- dx12 evidence/aether-native-textured-studio/dx12
+cargo test --locked -p aether-host --lib lantern_parts_keep_authored_transforms_and_share_the_color_map
+cargo run --locked -p aether-host --example textured_studio -- vulkan evidence/studio-check/vulkan
+cargo run --locked -p aether-host --example textured_studio -- dx12 evidence/studio-check/dx12
 ```
 
-Before mipmap generation was added, MikeTest's RTX 5060 Ti rendered 640 x 360 on Vulkan and DX12 with NVIDIA driver
-596.49. In each run, 14,043 RGB pixels changed by at least three codes versus the
+The first test used the Lantern body before mipmap generation was added. MikeTest's
+RTX 5060 Ti rendered it at 640 x 360 on Vulkan and DX12 with NVIDIA driver 596.49. In each run, 14,043 RGB pixels changed by at least three codes versus the
 white fallback and 14,041 versus constant UVs. The missing map matched the old
 indexed path byte-for-byte. Missing UVs were rejected without changing the
 previous draw. Zeroing texture alpha left the opaque capture identical.

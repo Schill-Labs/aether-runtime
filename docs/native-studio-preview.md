@@ -21,8 +21,10 @@ scene additionally uses the HDRI, ground visibility, and other material maps.
 ## Portable package
 
 ```powershell
+$env:CARGO_TARGET_DIR = 'target/studio-portable'
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
 cargo build --release --locked -p aether-host --example dx12_present
-python scripts/package-native-studio.py path/to/release/examples/dx12_present.exe evidence/portable
+python scripts/package-native-studio.py target/studio-portable/release/examples/dx12_present.exe evidence/portable
 ```
 
 Extract `AetherStudio-Windows-x64.zip` and double-click
@@ -45,3 +47,14 @@ pixels against a white map and 62,283 against constant UVs on both Vulkan and
 DX12 at 1280 x 720. The threshold was at least three codes in one channel.
 The headless images, desktop capture, and receipts are under
 `evidence/aether-native-studio-full` on MikeTest.
+
+
+The package with GPU-generated sRGB mips ran under the existing MikeTest desktop
+session from a fresh extraction with spaces in the path. The launcher started
+with the temporary directory as its working directory, presented 240 DX12
+frames at 1280 x 720 on the RTX 5060 Ti, and exited with code 0.
+The archive is under `evidence/aether-native-studio-portable-static`
+on MikeTest. Its SHA-256 is
+`aab833695fee68a5c56d6e28076914ee49298e750daf787f18c89a26447c32dd`.
+The static CRT build's import table contains Windows system DLLs. The live
+module list also records graphics driver modules from the Windows DriverStore.
