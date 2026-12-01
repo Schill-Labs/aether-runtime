@@ -167,6 +167,11 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (AE-103 QueryLatch)
+- Invented QueryLatch: query_latch seal overlap|sweep|ray → query_hash (NOT Unity Overlap / UE Sweep)
+- Append-only wins_at/scorecard agent_query_latch; keeps verify_loop / query rtt
+- Branch cursor/query-latch-c1a5; store docs/query-latch.md
+
 ## 2026-12-01 (AE-99 CookSeal)
 - Asset cook/addressable digest: cook_seal(pack_id,entries)→cook_hash; not Addressables/IoStore panels
 - Append WINS_AT agent_cook_seal; scorecard axis agent_cook_seal 1.05 beats_all; LOSES=[]

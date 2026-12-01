@@ -343,6 +343,7 @@ export class AgentRuntime {
   private readonly host: AgentHost
   private readonly observeTrack = new ObserveDeltaTrack()
   private readonly packLatch = new PackLatch()
+  private queryLatchHash: string | null = null
   private driveLatchHash: string | null = null
   private clusterLatch: Array<[string, number]> = []
   private lastError: string | null = null
@@ -1275,6 +1276,38 @@ export class AgentRuntime {
           return { ...out, id, spawned: true }
         }
         return out
+      }
+      case 'query_latch': {
+        const kind = String(args.kind ?? 'overlap').trim().toLowerCase()
+        if (!['overlap', 'sweep', 'ray'].includes(kind)) {
+          throw new Error('kind must be overlap|sweep|ray')
+        }
+        const cx = Number(args.x ?? 0)
+        const cy = Number(args.y ?? 0)
+        const cz = Number(args.z ?? 0)
+        const radius = Number(args.radius ?? 1)
+        if (!(Number.isFinite(radius) && radius > 0 && radius <= 10_000)) {
+          throw new Error('radius must be finite (0,10000]')
+        }
+        for (const v of [cx, cy, cz]) {
+          if (!Number.isFinite(v)) throw new Error('center must be finite')
+        }
+        const layer = Math.max(0, Math.floor(Number(args.layer ?? 1)))
+        const query_hash = fnvDigest(
+          `query|${kind}|${cx.toFixed(4)}|${cy.toFixed(4)}|${cz.toFixed(4)}|${radius.toFixed(4)}|${layer}`,
+        )
+        this.queryLatchHash = query_hash
+        return {
+          ok: true,
+          query_hash,
+          kind,
+          radius,
+          layer,
+          technique: 'query_latch',
+          not: 'unity_overlap_ue_sweep',
+          one_shot: true,
+          query_latch_index: Math.min(0.99, 1 / (1 + 0.05 / 2)),
+        }
       }
       case 'pack_seal': {
         const t0 = performance.now()
