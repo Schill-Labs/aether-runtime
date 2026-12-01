@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'flank_latch': {
+        // FlankLatch — NOT UE/Unity flank AI panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? '')
+          .trim()
+          .toLowerCase()
+        const pace = String(args.pace ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'wide'].includes(side)) {
+          throw new Error('side must be left|right|wide')
+        }
+        if (!['crawl', 'jog', 'sprint'].includes(pace)) {
+          throw new Error('pace must be crawl|jog|sprint')
+        }
+        const payload = `flank|${id}|${side}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const flank_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _flankHash?: string })._flankHash = flank_hash
+        return {
+          ok: true,
+          flank_hash,
+          id,
+          side,
+          pace,
+          technique: 'flank_latch',
+          not: 'ue_unity_flank_ai_panels',
+          one_shot: true,
+        }
+      }
       case 'takedown_latch': {
         // TakedownLatch — NOT UE/Unity stealth-kill panels.
         const id = String(args.id ?? '').trim()
