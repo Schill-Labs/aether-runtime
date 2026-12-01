@@ -2,3 +2,4 @@ scikit-image==0.26.0
 numpy>=1.24
 Pillow>=10.1
 OpenEXR>=3.3,<4
+scipy>=1.11

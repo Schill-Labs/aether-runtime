@@ -53,22 +53,22 @@ Native provider work starts with motion vectors for both the camera and moving o
 
 The engine targets real-time photorealistic AAA games. The comparison with Unreal uses the same textured model, material maps, scene scale, light distribution, camera, exposure, and output resolution. A path-traced reference can reveal errors in shadows, reflections and indirect light. Real-time captures and GPU timings then show the quality and cost of each engine's game rendering settings. Orb Rush covers geometry, gameplay and provider integration. [Epic's Path Tracer reference workflow](https://dev.epicgames.com/documentation/en-us/unreal-engine/path-tracer-in-unreal-engine)
 
-To score a pair of matching opaque SDR captures, install `scripts/bench-photoreal-reference/requirements.txt` in a benchmark Python environment and run `python scripts/bench-photoreal-reference/compare.py reference.png candidate.png`. It reports luminance-weighted SSIM on display values, RGB errors after decoding the sRGB transfer curve, image hashes, and an optional explicit crop. Generate both PNGs with the same exposure and tone mapping. Untagged inputs are interpreted as sRGB. The path-traced image must come from the same scene and camera. [SSIM parameters](https://scikit-image.org/docs/stable/api/skimage.metrics.html#skimage.metrics.structural_similarity)
+To score a pair of matching opaque SDR captures, install `scripts/bench-photoreal-reference/requirements.txt` in a benchmark Python environment and run `python scripts/bench-photoreal-reference/compare.py reference.png candidate.png`. It reports luminance-weighted SSIM on display values, RGB errors after decoding the sRGB transfer curve, image hashes, and an optional explicit crop. Generate both PNGs with the same exposure and tone mapping. Untagged inputs are interpreted as sRGB. The path-traced image must come from the same scene and camera. When captures contain transparent sky, pass the same binary grayscale PNG with `--mask MASK.png` for each candidate. The evaluator requires opaque input wherever selected, hashes the mask, and counts only SSIM windows wholly inside the mask and crop. [SSIM parameters](https://scikit-image.org/docs/stable/api/skimage.metrics.html#skimage.metrics.structural_similarity)
 
 For scene-linear captures, add `--linear-rec709`. The inputs can be single-part RGB EXRs or top-down, tightly packed little-endian RGBA16F. Supply `--hdr-extent WIDTH HEIGHT` for raw buffers. Use the same scene units, radiometric scale, exposure and Rec.709 primaries. This mode measures linear RGB and log-luminance error before tone mapping, including highlights above 1.0. [OpenEXR Python image format](https://openexr.com/en/latest/python.html)
 
 ### Photoreal Studio resolution baseline
 
-Select **Photoreal studio** in the app or open `?scene=photoreal_studio`. The baseline scene uses the Lantern's authored base color, normal, metalness, roughness and emission maps with a studio HDR environment. Run `npm run bench:browser -- OUTPUT_DIR DIST_DIR --studio` against its production build. The harness loads the scene through the agent API and verifies that canvas and compositing dimensions match the requested resolution.
+Select **Photoreal studio** in the app or open `?scene=photoreal_studio`. The baseline scene uses the Lantern's authored base color, normal, metalness, roughness and emission maps with a studio HDR environment. Run `npm run bench:browser -- OUTPUT_DIR DIST_DIR --studio` against its production build. The harness loads the scene through the agent API and verifies that canvas and compositing dimensions match the requested resolution. The report records asset request sizes and intervals, CPU submission of the first fully loaded frame, and GPU completion observed by one WebGL finish before warmup. These times begin at the studio scene request and exclude display scanout.
 
-MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each row contains 120 valid GPU samples after 30 warmup frames. These are the initial HDR environment lighting results for one static asset, before the floor contact-shadow change. Browser callback intervals include time outside the measured WebGL render function.
+MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each row contains 120 valid GPU samples after 30 warmup frames. The measurements cover one static asset, its 1,024-direction baked ground visibility, and eight draw calls. Browser callback intervals include time outside the measured WebGL render function.
 
-| Authored studio resolution | GPU p50 / p95 / p99 (ms) | Frame interval p50 / p95 / p99 (ms) |
-| --- | ---: | ---: |
-| 1280×720 | 0.145 / 0.233 / 0.441 | 16.7 / 18.5 / 19.1 |
-| 1920×1080 | 0.298 / 0.327 / 0.331 | 16.7 / 18.0 / 19.4 |
-| 2560×1440 | 0.570 / 0.593 / 0.601 | 16.7 / 20.5 / 20.8 |
-| 3840×2160 | 1.277 / 1.290 / 1.304 | 21.4 / 24.7 / 28.5 |
+| Authored studio resolution | GPU p50 / p95 / p99 (ms) | Browser interval p50 / p95 / p99 (ms) | First studio frame from request (ms) |
+| --- | ---: | ---: | ---: |
+| 1280Ã—720 | 0.151 / 0.425 / 0.433 | 16.7 / 19.8 / 20.2 | 444.7 |
+| 1920Ã—1080 | 0.307 / 0.335 / 0.345 | 16.6 / 19.8 / 20.2 | 395.9 |
+| 2560Ã—1440 | 0.585 / 2.790 / 2.924 | 16.6 / 17.6 / 17.8 | 389.5 |
+| 3840Ã—2160 | 1.288 / 1.302 / 1.306 | 21.6 / 23.0 / 26.2 | 397.9 |
 
 ### Hardware ray-traced sun shadows
 
@@ -119,9 +119,9 @@ The probe ran direct NGX on MikeTest's RTX 5060 Ti, driver 596.49. Five headless
 
 ### Native Windows game presentation and timings
 
-On MikeTest, launch the interactive Vulkan game with `dx12_present --ray-shadows`. The RX and RTX offscreen checks above exercise the same PBR shader. The RTX 5060 Ti Windows desktop also completed 60 Vulkan acquire, draw and present calls at 1280×720. The HWND carries the module instance that registered its window class.
+On MikeTest, launch the interactive Vulkan game with `dx12_present --ray-shadows`. The RX and RTX offscreen checks above exercise the same PBR shader. The RTX 5060 Ti Windows desktop also completed 60 Vulkan acquire, draw and present calls at 1280Ã—720. The HWND carries the module instance that registered its window class.
 
-Add `--gpu-timing` after the output directory in the Vulkan comparison command to capture GPU timestamps. Four pairs of 180-frame gameplay replays at 640×360 alternate rendering order and warm each pipeline with 30 frames. Hardware timestamps bracket the complete render command buffer, including transform-dependent acceleration structure updates, and each PBR and post pass. Simulation, presentation and the final readback run outside the interval. Each row below contains 720 GPU samples from MikeTest's RTX 5060 Ti, driver 596.49.
+Add `--gpu-timing` after the output directory in the Vulkan comparison command to capture GPU timestamps. Four pairs of 180-frame gameplay replays at 640Ã—360 alternate rendering order and warm each pipeline with 30 frames. Hardware timestamps bracket the complete render command buffer, including transform-dependent acceleration structure updates, and each PBR and post pass. Simulation, presentation and the final readback run outside the interval. Each row below contains 720 GPU samples from MikeTest's RTX 5060 Ti, driver 596.49.
 
 | Orb Rush GPU time in ms | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: |
@@ -130,7 +130,7 @@ Add `--gpu-timing` after the output directory in the Vulkan comparison command t
 | Raster PBR pass | 0.00794 | 0.00899 | 0.00906 |
 | Ray-shadow PBR pass | 0.02427 | 0.02926 | 0.03189 |
 
-For AMD FSR Frame Generation, build the host with `--features amd-fsr-framegen` and launch `dx12_present --orb-rush --fsr-framegen PATH_TO_FSR_LOADER`. The native DX12 route presents each generated image followed by its rendered endpoint. MikeTest's interactive desktop recorded 12 rendered and 11 generated presents at 1280×720 with vendor provider 3.1.6. The separate 180-frame headless replay reached the gameplay goal. API present counts measure submitted images. Display scanout, pacing and input latency require their own measurements.
+For AMD FSR Frame Generation, build the host with `--features amd-fsr-framegen` and launch `dx12_present --orb-rush --fsr-framegen PATH_TO_FSR_LOADER`. The native DX12 route presents each generated image followed by its rendered endpoint. MikeTest's interactive desktop recorded 12 rendered and 11 generated presents at 1280Ã—720 with vendor provider 3.1.6. The separate 180-frame headless replay reached the gameplay goal. API present counts measure submitted images. Display scanout, pacing and input latency require their own measurements.
 
 ## Native Orb Rush with Windows upscalers
 

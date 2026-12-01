@@ -197,7 +197,10 @@ function makeTexture(
 export async function loadGroundEnvironmentOcclusion(
   document: GroundEnvironmentOcclusionDoc,
 ): Promise<THREE.DataTexture> {
-  const response = await fetch(document.url)
+  if (!/^[0-9a-f]{64}$/i.test(document.sha256)) throw new Error('Invalid ground occlusion digest')
+  const bytes = document.sha256.match(/../g)!.map(pair => Number.parseInt(pair, 16))
+  const integrity = 'sha256-' + btoa(String.fromCharCode(...bytes))
+  const response = await fetch(document.url, { integrity })
   const { resolution, repeat, offset } = document
   if (!response.ok) throw new Error('Ground occlusion asset could not be loaded')
   const visibility = new Uint8Array(await response.arrayBuffer())

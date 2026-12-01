@@ -83,9 +83,33 @@ try {
           }
 
           const startup = window.aetherBenchStartup
+          const loadStart = performance.now()
           const loaded = scene === 'orb-rush'
             ? await call('boot_playable', { goal: 'orb rush' })
             : await call('load_scene', { name: scene })
+          let firstStudioFrame = null
+          if (tier === 'authored') {
+            const renderer = game.renderer
+            const original = renderer.render
+            firstStudioFrame = await new Promise((resolve, reject) => {
+              const timeout = setTimeout(() => {
+                renderer.render = original
+                reject(new Error('First studio draw timed out'))
+              }, 30_000)
+              renderer.render = function (time) {
+                renderer.render = original
+                clearTimeout(timeout)
+                try {
+                  original.call(this, time)
+                  const submitted = performance.now() - loadStart
+                  const gl = this.renderer.getContext()
+                  gl.finish()
+                  if (gl.isContextLost()) throw new Error('Context lost during first studio draw')
+                  resolve({ submit_ms: submitted, gpu_complete_ms: performance.now() - loadStart })
+                } catch (error) { reject(error) }
+              }
+            })
+          }
           const observed = await call('observe', {})
           const expectedScene = scene === 'orb-rush' ? 'agent_demo' : scene
           if (observed.data.scene !== expectedScene) throw new Error(`Expected scene ${expectedScene}`)
@@ -159,6 +183,13 @@ try {
           const target = renderer.composer.renderTarget1
           return {
             scene, tier, startup, gpu, entities: observed.data.entities, scene_load_ms: loaded.ms,
+            ...(firstStudioFrame && {
+              first_studio_frame_from_request: firstStudioFrame,
+              asset_requests: performance.getEntriesByType('resource')
+                .filter(entry => entry.startTime >= loadStart && new URL(entry.name).pathname.startsWith('/scenes/photoreal-studio/'))
+                .map(entry => ({ path: new URL(entry.name).pathname, start_ms: entry.startTime - loadStart,
+                                 duration_ms: entry.duration, transfer_bytes: entry.transferSize })),
+            }),
             draw_calls: renderer.drawCalls,
             canvas_px: [canvas.width, canvas.height],
             composer_px: [target.width, target.height],

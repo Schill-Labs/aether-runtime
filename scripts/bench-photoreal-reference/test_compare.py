@@ -6,7 +6,9 @@ import OpenEXR
 
 import numpy as np
 
-from compare import read_hdr, score, score_hdr
+from PIL import Image
+
+from compare import read_hdr, read_mask, read_png, score, score_hdr
 
 
 class ReferenceTest(unittest.TestCase):
@@ -22,6 +24,37 @@ class ReferenceTest(unittest.TestCase):
             self.assertGreater(stats["linear_display_rgb_rmse"], 0.05)
         with self.assertRaises(ValueError):
             score(ref, ref[:, :-1])
+
+    def test_common_opaque_surface(self):
+        rgba = np.full((24, 32, 4), 255, dtype=np.uint8)
+        rgba[:8, :, 3] = 0
+        with tempfile.TemporaryDirectory() as folder:
+            matte = Path(folder) / "mask.png"
+            capture = Path(folder) / "frame.png"
+            Image.fromarray(rgba[:, :, 3]).save(matte)
+            mask = read_mask(matte)
+            Image.fromarray(rgba).save(capture)
+            with self.assertRaises(ValueError):
+                read_png(capture)
+            a = read_png(capture, mask)
+            b = a.copy()
+            b[~mask] = 0
+            result = score(a, b, mask)
+            self.assertEqual(result["display_luma_ssim"], 1)
+            self.assertEqual(result["evaluated_pixels"], 16 * 32)
+            self.assertEqual(result["ssim_centers"], 6 * 22)
+            self.assertTrue(result["identical_pixels"])
+            self.assertTrue(score_hdr(a, b, mask)["identical_pixels"])
+            b[12, 15] = 0
+            self.assertLess(score(a, b, mask)["display_luma_ssim"], 1)
+            self.assertFalse(score_hdr(a, b, mask)["identical_pixels"])
+            rgba[10, 10, 3] = 254
+            Image.fromarray(rgba).save(capture)
+            with self.assertRaises(ValueError):
+                read_png(capture, mask)
+            Image.fromarray(rgba[:, :, 3]).save(matte)
+            with self.assertRaises(ValueError):
+                read_mask(matte)
 
     def test_scene_linear_exr_matches_half_float_and_detects_clipping(self):
         rgb = np.zeros((16, 24, 3), dtype=np.float16)
