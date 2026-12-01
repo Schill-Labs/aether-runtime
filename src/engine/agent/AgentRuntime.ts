@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'finisher_latch': {
+        // FinisherLatch — NOT UE Finisher / Unity execute panels.
+        const id = String(args.id ?? '').trim()
+        const style = String(args.style ?? '')
+          .trim()
+          .toLowerCase()
+        const from = String(args.from ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['stealth', 'stun', 'aerial'].includes(style)) {
+          throw new Error('style must be stealth|stun|aerial')
+        }
+        if (!['front', 'back', 'above'].includes(from)) {
+          throw new Error('from must be front|back|above')
+        }
+        const payload = `finisher|${id}|${style}|${from}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const finisher_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _finisherHash?: string })._finisherHash = finisher_hash
+        return {
+          ok: true,
+          finisher_hash,
+          id,
+          style,
+          from,
+          technique: 'finisher_latch',
+          not: 'ue_finisher_unity_execute_panels',
+          one_shot: true,
+        }
+      }
       case 'charge_latch': {
         // ChargeLatch — NOT UE Charge / Unity rush panels.
         const id = String(args.id ?? '').trim()

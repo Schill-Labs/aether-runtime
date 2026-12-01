@@ -93,6 +93,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::finisher_latch::FinisherLatch;
 use crate::pin_latch::PinLatch;
 use crate::whistle_latch::WhistleLatch;
 use crate::counter_latch::CounterLatch;
@@ -331,6 +332,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    finisher_latch: FinisherLatch,
     charge_latch: ChargeLatch,
     pin_latch: PinLatch,
     distract_latch: DistractLatch,
@@ -538,6 +540,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            finisher_latch: FinisherLatch::default(),
             charge_latch: ChargeLatch::default(),
             pin_latch: PinLatch::default(),
             distract_latch: DistractLatch::default(),
@@ -1051,6 +1054,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.finisher_latch.clear();
                     self.charge_latch.clear();
                     self.pin_latch.clear();
                     self.foot.clear();
@@ -1405,6 +1409,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.finisher_latch.clear();
                 self.charge_latch.clear();
                 self.pin_latch.clear();
                 self.foot.clear();
@@ -2762,6 +2767,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "finisher_latch" => self.finisher_latch_call(args),
             "charge_latch" => self.charge_latch_call(args),
             "pin_latch" => self.pin_latch_call(args),
             "foot_latch" => self.foot_latch(args),
@@ -5638,6 +5644,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FinisherLatch — agent finisher seal. Not UE Finisher / Unity execute panels.
+    fn finisher_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let style = args
+            .get("style")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "style required".to_string())?;
+        let from = args
+            .get("from")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "from required".to_string())?;
+        self.finisher_latch.seal(id, style, from)
     }
 
     /// ChargeLatch — agent charge/rush seal. Not rush panels.

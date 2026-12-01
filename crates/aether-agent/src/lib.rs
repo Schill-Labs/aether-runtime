@@ -48,6 +48,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod finisher_latch;
 mod charge_latch;
 mod pin_latch;
 mod distract_latch;
@@ -216,6 +217,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use finisher_latch::FinisherLatch;
 pub use charge_latch::ChargeLatch;
 pub use pin_latch::PinLatch;
 pub use distract_latch::DistractLatch;
@@ -540,6 +542,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "finisher_latch", // FinisherLatch: finisher seal (not execute panels)
     "charge_latch", // ChargeLatch: charge/rush seal (not rush panels)
     "pin_latch",  // PinLatch pin/hold seal — not grapple panels
     "foot_latch", // FootLatch: footstep/surface seal (not surface panels)
@@ -1238,6 +1241,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn finisher_latch_finisher_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "finisher_latch",
+                json!({
+                    "id": "yard_fin",
+                    "style": "stealth",
+                    "from": "back"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "finisher_latch");
+        assert_eq!(out["not"], "ue_finisher_unity_execute_panels");
+        assert!(out["finisher_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_finisher_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn foot_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

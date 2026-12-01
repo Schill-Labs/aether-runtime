@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — FinisherLatch. Not execute panels.
+    axis(
+      'agent_finisher_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'FinisherLatch: finisher seal→finisher_hash — NOT UE Finisher / Unity execute panels (agent style+from seal)',
+    ),
     // Append-only Wave 4 — ChargeLatch. Not rush panels.
     axis(
       'agent_charge_latch',

@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'finisher_latch',
+      description:
+        'FinisherLatch: finisher seal → finisher_hash. NOT UE Finisher / Unity execute panels — agent id+style+from seal.',
+      x_aether_tip:
+        'One-shot finisher — id + style + from; verify finisher_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'style', 'from'],
+        properties: {
+          id: { type: 'string', description: 'Finisher id (e.g. yard_fin)' },
+          style: {
+            type: 'string',
+            enum: ['stealth', 'stun', 'aerial'],
+            description: 'Finisher style',
+          },
+          from: {
+            type: 'string',
+            enum: ['front', 'back', 'above'],
+            description: 'Approach direction',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'charge_latch',
       description:
         'ChargeLatch: charge/rush recipe → charge_hash. NOT UE Charge / Unity rush panels — id+distance+impact seal.',
