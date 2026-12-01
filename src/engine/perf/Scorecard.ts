@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — ComboLatch. Not Combo Graph panels.
+    axis(
+      'agent_combo_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'ComboLatch: combat combo seal→combo_hash — NOT UE Combo Graph / Unity combo panels (agent steps seal)',
+    ),
     // Append-only Wave 4 — RadarLatch. Not radar widgets.
     axis(
       'agent_radar_latch',

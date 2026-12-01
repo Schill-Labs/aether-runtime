@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'combo_latch',
+      description:
+        'ComboLatch: combat combo seal → combo_hash. NOT UE Combo Graph / Unity combo panels — agent id+steps+window_ms seal.',
+      x_aether_tip:
+        'One-shot combo — id + steps CSV (e.g. l,l,h) + window_ms 50..5000; verify combo_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'steps'],
+        properties: {
+          id: { type: 'string', description: 'Combo id (e.g. light_3)' },
+          steps: {
+            type: 'string',
+            description: 'Step CSV e.g. l,l,h',
+          },
+          window_ms: {
+            type: 'integer',
+            minimum: 50,
+            maximum: 5000,
+            default: 400,
+            description: 'Input window ms between steps',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'radar_latch',
       description:
         'RadarLatch: proximity radar recipe → radar_hash. NOT UE/Unity radar widgets — id+radius+filters seal.',

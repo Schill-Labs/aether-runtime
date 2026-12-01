@@ -63,6 +63,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::combo_latch::ComboLatch;
 use crate::hint_latch::HintLatch;
 use crate::ping_latch::PingLatch;
 use crate::map_latch::MapLatch;
@@ -266,6 +267,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    combo_latch: ComboLatch,
     radar_latch: RadarLatch,
     hint: HintLatch,
     photo_latch: PhotoLatch,
@@ -412,6 +414,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            combo_latch: ComboLatch::default(),
             radar_latch: RadarLatch::default(),
             hint: HintLatch::default(),
             photo_latch: PhotoLatch::default(),
@@ -868,6 +871,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.combo_latch.clear();
                     self.radar_latch.clear();
                     self.hint.clear();
                     self.photo_latch.clear();
@@ -1161,6 +1165,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.combo_latch.clear();
                 self.radar_latch.clear();
                 self.hint.clear();
                 self.photo_latch.clear();
@@ -2457,6 +2462,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "combo_latch" => self.combo_latch_call(args),
             "radar_latch" => self.radar_latch_call(args),
             "trail_latch" => self.trail_latch_call(args),
             "hint_latch" => self.hint_latch(args),
@@ -5272,6 +5278,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ComboLatch — agent combat combo seal. Not Combo Graph panels.
+    fn combo_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let steps = args
+            .get("steps")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "steps required".to_string())?;
+        let window_ms = args
+            .get("window_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(400) as u32;
+        self.combo_latch.seal(id, steps, window_ms)
     }
 
     /// RadarLatch — agent proximity radar seal. Not radar widgets.

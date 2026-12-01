@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_combo_latch', // ComboLatch — not Combo Graph panels
         'agent_radar_latch', // RadarLatch — not radar widgets
         'agent_trail_latch', // TrailLatch — not trail renderer panels
         'agent_hint_latch', // HintLatch — not tutorial/onboarding panels
