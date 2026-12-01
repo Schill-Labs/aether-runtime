@@ -8,12 +8,14 @@ Use a Windows PowerShell session, a local Unreal Engine installation, Node and t
 $ue = 'C:/Program Files/Epic Games/UE_5.8'
 $output = 'C:/Benchmarks/Lantern Unreal'
 $python = 'C:/Benchmarks/reference-venv/Scripts/python.exe'
-$harness = './scripts/bench-unreal-lantern/run.ps1'
+$harness = './scripts/bench-unreal-lantern/run.cmd'
 
 & $harness -Phase Prepare -UERoot $ue -OutputDirectory $output
 & $harness -Phase Render -UERoot $ue -OutputDirectory $output
 & $harness -Phase Measure -UERoot $ue -OutputDirectory $output -Python $python
 ```
+
+On Windows, `run.cmd` launches this local benchmark with RemoteSigned for its PowerShell process. Machine and user policies keep their existing settings.
 
 `Prepare` runs Unreal Python with NullRHI. It creates separate Movie Render Queue and standalone viewport projects. The default derived data cache is local to the output directory. Supply `-DdcDirectory` during `Prepare` to use an existing benchmark cache. The first hardware run can spend several minutes compiling shaders.
 
