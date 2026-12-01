@@ -105,6 +105,7 @@ export type AgentHost = {
   inspectEntity: (id: number, radius?: number) => unknown
   scorecard: () => unknown
   setControlMode: (mode: string) => { mode: string }
+  checkGoal: (playerTag?: string, goalTag?: string, radius?: number) => unknown
   loadGltfUrl: (
     url: string,
     x: number,
@@ -778,6 +779,12 @@ export class AgentRuntime {
         if (mode !== 'fly' && mode !== 'character') throw new Error('mode must be fly|character')
         return this.host.setControlMode(mode)
       }
+      case 'check_goal':
+        return this.host.checkGoal(
+          String(args.player_tag ?? 'player'),
+          String(args.goal_tag ?? 'goal'),
+          num(args.radius, 2.5) ?? 2.5,
+        )
       case 'load_gltf': {
         const url = String(args.url ?? '')
         if (!url) throw new Error('url required')

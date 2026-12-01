@@ -1124,6 +1124,23 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'check_goal',
+      description:
+        'Aether-native win check: tag proximity (player→goal). Prefer over editor trigger volumes.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          player_tag: { type: 'string', default: 'player' },
+          goal_tag: { type: 'string', default: 'goal' },
+          radius: { type: 'number', minimum: 0.1, maximum: 40, default: 2.5 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

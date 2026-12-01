@@ -12,6 +12,7 @@ use crate::compose::compose;
 use crate::hash::world_hash;
 use crate::net::{filter_interest, EntityPose, NetState};
 use crate::plan::plan_goal;
+use crate::play::{check_goal, drive_pawn};
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
 use crate::{
@@ -70,6 +71,11 @@ pub struct ToolRuntime {
     flow_followers: HashSet<i32>,
     flow_speed: f32,
     last_contact_checks: u32,
+    /// fly | character — character couples inject_key → tagged `player` on sim_step.
+    control_mode: String,
+    command_log: Vec<Value>,
+    command_seq: u32,
+    call_depth: u32,
 }
 
 impl Default for ToolRuntime {
@@ -106,6 +112,10 @@ impl ToolRuntime {
             flow_followers: HashSet::new(),
             flow_speed: 4.0,
             last_contact_checks: 0,
+            control_mode: "fly".into(),
+            command_log: Vec::new(),
+            command_seq: 0,
+            call_depth: 0,
         }
     }
 
@@ -145,6 +155,27 @@ impl ToolRuntime {
 
     /// Dispatch one tool. Returns JSON-shaped result matching TS AgentRuntime.
     pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        self.call_depth += 1;
+        let t0 = Instant::now();
+        let result = self.dispatch(tool, args);
+        if self.call_depth == 1 && tool != "command_log" {
+            self.command_seq += 1;
+            self.command_log.push(json!({
+                "seq": self.command_seq,
+                "t": round3(self.elapsed),
+                "tool": tool,
+                "ok": result.is_ok(),
+                "ms": round3_f64(t0.elapsed().as_secs_f64() * 1000.0),
+            }));
+            if self.command_log.len() > 512 {
+                self.command_log.remove(0);
+            }
+        }
+        self.call_depth -= 1;
+        result
+    }
+
+    fn dispatch(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         match tool {
             "ping" => Ok(json!({
                 "ok": true,
@@ -360,6 +391,19 @@ impl ToolRuntime {
                     serde_json::from_value(args).unwrap_or(SimStepArgs { seconds: 1.0 / 60.0 });
                 let secs = a.seconds.clamp(0.0, 2.0);
                 self.elapsed += secs;
+                let mut driven = Value::Null;
+                if self.control_mode == "character" {
+                    let yaw = self.world.camera.yaw;
+                    driven = drive_pawn(&mut self.world, &self.keys, yaw, secs)
+                        .unwrap_or(Value::Null);
+                    if let Some(x) = driven.get("x").and_then(|v| v.as_f64()) {
+                        let y = driven.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let z = driven.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        self.world.camera.x = x as f32;
+                        self.world.camera.y = (y as f32) + 1.7;
+                        self.world.camera.z = z as f32;
+                    }
+                }
                 let checks = self.tick_sim(secs);
                 Ok(json!({
                     "elapsed": round3(self.elapsed),
@@ -367,6 +411,8 @@ impl ToolRuntime {
                     "contact_checks": checks,
                     "physics": self.physics.alive_count(),
                     "path_followers": self.paths.active(),
+                    "mode": self.control_mode,
+                    "driven": driven,
                 }))
             }
             "bb_set" => {
@@ -1420,6 +1466,72 @@ impl ToolRuntime {
                     .unwrap_or(6.0)
                     .clamp(0.5, 40.0) as f32;
                 Ok(self.inspect_entity(id, radius))
+            }
+            "set_control_mode" => {
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "mode required".to_string())?;
+                if mode != "fly" && mode != "character" {
+                    return Err("mode must be fly|character".into());
+                }
+                self.control_mode = mode.into();
+                Ok(json!({ "mode": mode }))
+            }
+            "command_log" => {
+                let limit = args
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(32)
+                    .clamp(1, 256) as usize;
+                let start = self.command_log.len().saturating_sub(limit);
+                let entries = &self.command_log[start..];
+                let fingerprint = entries
+                    .iter()
+                    .map(|e| {
+                        format!(
+                            "{}:{}:{}",
+                            e["seq"],
+                            e["tool"].as_str().unwrap_or("?"),
+                            if e["ok"].as_bool().unwrap_or(false) {
+                                1
+                            } else {
+                                0
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("|");
+                Ok(json!({
+                    "size": self.command_log.len(),
+                    "seq": self.command_seq,
+                    "fingerprint": fingerprint,
+                    "entries": entries,
+                }))
+            }
+            "check_goal" => {
+                let player_tag = args
+                    .get("player_tag")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("player");
+                let goal_tag = args
+                    .get("goal_tag")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("goal");
+                let radius = args
+                    .get("radius")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(2.5) as f32;
+                let result = check_goal(&self.world, player_tag, goal_tag, radius.clamp(0.1, 40.0))?;
+                if result["won"].as_bool() == Some(true) {
+                    self.blackboard
+                        .insert("playable.won".into(), json!(true));
+                    self.blackboard.insert(
+                        "playable.dist".into(),
+                        result["dist"].clone(),
+                    );
+                }
+                Ok(result)
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }

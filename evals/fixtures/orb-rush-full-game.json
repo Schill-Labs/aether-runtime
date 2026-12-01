@@ -1,0 +1,44 @@
+{
+  "id": "orb-rush-full-game",
+  "hard_gate": true,
+  "description": "Hard done-gate: agent builds + wins a playable micro-game via Aether-native loop",
+  "goal": "orb rush playable full game",
+  "tags": ["hard-gate", "full-game", "playable"],
+  "phases": ["boot", "plan", "load", "possess", "drive", "win", "record"],
+  "criteria": {
+    "scene": "agent_demo",
+    "won": true,
+    "max_dist": 2.5,
+    "command_log_min": 5,
+    "uses_check_goal": true,
+    "uses_set_control_mode": true,
+    "uses_query": true
+  },
+  "required_tools": [
+    "plan",
+    "run_plan",
+    "load_scene",
+    "query",
+    "set_control_mode",
+    "inject_key",
+    "sim_step",
+    "check_goal",
+    "command_log",
+    "world_hash",
+    "observe"
+  ],
+  "competitive": {
+    "beats": [
+      "unity_editor_play_mode_clicks",
+      "unreal_pie_babysit",
+      "bevy_recompile_to_test"
+    ],
+    "axes": [
+      "agent_closed_loop_verify",
+      "no_mcp_sidecar_required",
+      "deterministic_sim_step",
+      "first_class_llm_tools"
+    ],
+    "invented": ["check_goal", "tag_driven_pawn", "command_log_recording"]
+  }
+}
