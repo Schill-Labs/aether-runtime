@@ -1364,6 +1364,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'threshold_latch': {
+        // ThresholdLatch — NOT UE/Unity threshold panels.
+        const id = String(args.id ?? '').trim()
+        const cross = String(args.cross ?? '').trim().toLowerCase()
+        const cover = String(args.cover ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['step', 'rush', 'hold'].includes(cross)) {
+          throw new Error('cross must be step|rush|hold')
+        }
+        if (!['none', 'hard', 'soft'].includes(cover)) {
+          throw new Error('cover must be none|hard|soft')
+        }
+        const payload = `threshold|${id}|${cross}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const threshold_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _thresholdHash?: string })._thresholdHash = threshold_hash
+        return {
+          ok: true,
+          threshold_hash,
+          id,
+          cross,
+          cover,
+          technique: 'threshold_latch',
+          not: 'ue_unity_threshold_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

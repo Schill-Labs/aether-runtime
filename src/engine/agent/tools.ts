@@ -717,6 +717,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'threshold_latch',
+      description:
+        'ThresholdLatch: door-threshold recipe → threshold_hash. NOT UE/Unity threshold panels — id+cross+cover seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'cross', 'cover'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Threshold context id',
+          },
+          cross: {
+            type: 'string',
+            enum: ['step', 'rush', 'hold'],
+            description: 'Cross style',
+          },
+          cover: {
+            type: 'string',
+            enum: ['none', 'hard', 'soft'],
+            description: 'Cover at threshold',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
