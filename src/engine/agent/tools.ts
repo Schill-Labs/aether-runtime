@@ -37,6 +37,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'soft_intent',
+      description:
+        'SoftIntent: bind an agent soft-body/cloth recipe (id, particles, stiffness) and seal soft_hash (not Chaos cloth / SoftBody panels).',
+      x_aether_tip:
+        'One-shot soft/cloth authoring — does not touch soa_step claims; not Unreal Chaos cloth or Unity SoftBody.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', default: 'cape' },
+          particles: { type: 'integer', minimum: 4, maximum: 4096, default: 64 },
+          stiffness: { type: 'number', minimum: 0, maximum: 1, default: 0.4 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'drive_latch',
       description:
         'DriveLatch: bind agent drive contract (mode/max_speed/turn_rate) → drive_hash (NOT CharacterController/CMC panels).',

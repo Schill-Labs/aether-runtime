@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — SoftIntent (soa_step_ms claims unchanged).
+    axis(
+      'agent_soft_intent',
+      0.95,
+      0.28,
+      0.30,
+      0.10,
+      0.20,
+      'index',
+      false,
+      'SoftIntent: soft_intent particles/stiffness recipe + soft_hash — beats Chaos cloth MCP (not soa_step)',
+    ),
     // Append-only Wave 3 — DriveLatch (NOT CharacterController/CMC).
     axis(
       'agent_drive_latch',

@@ -45,6 +45,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod soft_intent;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -91,6 +92,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
 pub use beat_track::BeatTrack;
@@ -303,6 +305,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "soft_intent", // SoftIntent: soft-body/cloth recipe+hash (not Chaos cloth)
     "wheel_latch", // WheelLatch vehicle wheel contract+hash — not WheelCollider/Chaos Vehicle
     "bus_latch",  // BusLatch: audio bus mix seal (not AudioMixer/MetaSounds panels)
     "trace_digest", // TraceDigest: agent profile digest (not Insights/Tracy)
@@ -1107,6 +1110,22 @@ mod tests {
         assert_eq!(gen["beats_unity_generators"], true);
         assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
         assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+
+        let soft = rt
+            .call(
+                "soft_intent",
+                json!({
+                    "id": "cape",
+                    "particles": 64,
+                    "stiffness": 0.4
+                }),
+            )
+            .unwrap();
+        assert_eq!(soft["technique"], "soft_intent");
+        assert_eq!(soft["ok"], true);
+        assert_eq!(soft["not"], "chaos_cloth");
+        assert!(soft["soft_hash"].as_str().unwrap().len() >= 8);
+        assert!(soft["soft_intent_index"].as_f64().unwrap() >= 0.90);
 
         let sh = rt
             .call("shader_intent", json!({ "intent": "teal glass fresnel" }))
