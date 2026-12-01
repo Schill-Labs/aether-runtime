@@ -176,6 +176,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod boot_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -699,6 +700,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "boot_seal", // BootSeal: omitted args cold-boot the demo scene
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -814,6 +816,30 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn boot_seal_loads_demo_camera() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({ "kind": "orb", "tag": "scratch" })).unwrap();
+        rt.call("set_control_mode", json!({ "mode": "fly" })).unwrap();
+        assert_eq!(rt.call("boot_seal", serde_json::Value::Null).unwrap(), true);
+        let scene = rt.call("bb_get", json!({ "key": "scene" })).unwrap();
+        assert_eq!(scene["value"], "agent_demo");
+        let scratch = rt.call("observe", json!({ "tag": "scratch", "compact": true })).unwrap();
+        assert_eq!(scratch["scene"], "agent_demo");
+        assert!(scratch["objects"].as_array().unwrap().is_empty());
+        let goal = rt.call("observe", json!({ "tag": "goal", "compact": true })).unwrap();
+        assert!(!goal["objects"].as_array().unwrap().is_empty());
+        let cam = rt.call("set_camera", json!({})).unwrap();
+        assert_eq!(cam["pitch"], -0.25);
+        assert_eq!(cam["yaw"], 0.0);
+        let step = rt.call("sim_step", json!({ "seconds": 0.0 })).unwrap();
+        assert_eq!(step["mode"], "character");
+        assert!(rt.call("boot_seal", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_boot_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

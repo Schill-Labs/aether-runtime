@@ -4774,6 +4774,13 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'boot_seal': {
+        if (args.i != null) throw new Error('boot takes no args')
+        this.dispatch('load_scene', { name: 'agent_demo' })
+        this.dispatch('set_control_mode', { mode: 'character' })
+        this.dispatch('set_camera', { yaw: 0, pitch: -0.25 })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
