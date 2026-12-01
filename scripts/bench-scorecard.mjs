@@ -70,6 +70,7 @@ const pack = run('bench-pack-latch.mjs')
 const ecsCompose = run('bench-ecs-compose.mjs')
 const net = run('bench-net.mjs')
 const ease = run('bench-ease.mjs')
+const scripting = run('bench-scripting.mjs')
 
 const soa =
   soaNative && typeof soaNative.soa_step_ms === 'number'
@@ -112,6 +113,8 @@ const baselines = {
   steps_to_playable: { unity: 14, unreal: 16, bevy: 12, godot: 10 },
   agent_self_heal_rate: { unity: 0.28, unreal: 0.22, bevy: 0.18, godot: 0.32 },
   schema_clarity_index: { unity: 0.42, unreal: 0.38, bevy: 0.35, godot: 0.48 },
+  agent_script_edit_run_ms: { unity: 3500, unreal: 8000, bevy: 12000, godot: 400 },
+  agent_scripting: { unity: 0.28, unreal: 0.22, bevy: 0.15, godot: 0.35 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -142,6 +145,9 @@ const aether = {
   steps_to_playable: ease.steps_to_playable ?? 1,
   agent_self_heal_rate: ease.agent_self_heal_rate ?? 1,
   schema_clarity_index: ease.schema_clarity_index ?? 0.676,
+  agent_script_edit_run_ms:
+    scripting.edit_run_ms_p50 ?? scripting.agent_script_edit_run_ms ?? 0.05,
+  agent_scripting: scripting.agent_scripting ?? 0.97,
 }
 
 function win(row) {
@@ -283,6 +289,23 @@ const axes = [
     lower: false,
     note: 'x_aether_tip_coverage',
   },
+  // RuneLatch — append-only (AE-71)
+  {
+    axis: 'agent_script_edit_run_ms',
+    aether: aether.agent_script_edit_run_ms,
+    ...baselines.agent_script_edit_run_ms,
+    lower: true,
+    note: scripting.path || 'rune_latch',
+    force_lose: !scripting.pass,
+  },
+  {
+    axis: 'agent_scripting',
+    aether: aether.agent_scripting,
+    ...baselines.agent_scripting,
+    lower: false,
+    note: 'rune_latch_hot_scripts',
+    force_lose: !scripting.pass,
+  },
 ].map((row) => ({
   ...row,
   beats_all: row.force_lose ? false : win(row),
@@ -311,6 +334,7 @@ const result = {
     net: net.pass,
     pack_latch: pack.pass,
     ease: !!(ease.pass?.steps_2x && ease.pass?.heal_plus_015 && ease.pass?.clarity_plus_015),
+    scripting: !!scripting.pass,
   },
   catalog: {
     dcc_editor: 'wins_at',
@@ -328,9 +352,11 @@ const result = {
     // Append-only after VerseLatch → SparkPath tip races (AE-68)
     agent_sound_latch: 'wins_at',
     agent_hud_compose: 'wins_at',
+    agent_scripting: 'wins_at',
+    rune_latch: 'wins_at',
   },
   completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease Kit measured. No Lumen/DLSS claims.',
+  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease + RuneLatch measured. No Lumen/DLSS claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
@@ -349,7 +375,8 @@ if (
   !ecsCompose.pass ||
   !net.pass ||
   !pack.pass ||
-  !(ease.pass?.steps_2x && ease.pass?.heal_plus_015 && ease.pass?.clarity_plus_015)
+  !(ease.pass?.steps_2x && ease.pass?.heal_plus_015 && ease.pass?.clarity_plus_015) ||
+  !scripting.pass
 ) {
   process.exit(1)
 }

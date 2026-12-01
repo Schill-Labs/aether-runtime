@@ -2245,6 +2245,114 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'script_load',
+      description:
+        'RuneLatch: load/replace a named JSON op script (allowlisted tools). Hot — no editor, no recompile.',
+      x_aether_tip:
+        'Agent-native scripts: script_load → script_edit → script_run({expect_hash}) beats GDScript/C#/Bevy recompile loops.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'ops'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 64 },
+          ops: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 64,
+            items: {
+              type: 'object',
+              required: ['tool'],
+              properties: {
+                tool: {
+                  type: 'string',
+                  enum: [
+                    'spawn',
+                    'despawn',
+                    'set_transform',
+                    'set_material',
+                    'set_mood',
+                    'set_camera',
+                    'attach_script',
+                    'enable_physics',
+                    'impulse',
+                    'bb_set',
+                    'observe',
+                    'world_hash',
+                  ],
+                },
+                args: { type: 'object', additionalProperties: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'script_edit',
+      description:
+        'RuneLatch: patch a loaded script (ops replace | append | set_at). In-process — no GDScript reload / C# domain reload.',
+      x_aether_tip: 'Prefer append/set_at for small patches; then script_run for world_hash verify.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 64 },
+          ops: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          append: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          set_at: {
+            type: 'object',
+            properties: {
+              i: { type: 'integer', minimum: 0 },
+              op: { type: 'object', additionalProperties: true },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'script_run',
+      description:
+        'RuneLatch: execute script ops via aether.call + return world_hash. Optional inline ops/edit + expect_hash. Beats Bevy recompile-to-test.',
+      x_aether_tip:
+        'Closed loop: script_run({name, expect_hash}) after edit; or one-shot script_run({name, ops}).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', default: 'inline' },
+          ops: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          append: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          edit_ops: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          set_at: { type: 'object', additionalProperties: true },
+          expect_hash: { type: 'string', description: 'Fail if world_hash mismatches' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'script_list',
+      description: 'RuneLatch: list loaded hot scripts (name/ops/rev) + allowlisted ops.',
+      x_aether_tip: 'Discovery before script_edit; distinct from list_scripts (builtin spin/bob).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

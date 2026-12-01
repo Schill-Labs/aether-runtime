@@ -37,6 +37,7 @@
     "bench:sound-latch": "cargo bench -p aether-agent --bench sound_latch",
     "bench:hud-compose": "cargo bench -p aether-agent --bench hud_compose",
     "bench:skill-latch": "node scripts/bench-skill-latch.mjs",
+    "bench:scripting": "node scripts/bench-scripting.mjs",
     "bench:native": "cargo bench-agent",
     "bench:agent-loop": "npm run bench:agent && npm run bench:verify && npm run bench:tool-runtime && npm run bench:stability && npm run bench:dcc && npm run bench:pack-latch",
     "eval:game-build": "node scripts/eval-agent-game-build.mjs",
