@@ -74,6 +74,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::aim_latch::AimLatch;
 use crate::trophy_latch::TrophyLatch;
 use crate::spectate_latch::SpectateLatch;
 use crate::parry_latch::ParryLatch;
@@ -292,6 +293,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    aim: AimLatch,
     dash_latch: DashLatch,
     glide_latch: GlideLatch,
     trophy_latch: TrophyLatch,
@@ -464,6 +466,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            aim: AimLatch::default(),
             dash_latch: DashLatch::default(),
             glide_latch: GlideLatch::default(),
             trophy_latch: TrophyLatch::default(),
@@ -946,6 +949,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.aim.clear();
                     self.dash_latch.clear();
                     self.glide_latch.clear();
                     self.trophy_latch.clear();
@@ -1265,6 +1269,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.aim.clear();
                 self.dash_latch.clear();
                 self.glide_latch.clear();
                 self.trophy_latch.clear();
@@ -2587,6 +2592,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "aim_latch" => self.aim_latch(args),
             "dash_latch" => self.dash_latch_call(args),
             "glide_latch" => self.glide_latch_call(args),
             "trophy_latch" => self.trophy_latch_call(args),
@@ -5428,6 +5434,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// AimLatch — aim/ADS seal. Not UE Aim / Unity ADS panels.
+    fn aim_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let zoom = args
+            .get("zoom")
+            .and_then(|v| v.as_str())
+            .unwrap_or("hip");
+        let stance = args
+            .get("stance")
+            .and_then(|v| v.as_str())
+            .unwrap_or("stand");
+        self.aim.seal(id, zoom, stance)
     }
 
     /// DashLatch — agent dash/dodge seal. Not dash/dodge panels.

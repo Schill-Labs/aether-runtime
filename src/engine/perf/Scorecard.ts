@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — AimLatch. Not aim/ADS panels (dual-tag).
+    axis(
+      'agent_aim_latch',
+      1.06,
+      0.30,
+      0.34,
+      0.14,
+      0.20,
+      'index',
+      false,
+      'AimLatch: aim/ADS seal→aim_hash — NOT UE Aim / Unity ADS panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — DashLatch. Not dash/dodge panels.
     axis(
       'agent_dash_latch',
