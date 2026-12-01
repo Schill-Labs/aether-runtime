@@ -9649,6 +9649,14 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'tap_card': {
+        const raw = args.n
+        if (raw != null && args && Object.keys(args).some((k) => k !== 'n')) throw new Error('tap takes n')
+        const n = raw == null ? 1 : Number(raw)
+        if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error('n out of range')
+        this.dispatch('bb_set', { key: 'session.tap', value: n })
+        return { tap: n }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
