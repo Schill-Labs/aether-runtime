@@ -70,6 +70,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("clock win") {
+        return json!({
+            "goal": goal,
+            "rationale": ["clock_win — play to a win. Receipt is {t,w} in tenths."],
+            "steps": [{ "tool": "clock_win", "args": { "g": "win" } }],
+            "efficiency_notes": ["clock_win_tokens is schema plus receipt. Frame rows stay inside."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

@@ -4329,6 +4329,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SinkLatch: rim at y=1 and bowl at y=0.75 — NOT a sink prefab + tap + plumbing',
     ),
+    axis(
+      'clock_win_tokens',
+      7,
+      31,
+      36,
+      23,
+      27,
+      'tokens',
+      true,
+      'clock_win schema {g:win} plus {t,w} receipt vs frame rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

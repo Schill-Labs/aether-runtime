@@ -691,6 +691,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_cabinet_latch",
     // Append-only — SinkLatch: rim and bowl
     "agent_sink_latch",
+    // Append-only — clock_win: sim time in tenths. plan_play stays the tip.
+    "agent_clock_win",
     "agent_plan_play",
 ];
 
@@ -5614,6 +5616,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "SinkLatch: rim at y=1 and bowl at y=0.75 — NOT a sink prefab + tap + plumbing",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::clock_win::frame_literature();
+            axis(
+                "clock_win_tokens",
+                crate::clock_win::clock_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "clock_win schema {g:win} plus {t,w} receipt vs Godot/Unity/Unreal/Bevy frame rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

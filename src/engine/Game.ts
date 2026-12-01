@@ -1068,6 +1068,7 @@ export class Game {
         'agent_worktop_latch',
         'agent_cabinet_latch',
         'agent_sink_latch',
+        'agent_clock_win',
       ],
       loses_at: [],
       shipping_not_winning: [],
