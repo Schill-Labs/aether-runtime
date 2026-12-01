@@ -57,6 +57,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::cover_latch::CoverLatch;
 use crate::weather_latch::WeatherLatch;
 use crate::ai_latch::AiLatch;
 use crate::loot_latch::LootLatch;
@@ -248,6 +249,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    cover_latch: CoverLatch,
     weather: WeatherLatch,
     craft_latch: CraftLatch,
     ai_latch: AiLatch,
@@ -379,6 +381,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            cover_latch: CoverLatch::default(),
             weather: WeatherLatch::default(),
             craft_latch: CraftLatch::default(),
             ai_latch: AiLatch::default(),
@@ -820,6 +823,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.cover_latch.clear();
                     self.weather.clear();
                     self.craft_latch.clear();
                     self.ai_latch.clear();
@@ -1098,6 +1102,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.cover_latch.clear();
                 self.weather.clear();
                 self.craft_latch.clear();
                 self.ai_latch.clear();
@@ -2382,6 +2387,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cover_latch" => self.cover_latch_call(args),
             "weather_latch" => self.weather_latch(args),
             "trade_latch" => self.trade_latch_call(args),
             "craft_latch" => self.craft_latch_call(args),
@@ -5182,6 +5188,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CoverLatch — agent cover stance seal. Not UE/Unity cover panels.
+    fn cover_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let stance = args
+            .get("stance")
+            .and_then(|v| v.as_str())
+            .unwrap_or("half");
+        let facing = args
+            .get("facing")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "facing required".to_string())?;
+        self.cover_latch.seal(id, stance, facing)
     }
 
     /// WeatherLatch — weather seal. Not UE Sky Atmosphere / Unity Weather panels.

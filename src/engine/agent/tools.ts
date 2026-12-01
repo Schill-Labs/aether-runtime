@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cover_latch',
+      description:
+        'CoverLatch: cover/combat stance seal → cover_hash. NOT UE Cover system / Unity cover panels — agent id+stance+facing seal.',
+      x_aether_tip:
+        'One-shot cover — id + stance full|half|crouch|blind|none + facing; verify cover_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'facing'],
+        properties: {
+          id: { type: 'string', description: 'Cover object / node id' },
+          stance: {
+            type: 'string',
+            enum: ['full', 'half', 'crouch', 'blind', 'none'],
+            default: 'half',
+            description: 'Cover stance',
+          },
+          facing: {
+            type: 'string',
+            description: 'Facing token (e.g. north, +z)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'weather_latch',
       description:
         'WeatherLatch: weather/atmosphere seal → weather_hash. NOT UE Sky Atmosphere / Unity Weather panels — agent weather without Sky/Weather UI.',
