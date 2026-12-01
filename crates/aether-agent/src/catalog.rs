@@ -681,6 +681,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_chair_latch",
     // Append-only — BedLatch: raised head, lower foot
     "agent_bed_latch",
+    // Recorded win bit. Tip stays agent_plan_play.
+    "agent_win_bit",
     "agent_plan_play",
 ];
 
@@ -5529,6 +5531,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "BedLatch: head at y=0.5 and foot at y=0.25 two units on — NOT a bed prefab + headboard + snap",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::win_bit::literature();
+            axis(
+                "win_bit_tokens",
+                crate::win_bit::win_bit_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush won flag as {ok:1} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -14977,6 +14993,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_win_bit");
+        let bit = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "win_bit_tokens").unwrap();
+        assert_eq!(bit["beats_all"], true);
+        assert_eq!(bit["aether"], 2.0);
+        let dens = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "density_fps_5k").unwrap();
+        assert_eq!(dens["aether"].as_f64().unwrap(), crate::pulse_latch::RECORDED_FPS);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
