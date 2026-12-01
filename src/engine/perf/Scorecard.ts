@@ -3045,6 +3045,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'oxygen_tokens',
+      2,
+      48,
+      40,
+      26,
+      32,
+      'tokens',
+      true,
+      'OxygenCard: o2|n — beats Unity oxygen meter / UE oxygen widget / Bevy oxygen query / Godot meter dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
