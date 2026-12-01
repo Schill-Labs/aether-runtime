@@ -8481,6 +8481,15 @@ export class AgentRuntime {
         const { hash } = this.host.worldHash()
         return { w: 0, h: hash }
       }
+      case 'plan_act': {
+        const raw = String(args.g ?? args.goal ?? 'neon yard')
+        const goal = raw.replace(/^plan act\s*/, '').trim() || 'neon yard'
+        const planned = this.host.plan(goal)
+        const act = planned.steps.find((s) => s.tool !== 'observe' && s.tool !== 'plan_act')
+        if (!act) throw new Error('no act')
+        this.dispatch(act.tool, act.args ?? {})
+        return { a: act.tool, ok: 1 }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

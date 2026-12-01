@@ -34,6 +34,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("plan act") {
+        return json!({
+            "goal": goal,
+            "rationale": ["plan_act — plan, run the first act, return a compact tip."],
+            "steps": [{ "tool": "plan_act", "args": { "g": "neon yard" } }],
+            "efficiency_notes": ["Tip is {a,ok}. The act result stays inside the call."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

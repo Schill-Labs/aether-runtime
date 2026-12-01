@@ -3812,6 +3812,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls',
     ),
+    axis(
+      'plan_act_tip_tokens',
+      7,
+      64,
+      80,
+      48,
+      48,
+      'tokens',
+      true,
+      'plan_act tip {a,ok} after the first act vs multi-tool result rows. Tip ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

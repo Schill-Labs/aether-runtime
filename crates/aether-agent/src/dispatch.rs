@@ -3357,6 +3357,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "plan_act" => self.plan_act_call(args),
             "see_act" => self.see_act_call(args),
             "checkpoint_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -11788,6 +11789,31 @@ impl ToolRuntime {
         let won = played.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
         let (hash, _) = world_hash(&self.world, &self.assets.materials);
         Ok(crate::see_act::reply(won, &hash))
+    }
+
+    /// Plan the goal, run the first non-observe step, return `{a,ok}` only.
+    fn plan_act_call(&mut self, args: Value) -> Result<Value, String> {
+        let raw = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("neon yard");
+        let goal = raw.trim().trim_start_matches("plan act").trim();
+        let goal = if goal.is_empty() { "neon yard" } else { goal };
+        let planned = plan_goal(goal);
+        let steps = planned
+            .get("steps")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let act = crate::plan_act::first_act(&steps).ok_or_else(|| "no act".to_string())?;
+        let tool = act
+            .get("tool")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "act missing tool".to_string())?;
+        let step_args = act.get("args").cloned().unwrap_or(json!({}));
+        self.call(tool, step_args)?;
+        Ok(crate::plan_act::tip(tool))
     }
 
 }

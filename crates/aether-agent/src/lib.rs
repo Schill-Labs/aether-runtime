@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod plan_act;
 mod see_act;
 mod checkpoint_latch;
 mod arena_latch;
@@ -778,6 +779,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "plan_act", // plan, run first act, reply is a compact tip
     "checkpoint_latch", // CheckpointLatch: place the player (not prefab+trigger+restore)
     "arena_latch", // ArenaLatch: leave the radius and fail (not bounds volume/HUD)
     "respawn_latch", // RespawnLatch: lives + return to spawn (not spawn-point UI)
@@ -7968,6 +7970,25 @@ mod tests {
         assert!(rt.call("see_act", json!({ "a": "wait" })).is_err());
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_see_act"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn plan_act_runs_first_act_and_tips() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "plan act neon yard" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "plan_act");
+
+        let tip = rt.call("plan_act", json!({ "g": "neon yard" })).unwrap();
+        assert_eq!(tip["a"], "load_scene");
+        assert_eq!(tip["ok"], 1);
+        assert_eq!(tip.as_object().unwrap().len(), 2);
+        assert!(estimate_tokens(&tip) <= 12);
+        assert_eq!(rt.world.scene, "neon_yard");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_plan_act"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
