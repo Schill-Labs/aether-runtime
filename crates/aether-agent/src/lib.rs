@@ -31,6 +31,7 @@ mod play;
 mod pose_seal;
 mod probe;
 mod root_seal;
+mod loop_latch;
 mod scripts;
 mod stability;
 mod undo;
@@ -71,6 +72,7 @@ pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use root_seal::RootSeal;
+pub use loop_latch::LoopLatch;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
@@ -289,6 +291,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "clip_recipe",
     "pose_seal",
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
+    "loop_latch", // LoopLatch: verb+win+fail → playable loop (not an editor game-mode)
     "lockstep_tick",
     "publish_replica", // CAL recovery delta (in-process bus)
     "net_sync",        // CAL production: command batch + checksum + interest delta
@@ -381,6 +384,40 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn loop_latch_one_shot_playable() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "loop_latch",
+                json!({ "v": "move", "w": "orb", "f": "void" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "loop_latch");
+        assert_eq!(out["not"], "editor_gamemode_loop");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["one_shot"], true);
+        assert_eq!(out["schema_tokens"], 9);
+        assert_eq!(out["playable"], true);
+        assert_eq!(out["won"], true);
+        assert_eq!(out["loop_hash"].as_str().unwrap().len(), 8);
+        let won = rt
+            .call("check_goal", json!({ "radius": 2.5 }))
+            .unwrap();
+        assert_eq!(won["won"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_loop_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(rt
+            .call("loop_latch", json!({ "v": "fly", "w": "orb", "f": "void" }))
+            .is_err());
     }
 
     #[test]

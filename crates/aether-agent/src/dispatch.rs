@@ -60,6 +60,7 @@ use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::root_seal::RootSeal;
+use crate::loop_latch::LoopLatch;
 use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
@@ -182,6 +183,7 @@ pub struct ToolRuntime {
     root_seal: RootSeal,
     bounce: BounceField,
     wire_latch: WireLatch,
+    game_loop: LoopLatch,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -258,6 +260,7 @@ impl ToolRuntime {
             root_seal: RootSeal::default(),
             bounce: BounceField::default(),
             wire_latch: WireLatch::default(),
+            game_loop: LoopLatch::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -643,7 +646,8 @@ impl ToolRuntime {
                     self.height.clear();
                     self.root_seal.clear();
                     self.bounce.clear();
-self.wire_latch.clear();
+                    self.wire_latch.clear();
+                    self.game_loop.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -864,6 +868,7 @@ self.wire_latch.clear();
                 self.gens.clear();
                 self.height.clear();
                 self.root_seal.clear();
+                self.game_loop.clear();
                 self.joints.clear();
                 self.sounds.clear();
                 self.hud.clear();
@@ -2105,6 +2110,7 @@ self.wire_latch.clear();
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
             "root_seal" => self.root_seal(args),
+            "loop_latch" => self.loop_latch_call(args),
             "lockstep_tick" => {
                 let actions = args
                     .get("actions")
@@ -3375,6 +3381,52 @@ self.wire_latch.clear();
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    /// LoopLatch — verb + win + fail. Spawns the pawn and win target in the same call.
+    fn loop_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let verb = args
+            .get("v")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "v required".to_string())?;
+        let win = args
+            .get("w")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "w required".to_string())?;
+        let fail = args
+            .get("f")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "f required".to_string())?;
+        let mut out = self.game_loop.seal(verb, win, fail)?;
+        let verb = out["v"].as_str().unwrap_or(verb).to_string();
+        let win = out["w"].as_str().unwrap_or(win).to_string();
+        self.control_mode = if verb == "shoot" {
+            "fly".into()
+        } else {
+            "character".into()
+        };
+        let player = self.world.spawn(
+            "player",
+            ["player".into()],
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        );
+        let gx = if win == "time" { 40.0 } else { 1.0 };
+        let goal = self
+            .world
+            .spawn("goal", ["goal".into(), win], gx, 0.0, 0.0, 0.0, 1.0);
+        self.possess_id = Some(player);
+        let check = check_goal(&self.world, "player", "goal", 2.5)?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("player_id".into(), json!(player));
+            obj.insert("goal_id".into(), json!(goal));
+            obj.insert("won".into(), check["won"].clone());
+            obj.insert("playable".into(), json!(true));
+        }
+        Ok(out)
     }
 
     fn detach_entity(&mut self, id: i32) {

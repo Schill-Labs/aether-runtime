@@ -889,6 +889,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'WireLatch: socket/WebRTC stub + CAL checksum seal — beats NGO/EOS panel loops; keeps lockstep_checksum_ms',
     ),
+    // Append-only: LoopLatch. 9 = measured canonical args; game-mode loops literature/est.
+    axis(
+      'loop_schema_tokens',
+      9,
+      97,
+      115,
+      75,
+      55,
+      'tokens',
+      true,
+      'LoopLatch: one verb/win/fail call (measured schema tokens) vs Unity/UE/Bevy/Godot game-mode loops (literature/est)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

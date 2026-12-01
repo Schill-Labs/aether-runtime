@@ -2453,6 +2453,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'loop_latch',
+      description:
+        'LoopLatch: one call seals a playable loop (verb, win, fail) and spawns the pawn plus win target. NOT an editor game-mode.',
+      x_aether_tip: 'One call: {v:"move", w:"orb", f:"void"}. Read schema_tokens (chars/4) and loop_hash.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['v', 'w', 'f'],
+        properties: {
+          v: { type: 'string', enum: ['move', 'jump', 'shoot'], description: 'Player verb' },
+          w: { type: 'string', enum: ['orb', 'goal', 'time'], description: 'Win kind' },
+          f: { type: 'string', enum: ['void', 'hit', 'time'], description: 'Fail kind' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
