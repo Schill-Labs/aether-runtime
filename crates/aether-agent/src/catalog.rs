@@ -733,6 +733,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pillow_latch",
     // Append-only — BlanketLatch: a 1x1 cloth
     "agent_blanket_latch",
+    // Recorded command-log fingerprint. Tip stays agent_plan_play.
+    "agent_log_fp",
     "agent_plan_play",
 ];
 
@@ -5972,6 +5974,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "BlanketLatch: 1x1 cloth at y=0.25 — NOT a blanket prefab + hem + tuck",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::log_fp::literature();
+            axis(
+                "log_fp_tokens",
+                crate::log_fp::log_fp_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush command_log fingerprint as {f} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15420,6 +15436,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_log_fp");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "log_fp_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
