@@ -3116,6 +3116,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'FlashbangLatch: flashbang seal→flashbang_hash — NOT stun panels (closes-parity + beats_all)',
     ),
+axis('pause_off_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'PauseOff: omitted args resume the sim and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
