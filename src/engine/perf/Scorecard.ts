@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — CueSeal (MetaSounds / DSPGraph literature/est).
+    axis(
+      'agent_cue_seal',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'CueSeal: procedural audio cue recipe→cue_hash — beats MetaSounds/DSPGraph agent panels (not full mixer)',
+    ),
     // Append-only Wave 3 — VolumeIntent (density_fps_* claims unchanged).
     axis(
       'agent_volume_intent',
