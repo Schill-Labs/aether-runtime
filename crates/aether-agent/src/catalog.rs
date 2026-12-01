@@ -619,6 +619,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_grow_latch",
     // Append-only — HookLatch: pull the player to one xz point
     "agent_hook_latch",
+    // play_loop request schema. Tip stays agent_plan_play.
+    "agent_play_schema",
     "agent_plan_play",
 ];
 
@@ -5002,6 +5004,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "HookLatch: pull the player to one xz point, measured schema tokens — NOT a grapple script + pull + aim",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::play_loop::panel_literature();
+            axis(
+                "play_loop_schema_tokens",
+                crate::play_loop::schema_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "play_loop request {g:win} vs play-session panels. The combined loop stays play_loop_tokens.",
             )
         },
     ];
@@ -14450,6 +14466,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_play_schema");
+        let req = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "play_loop_schema_tokens").unwrap();
+        assert_eq!(req["beats_all"], true);
+        assert_eq!(req["aether"], 3.0);
+        let best = [req["unity"].as_f64().unwrap(), req["unreal"].as_f64().unwrap(), req["bevy"].as_f64().unwrap(), req["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 3.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
