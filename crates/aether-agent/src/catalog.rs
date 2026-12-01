@@ -6446,6 +6446,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn knee_seal_pending_measurement_is_not_a_catalog_win() {
+        assert!(crate::NATIVE_DONE.contains(&"knee_seal"));
+        assert!(!WINS_AT.contains(&"agent_knee_seal"));
+        let scorecard = agent_scorecard(BenchMetrics::default(), 20, true);
+        assert!(!scorecard["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|axis| axis["axis"] == "agent_knee_frame_ms"));
+    }
+
+    #[test]
     fn scenes_embedded() {
         let names = list_scene_names();
         assert!(names.contains(&"atrium"));
