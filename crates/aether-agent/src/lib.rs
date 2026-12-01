@@ -8,6 +8,7 @@ mod ease;
 mod game_port;
 mod ecs_catalog;
 mod hash;
+mod height_intent;
 mod jobs;
 mod net;
 mod observe;
@@ -60,6 +61,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -265,6 +267,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -962,6 +965,24 @@ mod tests {
         assert_eq!(gen["beats_unity_generators"], true);
         assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
         assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+
+        let ht = rt
+            .call(
+                "height_stamp",
+                json!({
+                    "width": 16,
+                    "depth": 16,
+                    "peak_cm": 120,
+                    "cx": 8,
+                    "cz": 8,
+                    "radius": 4
+                }),
+            )
+            .unwrap();
+        assert_eq!(ht["technique"], "height_intent");
+        assert_eq!(ht["ok"], true);
+        assert!(ht["field_hash"].as_str().unwrap().len() >= 8);
+        assert!(ht["height_intent_index"].as_f64().unwrap() >= 0.90);
     }
 
     #[test]

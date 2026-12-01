@@ -801,6 +801,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'height_stamp',
+      description:
+        'HeightIntent: stamp a sparse heightfield peak patch and seal field_hash+world_hash (not Landscape/Terrain editors).',
+      x_aether_tip:
+        'One-shot height authoring — sparse stamps keep density_fps honest; pair with rebuild_nav if nav needed.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['width', 'depth'],
+        properties: {
+          width: { type: 'integer', minimum: 1, maximum: 256 },
+          depth: { type: 'integer', minimum: 1, maximum: 256 },
+          peak_cm: { type: 'integer', default: 100 },
+          cx: { type: 'integer', minimum: 0, default: 0 },
+          cz: { type: 'integer', minimum: 0, default: 0 },
+          radius: { type: 'integer', minimum: 1, maximum: 256, default: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'sound_op',
       description:
         'SoundLatch: spatial cue on a mixer bus (not Wwise/FMOD/AudioMixer panels). Optional gain mutates bus.',

@@ -25,6 +25,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::height_intent::HeightIntent;
 use crate::verse_latch::VerseLatch;
 use crate::joint_latch::{
     graph_latch_index, graph_literature_baselines, joint_latch_index, literature_baselines as joint_literature,
@@ -172,6 +173,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    height: HeightIntent,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -243,6 +245,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            height: HeightIntent::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -624,6 +627,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.height.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -841,6 +845,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.height.clear();
                 self.joints.clear();
                 self.sounds.clear();
                 self.hud.clear();
@@ -2028,6 +2033,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
@@ -4628,6 +4634,34 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn height_stamp(&mut self, args: Value) -> Result<Value, String> {
+        let width = args
+            .get("width")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "width required".to_string())? as u32;
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "depth required".to_string())? as u32;
+        let peak_cm = args
+            .get("peak_cm")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(100) as i32;
+        let cx = args.get("cx").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let cz = args.get("cz").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let radius = args.get("radius").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+        self.height.stamp(
+            &self.world,
+            &self.assets.materials,
+            width,
+            depth,
+            peak_cm,
+            cx,
+            cz,
+            radius,
+        )
     }
 
 }
