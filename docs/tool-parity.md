@@ -68,4 +68,25 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 
 **Honest gaps:** `plan` branches that emit nav/physics/query/`editor_pick` still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets.
 
+## Full agent game-build (eval gaps)
+
+Eval harness: `npm run eval:game-build` · fixtures under `evals/fixtures/` · Rust loop `cargo test -p aether-agent --test eval_game_build`.
+
+**Proven today (playable criteria subset):** `plan` / `run_plan` → `load_scene` / `compose` → `observe` → `undo_checkpoint` / `world_hash` / `undo` → `inject_key` / `inject_look` / `sim_step` → `scorecard`. Scene fixture: `agent_demo` (+ `arena` / compose yard).
+
+**Still missing for “fully build a playable game” without human babysitting** (schema exists on Track A; native Track B = missing unless noted):
+
+| Need | Tools | Why the eval cares |
+|------|-------|--------------------|
+| Target selection | `query`, `inspect_entity` | Bind impulses / patrols / scripts without guessing ids |
+| Character play | `set_control_mode` | Fly → grounded FPS so inject_key is real locomotion |
+| Physics interact | `enable_physics`, `impulse`, `sim_stats` | Knockables / fall / win conditions |
+| Nav + AI movers | `rebuild_nav`, `pathfind`, `path_follow`, `attach_patrol`, `flow_*`, `navmesh_*` | Guards, chase, rally — gameplay loops |
+| Behavior hooks | `attach_script`, `list_scripts`, `schedule_job` | Non-trivial entity logic beyond clips |
+| Audit / replay | `command_log` | Prove agent trajectory for hillclimb |
+| Ship content | `editor_export` (+ fuller `load_gltf`) | Persist agent-authored SceneDoc / meshes |
+| Pixel verify | `capture_frame` (stub on native) | Optional; prefer `world_hash` |
+
+Until the table lands on native, the game-build eval **passes the closed-loop authoring+verify wedge** and **fails honest “full game”** claims that need nav/physics/character/query. Track A browser still exposes those tools for in-tab agents.
+
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`

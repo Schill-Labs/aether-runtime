@@ -1,0 +1,44 @@
+{
+  "id": "neon-arena-playable",
+  "description": "Goal → run_plan → scene → closed-loop verify → playtest inject",
+  "goal": "arena with cinematic camera",
+  "tags": ["smoke", "game-build", "playable"],
+  "phases": ["boot", "plan", "execute", "verify", "playtest", "undo"],
+  "criteria": {
+    "min_entities": 6,
+    "scene": "arena",
+    "mood_any_of": ["neon", "dusk", "storm", "ember", "crystal"],
+    "world_hash_changes_on_mutate": true,
+    "world_hash_restores_after_undo": true,
+    "inject_key": "KeyW",
+    "sim_step_seconds": 0.05,
+    "observe_compact": true
+  },
+  "required_tools": [
+    "ping",
+    "list_catalog",
+    "plan",
+    "run_plan",
+    "load_scene",
+    "observe",
+    "world_hash",
+    "undo_checkpoint",
+    "undo",
+    "undo_status",
+    "inject_key",
+    "inject_look",
+    "sim_pause",
+    "sim_step",
+    "scorecard"
+  ],
+  "competitive": {
+    "beats": ["unity_mcp_bridge", "unreal_editor_wait", "bevy_compile_loop"],
+    "axes": [
+      "browser_zero_install",
+      "no_mcp_sidecar_required",
+      "first_class_llm_tools",
+      "agent_closed_loop_verify",
+      "deterministic_sim_step"
+    ]
+  }
+}
