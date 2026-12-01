@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod swap_latch;
 mod hold_latch;
 mod switch_latch;
 mod key_latch;
@@ -788,6 +789,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
     "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
     "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
@@ -8140,6 +8142,30 @@ mod tests {
         assert_eq!(won["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_hold_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn swap_latch_exchanges_places() {
+        let mut rt = ToolRuntime::new();
+        let decoy = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "decoy", "x": 8.0, "z": 1.0}))
+            .unwrap();
+        let player = rt
+            .call("spawn", json!({"kind": "orb", "tag": "player", "x": 0.0, "z": 3.0}))
+            .unwrap();
+        let out = rt.call("swap_latch", json!({"id": "s1", "tag": "decoy"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 7);
+        assert_eq!(out["decoy_id"], decoy["id"]);
+        let seen_d = rt.call("inspect_entity", json!({"id": decoy["id"]})).unwrap();
+        let seen_p = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(seen_d["position"]["x"].as_f64(), Some(0.0));
+        assert_eq!(seen_d["position"]["z"].as_f64(), Some(3.0));
+        assert_eq!(seen_p["position"]["x"].as_f64(), Some(8.0));
+        assert_eq!(seen_p["position"]["z"].as_f64(), Some(1.0));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_swap_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

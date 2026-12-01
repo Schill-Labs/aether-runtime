@@ -3889,6 +3889,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'HoldLatch: stay inside a radius to win, measured schema tokens — NOT zone prefab/timer script/HUD',
     ),
+    axis(
+      'agent_swap_latch',
+      7,
+      62,
+      65,
+      43,
+      38,
+      'tokens',
+      true,
+      'SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

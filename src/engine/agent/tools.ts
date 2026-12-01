@@ -8515,6 +8515,24 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'swap_latch',
+      description:
+        'SwapLatch: exchange the player and the first entity with this tag on xz. NOT a decoy prefab + swap script + bind.',
+      x_aether_tip: 'Spawn the decoy and the player first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Decoy tag (e.g. decoy)' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

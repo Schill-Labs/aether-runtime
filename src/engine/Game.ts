@@ -1028,6 +1028,7 @@ export class Game {
         'agent_key_latch',
         'agent_switch_latch',
         'agent_hold_latch',
+        'agent_swap_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -3374,6 +3374,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "swap_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                crate::swap_latch::seal(&mut self.world, id, tag)
+            }
             "hold_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let r = args.get("r").and_then(|v| v.as_u64()).ok_or_else(|| "r required".to_string())? as u32;
