@@ -3092,6 +3092,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'wind_tokens',
+      2,
+      68,
+      58,
+      40,
+      48,
+      'tokens',
+      true,
+      'WindCard: wind|n — beats Unity wind zone / UE wind widget / Bevy wind query / Godot area dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
