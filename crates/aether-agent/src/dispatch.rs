@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::farm_latch::FarmLatch;
 use crate::stash_latch::StashLatch;
 use crate::photo_latch::PhotoLatch;
 use crate::build_latch::BuildLatch;
@@ -271,6 +272,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    farm_latch: FarmLatch,
     gate_latch: GateLatch,
     wave_latch: WaveLatch,
     boost: BoostLatch,
@@ -422,6 +424,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            farm_latch: FarmLatch::default(),
             gate_latch: GateLatch::default(),
             wave_latch: WaveLatch::default(),
             boost: BoostLatch::default(),
@@ -883,6 +886,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.farm_latch.clear();
                     self.gate_latch.clear();
                     self.wave_latch.clear();
                     self.boost.clear();
@@ -1181,6 +1185,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.farm_latch.clear();
                 self.gate_latch.clear();
                 self.wave_latch.clear();
                 self.boost.clear();
@@ -2482,6 +2487,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "farm_latch" => self.farm_latch_call(args),
             "gate_latch" => self.gate_latch_call(args),
             "wave_latch" => self.wave_latch_call(args),
             "boost_latch" => self.boost_latch(args),
@@ -5302,6 +5308,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// FarmLatch — agent gather/farm node seal. Not harvest/gather panels.
+    fn farm_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let resource = args
+            .get("resource")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "resource required".to_string())?;
+        let respawn_s = args
+            .get("respawn_s")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "respawn_s required".to_string())? as u32;
+        self.farm_latch.seal(id, resource, respawn_s)
     }
 
     /// GateLatch — agent progress gate seal. Not gate/checkpoint panels.
