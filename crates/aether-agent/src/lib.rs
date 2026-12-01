@@ -72,6 +72,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod nod_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -391,6 +392,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "nod_seal", // NodSeal: {} ships and replies true — hash stays on world_hash
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -503,6 +505,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn nod_seal_empty_call_returns_true() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("nod_seal", json!({})).unwrap();
+        assert_eq!(out, true);
+        let won = rt.call("check_goal", json!({ "radius": 2.5 })).unwrap();
+        assert_eq!(won["won"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_nod_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(rt.call("nod_seal", json!({ "i": 9 })).is_err());
     }
 
     #[test]

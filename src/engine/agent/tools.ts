@@ -3411,6 +3411,22 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'nod_seal',
+      description:
+        'NodSeal: empty call ships the neon loop, publishes, and replies true. The hash stays on world_hash. Not pip_seal, out_seal, ship_playable, compose_seal, play_seal, or ship_latch.',
+      x_aether_tip: 'Call with {}. Optional i 0..5. Success is the boolean true.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          i: { type: 'integer', minimum: 0, maximum: 5 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

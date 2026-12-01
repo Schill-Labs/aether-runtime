@@ -2397,6 +2397,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'nod_seal': {
+        const i = Number(args.i ?? 0)
+        const phrase = ['neon yard', 'ember field', 'vault', 'arena', 'atrium', 'agent demo'][i]
+        if (!phrase) throw new Error('i must be 0..=5')
+        const steps = bootPlayableSteps(phrase)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          () => {
+            this.dispatch('spawn', {
+              kind: 'orb',
+              x: 0,
+              y: 0,
+              z: 0,
+              tag: 'player',
+              spin: false,
+            })
+            this.dispatch('spawn', {
+              kind: 'crystal',
+              x: 1,
+              y: 0,
+              z: 0,
+              tag: 'goal',
+              spin: false,
+            })
+            this.dispatch('set_control_mode', { mode: 'character' })
+            const check = this.dispatch('check_goal', { radius: 2.5 }) as { won?: boolean }
+            if (check.won !== true) throw new Error('loop did not win')
+            this.host.publishReplica(40)
+            return true
+          },
+        )
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
