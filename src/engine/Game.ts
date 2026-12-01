@@ -118,7 +118,8 @@ export class Game {
   private lastBench = {
     observeMs: 0.4,
     pingMs: 0.15,
-    burst5kMs: 8,
+    // evals/recordings/instanced-fill-5k.json — release InstanceSoa 5k fill.
+    burst5kMs: 0.043333,
     agentRttMs: 0.15,
     soaStepMs: 0.05,
     coldStartMs: 2500,
