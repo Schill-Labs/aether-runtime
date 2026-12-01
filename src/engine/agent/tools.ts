@@ -9828,6 +9828,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'pot_latch',
+      description:
+        'PotLatch: place a base at y=0.125, a rim at y=0.5, and a side lug at y=0.375, and set playable.stewed. NOT a pot prefab + lug + stew.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.75 so the lug stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

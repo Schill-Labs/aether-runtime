@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod pot_latch;
 mod pan_latch;
 mod bowl_latch;
 mod kettle_latch;
@@ -860,6 +861,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "pot_latch", // PotLatch: base y=0.125, rim y=0.5, lug y=0.375
     "pan_latch", // PanLatch: skillet y=0.25, handle y=0.375 span 0.75
     "bowl_latch", // BowlLatch: rim y=0.25 span 0.5, dip y=0.125
     "kettle_latch", // KettleLatch: body y=0.25, spout y=0.375, lid y=0.5
@@ -9747,6 +9749,25 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_pan_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pot_latch_places_rim() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("pot_latch", json!({"id": "o", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let rim = rt.call("inspect_entity", json!({"id": out["rim"]})).unwrap();
+        let lug = rt.call("inspect_entity", json!({"id": out["lug"]})).unwrap();
+        assert_eq!(rim["position"]["y"].as_f64(), Some(0.5));
+        assert_eq!(lug["position"]["y"].as_f64(), Some(0.375));
+        assert_eq!(lug["position"]["x"].as_f64(), Some(2.25));
+        assert!(rim["tags"].as_array().unwrap().iter().any(|t| t == "pot"));
+        let bb = rt.call("bb_get", json!({"key": "playable.stewed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_pot_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
