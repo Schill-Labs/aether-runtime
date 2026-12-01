@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod wall_latch;
 mod sleep_latch;
 mod water_latch;
 mod chop_latch;
@@ -802,6 +803,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "wall_latch", // WallLatch: place a wall at xz (build_latch stays the place seal)
     "sleep_latch", // SleepLatch: rest n seconds, then playable.rested
     "water_latch", // WaterLatch: fill from the first water
     "chop_latch", // ChopLatch: fell a tagged tree into a stump
@@ -8508,6 +8510,24 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_sleep_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn wall_latch_places_wall() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("wall_latch", json!({"id": "b", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let seen = rt.call("inspect_entity", json!({"id": out["wall_id"]})).unwrap();
+        assert_eq!(seen["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(seen["position"]["y"].as_f64(), Some(1.0));
+        assert_eq!(seen["position"]["z"].as_f64(), Some(0.0));
+        assert!(seen["tags"].as_array().unwrap().iter().any(|t| t == "wall"));
+        let bb = rt.call("bb_get", json!({"key": "playable.built"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_wall_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

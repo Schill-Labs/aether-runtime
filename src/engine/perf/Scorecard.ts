@@ -4043,6 +4043,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SleepLatch: rest n seconds then playable.rested, measured schema tokens — NOT a bed + sleep script + fade',
     ),
+    axis(
+      'agent_wall_latch',
+      6,
+      62,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'WallLatch: place a wall at xz, measured schema tokens — NOT a wall prefab + snap + nav block',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

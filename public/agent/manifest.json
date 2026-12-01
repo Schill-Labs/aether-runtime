@@ -378,7 +378,8 @@
     "fish_latch",
     "chop_latch",
     "water_latch",
-    "sleep_latch"
+    "sleep_latch",
+    "wall_latch"
   ],
-  "tool_count": 365
+  "tool_count": 366
 }

@@ -1042,6 +1042,7 @@ export class Game {
         'agent_chop_latch',
         'agent_water_latch',
         'agent_sleep_latch',
+        'agent_wall_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
