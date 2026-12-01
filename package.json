@@ -21,6 +21,7 @@
     "bench:agent": "node scripts/bench-agent.mjs",
     "bench:verify": "node scripts/bench-verify.mjs",
     "bench:cold": "node scripts/bench-cold.mjs",
+    "bench:browser": "node scripts/bench-browser.mjs",
     "bench:density": "node scripts/bench-density.mjs",
     "bench:fill": "node scripts/bench-fill.mjs",
     "bench:weave": "node scripts/bench-weave.mjs",
@@ -58,6 +59,7 @@
   "devDependencies": {
     "@types/three": "^0.187.0",
     "assemblyscript": "^0.28.21",
+    "playwright-core": "1.65.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }

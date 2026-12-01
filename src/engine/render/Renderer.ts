@@ -49,7 +49,9 @@ export class Renderer {
   readonly grain: ShaderPass
   readonly ssr: ShaderPass
   private gtao: GTAOPass | null = null
-  private readonly size = new THREE.Vector2()
+  private smaa: SMAAPass | null = null
+  private renderPass: RenderPass | null = null
+  private readonly outputPass = new OutputPass()
   private scene: THREE.Scene | null = null
   private camera: THREE.Camera | null = null
   private usePost = true
@@ -58,7 +60,6 @@ export class Renderer {
   private enableGrain = true
   private enableGtao = false
   private enableSsr = true
-  private pixelCap = 2
   private exposureTarget = 1.05
   private autoExposure = true
 
@@ -87,8 +88,9 @@ export class Renderer {
   attach(scene: THREE.Scene, camera: THREE.Camera): void {
     this.scene = scene
     this.camera = camera
-    this.gtao = new GTAOPass(scene, camera, this.size.x || 1, this.size.y || 1)
-    this.gtao.output = GTAOPass.OUTPUT.Default
+    this.renderPass = new RenderPass(scene, camera)
+    this.gtao?.dispose()
+    this.gtao = null
     this.rebuildPasses()
   }
 
@@ -101,7 +103,6 @@ export class Renderer {
     gtao?: boolean
     ssr?: boolean
   }): void {
-    this.pixelCap = opts.pixelRatioCap
     this.enableBloom = opts.bloom
     this.enableSmaa = opts.smaa
     this.enableGrain = opts.grain
@@ -109,9 +110,12 @@ export class Renderer {
     if (opts.ssr != null) this.enableSsr = opts.ssr
     this.usePost = opts.bloom || opts.smaa || opts.grain || this.enableGtao || this.enableSsr
     this.renderer.shadowMap.enabled = opts.shadows
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.pixelCap))
+    const pixelRatio = Math.min(window.devicePixelRatio, opts.pixelRatioCap)
+    if (pixelRatio !== this.renderer.getPixelRatio()) {
+      this.renderer.setPixelRatio(pixelRatio)
+      this.composer.setPixelRatio(pixelRatio)
+    }
     this.rebuildPasses()
-    this.resize(this.size.x || window.innerWidth, this.size.y || window.innerHeight)
   }
 
   setSSR(enabled: boolean, intensity = 0.26): void {
@@ -138,11 +142,8 @@ export class Renderer {
   }
 
   resize(w = window.innerWidth, h = window.innerHeight): void {
-    this.size.set(w, h)
     this.renderer.setSize(w, h, false)
     this.composer.setSize(w, h)
-    this.bloom.setSize(w, h)
-    if (this.gtao) this.gtao.setSize(w, h)
   }
 
   render(time: number): void {
@@ -174,19 +175,28 @@ export class Renderer {
   }
 
   dispose(): void {
+    this.gtao?.dispose()
+    this.smaa?.dispose()
+    this.bloom.dispose()
+    this.grain.dispose()
+    this.ssr.dispose()
+    this.outputPass.dispose()
     this.composer.dispose()
     this.renderer.dispose()
   }
 
   private rebuildPasses(): void {
-    if (!this.scene || !this.camera) return
+    if (!this.scene || !this.camera || !this.renderPass) return
     while (this.composer.passes.length) this.composer.removePass(this.composer.passes[0]!)
-    this.composer.addPass(new RenderPass(this.scene, this.camera))
-    if (this.enableGtao && this.gtao) this.composer.addPass(this.gtao)
+    this.composer.addPass(this.renderPass)
+    if (this.enableGtao) {
+      this.gtao ??= new GTAOPass(this.scene, this.camera, 1, 1)
+      this.composer.addPass(this.gtao)
+    }
     if (this.enableSsr) this.composer.addPass(this.ssr)
     if (this.enableBloom) this.composer.addPass(this.bloom)
-    if (this.enableSmaa) this.composer.addPass(new SMAAPass())
+    if (this.enableSmaa) this.composer.addPass(this.smaa ??= new SMAAPass())
     if (this.enableGrain) this.composer.addPass(this.grain)
-    this.composer.addPass(new OutputPass())
+    this.composer.addPass(this.outputPass)
   }
 }
