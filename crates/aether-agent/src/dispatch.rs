@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::extract_latch::ExtractLatch;
 use crate::cook_latch::CookLatch;
 use crate::plant_latch::PlantLatch;
 use crate::quickswap_latch::QuickswapLatch;
@@ -367,6 +368,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    extract_latch: ExtractLatch,
     overwatch_latch: OverwatchLatch,
     flank_latch: FlankLatch,
     takedown_latch: TakedownLatch,
@@ -603,6 +605,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            extract_latch: ExtractLatch::default(),
             overwatch_latch: OverwatchLatch::default(),
             flank_latch: FlankLatch::default(),
             takedown_latch: TakedownLatch::default(),
@@ -1139,6 +1142,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.extract_latch.clear();
                     self.clear_lt.clear();
                     self.overwatch_latch.clear();
                     self.flank_latch.clear();
@@ -1522,6 +1526,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.extract_latch.clear();
                 self.clear_lt.clear();
                 self.overwatch_latch.clear();
                 self.flank_latch.clear();
@@ -2907,6 +2912,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "extract_latch" => self.extract_latch_call(args),
             "clear_latch" => self.clear_latch(args),
             "overwatch_latch" => self.overwatch_latch_call(args),
             "flank_latch" => self.flank_latch_call(args),
@@ -5812,6 +5818,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn extract_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        let risk = args
+            .get("risk")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "risk required".to_string())?;
+        self.extract_latch.seal(id, mode, risk)
     }
 
     /// ClearLatch — room-clear seal. Not UE/Unity CQB panels.
