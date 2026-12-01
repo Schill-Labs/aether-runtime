@@ -968,6 +968,7 @@ export class Game {
         'agent_breachhold_latch', // BreachholdLatch — not breach-hold panels
         'agent_overwatchfire_latch', // OverwatchfireLatch — not overwatch-fire panels
         'agent_emp_latch', // EmpLatch — not EMP panels
+        'agent_flare_latch', // FlareLatch — not flare panels
       ],
       loses_at: [],
       shipping_not_winning: [],

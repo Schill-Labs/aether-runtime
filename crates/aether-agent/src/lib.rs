@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod flare_latch;
 mod emp_latch;
 mod overwatchfire_latch;
 mod breachhold_latch;
@@ -255,6 +256,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use flare_latch::FlareLatch;
 pub use emp_latch::EmpLatch;
 pub use overwatchfire_latch::OverwatchfireLatch;
 pub use breachhold_latch::BreachholdLatch;
@@ -676,6 +678,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "flare_latch", // FlareLatch: illumination flare seal (not flare panels)
     "emp_latch", // EmpLatch: EMP pulse seal (not EMP panels)
     "overwatchfire_latch", // OverwatchfireLatch: overwatch-fire seal (not overwatch-fire panels)
     "breachhold_latch", // BreachholdLatch: breach-and-hold seal (not breach-hold panels)
@@ -6757,6 +6760,31 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_emp_latch"));
+    }
+    #[test]
+    fn flare_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "flare_latch",
+                json!({
+                    "id": "f1",
+                    "color": "red",
+                    "burn": "short",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "flare_latch");
+        assert_eq!(out["not"], "ue_unity_flare_panels");
+        assert_eq!(out["color"], "red");
+        assert!(out["flare_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_flare_latch"));
     }
 }
 
