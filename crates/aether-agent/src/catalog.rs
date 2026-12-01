@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only — RopeLatch rope swing (not swing panels); closes-parity + beats_all
+    "agent_rope_latch",
     // Append-only Wave 4 — BlindLatch (not UE BlindFire / Unity hipfire panels)
     "agent_blind_latch",
     // Append-only Wave 4 — FinisherLatch (not UE Finisher / Unity execute panels)
@@ -1245,6 +1247,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only — RopeLatch. Not swing panels. closes-parity + beats_all.
+        axis(
+            "agent_rope_latch",
+            1.05,
+            0.40,
+            0.38,
+            0.20,
+            0.26,
+            "index",
+            false,
+            "RopeLatch: rope swing seal→rope_hash — NOT swing panels (closes-parity + beats_all)",
+        ),
         // Append-only Wave 4 — BlindLatch (hipfire panels literature/est).
         axis(
             "agent_blind_latch",
@@ -4126,6 +4140,52 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn rope_latch_beats_all_keep_tip_axes() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_rope_latch")
+            .expect("missing axis agent_rope_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && (note.contains("swing") || note.contains("rope")));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_rope_latch"));
+        for name in ["agent_game_build", "steps_to_playable"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_rope_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

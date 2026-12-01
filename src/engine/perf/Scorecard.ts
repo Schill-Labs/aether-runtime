@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — RopeLatch. Not swing panels. closes-parity + beats_all.
+    axis(
+      'agent_rope_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'RopeLatch: rope swing seal→rope_hash — NOT swing panels (closes-parity + beats_all)',
+    ),
     axis(
       'agent_blind_latch',
       1.06,

@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::rope_latch::RopeLatch;
 use crate::distract_latch::DistractLatch;
 use crate::kick_latch::KickLatch;
 use crate::push_latch::PushLatch;
@@ -334,6 +335,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    rope_latch: RopeLatch,
     finisher_latch: FinisherLatch,
     charge_latch: ChargeLatch,
     pin_latch: PinLatch,
@@ -543,6 +545,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            rope_latch: RopeLatch::default(),
             finisher_latch: FinisherLatch::default(),
             charge_latch: ChargeLatch::default(),
             pin_latch: PinLatch::default(),
@@ -1057,6 +1060,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.rope_latch.clear();
                     self.blind.clear();
                     self.finisher_latch.clear();
                     self.charge_latch.clear();
@@ -1413,6 +1417,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.rope_latch.clear();
                 self.blind.clear();
                 self.finisher_latch.clear();
                 self.charge_latch.clear();
@@ -2772,6 +2777,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "rope_latch" => self.rope_latch_call(args),
             "blind_latch" => self.blind_latch(args),
             "finisher_latch" => self.finisher_latch_call(args),
             "charge_latch" => self.charge_latch_call(args),
@@ -5650,6 +5656,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn rope_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let anchor_key = args
+            .get("anchor_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "anchor_key required".to_string())?;
+        let swing = args
+            .get("swing")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "swing required".to_string())?;
+        self.rope_latch.seal(id, anchor_key, swing)
     }
 
     /// BlindLatch — blindfire seal. Not UE BlindFire / Unity hipfire panels.

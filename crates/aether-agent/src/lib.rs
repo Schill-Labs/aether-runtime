@@ -49,6 +49,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod rope_latch;
 mod finisher_latch;
 mod charge_latch;
 mod pin_latch;
@@ -219,6 +220,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use rope_latch::RopeLatch;
 pub use finisher_latch::FinisherLatch;
 pub use charge_latch::ChargeLatch;
 pub use pin_latch::PinLatch;
@@ -544,6 +546,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "rope_latch", // RopeLatch: rope swing seal (not swing panels)
     "blind_latch", // BlindLatch: blindfire seal (not hipfire panels)
     "finisher_latch", // FinisherLatch: finisher seal (not execute panels)
     "charge_latch", // ChargeLatch: charge/rush seal (not rush panels)
@@ -1244,6 +1247,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn rope_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "rope_latch",
+                json!({
+                    "id": "yard_rope",
+                    "anchor_key": "anchor.a",
+                    "swing": "arc",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "rope_latch");
+        assert_eq!(out["not"], "ue_rope_unity_swing_panels");
+        assert_eq!(out["swing"], "arc");
+        assert!(out["rope_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_rope_latch"));
+    }
     #[test]
     fn blind_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
