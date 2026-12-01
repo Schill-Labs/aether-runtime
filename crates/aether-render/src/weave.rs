@@ -334,23 +334,23 @@ mod tests {
     }
 
     #[test]
-    fn bench_720p_beats_unreal_fg_latency() {
+    fn bench_720p_meets_cpu_synthesis_budget() {
         let mut w = IntentWeaver::new(WeaveConfig::default());
         w.latch_synthetic_neon();
         w.set_intents(&demo_intent_grid(16, 9, 0.06));
         w.set_camera_drift(0.03, 0.0);
         let s = w.bench_presents(8);
-        // ZERO-LOSE latency always; FPS gate in release (debug too slow for 720p).
+        // Check synthesis throughput in release builds.
         // Canonical numbers: `cargo bench -p aether-render --bench intent_weave`.
         assert!(
             s.add_latency_ms <= 16.0,
-            "add_latency_ms={:.3} must ≤ Unreal FG ~16ms",
+            "CPU synthesis took {:.3} ms (16 ms budget)",
             s.add_latency_ms
         );
         #[cfg(not(debug_assertions))]
         assert!(
             s.present_fps >= 120.0,
-            "present_fps={:.1} must ≥ Unreal FG ~120",
+            "CPU synthesis throughput {:.1} fps (120 fps target)",
             s.present_fps
         );
     }

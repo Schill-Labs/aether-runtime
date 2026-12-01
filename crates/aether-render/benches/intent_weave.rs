@@ -1,8 +1,4 @@
-//! Intent Weave FPS / add-latency bench (JSON when `--json`).
-//!
-//! Measures CPU warp+upsample presents from one latched buffer with authored
-//! intent samples — not optical-flow FG. Compare `add_latency_ms` to Unreal FG
-//! literature (~16 ms) and `present_fps` throughput.
+//! CPU synthesis time and throughput for the authored Intent Weave motion field.
 
 use aether_render::{demo_intent_grid, IntentWeaver, WeaveConfig};
 use std::env;
@@ -53,29 +49,9 @@ fn main() {
     compact.set_intents(&demo_intent_grid(8, 5, 0.05));
     let compact_stats = compact.bench_presents(48);
 
-    // Unreal FG literature (literature_agent_workflow_v1): ~1 frame add latency at 60→120.
-    let unreal_fg_add_ms = 16.0;
-    let unity_fg_add_ms = 14.0;
-    let bevy_fg_add_ms = 50.0; // no first-class FG — proxy "can't"
-    let godot_fg_add_ms = 50.0;
-
-    let beats_latency = add_latency_ms <= unreal_fg_add_ms
-        && add_latency_ms <= unity_fg_add_ms
-        && add_latency_ms <= bevy_fg_add_ms
-        && add_latency_ms <= godot_fg_add_ms;
-
-    // Present FPS: weave throughput ceiling vs Unreal FG ~120 from 60 latch.
-    let unreal_present_fps = 120.0;
-    let unity_present_fps = 120.0;
-    let bevy_present_fps = 60.0;
-    let godot_present_fps = 60.0;
-    let beats_fps = present_fps >= unreal_present_fps
-        && present_fps >= unity_present_fps
-        && present_fps >= bevy_present_fps
-        && present_fps >= godot_present_fps;
-
-    // ZERO-LOSE vs Unreal FG literature (~16 ms add / ~120 present FPS).
-    let pass = beats_latency && beats_fps && add_latency_ms < 16.0 && present_fps >= 120.0;
+    let target_ms = 14.0;
+    let target_fps = 120.0;
+    let pass = add_latency_ms <= target_ms && present_fps >= target_fps;
 
     if json {
         let out = serde_json::json!({
@@ -91,23 +67,8 @@ fn main() {
             "present_fps": (present_fps * 10.0).round() / 10.0,
             "compact_add_latency_ms": (compact_stats.add_latency_ms * 1000.0).round() / 1000.0,
             "compact_present_fps": (compact_stats.present_fps * 10.0).round() / 10.0,
-            "baselines": {
-                "intent_weave_add_latency_ms": {
-                    "unity": unity_fg_add_ms,
-                    "unreal": unreal_fg_add_ms,
-                    "bevy": bevy_fg_add_ms,
-                    "godot": godot_fg_add_ms,
-                },
-                "intent_weave_present_fps": {
-                    "unity": unity_present_fps,
-                    "unreal": unreal_present_fps,
-                    "bevy": bevy_present_fps,
-                    "godot": godot_present_fps,
-                },
-                "source": "literature_agent_workflow_v1",
-            },
-            "beats_all_add_latency": beats_latency,
-            "beats_all_present_fps": beats_fps,
+            "timing_scope": "CPU framebuffer synthesis",
+            "targets": { "max_synthesis_ms": target_ms, "min_synthesis_fps": target_fps },
             "pass": pass,
             "note": "Authored-intent warp+upsample — not vendor FG quality claim. Sim latch stays authoritative.",
         });

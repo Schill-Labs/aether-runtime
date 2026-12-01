@@ -13,16 +13,9 @@ Agents and sim already know transform + camera deltas. **Intent Weave** latches 
 | Present | Back-project UV by phase `t`, bilinear sample, upsample |
 | Agent | `set_weave` / `weave_stats` tools |
 
-## Why this beats Unreal FG on *agent* axes
+## Timing scope
 
-| Axis | Intent Weave | Unreal FG (lit.) |
-|------|--------------|------------------|
-| Motion source | Authored sim/camera intent | Estimated optical flow / ML |
-| Add latency | Measured weave present cost (≪ 16 ms) | ~1 frame (~16 ms @ 60→120) |
-| Verify | Presents ignore `world_hash` | Black-box display path |
-| Agent control | `latch_hz` / `present_hz` tools | Editor/plugin settings |
-
-Honest non-claim: **not** Unreal FG image quality / disocclusion fill. Scorecard measures latency + present throughput + agent control index.
+The benchmark measures the CPU time to warp and upsample a latched framebuffer. The legacy field `add_latency_ms` contains mean CPU synthesis time, and `present_fps` contains its reciprocal in frames per second. Input-to-display latency requires a separate measurement. Vendor frame generation and Unreal comparisons need matched game captures and presentation measurements.
 
 ## Benches
 
@@ -32,14 +25,7 @@ cargo bench -p aether-render --bench intent_weave -- --json
 npm run bench:weave
 ```
 
-### Measured (CI machine, 640×360 latch → 1280×720 present, rayon rows)
-
-| Metric | Aether Intent Weave | Unreal FG (lit.) |
-|--------|---------------------|------------------|
-| `intent_weave_add_latency_ms` | **~3.7 ms** | ~16 ms |
-| `intent_weave_present_fps` | **~270 FPS** | ~120 FPS |
-
-`beats_all` required (zero-lose on these axes). Re-run bench before claiming new numbers.
+The primary workload synthesizes 1280�720 from a 640�360 latch. The JSON includes the local CPU throughput and targets. The release benchmark requires at most 14 ms per synthesized frame and at least 120 synthesized frames per second.
 
 ## Licenses
 

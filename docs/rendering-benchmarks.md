@@ -51,6 +51,10 @@ Native provider work starts with motion vectors for both the camera and moving o
 
 ## Comparison workloads
 
+The engine targets real-time photorealistic AAA games. The comparison with Unreal uses the same textured model, material maps, scene scale, light distribution, camera, exposure, and output resolution. A path-traced reference can reveal errors in shadows, reflections and indirect light. Real-time captures and GPU timings then show the quality and cost of each engine's game rendering settings. Orb Rush covers geometry, gameplay and provider integration. [Epic's Path Tracer reference workflow](https://dev.epicgames.com/documentation/en-us/unreal-engine/path-tracer-in-unreal-engine)
+
+To score a pair of matching opaque SDR captures, install `scripts/bench-photoreal-reference/requirements.txt` in a benchmark Python environment and run `python scripts/bench-photoreal-reference/compare.py reference.png candidate.png`. It reports luminance-weighted SSIM on display values, RGB errors after decoding the sRGB transfer curve, image hashes, and an optional explicit crop. Generate both PNGs with the same exposure and tone mapping. Untagged inputs are interpreted as sRGB. The path-traced image must come from the same scene and camera. [SSIM parameters](https://scikit-image.org/docs/stable/api/skimage.metrics.html#skimage.metrics.structural_similarity)
+
 ### Hardware ray-traced sun shadows
 
 `cargo run --locked --release -p aether-host --example vulkan_ray_shadows -- OUTPUT_DIR` captures the same 640Ã—360 Orb Rush scene with raster lighting and with a hardware visibility query per lit fragment. The PBR pass uses the authored mesh vertex and index buffers for its bottom-level acceleration structures. The top-level structure follows the live object transforms. This path traces opaque directional shadows. [Khronos ray-query shadow method](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html)
@@ -97,6 +101,21 @@ cargo run --locked --release -p aether-render --features nvidia-dlss --example d
 ```
 
 The probe ran direct NGX on MikeTest's RTX 5060 Ti, driver 596.49. Five headless DX12 frames used the Performance setting at 640Ã—360â†’1280Ã—720 and the exact 310.9.16.0 DLL. A full RGBA16F readback verified output color and a second readback verified that the output changed after history reset and new input. The probe uses constant color, depth, and zero motion. The native Orb Rush run below also exercises moving geometry and camera history. DLSS Ray Reconstruction and Frame Generation remain open.
+
+### Native Windows game presentation and timings
+
+On MikeTest, launch the interactive Vulkan game with `dx12_present --ray-shadows`. The RX and RTX offscreen checks above exercise the same PBR shader. The RTX 5060 Ti Windows desktop also completed 60 Vulkan acquire, draw and present calls at 1280×720. The HWND carries the module instance that registered its window class.
+
+Add `--gpu-timing` after the output directory in the Vulkan comparison command to capture GPU timestamps. Four pairs of 180-frame gameplay replays at 640×360 alternate rendering order and warm each pipeline with 30 frames. Hardware timestamps bracket the complete render command buffer, including transform-dependent acceleration structure updates, and each PBR and post pass. Simulation, presentation and the final readback run outside the interval. Each row below contains 720 GPU samples from MikeTest's RTX 5060 Ti, driver 596.49.
+
+| Orb Rush GPU time in ms | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Raster frame | 0.02254 | 0.03139 | 0.03221 |
+| Ray-shadow frame | 0.08200 | 0.09239 | 0.09677 |
+| Raster PBR pass | 0.00794 | 0.00899 | 0.00906 |
+| Ray-shadow PBR pass | 0.02427 | 0.02926 | 0.03189 |
+
+For AMD FSR Frame Generation, build the host with `--features amd-fsr-framegen` and launch `dx12_present --orb-rush --fsr-framegen PATH_TO_FSR_LOADER`. The native DX12 route presents each generated image followed by its rendered endpoint. MikeTest's interactive desktop recorded 12 rendered and 11 generated presents at 1280×720 with vendor provider 3.1.6. The separate 180-frame headless replay reached the gameplay goal. API present counts measure submitted images. Display scanout, pacing and input latency require their own measurements.
 
 ## Native Orb Rush with Windows upscalers
 
