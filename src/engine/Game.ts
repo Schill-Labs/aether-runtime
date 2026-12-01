@@ -981,6 +981,7 @@ export class Game {
         'agent_mirror_latch', // MirrorLatch — not UE/Unity mirror panels
         'agent_threshold_latch', // ThresholdLatch — not threshold panels
         'agent_roomdominate_latch', // RoomdominateLatch — not CQB panels
+        'agent_snow_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
