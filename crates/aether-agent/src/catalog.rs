@@ -94,6 +94,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only: FrameSeal one-shot frame-gen recipe (not DLSS/FSR/XeSS)
+    "agent_frame_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1172,6 +1174,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
             )
         },
+        // Append-only: FrameSeal agent-loop index. Not a present-FPS bench (Intent Weave keeps that).
+        axis(
+            "agent_frame_seal",
+            crate::frame_seal::agent_index(),
+            crate::frame_seal::lit_index(crate::frame_seal::UNITY),
+            crate::frame_seal::lit_index(crate::frame_seal::UNREAL),
+            crate::frame_seal::lit_index(crate::frame_seal::BEVY),
+            crate::frame_seal::lit_index(crate::frame_seal::GODOT),
+            "index",
+            false,
+            "FrameSeal: 1 call seals base_fps*factor. schema_tokens measured. Competitor steps are literature plugin/settings claims — not DLSS/FSR/XeSS. Intent Weave keeps present-latency benches.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -2258,5 +2272,32 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn frame_seal_agent_loop_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let a = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["axis"] == "agent_frame_seal")
+            .unwrap();
+        assert_eq!(a["beats_all"], true);
+        let best = ["unity", "unreal", "bevy", "godot"]
+            .into_iter()
+            .map(|k| a[k].as_f64().unwrap())
+            .fold(0.0, f64::max);
+        let margin = a["aether"].as_f64().unwrap() - best;
+        assert!(margin >= 0.15, "margin {margin}");
+        assert!(crate::frame_seal::step_advantage() >= 2.0);
+        assert!(crate::frame_seal::schema_tokens() <= 16);
+        assert!(WINS_AT.contains(&"agent_frame_seal"));
+        assert!(LOSES_AT.is_empty());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_frame_seal"));
     }
 }
