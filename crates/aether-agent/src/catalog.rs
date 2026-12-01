@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only — LineLatch dialogue/VO bind+hash (not MetaHuman/Wave panels)
+    "agent_line_latch",
     // Append-only Wave 4 — JobLatch schedule seal (not Unity Job / UE TaskGraph)
     "agent_job_latch",
     // Append-only Wave 4 — XrLatch XR session/bind seal (not OpenXR/XR Toolkit)
@@ -1034,6 +1036,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
+            )
+        },
+        // Append-only — LineLatch. Not MetaHuman/Wave panels.
+        {
+            let (u, ue, b, g) = crate::line_latch::literature_baselines();
+            let aether = crate::line_latch::line_latch_index(18, 0.5);
+            axis(
+                "agent_line_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "LineLatch: dialogue/VO line bind + line_hash — NOT MetaHuman/Wave panels",
             )
         },
         // Append-only Wave 4 — JobLatch (Unity Job / UE TaskGraph literature/est).
@@ -2696,6 +2714,45 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn line_latch_beats_all_not_metahuman_wave() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_line_latch")
+            .expect("missing agent_line_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("metahuman"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_line_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

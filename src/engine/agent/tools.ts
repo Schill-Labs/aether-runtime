@@ -37,6 +37,28 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'line_latch',
+      description:
+        'LineLatch: bind dialogue/VO line (id+speaker+text) → line_hash. NOT MetaHuman/Wave panels — agent dialogue seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'speaker', 'text'],
+        properties: {
+          id: { type: 'string', description: 'Line id' },
+          speaker: { type: 'string', description: 'Speaker tag' },
+          text: {
+            type: 'string',
+            maxLength: 4096,
+            description: 'Dialogue / VO text',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'job_latch',
       description:
         'JobLatch: deferred job/schedule seal → job_hash. NOT Unity Job System / UE TaskGraph — agent id+deps+priority recipe.',

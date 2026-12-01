@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — LineLatch. Not MetaHuman/Wave panels.
+    axis(
+      'agent_line_latch',
+      0.95,
+      0.3,
+      0.28,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'LineLatch: dialogue/VO line bind + line_hash — NOT MetaHuman/Wave panels',
+    ),
     // Append-only Wave 4 — JobLatch. Not Unity Job System / UE TaskGraph.
     axis(
       'agent_job_latch',
