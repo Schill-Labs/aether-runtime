@@ -1532,6 +1532,44 @@ export class AgentRuntime {
         const planned = this.host.plan(goal)
         return this.batchAwait(planned.steps).then((results) => ({ plan: planned, results }))
       }
+      case 'play_latch': {
+        const scene = String(args.scene ?? '')
+          .trim()
+          .toLowerCase()
+        const goal =
+          scene === 'ember' || scene === 'ember_field'
+            ? 'ember field'
+            : scene === 'vault'
+              ? 'vault'
+              : scene === 'arena'
+                ? 'arena'
+                : scene === 'atrium'
+                  ? 'atrium'
+                  : scene === 'demo' || scene === 'agent_demo'
+                    ? 'agent demo'
+                    : scene === 'neon' || scene === 'neon_yard'
+                      ? 'neon yard'
+                      : ''
+        if (!goal) throw new Error('scene must be neon|ember|vault|arena|atrium|demo')
+        const schema_tokens = Math.ceil(JSON.stringify({ scene }).length / 4)
+        const steps = bootPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          (results) => ({
+            ok: true,
+            scene,
+            goal,
+            steps: 1,
+            schema_tokens,
+            one_shot: true,
+            executed: results.length,
+            results,
+            world_hash: this.host.worldHash(),
+            playable: true,
+            technique: 'play_latch',
+            not: 'ue_unity_editor_loops',
+          }),
+        )
+      }
       case 'boot_playable': {
         const goal = String(args.goal ?? 'playable demo')
         const steps = bootPlayableSteps(goal)

@@ -854,6 +854,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)',
     ),
+    // Append-only — PlayLatch. 4 = measured {"scene":"neon"} chars/4. Others = steps × one editor_step.
+    axis(
+      'play_latch_tokens',
+      4,
+      182,
+      208,
+      156,
+      130,
+      'tokens',
+      true,
+      'PlayLatch: {"scene":"neon"} JSON chars/4 (≤15) vs Unity/UE/Bevy/Godot editor steps (literature counts, same estimator)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

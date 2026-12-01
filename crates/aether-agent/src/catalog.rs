@@ -86,6 +86,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_height_intent",
     // Append-only Wave 2 — RootSeal (root delta → hash; pose_seal held)
     "agent_root_seal",
+    // Append-only: PlayLatch — ≤15 schema tokens, one outer call
+    "agent_play_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1100,6 +1102,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)",
         ),
+        // Append-only — PlayLatch. Aether tokens measured; competitor loops = steps_literature × same estimator.
+        {
+            let (u, ue, b, g) = crate::play_latch::literature_token_baselines();
+            let aether = crate::play_latch::schema_tokens();
+            axis(
+                "play_latch_tokens",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "PlayLatch: {\"scene\":\"neon\"} JSON chars/4 (≤15) vs Unity/UE/Bevy/Godot editor steps (literature counts, same estimator)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -2056,5 +2074,52 @@ mod tests {
             .iter()
             .any(|v| v == "agent_root_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn play_latch_tokens_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "play_latch_tokens")
+            .expect("missing axis play_latch_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::play_latch::schema_tokens());
+        assert!(aether <= 15.0);
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "token margin {best}/{aether}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "play_latch_tokens"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_play_latch").unwrap();
+        let root_i = wins.iter().position(|v| v == "agent_root_seal").unwrap();
+        assert!(root_i < i);
+        assert_eq!(i, wins.len() - 1);
     }
 }

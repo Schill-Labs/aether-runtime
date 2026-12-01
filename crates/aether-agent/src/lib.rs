@@ -17,6 +17,7 @@ mod pack_latch;
 mod verse_latch;
 mod spark_path;
 mod gltf_latch;
+mod play_latch;
 mod gen_ops;
 mod joint_latch;
 mod sound_latch;
@@ -327,6 +328,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "import_paid_pack",
     // Agent Ease Kit (append-only)
     "boot_playable",
+    "play_latch", // PlayLatch: {"scene":"neon"} ≤15 schema tokens, inner boot stays in-process
     "repair_from_error",
     "ease_measure",
     "prompt_seal",
@@ -1056,6 +1058,34 @@ mod tests {
         assert_eq!(hud["beats_unity_ugui"], true);
         assert!(hud["hud_compose_index"].as_f64().unwrap() >= 0.90);
         assert!(hud["world_hash"].as_str().unwrap().len() >= 8);
+    }
+
+    #[test]
+    fn play_latch_one_shot() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("play_latch", json!({ "scene": "neon" }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "play_latch");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 4);
+        assert!(out["schema_tokens"].as_u64().unwrap() <= 15);
+        assert_eq!(out["one_shot"], true);
+        assert_eq!(rt.world.scene, "neon_yard");
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(rt.call("play_latch", json!({ "scene": "hangar" })).is_err());
+        let planned = rt.call("plan", json!({ "goal": "boot playable" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "play_latch");
+        assert_eq!(planned["steps"][0]["args"]["scene"], "neon");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_play_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

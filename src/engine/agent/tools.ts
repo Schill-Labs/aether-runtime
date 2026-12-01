@@ -2029,6 +2029,27 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'play_latch',
+      description:
+        'PlayLatch: one-shot playable from a scene key (neon|ember|vault|arena|atrium|demo). Inner load/camera/observe stay in-process. Schema ≤15 tokens.',
+      x_aether_tip: 'Prefer over boot_playable prose. One field: scene. Read schema_tokens.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['scene'],
+        properties: {
+          scene: {
+            type: 'string',
+            enum: ['neon', 'ember', 'vault', 'arena', 'atrium', 'demo'],
+            description: 'Short scene key',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'boot_playable',
       description:
         'One-shot playable: load scene + character mode + camera + digest observe. Prefer over multi-step MCP/PIE babysitting. Outer steps_to_playable = 1.',

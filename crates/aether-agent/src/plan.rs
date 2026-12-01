@@ -41,10 +41,11 @@ pub fn plan_goal(goal: &str) -> Value {
     ) || g == "playable"
     {
         steps.clear();
-        steps.push(json!({ "tool": "boot_playable", "args": { "goal": goal } }));
-        rationale.push("boot_playable one-shot — load + character + camera + digest.".into());
+        let scene = crate::play_latch::scene_key_for_goal(goal);
+        steps.push(json!({ "tool": "play_latch", "args": { "scene": scene } }));
+        rationale.push("play_latch one-shot — scene key only, inner boot stays in-process.".into());
         efficiency_notes.push(
-            "Outer steps_to_playable=1; prefer over MCP/PIE babysitting.".into(),
+            "Outer steps_to_playable=1; schema is {\"scene\"} not a prose goal.".into(),
         );
         return json!({ "goal": goal, "rationale": rationale, "steps": steps, "efficiency_notes": efficiency_notes });
     }

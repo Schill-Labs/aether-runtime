@@ -35,9 +35,20 @@ export function planGoal(goal: string): Plan {
   // One-shot playable (Agent Ease Kit) — collapses steps_to_playable outer calls.
   if (/^(playable|boot playable|easy playable|one.?shot playable)\b/.test(g) || /boot_playable/.test(g)) {
     steps.length = 0
-    steps.push({ tool: 'boot_playable', args: { goal } })
-    rationale.push('boot_playable one-shot — load + character + camera + digest.')
-    efficiency_notes.push('Outer steps_to_playable=1; prefer over MCP/PIE babysitting.')
+    const scene = g.includes('ember')
+      ? 'ember'
+      : g.includes('vault')
+        ? 'vault'
+        : g.includes('arena')
+          ? 'arena'
+          : g.includes('atrium')
+            ? 'atrium'
+            : g.includes('demo')
+              ? 'demo'
+              : 'neon'
+    steps.push({ tool: 'play_latch', args: { scene } })
+    rationale.push('play_latch one-shot — scene key only, inner boot stays in-process.')
+    efficiency_notes.push('Outer steps_to_playable=1; schema is {scene} not a prose goal.')
     return { goal, rationale, steps, efficiency_notes }
   }
 

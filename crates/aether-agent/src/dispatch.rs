@@ -51,8 +51,9 @@ use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
     skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
 };
+use crate::play_latch::scene_goal;
 use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
-use crate::probe::{budget_observe, ProbeArgs, SealArgs};
+use crate::probe::{budget_observe, estimate_tokens, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
@@ -2438,6 +2439,7 @@ impl ToolRuntime {
                     "invention": "boot_playable",
                 }))
             }
+            "play_latch" => self.play_latch_call(args),
             "repair_from_error" => {
                 let error = args
                     .get("error")
@@ -4504,6 +4506,41 @@ impl ToolRuntime {
             "technique": "hud_compose",
             "invention": "HudCompose",
             "not": ["unreal_umg", "unity_ugui", "godot_control"],
+        }))
+    }
+
+    /// PlayLatch — one outer call, short scene key. Inner boot stays in-process.
+    fn play_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let scene = args
+            .get("scene")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "scene required".to_string())?;
+        let goal = scene_goal(scene)?;
+        let scene_key = scene.trim().to_ascii_lowercase();
+        let steps = boot_playable_steps(goal);
+        let mut results = Vec::with_capacity(steps.len());
+        for step in &steps {
+            let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+            let step_args = step.get("args").cloned().unwrap_or(json!({}));
+            let r = self.call(tool, step_args)?;
+            results.push(json!({ "tool": tool, "ok": true, "result": r }));
+        }
+        let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+        let schema_tokens = estimate_tokens(&json!({"scene": scene_key}));
+        Ok(json!({
+            "ok": true,
+            "scene": scene_key,
+            "goal": goal,
+            "steps": 1,
+            "schema_tokens": schema_tokens,
+            "one_shot": true,
+            "executed": results.len(),
+            "results": results,
+            "world_hash": hash,
+            "entity_count": entity_count,
+            "playable": true,
+            "technique": "play_latch",
+            "not": "ue_unity_editor_loops",
         }))
     }
 
