@@ -1143,13 +1143,18 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_paid_asset_pipeline"));
-        // Tip wins stay — do not re-lose ecs / production_netcode battlegrounds.
+        // Tip wins stay — do not re-lose ecs; CAL #38 flips production_netcode to wins_at.
         assert!(cat["wins_at"]
             .as_array()
             .unwrap()
             .iter()
             .any(|v| v == "agent_ecs_catalog"));
-        assert!(cat["loses_at"]
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "production_netcode"));
+        assert!(!cat["loses_at"]
             .as_array()
             .unwrap()
             .iter()
