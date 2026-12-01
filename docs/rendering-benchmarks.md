@@ -70,3 +70,12 @@ cargo run --locked --release -p aether-host --features amd-fsr --example dx12_pr
 The probe verifies that the selected provider writes nonzero correctly ordered color channels into GPU memory. The temporal smoke verifies registered HDR, depth, previous-minus-current pixel motion, jitter, object identity and history resets. The preview uses the same DX12 queue for renderer submissions, FSR dispatch, SDR conversion and presentation. `--capture-fsr` saves the last upscaled HDR frame as tightly packed little-endian RGBA16F, top to bottom, after timing the preview loop.
 
 On MikePC, AMD driver 32.0.32029.2010 selected provider 4.1.2. The preview presented 120 frames of Aether's PBR reflection scene at 640×360 from 320×180 inputs and read the HDR output back. The preview uses its own tone mapping on the SDK output and bypasses the built-in SSR and bounce pass. This establishes that the provider runs on real Aether geometry. Quality-matched performance, display latency, frame generation, and gameplay integration still need their own runs.
+
+## MetalFX hardware probe
+
+```sh
+xcrun --sdk macosx swiftc -O scripts/metalfx-temporal-probe.swift -o /tmp/aether-metalfx
+/tmp/aether-metalfx
+```
+
+The MacBook Air's Apple M5 ran two actual MetalFX temporal dispatches from 320×192 to 640×384. All 245,760 pixels had finite RGB in both frames, and the sampled red and blue regions matched the fixture. Command-buffer GPU measurements were 1.265 and 0.678 ms, including the depth clear and readback blit. The device also reported support for spatial scaling, temporal denoising, frame interpolation and Metal 4 temporal scaling. Only the temporal scaler executed. The Apple game export uses WKWebView, and the probe runs on a separate native Metal device. [MetalFX documentation](https://developer.apple.com/documentation/metalfx)
