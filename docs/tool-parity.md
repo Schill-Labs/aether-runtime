@@ -34,11 +34,14 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | set_camera | done | fly camera state on World |
 | set_quality | done | ultra/high/balanced/fast/auto |
 | optimize | done | fps→tier; no anim cull / draw counts on native |
+| save_world | done | in-memory WorldSnap (+ camera); no localStorage |
+| load_world | done | restores last `save_world`; `{loaded:false}` if none |
+| inject_key | done | holds KeyboardEvent.code set for playtest |
+| inject_look | done | accumulates dx/dy; updates World.camera yaw/pitch |
+| capture_frame | stub | no GPU/canvas — `{ok:false}` + note; prefer observe/world_hash |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | enable_physics / impulse / sim_stats | missing | couple to `aether-core` SoaStore |
 | pathfind / path_follow / flow_* / navmesh_* / rebuild_nav | missing | nav P2 |
-| save_world / load_world | missing | |
-| capture_frame / inject_key / inject_look | missing | playtest / pixels |
 | sound / play_at / set_bus_gain | missing | audio |
 | load_gltf / set_material / play_anim / play_gltf_clip / define_clip_graph / clip_graph_go | missing | assets |
 | inspect_entity / query | missing | |
@@ -48,7 +51,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_* | missing | editor surface |
 | enable_worker_physics | missing | |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; closed-loop still `undo_checkpoint` → mutate → `undo`.
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
 **Honest gaps:** `plan` branches that emit nav/editor/net/physics/query still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw.
 
