@@ -129,15 +129,6 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
-  {
-    type: 'function' as const,
-    function: {
       name: 'smoke_latch',
       description:
         'SmokeLatch: smoke seal (id+density+drift → smoke_hash). NOT UE/Unity smoke panels.',
@@ -155,6 +146,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'rappel_latch',
       description:
         'RappelLatch: rappel seal (id+height+speed → rappel_hash). NOT UE/Unity rappel panels.',
@@ -172,6 +166,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'flashbang_latch',
       description:
         'FlashbangLatch: flashbang seal (id+power+fuse → flashbang_hash). NOT UE/Unity stun panels.',
@@ -197,6 +194,9 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
       name: 'medevac_latch',
       description:
         'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
@@ -5263,6 +5263,25 @@ export const AGENT_TOOLS = [
             type: 'array',
             items: { type: 'object', additionalProperties: true },
           },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'bathtub_latch',
+      description:
+        'BathtubLatch: place rims at y=0.625 spanning 1.5 and a drain at the midpoint y=0.125, and set playable.bathed. NOT a tub prefab + drain + fill.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..62.5 so the far rim stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
         },
       },
     },
