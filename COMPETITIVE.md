@@ -44,6 +44,8 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **PackLatch** (not AssetDatabase): one-shot agent import+bind — see [`docs/pack-latch.md`](./docs/pack-latch.md). Complements paid-store convert recipes ([`docs/paid-store-assets.md`](./docs/paid-store-assets.md)).
 
+**HeightIntent** (not Landscape/Terrain editors): one-shot `height_stamp` + `field_hash`/`world_hash` — catalog `agent_height_intent` ∈ `wins_at`. Sparse stamps; **does not change** `density_fps_5k` / `instanced_fill_5k` claims (`bench:density` / `bench:fill` unchanged).
+
 **Intent Weave** (not DLSS/FSR FG): authored-motion temporal presents — see [`docs/intent-weave.md`](./docs/intent-weave.md).
 
 **CAL invention:** Command-Authoritative Lockstep — agent `command_log` batches + lockstep checksums are the wire; interest deltas are recovery only. Not Unity NGO / Unreal replication / Godot Multiplayer. Catalog: `production_netcode` + `agent_command_replay` ∈ `wins_at` (coord: leave `recast_full` to #37).

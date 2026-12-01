@@ -82,6 +82,8 @@ pub const WINS_AT: &[&str] = &[
     "rune_latch",
     // Append-only Wave 2 — GltfLatch
     "agent_gltf_latch",
+    // Append-only Wave 2 — HeightIntent (not Landscape/Terrain editors)
+    "agent_height_intent",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1068,6 +1070,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (not full decoder)",
         ),
+        // Append-only Wave 2 — HeightIntent (density FPS unchanged; sparse stamps).
+        {
+            let (u, ue, b, g) = crate::height_intent::literature_axis_baselines();
+            let aether = crate::height_intent::height_intent_index(0.5, 256);
+            axis(
+                "agent_height_intent",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "HeightIntent: height_stamp peak patch + field_hash/world_hash — beats Terrain/Landscape MCP (not density claim)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -1948,5 +1966,40 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn height_intent_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_height_intent")
+            .expect("missing agent_height_intent");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_height_intent"));
+        // Density catalog wins stay tip-honest (this invent does not touch density axes).
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "density_fps_native" || v == "instanced_fill_5k"));
     }
 }

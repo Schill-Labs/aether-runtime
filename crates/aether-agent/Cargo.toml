@@ -76,3 +76,7 @@ harness = false
 [[bench]]
 name = "gltf_latch"
 harness = false
+
+[[bench]]
+name = "height_intent"
+harness = false

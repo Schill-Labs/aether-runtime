@@ -830,6 +830,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (deepens load_gltf stub)',
     ),
+    // Append-only Wave 2 — HeightIntent (sparse stamps; density FPS claims unchanged).
+    axis(
+      'agent_height_intent',
+      0.92,
+      0.28,
+      0.24,
+      0.15,
+      0.2,
+      'index',
+      false,
+      'HeightIntent: height_stamp peak patch + field_hash/world_hash — beats Terrain/Landscape MCP (not density claim)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
