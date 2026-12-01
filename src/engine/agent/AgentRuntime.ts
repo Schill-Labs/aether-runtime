@@ -9769,6 +9769,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'sneak_on': {
+        if (args.i != null) throw new Error('sneak on takes no args')
+        this.dispatch('stealth_latch', { id: 'player', posture: 'crouch', noise: 'silent' })
+        this.dispatch('bb_set', { key: 'session.sneak', value: 'silent' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

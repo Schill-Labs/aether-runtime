@@ -412,7 +412,8 @@
     "zbrush_connect",
     "zbrush_export",
     "shower_latch",
-    "washer_latch"
+    "washer_latch",
+    "sneak_on"
   ],
-  "tool_count": 399
+  "tool_count": 400
 }
