@@ -10369,6 +10369,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'toast_on': {
+        if (args.i != null) throw new Error('toast on takes no args')
+        this.dispatch('toast_latch', { id: 'player', severity: 'info', text_key: 'tip.hello' })
+        this.dispatch('bb_set', { key: 'session.toast', value: 'info' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
