@@ -5,7 +5,8 @@ use crate::assets::{
     AssetStore, ClipEdge, ClipGraph, ClipNode,
 };
 use crate::catalog::{
-    agent_scorecard, apply_scene, get_scene, list_catalog, list_scene_names, BenchMetrics, MOODS,
+    agent_scorecard, apply_scene, export_scene, get_scene, list_catalog, list_scene_names,
+    BenchMetrics, MOODS,
 };
 use crate::compose::compose;
 use crate::hash::world_hash;
@@ -46,6 +47,9 @@ pub struct ToolRuntime {
     pub elapsed: f32,
     pub paused: bool,
     pub fps: f32,
+    /// In-engine editor selection (TS `Editor.selectedId` parity).
+    pub editor_enabled: bool,
+    pub selected_id: Option<i32>,
     undo: UndoStack,
     blackboard: std::collections::BTreeMap<String, Value>,
     last_bench: BenchMetrics,
@@ -69,6 +73,8 @@ impl ToolRuntime {
             elapsed: 0.0,
             paused: false,
             fps: 60.0,
+            editor_enabled: false,
+            selected_id: None,
             undo: UndoStack::default(),
             blackboard: std::collections::BTreeMap::new(),
             last_bench: BenchMetrics::default(),
@@ -83,6 +89,31 @@ impl ToolRuntime {
     /// Currently held injected key codes (playtest).
     pub fn injected_keys(&self) -> &BTreeSet<String> {
         &self.keys
+    }
+
+    fn editor_select(&mut self, id: Option<i32>) -> Value {
+        if !self.editor_enabled {
+            self.editor_enabled = true;
+        }
+        match id {
+            Some(id) if self.world.get(id).is_some() => {
+                self.selected_id = Some(id);
+                json!({ "selected": id })
+            }
+            _ => {
+                self.selected_id = None;
+                json!({ "selected": null })
+            }
+        }
+    }
+
+    fn selected_mut(&mut self) -> Result<&mut crate::world::Entity, String> {
+        let id = self.selected_id.ok_or_else(|| "nothing selected".to_string())?;
+        if self.world.get(id).is_none() {
+            self.selected_id = None;
+            return Err("nothing selected".into());
+        }
+        Ok(self.world.get_mut(id).expect("selected id checked"))
     }
 
     pub fn protocol(&self) -> &'static str {
@@ -653,6 +684,63 @@ impl ToolRuntime {
                     "yaw": round3(c.yaw),
                     "pitch": round3(c.pitch),
                 }))
+            }
+            "editor_select" => {
+                let id = match args.get("id") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => v
+                        .as_i64()
+                        .map(|i| i as i32)
+                        .or_else(|| v.as_f64().map(|f| f as i32)),
+                };
+                Ok(self.editor_select(id))
+            }
+            "editor_translate" => {
+                let dx = args.get("dx").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let dy = args.get("dy").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let dz = args.get("dz").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let e = self.selected_mut()?;
+                e.x += dx;
+                e.y += dy;
+                e.z += dz;
+                Ok(json!({ "ok": true }))
+            }
+            "editor_rotate" => {
+                let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                // Entity/SceneDoc store yaw only; dpitch/droll accepted for schema parity (no-op on native).
+                let _ = (
+                    args.get("dpitch").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    args.get("droll").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                );
+                let e = self.selected_mut()?;
+                e.yaw += dyaw;
+                Ok(json!({ "ok": true }))
+            }
+            "editor_scale" => {
+                let factor = args
+                    .get("factor")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| "factor required".to_string())? as f32;
+                let f = factor.clamp(0.05, 16.0);
+                let e = self.selected_mut()?;
+                e.scale = (e.scale * f).clamp(0.05, 16.0);
+                Ok(json!({ "ok": true }))
+            }
+            "editor_export" => {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| {
+                        if self.world.scene.is_empty() || self.world.scene == "empty" {
+                            "export".into()
+                        } else {
+                            self.world.scene.clone()
+                        }
+                    });
+                let doc = export_scene(&self.world, &name);
+                serde_json::to_value(doc).map_err(|e| format!("export serialize: {e}"))
             }
             "plan" => {
                 let goal = args

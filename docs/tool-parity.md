@@ -39,6 +39,11 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | inject_key | done | holds KeyboardEvent.code set for playtest |
 | inject_look | done | accumulates dx/dy; updates World.camera yaw/pitch |
 | capture_frame | stub | no GPU/canvas — `{ok:false}` + note; prefer observe/world_hash |
+| editor_select | done | selection + auto-enable; no wire outline (no mesh) |
+| editor_translate | done | delta xyz on selected |
+| editor_rotate | done | dyaw on selected; dpitch/droll schema-accepted no-op (Entity yaw only) |
+| editor_scale | done | multiply scale; clamp 0.05–16 |
+| editor_export | done | SceneDoc JSON; no material/animate components yet |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | sound / play_at | done | cue accepted; `audible:false` (no DAC) |
 | set_bus_gain | done | in-process gain snapshot |
@@ -52,7 +57,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | set_control_mode / set_ssr / set_exposure | missing | |
 | lockstep_tick / publish_replica / net_* | missing | net P2 |
 | command_log / schedule_job / attach_script / list_scripts / attach_patrol | missing | |
-| editor_* | missing | editor surface |
+| editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
 | enable_worker_physics | missing | |
 
 **Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
