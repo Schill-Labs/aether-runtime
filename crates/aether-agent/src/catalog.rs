@@ -464,6 +464,8 @@ pub const WINS_AT: &[&str] = &[
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — build_round: measured observe card after compose+play
+    "agent_build_round",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3840,6 +3842,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        // Append-only — measured build_round card. Competitors are editor panels (literature).
+        {
+            let (u, ue, b, g) = crate::build_round::panel_literature();
+            axis(
+                "build_round_card_tokens",
+                crate::build_round::card_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "Live observe card {s,n} after compose+sim (yard=12 monoliths) vs editor panel dumps. Card tokens are the call reply, not a request schema.",
             )
         },
     ];
@@ -13287,6 +13304,12 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i + 1], "agent_build_round");
+        assert_eq!(i + 1, wins.len() - 1);
+        let card = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "build_round_card_tokens").unwrap();
+        assert_eq!(card["beats_all"], true);
+        assert_eq!(card["aether"], crate::build_round::card_tokens());
+        let best = [card["unity"].as_f64().unwrap(), card["unreal"].as_f64().unwrap(), card["bevy"].as_f64().unwrap(), card["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / card["aether"].as_f64().unwrap() >= 2.0, "{best}");
     }
 }

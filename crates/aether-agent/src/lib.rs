@@ -192,6 +192,7 @@ mod rune_latch;
 mod patrol;
 mod plan;
 mod plan_play;
+mod build_round;
 mod play;
 mod pose_latch_plus;
 mod ik_intent;
@@ -914,6 +915,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    // build_round — goal → compose → play → {s,n} card
+    "build_round",
 ];
 
 #[cfg(test)]
@@ -6576,6 +6579,28 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn build_round_card_matches_live_observe_count() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "build round" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "build_round");
+        let card = rt.call("build_round", json!({ "g": "yard" })).unwrap();
+        assert_eq!(card["s"], "yard");
+        assert_eq!(card["n"], 12);
+        let measured = estimate_tokens(&card) as f64;
+        assert_eq!(measured, crate::build_round::card_tokens());
+        assert!(measured <= 12.0);
+        let digest = rt.call("observe", json!({ "digest": true, "limit": 16 })).unwrap();
+        assert!(measured * 2.0 < estimate_tokens(&digest) as f64);
+        let (_, _, _, godot) = crate::build_round::panel_literature();
+        assert!(godot / measured >= 2.0, "{godot} vs {measured}");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_build_round"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

@@ -2578,6 +2578,7 @@ impl ToolRuntime {
                     .to_string();
                 Ok(plan_goal(&goal))
             }
+            "build_round" => self.build_round_call(args),
             "plan_play" => self.plan_play_call(args),
             "run_plan" => {
                 let goal = args
@@ -9394,6 +9395,26 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// Goal → compose → one sim step → card `{s,n}` from the live observe count.
+    fn build_round_call(&mut self, args: Value) -> Result<Value, String> {
+        let raw = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("yard");
+        let goal = raw.trim().trim_start_matches("build round").trim();
+        let goal = if goal.is_empty() { "yard" } else { goal };
+        let prompt = crate::build_round::compose_prompt(goal);
+        let label = crate::build_round::label_for(goal);
+        let mut accent = self.world.accent.clone();
+        compose(&prompt, &mut self.world, &mut accent)?;
+        self.world.accent = accent;
+        self.call("sim_step", json!({ "seconds": 0.05 }))?;
+        let seen = self.call("observe", json!({ "digest": true, "limit": 1 }))?;
+        let n = seen.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        Ok(crate::build_round::card(label, n))
     }
 
     /// Scene key in. Possess the tagged player, drive at the goal, reply `{w,h,n}`.
