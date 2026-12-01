@@ -69,17 +69,22 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | navmesh_path | done | portal-funnel NavMesh |
 | build_navmesh / rebuild_nav | stub | grid prop blocks + **demo_arena** polys (no CollectTris/heightfield yet) |
 | inspect_entity / query | done | bruteforce near (no SpatialHash); rigidbody from SoA |
-| set_control_mode | done | fly\|character; character drives tagged `player` on `sim_step` |
-| command_log | done | append-only seq/fingerprint for recorded agent runs |
-| check_goal | done | **Invented** tag-proximity win (not Unity triggers) |
+| set_control_mode | done | fly\|character; character drives tagged `player` on `sim_step` (#17) |
+| command_log | done | append-only seq/fingerprint for recorded agent runs (#17) |
+| check_goal | done | **Invented** tag-proximity win (not Unity triggers) (#17) |
+| possess | done | **agent-native** — bind character drive to entity id (overrides `player` tag) |
+| attach_script / list_scripts | done | builtins: spin_y, bob, seek_origin, pulse_scale |
+| script_batch | done | **agent-native** — attach one script to many ids |
+| attach_patrol | done | A↔B via path_follow legs + straight-line fallback |
+| patrol_route | done | **agent-native** — N waypoints + loop/wait/speed |
+| schedule_job | done | defer tool N frames; fires inside `sim_step` |
 | set_ssr / set_exposure | missing | |
-| schedule_job / attach_script / list_scripts / attach_patrol | missing | |
 | editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
 | enable_worker_physics | missing | browser worker only |
 
 **Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `budget_observe` / `query` / `inspect_entity` / `world_hash` / `probe` / `seal` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` / control / scripts still fail at execute until those land.
+**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` still fail at execute.
 
 ## Full agent game-build (hard done-gate + enrichment)
 
@@ -95,7 +100,7 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 
 | Need | Tools | Notes |
 |------|-------|-------|
-| Behavior hooks | `attach_script`, `list_scripts`, `schedule_job`, `attach_patrol` | Non-clip / BT logic |
+| Behavior hooks | `attach_script`, `list_scripts`, `script_batch`, `schedule_job`, `attach_patrol`, `patrol_route`, `possess` | **done** — complements #17 hard gate |
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
 | Scorecard win | measured unsupervised loop | Fixture pass ≠ `beats_all` on `agent_game_build` |

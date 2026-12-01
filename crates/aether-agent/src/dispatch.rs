@@ -11,11 +11,14 @@ use crate::catalog::{
 use crate::compose::compose;
 use crate::ecs_catalog::ecs_catalog;
 use crate::hash::{world_hash_into, HashScratch};
+use crate::jobs::JobQueue;
 use crate::net::{filter_interest, EntityPose, NetState};
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
+use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
 use crate::{
@@ -84,6 +87,11 @@ pub struct ToolRuntime {
     call_depth: u32,
     /// Lean SoA crowd field — `burst_spawn` / scorecard fill (no GPU).
     instances: InstanceSoa,
+    /// Agent-native bind: overrides tagged `player` for character drive.
+    possess_id: Option<i32>,
+    scripts: ScriptSystem,
+    patrols: PatrolSystem,
+    jobs: JobQueue,
     observe_track: ObserveDeltaTrack,
 }
 
@@ -127,6 +135,10 @@ impl ToolRuntime {
             command_seq: 0,
             call_depth: 0,
             instances: InstanceSoa::default(),
+            possess_id: None,
+            scripts: ScriptSystem::default(),
+            patrols: PatrolSystem::default(),
+            jobs: JobQueue::default(),
             observe_track: ObserveDeltaTrack::default(),
         }
     }
@@ -397,6 +409,8 @@ impl ToolRuntime {
                 self.physics.clear();
                 self.paths.clear(None);
                 self.flow_followers.clear();
+                self.scripts.detach_missing(&self.world);
+                self.patrols.retain_existing(&self.world);
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
@@ -445,7 +459,9 @@ impl ToolRuntime {
                 let mut driven = Value::Null;
                 if self.control_mode == "character" {
                     let yaw = self.world.camera.yaw;
-                    driven = drive_pawn(&mut self.world, &self.keys, yaw, secs)
+                    let keys = self.keys.clone();
+                    let possess = self.possess_id;
+                    driven = drive_pawn(&mut self.world, &keys, yaw, secs, possess)
                         .unwrap_or(Value::Null);
                     if let Some(x) = driven.get("x").and_then(|v| v.as_f64()) {
                         let y = driven.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -456,6 +472,35 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.scripts.tick(secs, self.elapsed, &mut self.world);
+                self.tick_patrols(secs);
+                let frames = ((secs * 60.0).round() as u32).max(1);
+                let due = self.jobs.advance(frames);
+                let mut jobs_ran = Vec::new();
+                for job in due {
+                    // Use dispatch (not call) to avoid call_depth nesting; log manually.
+                    let ok = self.dispatch(&job.tool, job.args.clone());
+                    self.command_seq = self.command_seq.saturating_add(1);
+                    self.command_log.push(json!({
+                        "seq": self.command_seq,
+                        "t": round3(self.elapsed),
+                        "tool": job.tool,
+                        "ok": ok.is_ok(),
+                        "ms": null,
+                    }));
+                    if self.command_log.len() > 512 {
+                        self.command_log.remove(0);
+                    }
+                    match ok {
+                        Ok(_) => jobs_ran.push(json!({ "id": job.id, "name": job.name, "ok": true })),
+                        Err(err) => jobs_ran.push(json!({
+                            "id": job.id,
+                            "name": job.name,
+                            "ok": false,
+                            "error": err,
+                        })),
+                    }
+                }
                 Ok(json!({
                     "elapsed": round3(self.elapsed),
                     "stepped": round3(secs),
@@ -464,6 +509,7 @@ impl ToolRuntime {
                     "path_followers": self.paths.active(),
                     "mode": self.control_mode,
                     "driven": driven,
+                    "jobs_ran": jobs_ran,
                 }))
             }
             "bb_set" => {
@@ -514,6 +560,9 @@ impl ToolRuntime {
                     .ok_or_else(|| "name required".to_string())?;
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
+                self.scripts.clear();
+                self.patrols.clear();
+                self.possess_id = None;
                 let n = apply_scene(&mut self.world, doc);
                 self.blackboard
                     .insert("scene".into(), json!(doc.name.clone()));
@@ -1623,6 +1672,152 @@ impl ToolRuntime {
                 }
                 Ok(result)
             }
+            "possess" => {
+                // Agent-native: bind character drive to entity id (or null → tagged player).
+                let id = match args.get("id") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(
+                        v.as_i64()
+                            .map(|i| i as i32)
+                            .or_else(|| v.as_f64().map(|f| f as i32))
+                            .ok_or_else(|| "id must be integer or null".to_string())?,
+                    ),
+                };
+                match id {
+                    None => {
+                        self.possess_id = None;
+                        Ok(json!({ "possessed": null, "mode": self.control_mode }))
+                    }
+                    Some(id) => {
+                        let (x, y, z, yaw) = {
+                            let e = self
+                                .world
+                                .get(id)
+                                .ok_or_else(|| format!("entity {id} not found"))?;
+                            (e.x, e.y, e.z, e.yaw)
+                        };
+                        self.possess_id = Some(id);
+                        self.control_mode = "character".into();
+                        self.world.camera.x = x;
+                        self.world.camera.y = y.max(1.7);
+                        self.world.camera.z = z;
+                        self.world.camera.yaw = yaw;
+                        Ok(json!({
+                            "possessed": id,
+                            "mode": "character",
+                            "x": x,
+                            "y": self.world.camera.y,
+                            "z": z,
+                        }))
+                    }
+                }
+            }
+            "list_scripts" => Ok(json!({ "scripts": self.scripts.list() })),
+            "attach_script" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "name required".to_string())?;
+                self.scripts.attach(id, name, &self.world)
+            }
+            "script_batch" => {
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "name required".to_string())?;
+                let ids: Vec<i32> = args
+                    .get("ids")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_i64().map(|i| i as i32))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if ids.is_empty() {
+                    return Err("ids required".into());
+                }
+                if ids.len() > 128 {
+                    return Err("script_batch max 128 ids".into());
+                }
+                self.scripts.batch(&ids, name, &self.world)
+            }
+            "attach_patrol" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                if self.world.get(id).is_none() {
+                    return Err("attach_patrol failed".into());
+                }
+                let ax = args.get("ax").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let az = args.get("az").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let bx = args.get("bx").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let bz = args.get("bz").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let wait = args.get("wait").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+                let out = self
+                    .patrols
+                    .attach(PatrolRoute::two_point(id, ax, az, bx, bz, wait));
+                self.blackboard.insert(
+                    "patrol".into(),
+                    json!({ "id": id, "ax": ax, "az": az, "bx": bx, "bz": bz }),
+                );
+                Ok(out)
+            }
+            "patrol_route" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                if self.world.get(id).is_none() {
+                    return Err(format!("entity {id} not found"));
+                }
+                let waypoints: Vec<(f32, f32)> = args
+                    .get("waypoints")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|w| {
+                                let x = w.get("x").and_then(|v| v.as_f64())? as f32;
+                                let z = w.get("z").and_then(|v| v.as_f64())? as f32;
+                                Some((x, z))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let wait = args.get("wait").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32;
+                let speed = args.get("speed").and_then(|v| v.as_f64()).unwrap_or(3.5) as f32;
+                let looped = args.get("loop").and_then(|v| v.as_bool()).unwrap_or(true);
+                let route = PatrolRoute::from_waypoints(id, waypoints, wait, speed, looped)?;
+                Ok(self.patrols.attach(route))
+            }
+            "schedule_job" => {
+                let tool_name = args
+                    .get("tool")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "tool required".to_string())?
+                    .to_string();
+                if tool_name.is_empty() {
+                    return Err("tool required".into());
+                }
+                let name = args
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(tool_name.as_str())
+                    .to_string();
+                let delay = args
+                    .get("delay")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0)
+                    .clamp(0, 600) as u32;
+                let job_args = args.get("args").cloned().unwrap_or(json!({}));
+                let id = self.jobs.schedule(name, tool_name, job_args, delay);
+                Ok(json!({ "id": id }))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
@@ -1850,6 +2045,32 @@ impl ToolRuntime {
             blocked,
             navmesh_polys: polys,
             bake,
+        }
+    }
+
+    fn tick_patrols(&mut self, dt: f32) {
+        let actions = {
+            let paths = &self.paths;
+            self.patrols
+                .tick(dt, self.elapsed, &mut self.world, &|id| paths.following(id))
+        };
+        for action in actions {
+            match action {
+                PatrolAction::StartLeg {
+                    id,
+                    fx,
+                    fz,
+                    tx,
+                    tz,
+                    speed,
+                } => {
+                    let found = self.find_path(fx, fz, tx, tz);
+                    if let Some(path) = found.path {
+                        self.paths.follow(id, path, speed);
+                    }
+                    // else: EnRoute phase falls back to straight-line on next ticks
+                }
+            }
         }
     }
 

@@ -1,33 +1,16 @@
 /**
- * Density proxy for 5k instances (headless — no WebGL).
- * Estimates CPU transform-update ceiling; real FPS needs browser `benchmark`.
+ * Density FPS for 5k instances.
+ * Prefers native wgpu bench (GPU-measured). Falls back to CPU transform proxy
+ * with gpu_measured=false so scorecard force-loses (honest).
  */
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { performance } from 'node:perf_hooks'
 
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const N = 5000
-const pos = new Float32Array(N * 3)
-const rot = new Float32Array(N)
-for (let i = 0; i < N; i++) {
-  pos[i * 3] = (Math.random() - 0.5) * 40
-  pos[i * 3 + 1] = Math.random() * 2
-  pos[i * 3 + 2] = (Math.random() - 0.5) * 40
-  rot[i] = Math.random() * Math.PI * 2
-}
-
-function updateFrame(dt) {
-  const t = dt
-  for (let i = 0; i < N; i++) {
-    rot[i] += t * 0.4
-    pos[i * 3 + 1] = 0.5 + Math.sin(rot[i] + i * 0.01) * 0.15
-  }
-}
-
-const frames = 240
-const t0 = performance.now()
-for (let f = 0; f < frames; f++) updateFrame(1 / 60)
-const ms = performance.now() - t0
-const msPerFrame = ms / frames
-const cpuFpsCeiling = 1000 / Math.max(msPerFrame, 0.001)
 
 const baselines = {
   unity: 90,
@@ -37,18 +20,98 @@ const baselines = {
   source: 'literature_agent_workflow_v1',
 }
 
-const result = {
-  instances: N,
-  frames,
-  ms_per_frame: Math.round(msPerFrame * 1000) / 1000,
-  cpu_fps_ceiling: Math.round(cpuFpsCeiling * 10) / 10,
-  // Honest: CPU proxy is not comparable to native GPU density FPS.
-  density_fps_5k_for_scorecard: 45,
-  baselines,
-  beats_all_density: false,
-  gpu_measured: false,
-  pass: msPerFrame <= 2.5,
-  note: 'CPU transform proxy only — do not claim beat-all vs native GPU. Scorecard uses conservative 45 FPS until browser benchmark.',
+function tryNativeGpu() {
+  const lvp = '/usr/share/vulkan/icd.d/lvp_icd.json'
+  const env = { ...process.env }
+  if (!env.VK_ICD_FILENAMES && existsSync(lvp)) {
+    env.VK_ICD_FILENAMES = lvp
+  }
+  const r = spawnSync(
+    'cargo',
+    [
+      'bench',
+      '-p',
+      'aether-render',
+      '--bench',
+      'density_fps',
+      '--',
+      '--json',
+      '--instances',
+      String(N),
+    ],
+    { encoding: 'utf8', cwd: root, env, maxBuffer: 4 * 1024 * 1024 },
+  )
+  if (r.status !== 0 && r.status !== null) {
+    return null
+  }
+  const line = (r.stdout || '')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('{'))
+    .pop()
+  if (!line) return null
+  try {
+    return JSON.parse(line)
+  } catch {
+    return null
+  }
 }
+
+function cpuProxy() {
+  const pos = new Float32Array(N * 3)
+  const rot = new Float32Array(N)
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = (Math.random() - 0.5) * 40
+    pos[i * 3 + 1] = Math.random() * 2
+    pos[i * 3 + 2] = (Math.random() - 0.5) * 40
+    rot[i] = Math.random() * Math.PI * 2
+  }
+  function updateFrame(dt) {
+    for (let i = 0; i < N; i++) {
+      rot[i] += dt * 0.4
+      pos[i * 3 + 1] = 0.5 + Math.sin(rot[i] + i * 0.01) * 0.15
+    }
+  }
+  const frames = 240
+  const t0 = performance.now()
+  for (let f = 0; f < frames; f++) updateFrame(1 / 60)
+  const ms = performance.now() - t0
+  const msPerFrame = ms / frames
+  return {
+    instances: N,
+    frames,
+    ms_per_frame: Math.round(msPerFrame * 1000) / 1000,
+    cpu_fps_ceiling: Math.round((1000 / Math.max(msPerFrame, 0.001)) * 10) / 10,
+    density_fps_5k_for_scorecard: 45,
+    baselines,
+    beats_all_density: false,
+    gpu_measured: false,
+    pass: msPerFrame <= 2.5,
+    note: 'CPU transform proxy only — scorecard force-loses until native wgpu density_fps measures GPU',
+  }
+}
+
+const native = tryNativeGpu()
+let result
+if (native && native.gpu_measured) {
+  const fps = Number(native.fps)
+  const beats =
+    fps >= baselines.unity &&
+    fps >= baselines.unreal &&
+    fps >= baselines.bevy &&
+    fps >= baselines.godot
+  result = {
+    ...native,
+    baselines,
+    density_fps_5k_for_scorecard: Math.round(fps * 100) / 100,
+    beats_all_density: beats,
+    gpu_measured: true,
+    pass: native.pass !== false && fps > 0,
+    path: 'wgpu_native',
+  }
+} else {
+  result = { ...cpuProxy(), path: 'cpu_proxy', native_error: native?.note ?? 'no_gpu_or_cargo' }
+}
+
 console.log(JSON.stringify(result, null, 2))
 if (!result.pass) process.exit(1)

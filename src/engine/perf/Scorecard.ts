@@ -195,7 +195,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       60,
       'fps',
       false,
-      '5k instances sustained FPS (browser) or CPU proxy (headless)',
+      '5k unlit instanced quads GPU FPS (wgpu) / browser sample; CPU proxy defaults lose',
     ),
     axis(
       'browser_zero_install',

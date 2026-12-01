@@ -120,7 +120,9 @@ const axes = [
     aether: aether.density_fps_5k,
     ...baselines.density_fps_5k,
     lower: false,
-    note: 'headless_cpu_proxy_not_gpu',
+    note: density.gpu_measured
+      ? 'wgpu_instanced_5k_unlit_quads'
+      : 'headless_cpu_proxy_not_gpu',
     force_lose: !density.gpu_measured,
   },
   {

@@ -620,6 +620,7 @@ export class Game {
         'token_budget_observe',
         'speculative_intent_probe',
         'instanced_fill_5k',
+        'density_fps_native',
       ],
       loses_at: [
         'photoreal',
@@ -628,7 +629,6 @@ export class Game {
         'recast_full',
         'dcc_editor',
         'anim_blueprint',
-        'density_fps_native',
         'agent_game_build_complete',
       ],
       shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'agent_ecs_catalog'],

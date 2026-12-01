@@ -158,9 +158,14 @@ pub fn plan_goal(goal: &str) -> Value {
         efficiency_notes.push("Flow fields beat N× pathfind for crowds.".into());
     } else if regex_any(&g, &["patrol", "guard route", "walk between"]) {
         steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
-        steps.push(json!({ "tool": "query", "args": { "tag": "drone", "limit": 4 } }));
-        rationale.push("Query mobiles then attach_patrol with two waypoints (agent fills id).".into());
-        efficiency_notes.push("BT patrol + path_follow > per-frame pathfind spam.".into());
+        steps.push(json!({ "tool": "spawn", "args": { "kind": "drone", "x": 0, "z": 4, "tag": "drone" } }));
+        steps.push(json!({
+            "tool": "attach_patrol",
+            "args": { "id": 1, "ax": -6, "az": 0, "bx": 6, "bz": 0, "wait": 0.25 }
+        }));
+        steps.push(json!({ "tool": "sim_step", "args": { "seconds": 0.5 } }));
+        rationale.push("Spawn mobile + attach_patrol A↔B (path_follow legs on sim_step).".into());
+        efficiency_notes.push("patrol_route for N waypoints; script_batch to decorate many ids.".into());
     } else if regex_any(&g, &["navmesh", "bake nav", "rebuild nav"]) {
         steps.push(json!({ "tool": "rebuild_nav", "args": {} }));
         steps.push(json!({

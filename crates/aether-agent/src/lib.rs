@@ -6,11 +6,14 @@ mod compose;
 mod dispatch;
 mod ecs_catalog;
 mod hash;
+mod jobs;
 mod net;
 mod observe;
+mod patrol;
 mod plan;
 mod play;
 mod probe;
+mod scripts;
 mod undo;
 mod world;
 
@@ -233,6 +236,14 @@ pub const NATIVE_DONE: &[&str] = &[
     "budget_observe", // token-budget auto-prune digest
     "probe",          // speculative plan branches + rollback cost
     "seal",           // intent → execute → hash → budget digest (closed loop)
+    // complementary playable enrichment (AE-20) — does not replace #17 control/log/goal
+    "possess",
+    "attach_script",
+    "list_scripts",
+    "script_batch",
+    "attach_patrol",
+    "patrol_route",
+    "schedule_job",
 ];
 
 #[cfg(test)]
@@ -954,6 +965,68 @@ mod tests {
         assert_eq!(sealed["rolled_back"], true);
         assert_eq!(rt.world.size(), before);
         assert!(sealed["cost"]["tokens_est"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn scripts_patrol_possess_jobs() {
+        let mut rt = ToolRuntime::new();
+        let id = rt
+            .call("spawn", json!({ "kind": "drone", "x": 0.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap() as i32;
+
+        let scripts = rt.call("list_scripts", json!({})).unwrap();
+        assert!(scripts["scripts"].as_array().unwrap().len() >= 4);
+        rt.call(
+            "attach_script",
+            json!({ "id": id, "name": "spin_y" }),
+        )
+        .unwrap();
+        let yaw0 = rt.world.get(id).unwrap().yaw;
+        rt.call("sim_step", json!({ "seconds": 0.1 })).unwrap();
+        assert!(rt.world.get(id).unwrap().yaw > yaw0);
+
+        let batch = rt
+            .call(
+                "script_batch",
+                json!({ "ids": [id], "name": "bob" }),
+            )
+            .unwrap();
+        assert_eq!(batch["n"], 1);
+
+        rt.call("rebuild_nav", json!({})).unwrap();
+        let patrol = rt
+            .call(
+                "attach_patrol",
+                json!({ "id": id, "ax": 4.0, "az": 0.0, "bx": -4.0, "bz": 0.0, "wait": 0.0 }),
+            )
+            .unwrap();
+        assert_eq!(patrol["ok"], true);
+        for _ in 0..30 {
+            rt.call("sim_step", json!({ "seconds": 0.05 })).unwrap();
+        }
+        let e = rt.world.get(id).unwrap();
+        assert!(e.x.abs() > 0.2, "patrol should move entity");
+
+        let poss = rt.call("possess", json!({ "id": id })).unwrap();
+        assert_eq!(poss["possessed"], id);
+        assert_eq!(poss["mode"], "character");
+
+        let job = rt
+            .call(
+                "schedule_job",
+                json!({ "tool": "ping", "delay": 0, "name": "deferred_ping" }),
+            )
+            .unwrap();
+        assert!(job["id"].as_u64().unwrap() >= 1);
+        let step = rt.call("sim_step", json!({ "seconds": 1.0 / 60.0 })).unwrap();
+        assert_eq!(step["jobs_ran"].as_array().unwrap().len(), 1);
+
+        // #17 tools still work
+        rt.call("set_control_mode", json!({ "mode": "fly" })).unwrap();
+        let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
+        assert!(log["size"].as_u64().unwrap() >= 1);
     }
 }
 

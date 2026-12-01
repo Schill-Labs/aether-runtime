@@ -5,13 +5,15 @@ use crate::world::World;
 use serde_json::{json, Value};
 
 /// Grounded pawn drive from held KeyboardEvent.codes (agent inject_key).
+/// `possess_id` (agent-native) overrides the default tagged `player`.
 pub fn drive_pawn(
     world: &mut World,
     keys: &std::collections::BTreeSet<String>,
     yaw: f32,
     dt: f32,
+    possess_id: Option<i32>,
 ) -> Option<Value> {
-    let id = world.tagged("player").next().map(|e| e.id)?;
+    let id = possess_id.or_else(|| world.tagged("player").next().map(|e| e.id))?;
     let speed = 8.0_f32;
     let sprint = if keys.contains("ShiftLeft") || keys.contains("ShiftRight") {
         1.8
