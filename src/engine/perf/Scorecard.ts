@@ -3878,6 +3878,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SwitchLatch: one-shot toggle a tagged prop, measured schema tokens — NOT lamp prefab/toggle script/HUD',
     ),
+    axis(
+      'agent_hold_latch',
+      7,
+      79,
+      80,
+      43,
+      41,
+      'tokens',
+      true,
+      'HoldLatch: stay inside a radius to win, measured schema tokens — NOT zone prefab/timer script/HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod hold_latch;
 mod switch_latch;
 mod key_latch;
 mod reach_latch;
@@ -322,6 +323,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use hold_latch::HoldLatch;
 pub use switch_latch::SwitchLatch;
 pub use arena_latch::ArenaLatch;
 pub use respawn_latch::RespawnLatch;
@@ -786,6 +788,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
     "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
     "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
     "reach_latch", // ReachLatch: reach-point win (not goal prefab + trigger + HUD)
@@ -8120,6 +8123,23 @@ mod tests {
         assert_eq!(down["on"], false);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_switch_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn hold_latch_stay_wins() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "player"})).unwrap();
+        let out = rt.call("hold_latch", json!({"id": "h1", "r": 4, "secs": 1})).unwrap();
+        assert_eq!(out["steps"], 1);
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let early = rt.call("bb_get", json!({"key": "playable.won"})).unwrap();
+        assert!(early["value"].is_null());
+        rt.call("sim_step", json!({"seconds": 0.7})).unwrap();
+        let won = rt.call("bb_get", json!({"key": "playable.won"})).unwrap();
+        assert_eq!(won["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_hold_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

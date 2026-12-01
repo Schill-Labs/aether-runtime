@@ -363,7 +363,8 @@
     "play_loop",
     "key_latch",
     "reach_latch",
-    "switch_latch"
+    "switch_latch",
+    "hold_latch"
   ],
-  "tool_count": 350
+  "tool_count": 351
 }

@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::hold_latch::HoldLatch;
 use crate::switch_latch::SwitchLatch;
 use crate::arena_latch::ArenaLatch;
 use crate::respawn_latch::RespawnLatch;
@@ -433,6 +434,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    hold: HoldLatch,
     switch: SwitchLatch,
     arena: ArenaLatch,
     respawn: RespawnLatch,
@@ -756,6 +758,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            hold: HoldLatch::default(),
             switch: SwitchLatch::default(),
             arena: ArenaLatch::default(),
             respawn: RespawnLatch::default(),
@@ -1404,6 +1407,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.hold.clear();
                     self.switch.clear();
                     self.arena.clear();
                     self.respawn.clear();
@@ -1720,6 +1724,9 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.hold.tick(&self.world, secs) {
+                    self.blackboard.insert("playable.won".into(), json!(true));
+                }
                 if self.arena.tick(&self.world) {
                     self.blackboard.insert("playable.lost".into(), json!(true));
                 }
@@ -1891,6 +1898,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.hold.clear();
                     self.switch.clear();
                     self.arena.clear();
                     self.respawn.clear();
@@ -3366,6 +3374,12 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "hold_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let r = args.get("r").and_then(|v| v.as_u64()).ok_or_else(|| "r required".to_string())? as u32;
+                let secs = args.get("secs").and_then(|v| v.as_u64()).ok_or_else(|| "secs required".to_string())? as u32;
+                self.hold.seal(id, r, secs)
+            }
             "switch_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
