@@ -44,6 +44,7 @@ mod probe;
 mod root_seal;
 mod scripts;
 mod shade_seal;
+mod light_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -95,6 +96,7 @@ pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
+pub use light_seal::LightSeal;
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -309,6 +311,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "light_seal", // LightSeal: one-shot key light (not a light inspector)
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
