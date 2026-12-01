@@ -4,6 +4,7 @@
 use crate::asset_import::{
     import_asset, import_pack_directory, ChannelConvention, ImportOptions, ImportedScene,
 };
+use crate::game_port::PortedScene;
 use crate::studio::StudioScene;
 use aether_agent::{ToolRuntime, PROTOCOL};
 use aether_render::{
@@ -141,7 +142,8 @@ impl NativeAgentSession {
                     "native_capture_png",
                     "native_profile_gpu",
                     "native_import_asset",
-                    "native_import_pack"
+                    "native_import_pack",
+                    "native_port_game"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -152,6 +154,7 @@ impl NativeAgentSession {
             "native_profile_gpu" => self.profile_gpu(&args),
             "native_import_asset" => self.import_asset_cmd(&args),
             "native_import_pack" => self.import_pack_cmd(&args),
+            "native_port_game" => self.port_game_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -573,6 +576,36 @@ impl NativeAgentSession {
         }))
     }
 
+    fn port_game_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"].as_str().map(Path::new);
+        let source = args["source"].as_str();
+        let engine = args["engine"].as_str();
+        let scene = PortedScene::from_path_or_source(path, source, engine)?;
+        let report = scene.ingest_into_runtime(&mut self.runtime)?;
+        self.studio_mode = false;
+        self.imported_scene = None;
+        let _ = self.renderer.set_indexed_meshes(&[]);
+        let _ = self.renderer.set_hdr_environment(None);
+        self.renderer.set_clear(ClearColor {
+            r: 0.08,
+            g: 0.11,
+            b: 0.16,
+            a: 1.0,
+        });
+        self.renderer.set_light(Light {
+            direction: [0.35, -0.85, -0.35],
+            color: [1.0, 0.85, 0.65],
+            intensity: 4.5,
+        });
+        self.renderer.set_ibl_intensity(1.25);
+        self.renderer.set_tone_map(ToneMap::AcesFilmic);
+        let _ = self.renderer.set_exposure(1.0);
+        self.camera_override = Some(scene.suggested_camera());
+        self.renderer.reset_temporal_history();
+        self.sync_scene()?;
+        Ok(report)
+    }
+
     fn world_camera(&self) -> Camera {
         let view = self.runtime.world.camera;
         let eye = Vec3::new(view.x, view.y, view.z);
@@ -929,6 +962,79 @@ mod tests {
                 .call("native_capture_png", json!({ "frames": 8 }))
                 .unwrap();
             assert_eq!(cap["quality"]["gates_pass"], true);
+        }
+    }
+
+    #[test]
+    fn ports_all_four_engines_and_renders_on_gpu() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 320,
+            height: 180,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: true,
+            taa: true,
+        })
+        .expect("open session");
+
+        let drm = session
+            .call("native_port_game", json!({ "path": "demo.umap" }))
+            .unwrap_err();
+        assert!(drm.contains("refused"));
+
+        let samples = [
+            (
+                "godot",
+                r#"[gd_scene format=3]
+[node name="Root" type="Node3D"]
+[node name="RubyCrystal" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)"#,
+            ),
+            (
+                "unity",
+                r#"%YAML 1.1
+--- !u!1 &1
+GameObject:
+  m_Name: SunOrb
+--- !u!4 &2
+Transform:
+  m_GameObject: {fileID: 1}
+  m_LocalPosition: {x: 0, y: 1.5, z: -2.0}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalScale: {x: 1.4, y: 1.4, z: 1.4}
+  m_Father: {fileID: 0}"#,
+            ),
+            (
+                "unreal",
+                r#"Begin Actor Class=/Script/Engine.StaticMeshActor Name=Arch_1
+ActorLabel="GateArch"
+RelativeLocation=(X=100.0,Y=0.0,Z=150.0)
+RelativeRotation=(Pitch=0.0,Yaw=0.0,Roll=0.0)
+RelativeScale3D=(X=1.5,Y=1.5,Z=1.5)
+End Actor"#,
+            ),
+            (
+                "bevy",
+                r#"(entities: { 0: (components: {
+  "bevy_core::name::Name": (name: "EmberSpire"),
+  "bevy_transform::components::transform::Transform": (translation: (0.0, 1.2, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.2, 1.2, 1.2)),
+  "Spin": ()
+}) })"#,
+            ),
+        ];
+
+        for (engine, src) in samples {
+            let ported = session
+                .call(
+                    "native_port_game",
+                    json!({ "engine": engine, "source": src }),
+                )
+                .unwrap();
+            assert_eq!(ported["engine"], engine);
+            assert_eq!(ported["entities_ported"], 1);
+            let cap = session
+                .call("native_capture_png", json!({ "frames": 4 }))
+                .unwrap();
+            assert!(cap["png_bytes"].as_u64().unwrap() > 100);
         }
     }
 }
