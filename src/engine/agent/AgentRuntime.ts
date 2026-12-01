@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'gate_latch': {
+        // GateLatch — NOT UE Gate / Unity checkpoint panels.
+        const id = String(args.id ?? '').trim()
+        const requires = String(args.requires ?? '').trim()
+        const state = String(args.state ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['locked', 'open', 'passed', 'failed'].includes(state)) {
+          throw new Error('state must be locked|open|passed|failed')
+        }
+        const payload = `gate|${id}|${requires}|${state}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const gate_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _gateHash?: string })._gateHash = gate_hash
+        return {
+          ok: true,
+          gate_hash,
+          id,
+          state,
+          technique: 'gate_latch',
+          not: 'ue_gate_unity_checkpoint_panels',
+          one_shot: true,
+        }
+      }
       case 'wave_latch': {
         // WaveLatch — NOT UE Wave Spawner / Unity wave panels.
         const id = String(args.id ?? '').trim()
