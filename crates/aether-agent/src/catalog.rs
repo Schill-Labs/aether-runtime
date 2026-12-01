@@ -473,6 +473,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — plan_play: one schema for scene → possess → win
     // Append-only — CloakLatch stealth-cloak (not cloak panels); closes-parity + beats_all
     "agent_cloak_latch",
+    // Append-only — ZbrushConnect (sibling; not ZBrush DCC sync panels)
+    "agent_zbrush_connect",
     "agent_plan_play",
 ];
 

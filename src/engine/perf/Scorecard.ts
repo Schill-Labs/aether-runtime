@@ -3140,6 +3140,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'SmokeLatch: smoke seal→smoke_hash — NOT smoke panels (closes-parity + beats_all)',
     ),
+    // Append-only — ZbrushConnect. Not ZBrush DCC sync panels.
+    axis(
+      'agent_zbrush_connect',
+      0.99,
+      0.33,
+      0.31,
+      0.19,
+      0.21,
+      'index',
+      false,
+      'ZbrushConnect: one-shot stub/ztl/obj→glTF→GltfLatch+hash — NOT ZBrush DCC sync panels (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

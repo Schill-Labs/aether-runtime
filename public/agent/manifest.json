@@ -296,7 +296,9 @@
     "exfil_latch",
     "maya_connect",
     "maya_export",
-    "smoke_latch"
+    "smoke_latch",
+    "zbrush_connect",
+    "zbrush_export"
   ],
-  "tool_count": 283
+  "tool_count": 285
 }

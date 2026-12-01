@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod zbrush_connect;
 mod cloak_latch;
 mod medevac_latch;
 mod flashbang_latch;
@@ -247,6 +248,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use zbrush_connect::{ZbrushConnect, FIXTURE_GLTF_URL as ZBRUSH_FIXTURE_GLTF_URL};
 pub use cloak_latch::CloakLatch;
 pub use intercept_latch::InterceptLatch;
 pub use evac_latch::EvacLatch;
@@ -660,6 +662,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "zbrush_connect", // ZbrushConnect: seal|export|invoke|verify (not ZBrush DCC panels)
+    "zbrush_export",  // one-shot stub/ztl/goz → glTF → GltfLatch + hash verify
     "cloak_latch", // CloakLatch: stealth-cloak seal (not cloak panels)
     "smoke_latch", // SmokeLatch: smoke-screen seal (not smoke panels)
     "exfil_latch", // ExfilLatch: extraction-route seal (not exfil panels)
