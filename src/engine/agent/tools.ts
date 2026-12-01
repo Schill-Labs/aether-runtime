@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'zip_latch',
+      description:
+        'ZipLatch: zipline seal → zip_hash. NOT UE Zipline / Unity cable panels — agent id+line_key+speed seal.',
+      x_aether_tip:
+        'One-shot zip — id + line_key + speed; verify zip_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'line_key', 'speed'],
+        properties: {
+          id: { type: 'string', description: 'Zip id (e.g. yard_zip)' },
+          line_key: {
+            type: 'string',
+            description: 'Line key (e.g. line.a)',
+          },
+          speed: {
+            type: 'string',
+            enum: ['slow', 'normal', 'fast'],
+            description: 'Travel speed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'brace_latch',
       description:
         'BraceLatch: weapon brace recipe → brace_hash. NOT UE Brace / Unity stability panels — id+support+stability seal.',

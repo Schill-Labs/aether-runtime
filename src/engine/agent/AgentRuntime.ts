@@ -1451,6 +1451,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'zip_latch': {
+        // ZipLatch — NOT UE Zipline / Unity cable panels.
+        const id = String(args.id ?? '').trim()
+        const line_key = String(args.line_key ?? '').trim()
+        const speed = String(args.speed ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !line_key) {
+          throw new Error('id and line_key required')
+        }
+        if (!['slow', 'normal', 'fast'].includes(speed)) {
+          throw new Error('speed must be slow|normal|fast')
+        }
+        const payload = `zip|${id}|${line_key}|${speed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const zip_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _zipHash?: string })._zipHash = zip_hash
+        return {
+          ok: true,
+          zip_hash,
+          id,
+          line_key,
+          speed,
+          technique: 'zip_latch',
+          not: 'ue_zipline_unity_cable_panels',
+          one_shot: true,
+        }
+      }
       case 'brace_latch': {
         // BraceLatch — NOT UE Brace / Unity stability panels.
         const id = String(args.id ?? '').trim()
