@@ -1,0 +1,901 @@
+import * as THREE from 'three'
+import type { World } from '../ecs/World'
+import type { FlyCamera } from '../core/FlyCamera'
+import { compose } from '../ai/Composer'
+import { createPrefab, type PrefabKind } from '../ai/Prefabs'
+import { MOODS, type Mood } from '../render/Environment'
+import {
+  AGENT_TOOLS,
+  type AgentEnvelope,
+  type AgentResult,
+  type ToolName,
+} from './tools'
+import type { WorldSnapshot } from '../world/Snapshot'
+import type { Plan } from '../ai/Planner'
+import type { QueryArgs } from '../ai/Query'
+import type { Blackboard } from './Blackboard'
+import type { CommandLog } from './CommandLog'
+
+export type AgentHost = {
+  scene: THREE.Scene
+  world: World
+  fly: FlyCamera
+  accent: THREE.Color
+  time: { elapsed: number; fps: number }
+  renderer: { drawCalls: number }
+  moodName: () => string
+  applyMood: (mood: Mood) => void
+  notify?: (message: string) => void
+  burstSpawn: (count: number, radius: number) => { count: number; drawCalls: number; ms: number }
+  setQuality: (tier: string) => unknown
+  quality: () => unknown
+  instanceCount: () => number
+  saveWorld: () => WorldSnapshot
+  loadWorld: (snap?: WorldSnapshot | null) => { loaded: boolean; entities: number }
+  impulse: (id: number, x: number, y: number, z: number) => boolean
+  enablePhysics: (id: number, radius?: number) => boolean
+  sound: (name: string) => boolean
+  physicsCount: () => number
+  loadScene: (name: string) => Promise<{ loaded: boolean; scene?: string; entities?: number }>
+  listScenes: () => Promise<string[]>
+  listCatalog: () => unknown
+  pathFollow: (
+    id: number,
+    fx: number,
+    fz: number,
+    tx: number,
+    tz: number,
+    speed?: number,
+  ) => { ok: boolean; length: number; waypoints: number }
+  lockstepTick: (actions?: Record<string, unknown>) => {
+    tick: number
+    checksum: number
+    peerId: string
+  }
+  commandLog: CommandLog
+  attachPatrol: (
+    id: number,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    wait?: number,
+  ) => { ok: boolean }
+  flowBuild: (x: number, z: number) => { ok: boolean; goal: { x: number; z: number } }
+  flowFollow: (ids: number[], speed?: number) => { following: number }
+  navmeshPath: (
+    fx: number,
+    fz: number,
+    tx: number,
+    tz: number,
+  ) => { path: Array<{ x: number; z: number }> | null; length: number; polys: number }
+  buildNavmesh: () => { polys: number }
+  defineClipGraph: (
+    id: number,
+    nodes: Array<{ name: string; clip: string; loop?: boolean; speed?: number }>,
+    edges?: Array<{ from: string; to: string; fade?: number }>,
+  ) => { ok: boolean; state?: unknown }
+  clipGraphGo: (id: number, node: string, force?: boolean) => { ok: boolean; state?: unknown }
+  editorSelect: (id: number | null) => { selected: number | null }
+  editorPick: (nx: number, ny: number) => { selected: number | null }
+  editorTranslate: (dx: number, dy: number, dz: number) => boolean
+  editorRotate: (dyaw: number, dpitch?: number, droll?: number) => boolean
+  editorScale: (factor: number) => boolean
+  editorExport: (name?: string) => unknown
+  editorSetEnabled: (on: boolean) => unknown
+  setPaused: (paused: boolean) => { paused: boolean }
+  stepSim: (seconds: number) => { elapsed: number; stepped: number }
+  playAt: (name: string, x: number, y: number, z: number) => boolean
+  scheduleJob: (
+    name: string,
+    delayFrames: number,
+    tool: string,
+    args?: Record<string, unknown>,
+  ) => { id: number }
+  setSSR: (on: boolean, intensity?: number) => unknown
+  setExposure: (value: number, auto?: boolean) => unknown
+  netPredict: (id: number) => unknown
+  netInterpPush: (id: number, x: number, y: number, z: number, t?: number) => { ok: boolean }
+  netInterpSample: (id: number) => unknown
+  setMaterial: (id: number, material: string) => boolean
+  playAnim: (id: number, clip: string, speed?: number) => boolean
+  activeScene: () => string
+  plan: (goal: string) => Plan
+  query: (args: QueryArgs) => unknown
+  inspectEntity: (id: number, radius?: number) => unknown
+  scorecard: () => unknown
+  setControlMode: (mode: string) => { mode: string }
+  loadGltfUrl: (
+    url: string,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+  ) => Promise<{ id: number; url: string; clips: string[] }>
+  recordBench: (m: { observeMs: number; pingMs: number; burst5kMs: number }) => void
+  undoCheckpoint: (label?: string) => { depth: number; label: string }
+  undoLast: () => { undone: boolean; label: string | null; entities?: number }
+  undoStatus: () => { depth: number; top: string | null }
+  worldHash: () => { hash: string; entity_count: number }
+  captureFrame: (
+    maxWidth?: number,
+    quality?: number,
+  ) => {
+    ok: boolean
+    mime: string
+    dataUrl?: string
+    width: number
+    height: number
+    bytes?: number
+  }
+  injectKey: (code: string, down: boolean) => { code: string; down: boolean }
+  injectLook: (dx: number, dy: number) => { dx: number; dy: number }
+  blackboard: Blackboard
+  findPath: (
+    fx: number,
+    fz: number,
+    tx: number,
+    tz: number,
+  ) => { path: Array<{ x: number; z: number }> | null; length: number; via?: string }
+  rebuildNav: () => { blocked: number; navmesh_polys?: number }
+  optimize: () => unknown
+  attachScript: (id: number, name: string) => boolean
+  listScripts: () => string[]
+  setBusGain: (channel: string, value: number) => unknown
+  simStats: () => unknown
+  playGltfClip: (id: number, clip: string) => boolean
+  publishReplica: (
+    radius?: number,
+  ) => { published: number; radius?: number; seq?: number; upserts?: number; removes?: number }
+  enableWorkerPhysics: () => { ok: boolean }
+}
+
+const KINDS = new Set<PrefabKind>([
+  'monolith',
+  'crystal',
+  'orb',
+  'tower',
+  'knot',
+  'spire',
+  'arch',
+  'drone',
+])
+
+function num(v: unknown, fallback?: number): number | undefined {
+  if (v == null || v === '') return fallback
+  const n = Number(v)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function round(n: number): number {
+  return Math.round(n * 1000) / 1000
+}
+
+function entitySnapshot(world: World, tag?: string, limit = 16, compact = false) {
+  const ents = tag ? world.tagged(tag) : world.values()
+  const n = Math.min(limit, ents.length)
+  const out = new Array(n)
+  for (let i = 0; i < n; i++) {
+    const e = ents[i]!
+    if (compact) {
+      out[i] = {
+        id: e.id,
+        name: e.name,
+        x: round(e.object.position.x),
+        z: round(e.object.position.z),
+      }
+    } else {
+      out[i] = {
+        id: e.id,
+        name: e.name,
+        tags: [...e.tags],
+        position: {
+          x: round(e.object.position.x),
+          y: round(e.object.position.y),
+          z: round(e.object.position.z),
+        },
+        yaw: round(e.object.rotation.y),
+        scale: round(e.object.scale.x),
+      }
+    }
+  }
+  return out
+}
+
+export class AgentRuntime {
+  readonly tools = AGENT_TOOLS
+  readonly log: AgentResult[] = []
+  private readonly host: AgentHost
+
+  constructor(host: AgentHost) {
+    this.host = host
+  }
+
+  /** Primary agent entry — `aether.agent.call('observe', {})` or OpenAI-style envelope. */
+  call(
+    toolOrEnvelope: ToolName | AgentEnvelope,
+    args: Record<string, unknown> = {},
+  ): AgentResult | Promise<AgentResult> {
+    const started = performance.now()
+    let tool: string
+    let id: string | number | undefined
+    let params: Record<string, unknown>
+
+    if (typeof toolOrEnvelope === 'string') {
+      tool = toolOrEnvelope
+      params = args
+    } else if ('tool' in toolOrEnvelope) {
+      tool = toolOrEnvelope.tool
+      id = toolOrEnvelope.id
+      params = toolOrEnvelope.args ?? {}
+    } else {
+      tool = toolOrEnvelope.name
+      id = toolOrEnvelope.id
+      const raw = toolOrEnvelope.arguments
+      params =
+        typeof raw === 'string'
+          ? (JSON.parse(raw || '{}') as Record<string, unknown>)
+          : (raw ?? {})
+    }
+
+    const silent = [
+      'ping',
+      'observe',
+      'command_log',
+      'bb_get',
+      'bb_list',
+      'world_hash',
+      'undo_status',
+    ].includes(tool)
+    const finish = (data: unknown): AgentResult => {
+      const result: AgentResult = {
+        ok: true,
+        tool,
+        id,
+        data,
+        ms: Math.round((performance.now() - started) * 1000) / 1000,
+      }
+      if (!silent) this.pushLog(result)
+      return result
+    }
+    const fail = (err: unknown): AgentResult => {
+      const result: AgentResult = {
+        ok: false,
+        tool,
+        id,
+        error: err instanceof Error ? err.message : String(err),
+        ms: Math.round((performance.now() - started) * 1000) / 1000,
+      }
+      if (!silent) this.pushLog(result)
+      return result
+    }
+
+    const shouldLog = !silent
+    const logOk = (ms?: number) => {
+      if (!shouldLog) return
+      this.host.commandLog.push({
+        t: this.host.time.elapsed,
+        tool,
+        args: params,
+        ok: true,
+        ms,
+      })
+    }
+    const logErr = (err: unknown) => {
+      if (!shouldLog) return
+      this.host.commandLog.push({
+        t: this.host.time.elapsed,
+        tool,
+        args: params,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+
+    try {
+      const data = this.dispatch(tool as ToolName, params)
+      if (data && typeof data === 'object' && 'then' in (data as object)) {
+        return (data as Promise<unknown>).then(
+          (v) => {
+            logOk(Math.round((performance.now() - started) * 1000) / 1000)
+            return finish(v)
+          },
+          (err) => {
+            logErr(err)
+            return fail(err)
+          },
+        )
+      }
+      logOk(Math.round((performance.now() - started) * 1000) / 1000)
+      return finish(data)
+    } catch (err) {
+      logErr(err)
+      return fail(err)
+    }
+  }
+
+  batch(calls: AgentEnvelope[]): Array<AgentResult | Promise<AgentResult>> {
+    return calls.map((c) => this.call(c))
+  }
+
+  async batchAwait(calls: AgentEnvelope[]): Promise<AgentResult[]> {
+    const out: AgentResult[] = []
+    for (const c of calls) out.push(await this.call(c))
+    return out
+  }
+
+  manifest() {
+    return {
+      name: 'aether',
+      version: '0.1.0',
+      protocol: 'aether.agent.v1',
+      entry: {
+        browser: "window.aether.agent.call(tool, args)",
+        postMessage: { type: 'aether.agent.call', tool: 'observe', args: {} },
+        toolsUrl: '/agent/tools.json',
+        manifestUrl: '/agent/manifest.json',
+      },
+      capabilities: AGENT_TOOLS.map((t) => t.function.name),
+      tool_count: AGENT_TOOLS.length,
+      designed_for: 'coding_agents_and_llm_tool_callers',
+    }
+  }
+
+  private dispatch(tool: ToolName, args: Record<string, unknown>): unknown {
+    switch (tool) {
+      case 'ping':
+        return {
+          engine: 'aether-runtime',
+          protocol: 'aether.agent.v1',
+          scope: 'runtime-v0-not-AAAA',
+          fps: this.host.time.fps,
+          entities: this.host.world.size,
+          instances: this.host.instanceCount(),
+          scene: this.host.activeScene(),
+          mood: this.host.moodName(),
+          quality: this.host.quality(),
+        }
+      case 'observe': {
+        const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
+        const tag = typeof args.tag === 'string' ? args.tag : undefined
+        const compact = Boolean(args.compact)
+        const objects = entitySnapshot(this.host.world, tag, limit, compact)
+        if (compact) {
+          return {
+            t: round(this.host.time.elapsed),
+            fps: this.host.time.fps,
+            n: this.host.world.size,
+            scene: this.host.activeScene(),
+            mood: this.host.moodName(),
+            objects,
+          }
+        }
+        return {
+          time: round(this.host.time.elapsed),
+          fps: this.host.time.fps,
+          draws: this.host.renderer.drawCalls,
+          entities: this.host.world.size,
+          instances: this.host.instanceCount(),
+          physics: this.host.physicsCount(),
+          scene: this.host.activeScene(),
+          mood: this.host.moodName(),
+          quality: this.host.quality(),
+          accent: `#${this.host.accent.getHexString()}`,
+          camera: {
+            x: round(this.host.fly.position.x),
+            y: round(this.host.fly.position.y),
+            z: round(this.host.fly.position.z),
+            yaw: round(this.host.fly.yaw),
+            pitch: round(this.host.fly.pitch),
+          },
+          objects,
+        }
+      }
+      case 'compose': {
+        const prompt = String(args.prompt ?? '').trim()
+        if (!prompt) throw new Error('prompt required')
+        const result = compose(prompt, {
+          scene: this.host.scene,
+          world: this.host.world,
+          accent: this.host.accent,
+          onMood: (m) => this.host.applyMood(m),
+        })
+        this.host.notify?.(result.message)
+        return result
+      }
+      case 'spawn': {
+        const kind = String(args.kind ?? '') as PrefabKind
+        if (!KINDS.has(kind)) throw new Error(`unknown kind: ${kind}`)
+        const scale = num(args.scale, 1) ?? 1
+        const object = createPrefab(kind, this.host.accent, scale)
+        object.position.set(num(args.x, 0) ?? 0, num(args.y, 0) ?? 0, num(args.z, 0) ?? 0)
+        object.rotation.y = num(args.yaw, 0) ?? 0
+        this.host.scene.add(object)
+        const tags = new Set(['prop', 'ai', kind])
+        if (typeof args.tag === 'string' && args.tag) tags.add(args.tag)
+        const spin = args.spin !== false
+        const baseY = object.position.y
+        const phase = Math.random() * Math.PI * 2
+        const entity = this.host.world.add({
+          name: kind,
+          tags,
+          object,
+          update: spin
+            ? (dt) => {
+                object.rotation.y += dt * 0.35
+                object.position.y = baseY + Math.sin(performance.now() * 0.001 + phase) * 0.15
+              }
+            : undefined,
+        })
+        return { id: entity.id, kind }
+      }
+      case 'despawn': {
+        if (typeof args.id === 'number') {
+          this.host.world.remove(args.id)
+          return { removed: 1, id: args.id }
+        }
+        if (typeof args.tag === 'string') {
+          const list = this.host.world.tagged(args.tag)
+          for (const e of list) this.host.world.remove(e.id)
+          return { removed: list.length, tag: args.tag }
+        }
+        throw new Error('id or tag required')
+      }
+      case 'set_transform': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const e = this.host.world.get(id)
+        if (!e) throw new Error(`entity ${id} not found`)
+        if (args.x != null) e.object.position.x = num(args.x)!
+        if (args.y != null) e.object.position.y = num(args.y)!
+        if (args.z != null) e.object.position.z = num(args.z)!
+        if (args.yaw != null) e.object.rotation.y = num(args.yaw)!
+        if (args.scale != null) e.object.scale.setScalar(num(args.scale)!)
+        return { id, ok: true }
+      }
+      case 'set_mood': {
+        const name = String(args.mood ?? '')
+        const mood = MOODS[name]
+        if (!mood) throw new Error(`unknown mood: ${name}`)
+        this.host.applyMood(mood)
+        this.host.notify?.(`Mood → ${mood.name}`)
+        return { mood: mood.name }
+      }
+      case 'set_camera': {
+        if (args.x != null) this.host.fly.position.x = num(args.x)!
+        if (args.y != null) this.host.fly.position.y = num(args.y)!
+        if (args.z != null) this.host.fly.position.z = num(args.z)!
+        if (args.yaw != null) this.host.fly.yaw = num(args.yaw)!
+        if (args.pitch != null) this.host.fly.pitch = num(args.pitch)!
+        return {
+          x: round(this.host.fly.position.x),
+          y: round(this.host.fly.position.y),
+          z: round(this.host.fly.position.z),
+          yaw: round(this.host.fly.yaw),
+          pitch: round(this.host.fly.pitch),
+        }
+      }
+      case 'clear': {
+        const all = Boolean(args.all)
+        const victims = this.host.world
+          .values()
+          .filter((e) => (all ? e.tags.has('prop') : e.tags.has('ai')))
+        for (const e of victims) this.host.world.remove(e.id)
+        if (all) this.host.burstSpawn(0, 1)
+        return { cleared: true, all, removed: victims.length }
+      }
+      case 'burst_spawn': {
+        const count = Math.max(1, Math.min(20000, num(args.count, 2000) ?? 2000))
+        const radius = num(args.radius, 18) ?? 18
+        const result = this.host.burstSpawn(count, radius)
+        this.host.notify?.(`Instanced ${result.count} @ ${result.ms}ms · ${result.drawCalls} draws`)
+        return result
+      }
+      case 'set_quality': {
+        const tier = String(args.tier ?? 'auto')
+        return this.host.setQuality(tier)
+      }
+      case 'save_world':
+        return this.host.saveWorld()
+      case 'load_world':
+        return this.host.loadWorld()
+      case 'undo_checkpoint':
+        return this.host.undoCheckpoint(String(args.label ?? 'checkpoint'))
+      case 'undo': {
+        const result = this.host.undoLast()
+        if (!result.undone) throw new Error('undo stack empty')
+        return result
+      }
+      case 'undo_status':
+        return this.host.undoStatus()
+      case 'world_hash':
+        return this.host.worldHash()
+      case 'capture_frame': {
+        const result = this.host.captureFrame(num(args.max_width, 640), num(args.quality, 0.72))
+        if (!result.ok) throw new Error('capture failed')
+        return result
+      }
+      case 'inject_key': {
+        const code = String(args.code ?? '')
+        if (!code) throw new Error('code required (KeyboardEvent.code)')
+        return this.host.injectKey(code, args.down !== false)
+      }
+      case 'inject_look':
+        return this.host.injectLook(num(args.dx, 0) ?? 0, num(args.dy, 0) ?? 0)
+      case 'enable_physics': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const ok = this.host.enablePhysics(id, num(args.radius, 0.55))
+        if (!ok) throw new Error(`entity ${id} not found`)
+        return { id, physics: true }
+      }
+      case 'impulse': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const ok = this.host.impulse(id, num(args.x, 0) ?? 0, num(args.y, 0) ?? 0, num(args.z, 0) ?? 0)
+        if (!ok) throw new Error(`entity ${id} not found`)
+        return { id, ok: true }
+      }
+      case 'sound': {
+        const name = String(args.name ?? '')
+        if (!this.host.sound(name)) throw new Error(`unknown sound: ${name}`)
+        return { played: name }
+      }
+      case 'list_catalog':
+        return this.host.listCatalog()
+      case 'list_scenes':
+        return this.host.listScenes().then((scenes) => ({ scenes }))
+      case 'load_scene': {
+        const name = String(args.name ?? '')
+        return this.host.loadScene(name).then((result) => {
+          if (!result.loaded) throw new Error(`unknown scene: ${name}`)
+          return result
+        })
+      }
+      case 'path_follow': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const result = this.host.pathFollow(
+          id,
+          num(args.fx, 0) ?? 0,
+          num(args.fz, 0) ?? 0,
+          num(args.tx, 0) ?? 0,
+          num(args.tz, 0) ?? 0,
+          num(args.speed, 4),
+        )
+        if (!result.ok) throw new Error('path_follow failed')
+        return result
+      }
+      case 'lockstep_tick': {
+        const actions =
+          args.actions && typeof args.actions === 'object' && !Array.isArray(args.actions)
+            ? (args.actions as Record<string, unknown>)
+            : {}
+        return this.host.lockstepTick(actions)
+      }
+      case 'command_log':
+        return {
+          ...this.host.commandLog.snapshot(),
+          entries: this.host.commandLog.list(num(args.limit, 32) ?? 32),
+        }
+      case 'attach_patrol': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const result = this.host.attachPatrol(
+          id,
+          num(args.ax, 0) ?? 0,
+          num(args.az, 0) ?? 0,
+          num(args.bx, 0) ?? 0,
+          num(args.bz, 0) ?? 0,
+          num(args.wait, 1),
+        )
+        if (!result.ok) throw new Error('attach_patrol failed')
+        return result
+      }
+      case 'flow_build': {
+        const x = num(args.x, 0) ?? 0
+        const z = num(args.z, 0) ?? 0
+        const result = this.host.flowBuild(x, z)
+        if (!result.ok) throw new Error('flow_build failed (blocked goal)')
+        return result
+      }
+      case 'flow_follow': {
+        const ids = Array.isArray(args.ids)
+          ? args.ids.map((v) => Number(v)).filter((n) => Number.isFinite(n))
+          : []
+        if (!ids.length) throw new Error('ids required')
+        return this.host.flowFollow(ids, num(args.speed, 4))
+      }
+      case 'navmesh_path':
+        return this.host.navmeshPath(
+          num(args.fx, 0) ?? 0,
+          num(args.fz, 0) ?? 0,
+          num(args.tx, 0) ?? 0,
+          num(args.tz, 0) ?? 0,
+        )
+      case 'build_navmesh':
+        return this.host.buildNavmesh()
+      case 'define_clip_graph': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        const nodes = Array.isArray(args.nodes)
+          ? (args.nodes as Array<{ name: string; clip: string; loop?: boolean; speed?: number }>)
+          : []
+        const edges = Array.isArray(args.edges)
+          ? (args.edges as Array<{ from: string; to: string; fade?: number }>)
+          : []
+        if (!nodes.length) throw new Error('nodes required')
+        const result = this.host.defineClipGraph(id, nodes, edges)
+        if (!result.ok) throw new Error('define_clip_graph failed (need glTF clips)')
+        return result
+      }
+      case 'clip_graph_go': {
+        const id = num(args.id)
+        const node = String(args.node ?? '')
+        if (id == null || !node) throw new Error('id and node required')
+        const result = this.host.clipGraphGo(id, node, Boolean(args.force))
+        if (!result.ok) throw new Error('clip_graph_go failed')
+        return result
+      }
+      case 'editor_enable':
+        return this.host.editorSetEnabled(args.enabled !== false)
+      case 'editor_select': {
+        const id = args.id == null ? null : num(args.id)
+        return this.host.editorSelect(id ?? null)
+      }
+      case 'editor_pick':
+        return this.host.editorPick(num(args.x, 0) ?? 0, num(args.y, 0) ?? 0)
+      case 'editor_translate': {
+        const ok = this.host.editorTranslate(
+          num(args.dx, 0) ?? 0,
+          num(args.dy, 0) ?? 0,
+          num(args.dz, 0) ?? 0,
+        )
+        if (!ok) throw new Error('nothing selected')
+        return { ok: true }
+      }
+      case 'editor_rotate': {
+        const ok = this.host.editorRotate(
+          num(args.dyaw, 0) ?? 0,
+          num(args.dpitch, 0) ?? 0,
+          num(args.droll, 0) ?? 0,
+        )
+        if (!ok) throw new Error('nothing selected')
+        return { ok: true }
+      }
+      case 'editor_scale': {
+        const ok = this.host.editorScale(num(args.factor, 1) ?? 1)
+        if (!ok) throw new Error('nothing selected')
+        return { ok: true }
+      }
+      case 'editor_export':
+        return this.host.editorExport(typeof args.name === 'string' ? args.name : undefined)
+      case 'sim_pause':
+        return this.host.setPaused(args.paused !== false)
+      case 'sim_resume':
+        return this.host.setPaused(false)
+      case 'sim_step':
+        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'play_at': {
+        const name = String(args.name ?? 'blip')
+        const ok = this.host.playAt(
+          name,
+          num(args.x, 0) ?? 0,
+          num(args.y, 0) ?? 0,
+          num(args.z, 0) ?? 0,
+        )
+        if (!ok) throw new Error('play_at failed')
+        return { played: name }
+      }
+      case 'schedule_job': {
+        const tool = String(args.tool ?? '')
+        if (!tool) throw new Error('tool required')
+        const jobArgs =
+          args.args && typeof args.args === 'object' && !Array.isArray(args.args)
+            ? (args.args as Record<string, unknown>)
+            : {}
+        return this.host.scheduleJob(
+          String(args.name ?? tool),
+          num(args.delay, 0) ?? 0,
+          tool,
+          jobArgs,
+        )
+      }
+      case 'set_ssr':
+        return this.host.setSSR(args.enabled !== false, num(args.intensity, 0.26))
+      case 'set_exposure':
+        return this.host.setExposure(num(args.value, 1.05) ?? 1.05, args.auto !== false)
+      case 'net_predict': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        return this.host.netPredict(id)
+      }
+      case 'net_interp_push': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        return this.host.netInterpPush(
+          id,
+          num(args.x, 0) ?? 0,
+          num(args.y, 0) ?? 0,
+          num(args.z, 0) ?? 0,
+          num(args.t),
+        )
+      }
+      case 'net_interp_sample': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        return this.host.netInterpSample(id)
+      }
+      case 'set_material': {
+        const id = num(args.id)
+        const material = String(args.material ?? '')
+        if (id == null) throw new Error('id required')
+        if (!this.host.setMaterial(id, material)) throw new Error(`failed material on ${id}`)
+        return { id, material }
+      }
+      case 'play_anim': {
+        const id = num(args.id)
+        const clip = String(args.clip ?? '')
+        if (id == null) throw new Error('id required')
+        if (!this.host.playAnim(id, clip, num(args.speed, 1))) throw new Error(`bad clip/entity`)
+        return { id, clip }
+      }
+      case 'plan': {
+        const goal = String(args.goal ?? '')
+        return this.host.plan(goal)
+      }
+      case 'query':
+        return this.host.query({
+          tag: typeof args.tag === 'string' ? args.tag : undefined,
+          prefab: typeof args.prefab === 'string' ? args.prefab : undefined,
+          has: Array.isArray(args.has) ? (args.has as string[]) : undefined,
+          near:
+            args.near && typeof args.near === 'object'
+              ? (args.near as { x: number; y: number; z: number; radius: number })
+              : undefined,
+          limit: num(args.limit, 32),
+        })
+      case 'inspect_entity': {
+        const id = num(args.id)
+        if (id == null) throw new Error('id required')
+        return this.host.inspectEntity(id, num(args.radius, 6))
+      }
+      case 'scorecard':
+        return this.host.scorecard()
+      case 'set_control_mode': {
+        const mode = String(args.mode ?? 'fly')
+        if (mode !== 'fly' && mode !== 'character') throw new Error('mode must be fly|character')
+        return this.host.setControlMode(mode)
+      }
+      case 'load_gltf': {
+        const url = String(args.url ?? '')
+        if (!url) throw new Error('url required')
+        return this.host.loadGltfUrl(
+          url,
+          num(args.x, 0) ?? 0,
+          num(args.y, 0) ?? 0,
+          num(args.z, 0) ?? 0,
+          num(args.scale, 1) ?? 1,
+        )
+      }
+      case 'bb_set': {
+        const key = String(args.key ?? '')
+        if (!key) throw new Error('key required')
+        this.host.blackboard.set(key, args.value)
+        return { key, ok: true }
+      }
+      case 'bb_get': {
+        const key = String(args.key ?? '')
+        if (!key) throw new Error('key required')
+        return { key, value: this.host.blackboard.get(key) }
+      }
+      case 'bb_list':
+        return { keys: this.host.blackboard.keys(), snapshot: this.host.blackboard.snapshot() }
+      case 'pathfind': {
+        const path = this.host.findPath(
+          num(args.fx, 0) ?? 0,
+          num(args.fz, 0) ?? 0,
+          num(args.tx, 0) ?? 0,
+          num(args.tz, 0) ?? 0,
+        )
+        if (!path.path) throw new Error('no path')
+        return path
+      }
+      case 'rebuild_nav':
+        return this.host.rebuildNav()
+      case 'optimize':
+        return this.host.optimize()
+      case 'attach_script': {
+        const id = num(args.id)
+        const name = String(args.name ?? '')
+        if (id == null) throw new Error('id required')
+        if (!this.host.attachScript(id, name)) throw new Error(`unknown script: ${name}`)
+        return { id, script: name }
+      }
+      case 'list_scripts':
+        return { scripts: this.host.listScripts() }
+      case 'set_bus_gain': {
+        const channel = String(args.channel ?? 'master')
+        const value = num(args.value, 1) ?? 1
+        return this.host.setBusGain(channel, value)
+      }
+      case 'sim_stats':
+        return this.host.simStats()
+      case 'play_gltf_clip': {
+        const id = num(args.id)
+        const clip = String(args.clip ?? '')
+        if (id == null) throw new Error('id required')
+        if (!this.host.playGltfClip(id, clip)) throw new Error('no gltf clips on entity')
+        return { id, clip }
+      }
+      case 'publish_replica':
+        return this.host.publishReplica(num(args.radius, 40))
+      case 'enable_worker_physics':
+        return this.host.enableWorkerPhysics()
+      case 'run_plan': {
+        const goal = String(args.goal ?? '')
+        const planned = this.host.plan(goal)
+        return this.batchAwait(planned.steps).then((results) => ({ plan: planned, results }))
+      }
+      case 'benchmark': {
+        const instances = Math.max(100, Math.min(20000, num(args.instances, 5000) ?? 5000))
+        // Honest path: measure full call() including wrapper (not dispatch-only).
+        const observeSamples: number[] = []
+        for (let i = 0; i < 50; i++) {
+          const t0 = performance.now()
+          this.call('observe', { limit: 16, compact: true })
+          observeSamples.push(performance.now() - t0)
+        }
+        const pingSamples: number[] = []
+        for (let i = 0; i < 50; i++) {
+          const t0 = performance.now()
+          this.call('ping', {})
+          pingSamples.push(performance.now() - t0)
+        }
+        const fill = this.host.burstSpawn(instances, 20)
+        const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+        const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b)
+        const p50 = (xs: number[]) => sorted(xs)[Math.floor(xs.length * 0.5)] ?? 0
+        const p99 = (xs: number[]) => sorted(xs)[Math.floor(xs.length * 0.99)] ?? 0
+        const observeMs = round(mean(observeSamples))
+        const pingMs = round(mean(pingSamples))
+        this.host.recordBench({
+          observeMs,
+          pingMs,
+          burst5kMs: fill.ms * (5000 / Math.max(1, instances)),
+        })
+        const targets = {
+          observe_ms_p50: 0.5,
+          ping_ms_p50: 0.2,
+          instanced_fill_5k_ms: 8,
+        }
+        return {
+          observe_ms: observeMs,
+          observe_ms_p50: round(p50(observeSamples)),
+          observe_ms_p99: round(p99(observeSamples)),
+          ping_ms: pingMs,
+          ping_ms_p50: round(p50(pingSamples)),
+          ping_ms_p99: round(p99(pingSamples)),
+          instanced_fill: fill,
+          measured_via: 'call',
+          targets,
+          beats_targets: {
+            observe: p50(observeSamples) <= targets.observe_ms_p50,
+            ping: p50(pingSamples) <= targets.ping_ms_p50,
+            instanced_fill: fill.ms <= targets.instanced_fill_5k_ms * (instances / 5000),
+          },
+          scorecard: this.host.scorecard(),
+          note: 'Full call() latency (not dispatch-only). Prefer burst_spawn + plan/run_plan.',
+        }
+      }
+      default:
+        throw new Error(`unknown tool: ${String(tool)}`)
+    }
+  }
+
+  private pushLog(result: AgentResult): void {
+    this.log.push(result)
+    if (this.log.length > 50) this.log.shift()
+    window.dispatchEvent(new CustomEvent('aether:agent', { detail: result }))
+  }
+}
