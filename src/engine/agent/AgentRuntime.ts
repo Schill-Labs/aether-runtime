@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'stance_latch': {
+        // StanceLatch — NOT UE Stance / Unity pose panels.
+        const id = String(args.id ?? '').trim()
+        const pose = String(args.pose ?? '')
+          .trim()
+          .toLowerCase()
+        const ready = String(args.ready ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['neutral', 'aggressive', 'defensive'].includes(pose)) {
+          throw new Error('pose must be neutral|aggressive|defensive')
+        }
+        if (!['loose', 'guard', 'set'].includes(ready)) {
+          throw new Error('ready must be loose|guard|set')
+        }
+        const payload = `stance|${id}|${pose}|${ready}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const stance_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _stanceHash?: string })._stanceHash = stance_hash
+        return {
+          ok: true,
+          stance_hash,
+          id,
+          pose,
+          ready,
+          technique: 'stance_latch',
+          not: 'ue_stance_unity_pose_panels',
+          one_shot: true,
+        }
+      }
       case 'peek_latch': {
         // PeekLatch — NOT UE/Unity peek panels.
         const id = String(args.id ?? '').trim()
