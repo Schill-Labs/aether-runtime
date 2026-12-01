@@ -72,6 +72,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::trophy_latch::TrophyLatch;
 use crate::spectate_latch::SpectateLatch;
 use crate::parry_latch::ParryLatch;
 use crate::codex_latch::CodexLatch;
@@ -289,6 +290,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    trophy_latch: TrophyLatch,
     spectate_latch: SpectateLatch,
     parry: ParryLatch,
     climb_latch: ClimbLatch,
@@ -458,6 +460,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            trophy_latch: TrophyLatch::default(),
             spectate_latch: SpectateLatch::default(),
             parry: ParryLatch::default(),
             climb_latch: ClimbLatch::default(),
@@ -937,6 +940,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.trophy_latch.clear();
                     self.spectate_latch.clear();
                     self.parry.clear();
                     self.climb_latch.clear();
@@ -1253,6 +1257,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.trophy_latch.clear();
                 self.spectate_latch.clear();
                 self.parry.clear();
                 self.climb_latch.clear();
@@ -2572,6 +2577,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "trophy_latch" => self.trophy_latch_call(args),
             "spectate_latch" => self.spectate_latch_call(args),
             "parry_latch" => self.parry_latch(args),
             "climb_latch" => self.climb_latch_call(args),
@@ -5410,6 +5416,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// TrophyLatch — agent achievement/trophy seal. Not UE Achievements / Unity trophy panels.
+    fn trophy_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let trophy_key = args
+            .get("trophy_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "trophy_key required".to_string())?;
+        let rarity = args
+            .get("rarity")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "rarity required".to_string())?;
+        self.trophy_latch.seal(id, trophy_key, rarity)
     }
 
     /// SpectateLatch — agent spectate seal. Not spectator panels.

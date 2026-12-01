@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (TrophyLatch Wave 4)
+- Invented TrophyLatch: trophy_latch seals id + trophy_key + rarity → FNV trophy_hash
+- Append-only wins_at/scorecard axis agent_trophy_latch; tip beats_all kept
+- Not UE Achievements / Unity trophy panels; left Bounty #158 alone
+- Branch cursor/trophy-latch-938d
+
 ## 2026-12-01 (Wave 3 ListenerLatch)
 - 3D listener/attenuation seal: listener_latch(id,x,y,z,max_distance)→listener_hash; not AudioSource panels
 - Append WINS_AT agent_listener_latch; scorecard 1.05 beats_all; keeps agent_rtt_ms; LOSES=[]

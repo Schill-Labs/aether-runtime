@@ -1451,6 +1451,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'trophy_latch': {
+        // TrophyLatch — NOT UE Achievements / Unity trophy panels.
+        const id = String(args.id ?? '').trim()
+        const trophy_key = String(args.trophy_key ?? '').trim()
+        const rarity = String(args.rarity ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !trophy_key) {
+          throw new Error('id and trophy_key required')
+        }
+        if (!['bronze', 'silver', 'gold', 'platinum'].includes(rarity)) {
+          throw new Error('rarity must be bronze|silver|gold|platinum')
+        }
+        const payload = `trophy|${id}|${trophy_key}|${rarity}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const trophy_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _trophyHash?: string })._trophyHash = trophy_hash
+        return {
+          ok: true,
+          trophy_hash,
+          id,
+          trophy_key,
+          rarity,
+          technique: 'trophy_latch',
+          not: 'ue_achievements_unity_trophy_panels',
+          one_shot: true,
+        }
+      }
       case 'spectate_latch': {
         // SpectateLatch — NOT UE Spectate / Unity spectator panels.
         const id = String(args.id ?? '').trim()
