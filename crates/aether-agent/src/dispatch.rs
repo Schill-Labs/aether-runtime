@@ -2867,6 +2867,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "solo_seal" => self.solo_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4301,6 +4302,27 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn solo_seal(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("solo takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("solo takes no args".into());
+        }
+        let ids: Vec<i32> = self.world.tagged("player").map(|e| e.id).collect();
+        let id = if let Some(first) = ids.first().copied() {
+            for extra in ids.iter().skip(1) {
+                self.world.remove(*extra);
+            }
+            first
+        } else {
+            self.world.spawn("player", ["player".into()], 0.0, 0.0, 0.0, 0.0, 1.0)
+        };
+        self.call("possess", json!({ "id": id }))?;
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {
