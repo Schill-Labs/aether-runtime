@@ -1020,6 +1020,7 @@ export class Game {
         'agent_respawn_latch',
         'agent_arena_latch',
         'agent_checkpoint_latch',
+        'agent_gale_card',
       ],
       loses_at: [],
       shipping_not_winning: [],
