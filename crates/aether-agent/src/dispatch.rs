@@ -3435,6 +3435,12 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "fork_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                crate::fork_latch::seal(&mut self.world, &mut self.blackboard, id, x, z)
+            }
             "glass_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;

@@ -4725,6 +4725,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'GlassLatch: foot at y=0.125, stem at y=0.5, rim at y=1 — NOT a glass prefab + stem + rim',
     ),
+    axis(
+      'agent_fork_latch',
+      6,
+      62,
+      64,
+      43,
+      39,
+      'tokens',
+      true,
+      'ForkLatch: handle at y=0.125 and two tines at y=0.25 — NOT a fork prefab + tine + set',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
