@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — ShipLatch. Not Hub/UBT panels.
+    axis(
+      'agent_ship_latch',
+      0.95,
+      0.3,
+      0.28,
+      0.18,
+      0.2,
+      'index',
+      false,
+      'ShipLatch: publish/cook digest ship_hash — NOT Hub/UBT export panels (no packaging UI claim)',
+    ),
     // Append-only Wave 3 — VfxLatch. Not Niagara / VFX Graph.
     axis(
       'agent_vfx_latch',
