@@ -8684,6 +8684,26 @@ export class AgentRuntime {
         }
         return step
       }
+      case 'cup_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 63.75 || z < -64 || z > 64) {
+          throw new Error('x and z required')
+        }
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          technique: 'cup_latch',
+          not: 'cup_prefab_handle_fill',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'stamina_latch': {
         const id = String(args.id ?? '').trim()
         const n = Number(args.n)
