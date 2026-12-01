@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_rally_latch', // RallyLatch — not rally panels
         'agent_extract_latch', // ExtractLatch — not extraction panels
         'agent_clear_latch', // ClearLatch — not CQB panels
         'agent_overwatch_latch', // OverwatchLatch — not overwatch panels

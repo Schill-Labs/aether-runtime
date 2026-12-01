@@ -111,6 +111,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::rally_latch::RallyLatch;
 use crate::overwatch_latch::OverwatchLatch;
 use crate::flank_latch::FlankLatch;
 use crate::snipe_latch::SnipeLatch;
@@ -368,6 +369,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    rally_latch: RallyLatch,
     extract_latch: ExtractLatch,
     overwatch_latch: OverwatchLatch,
     flank_latch: FlankLatch,
@@ -605,6 +607,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            rally_latch: RallyLatch::default(),
             extract_latch: ExtractLatch::default(),
             overwatch_latch: OverwatchLatch::default(),
             flank_latch: FlankLatch::default(),
@@ -1142,6 +1145,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.rally_latch.clear();
                     self.extract_latch.clear();
                     self.clear_lt.clear();
                     self.overwatch_latch.clear();
@@ -1526,6 +1530,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.rally_latch.clear();
                 self.extract_latch.clear();
                 self.clear_lt.clear();
                 self.overwatch_latch.clear();
@@ -2912,6 +2917,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "rally_latch" => self.rally_latch_call(args),
             "extract_latch" => self.extract_latch_call(args),
             "clear_latch" => self.clear_latch(args),
             "overwatch_latch" => self.overwatch_latch_call(args),
@@ -5818,6 +5824,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// RallyLatch — agent squad rally seal. Not rally panels.
+    fn rally_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let form = args
+            .get("form")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "form required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        self.rally_latch.seal(id, form, hold)
     }
 
     fn extract_latch_call(&mut self, args: Value) -> Result<Value, String> {

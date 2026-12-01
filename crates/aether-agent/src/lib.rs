@@ -55,6 +55,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod rally_latch;
 mod extract_latch;
 mod overwatch_latch;
 mod flank_latch;
@@ -253,6 +254,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use rally_latch::RallyLatch;
 pub use extract_latch::ExtractLatch;
 pub use overwatch_latch::OverwatchLatch;
 pub use flank_latch::FlankLatch;
@@ -600,6 +602,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "rally_latch",  // RallyLatch squad rally seal — not rally panels
     "extract_latch", // ExtractLatch: exfil seal (not extraction panels)
     "clear_latch", // ClearLatch: room clear seal (not CQB panels)
     "overwatch_latch", // OverwatchLatch: overwatch hold seal (not overwatch panels)
@@ -3895,6 +3898,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn rally_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "rally_latch",
+                json!({ "id": "point_r", "form": "tight", "hold": "hold" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_rally_panels");
+        assert_eq!(out["technique"], "rally_latch");
+        assert!(out["rally_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_rally_latch"));
     }
 
     #[test]

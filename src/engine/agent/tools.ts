@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'rally_latch',
+      description:
+        'RallyLatch: squad rally seal (id+form+hold → rally_hash). NOT UE/Unity rally panels.',
+      x_aether_tip:
+        'One-shot rally_hash seal — beats UE/Unity rally panels (agent_rally_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'form', 'hold'],
+        properties: {
+          id: { type: 'string', description: 'Rally action id' },
+          form: {
+            type: 'string',
+            enum: ['tight', 'loose', 'line'],
+            description: 'Form tight|loose|line',
+          },
+          hold: {
+            type: 'string',
+            enum: ['brief', 'hold', 'move'],
+            description: 'Hold brief|hold|move',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'clear_latch',
       description:
         'ClearLatch: room-clear seal → clear_hash. NOT UE/Unity CQB panels — agent room clear without CQB UI.',
