@@ -53,6 +53,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::genre_pack::GenrePack;
 use crate::fracture_latch::FractureLatch;
 use crate::locale_latch::LocaleLatch;
 use crate::pose_latch_plus::PoseLatchPlus;
@@ -212,6 +213,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    genre: GenrePack,
     fracture: FractureLatch,
     listener_latch: ListenerLatch,
     locale: LocaleLatch,
@@ -316,6 +318,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            genre: GenrePack::default(),
             fracture: FractureLatch::default(),
             listener_latch: ListenerLatch::default(),
             locale: LocaleLatch::default(),
@@ -730,6 +733,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.genre.clear();
                     self.fracture.clear();
                     self.listener_latch.clear();
                     self.locale.clear();
@@ -980,6 +984,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.genre.clear();
                 self.fracture.clear();
                 self.listener_latch.clear();
                 self.locale.clear();
@@ -2242,6 +2247,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "genre_pack" => self.genre_pack(args),
             "assist_latch" => self.assist_latch(args),
             "fracture_latch" => self.fracture_latch(args),
             "host_pack" => self.host_pack(args),
@@ -4969,6 +4975,19 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// GenrePack — AAA genre recipe kit. Not Hub project templates.
+    fn genre_pack(&mut self, args: Value) -> Result<Value, String> {
+        let genre = args
+            .get("genre")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "genre required".to_string())?;
+        let kit_version = args
+            .get("kit_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("1");
+        self.genre.bind(genre, kit_version)
     }
 
     /// AssistLatch — AAA vertical-slice one-shot. Not Hub/wizard checklists.
