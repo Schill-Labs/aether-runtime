@@ -719,6 +719,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_painting_latch",
     // Append-only — VoLatch: recorded clip + timed visemes
     "agent_vo_latch",
+    // Append-only — spot_win: where the pawn stopped. plan_play stays the tip.
+    "agent_spot_win",
     "agent_plan_play",
 ];
 
@@ -5852,6 +5854,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "VoLatch: one-shot recorded clip + timed visemes, measured schema tokens — NOT MetaHuman/Wave lip panels",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::spot_win::spot_literature();
+            axis(
+                "spot_win_tokens",
+                crate::spot_win::spot_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "spot_win schema {g:win} plus {w,z} receipt vs Godot/Unity/Unreal/Bevy position rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

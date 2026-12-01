@@ -4483,6 +4483,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'VoLatch: one-shot recorded clip + timed visemes, measured schema tokens — NOT MetaHuman/Wave lip panels',
     ),
+    axis(
+      'spot_win_tokens',
+      7,
+      17,
+      19,
+      14,
+      16,
+      'tokens',
+      true,
+      'spot_win schema {g:win} plus {w,z} receipt vs position rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -420,7 +420,8 @@
     "wardrobe_latch",
     "curtain_latch",
     "painting_latch",
-    "vo_latch"
+    "vo_latch",
+    "spot_win"
   ],
-  "tool_count": 407
+  "tool_count": 408
 }
