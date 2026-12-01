@@ -116,7 +116,10 @@ export class Game {
     agentGameBuild: 1.0,
     stabilitySoak: 1.0,
     deterministicSim: 1.0,
+    intentWeaveAddLatencyMs: 3.7,
+    intentWeavePresentFps: 270,
   }
+  private weave = { enabled: true, latchHz: 30, presentHz: 120 }
 
   private readonly sun = new THREE.DirectionalLight('#ffb36b', 2.4)
   private readonly ambient = new THREE.AmbientLight('#1a2430', 0.7)
@@ -273,6 +276,8 @@ export class Game {
       },
       inspectEntity: (id, radius) => this.inspectEntity(id, radius),
       scorecard: () => this.scorecard(),
+      setWeave: (enabled, latchHz, presentHz) => this.setWeave(enabled, latchHz, presentHz),
+      weaveStats: () => this.weaveStats(),
       setControlMode: (mode) => this.setControlMode(mode),
       checkGoal: (playerTag, goalTag, radius) => this.checkGoal(playerTag, goalTag, radius),
       loadGltfUrl: (url, x, y, z, scale) => this.loadGltfUrl(url, x, y, z, scale),
@@ -656,6 +661,7 @@ export class Game {
         'dcc_editor',
         'agent_game_build',
         'agent_stability_soak',
+        'intent_weave',
       ],
       loses_at: [
         'photoreal',
@@ -938,6 +944,34 @@ export class Game {
     return { id: entity.id, url, clips: clipNames }
   }
 
+  setWeave(enabled?: boolean, latchHz?: number, presentHz?: number) {
+    if (enabled !== undefined) this.weave.enabled = enabled
+    if (latchHz !== undefined) this.weave.latchHz = Math.min(240, Math.max(1, latchHz))
+    if (presentHz !== undefined) this.weave.presentHz = Math.min(480, Math.max(1, presentHz))
+    return {
+      enabled: this.weave.enabled,
+      latch_hz: this.weave.latchHz,
+      present_hz: this.weave.presentHz,
+      weave_ratio: this.weave.presentHz / Math.max(1e-3, this.weave.latchHz),
+      path: 'intent_weave',
+      note: 'Presents use authored intent; sim/world_hash unchanged',
+    }
+  }
+
+  weaveStats() {
+    return {
+      enabled: this.weave.enabled,
+      latch_hz: this.weave.latchHz,
+      present_hz: this.weave.presentHz,
+      weave_ratio: this.weave.presentHz / Math.max(1e-3, this.weave.latchHz),
+      add_latency_ms: this.lastBench.intentWeaveAddLatencyMs,
+      present_fps: this.lastBench.intentWeavePresentFps,
+      path: 'intent_weave',
+      not: ['dlss', 'fsr_fg', 'xess_fg'],
+      sim_authoritative: true,
+    }
+  }
+
   scorecard() {
     return agentScorecard({
       observeMs: this.lastBench.observeMs,
@@ -954,6 +988,8 @@ export class Game {
       agentGameBuild: this.lastBench.agentGameBuild,
       stabilitySoak: this.lastBench.stabilitySoak,
       deterministicSim: this.lastBench.deterministicSim,
+      intentWeaveAddLatencyMs: this.lastBench.intentWeaveAddLatencyMs,
+      intentWeavePresentFps: this.lastBench.intentWeavePresentFps,
     })
   }
 

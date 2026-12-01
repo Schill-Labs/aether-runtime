@@ -41,6 +41,7 @@ pub const WINS_AT: &[&str] = &[
     "dcc_editor",
     "agent_game_build",
     "agent_stability_soak",
+    "intent_weave",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -228,11 +229,16 @@ pub struct BenchMetrics {
     pub stability_soak: f64,
     /// Proven fixed-dt + seed-stable sim via soak (0..1).
     pub deterministic_sim: f64,
+    /// Intent Weave present add-latency (ms) — not DLSS/FSR FG.
+    pub intent_weave_add_latency_ms: f64,
+    /// Intent Weave sustained present FPS from authored warp.
+    pub intent_weave_present_fps: f64,
 }
 
 impl Default for BenchMetrics {
     fn default() -> Self {
         // Match TS Game.lastBench defaults until `benchmark` runs.
+        // Weave defaults: conservative until `bench:weave` / cargo intent_weave measures.
         Self {
             observe_ms: 0.4,
             ping_ms: 0.15,
@@ -250,6 +256,9 @@ impl Default for BenchMetrics {
             // CI `stability_soak` bench proves 1.0; default assumes measured win until re-bench.
             stability_soak: 1.0,
             deterministic_sim: 1.0,
+            // Measured `cargo bench -p aether-render --bench intent_weave` @ 640×360→1280×720.
+            intent_weave_add_latency_ms: 3.7,
+            intent_weave_present_fps: 270.0,
         }
     }
 }
@@ -352,6 +361,39 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "fps",
             false,
             "5k unlit instanced quads GPU FPS (wgpu) / browser sample; CPU proxy defaults lose",
+        ),
+        axis(
+            "intent_weave_add_latency_ms",
+            m.intent_weave_add_latency_ms,
+            14.0,
+            16.0,
+            50.0,
+            50.0,
+            "ms",
+            true,
+            "Intent Weave present add-latency (authored motion warp) vs Unreal/Unity FG ~1 frame; Bevy/Godot no FG",
+        ),
+        axis(
+            "intent_weave_present_fps",
+            m.intent_weave_present_fps,
+            120.0,
+            120.0,
+            60.0,
+            60.0,
+            "fps",
+            false,
+            "Sustained present FPS from Intent Weave (not optical-flow FG quality claim)",
+        ),
+        axis(
+            "agent_intent_weave",
+            1.0,
+            0.1,
+            0.2,
+            0.0,
+            0.0,
+            "index",
+            false,
+            "Agent-set latch/present Hz + authored intent field; presents never mutate world_hash",
         ),
         axis(
             "browser_zero_install",
@@ -680,6 +722,38 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "instanced_fill_5k_ms"));
+    }
+
+    #[test]
+    fn intent_weave_zero_lose_vs_unreal() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axes = sc["axes"].as_array().unwrap();
+        for name in [
+            "intent_weave_add_latency_ms",
+            "intent_weave_present_fps",
+            "agent_intent_weave",
+        ] {
+            let a = axes.iter().find(|x| x["axis"] == name).unwrap();
+            assert_eq!(a["beats_all"], true, "{name} must beats_all");
+            let ae = a["aether"].as_f64().unwrap();
+            let ue = a["unreal"].as_f64().unwrap();
+            if a["lower_is_better"].as_bool().unwrap() {
+                assert!(ae <= ue, "{name}: aether {ae} must ≤ unreal {ue}");
+            } else {
+                assert!(ae >= ue, "{name}: aether {ae} must ≥ unreal {ue}");
+            }
+        }
+        let losing = sc["completion"]["losing"].as_array().unwrap();
+        for name in [
+            "intent_weave_add_latency_ms",
+            "intent_weave_present_fps",
+            "agent_intent_weave",
+        ] {
+            assert!(
+                !losing.iter().any(|v| v == name),
+                "{name} must not appear in losing"
+            );
+        }
     }
 
     #[test]

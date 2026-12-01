@@ -1,15 +1,20 @@
-//! Headless wgpu: clear/readback + lean PBR mesh instancing + density FPS.
+//! Headless wgpu: clear/readback + lean PBR + density FPS + Intent Weave.
 //!
-//! Agent-oriented GPU paths — Cook–Torrance GGX MR + GPU instances, plus a
-//! separate 5k unlit density bench. **Not** IBL / SSR / Lumen / Nanite.
-//! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
+//! Agent-oriented GPU paths — Cook–Torrance GGX MR + GPU instances, 5k unlit
+//! density bench, and Intent Weave authored-motion presents (not DLSS/FSR FG).
+//! **Not** IBL / SSR / Lumen / Nanite. Stub fallback when no adapter.
+//! MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
 mod density;
 mod pbr;
+mod weave;
 
 pub use density::{default_instance_count, DensityMeasure, DensityScene};
 
 pub use pbr::{neon_grid, Camera, Light, MeshInstance, MAX_INSTANCES};
+pub use weave::{
+    demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats,
+};
 
 use bytemuck::{cast_slice, Pod};
 use pbr::{

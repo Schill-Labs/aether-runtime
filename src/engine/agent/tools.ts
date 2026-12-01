@@ -1244,6 +1244,36 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'set_weave',
+      description:
+        'Intent Weave cadence: latch_hz (authoritative) vs present_hz (display). Not DLSS/FSR FG — authored motion presents; world_hash unchanged.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enabled: { type: 'boolean', default: true },
+          latch_hz: { type: 'number', minimum: 1, maximum: 240, default: 30 },
+          present_hz: { type: 'number', minimum: 1, maximum: 480, default: 120 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'weave_stats',
+      description:
+        'Intent Weave add-latency + present FPS (authored intent path; not optical-flow FG).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

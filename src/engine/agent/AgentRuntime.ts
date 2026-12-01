@@ -128,6 +128,8 @@ export type AgentHost = {
   query: (args: QueryArgs) => unknown
   inspectEntity: (id: number, radius?: number) => unknown
   scorecard: () => unknown
+  setWeave: (enabled?: boolean, latchHz?: number, presentHz?: number) => unknown
+  weaveStats: () => unknown
   setControlMode: (mode: string) => { mode: string }
   checkGoal: (playerTag?: string, goalTag?: string, radius?: number) => unknown
   loadGltfUrl: (
@@ -150,6 +152,8 @@ export type AgentHost = {
     agentGameBuild?: number
     stabilitySoak?: number
     deterministicSim?: number
+    intentWeaveAddLatencyMs?: number
+    intentWeavePresentFps?: number
   }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
@@ -909,6 +913,14 @@ export class AgentRuntime {
       }
       case 'scorecard':
         return this.host.scorecard()
+      case 'set_weave':
+        return this.host.setWeave(
+          typeof args.enabled === 'boolean' ? args.enabled : undefined,
+          num(args.latch_hz),
+          num(args.present_hz),
+        )
+      case 'weave_stats':
+        return this.host.weaveStats()
       case 'set_control_mode': {
         const mode = String(args.mode ?? 'fly')
         if (mode !== 'fly' && mode !== 'character') throw new Error('mode must be fly|character')

@@ -70,6 +70,9 @@ const soa =
         beats_all_soa: !!soaJs.beats_all_soa,
       }
 
+// ZERO-LOSE: Intent Weave must measure; no soft default hide.
+const weave = run('bench-weave.mjs')
+
 const baselines = {
   agent_rtt_ms: { unity: 45, unreal: 55, bevy: 30, godot: 40 },
   soa_step_ms: { unity: 0.5, unreal: 0.35, bevy: 0.25, godot: 0.7 },
@@ -78,6 +81,8 @@ const baselines = {
   verify_loop_ms: { unity: 120, unreal: 150, bevy: 200, godot: 100 },
   density_fps_5k: { unity: 90, unreal: 120, bevy: 100, godot: 60 },
   instanced_fill_5k_ms: { unity: 4, unreal: 5, bevy: 2, godot: 6 },
+  intent_weave_add_latency_ms: { unity: 14, unreal: 16, bevy: 50, godot: 50 },
+  intent_weave_present_fps: { unity: 120, unreal: 120, bevy: 60, godot: 60 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -90,6 +95,10 @@ const aether = {
   density_fps_5k: density.density_fps_5k_for_scorecard ?? 45,
   soa_path: soa.path,
   instanced_fill_5k_ms: fill.ms_per_fill,
+  intent_weave_add_latency_ms:
+    weave.intent_weave_add_latency_ms_for_scorecard ?? weave.add_latency_ms,
+  intent_weave_present_fps:
+    weave.intent_weave_present_fps_for_scorecard ?? weave.present_fps,
 }
 
 function win(axis, lower) {
@@ -132,6 +141,20 @@ const axes = [
     lower: true,
     note: 'lean_instance_soa',
   },
+  {
+    axis: 'intent_weave_add_latency_ms',
+    aether: aether.intent_weave_add_latency_ms,
+    ...baselines.intent_weave_add_latency_ms,
+    lower: true,
+    note: 'intent_weave_not_dlss',
+  },
+  {
+    axis: 'intent_weave_present_fps',
+    aether: aether.intent_weave_present_fps,
+    ...baselines.intent_weave_present_fps,
+    lower: false,
+    note: 'authored_intent_present_throughput',
+  },
 ].map((row) => ({
   ...row,
   beats_all: row.force_lose ? false : win(row.axis, row.lower),
@@ -154,9 +177,10 @@ const result = {
     cold: cold.pass,
     density: density.pass,
     fill: fill.pass,
+    weave: weave.pass !== false,
   },
   completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers cargo bench -p aether-core --bench soa_step when available. No Lumen claims.',
+  note: 'soa_step_ms prefers native soa_step when available. Intent Weave measured. No Lumen/DLSS claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
@@ -166,7 +190,9 @@ if (
   !verify.pass ||
   !cold.pass ||
   !density.pass ||
-  !fill.pass
+  !fill.pass ||
+  weave.pass === false
 ) {
   process.exit(1)
 }
+

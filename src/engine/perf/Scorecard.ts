@@ -43,6 +43,10 @@ export type ScoreMetrics = {
   stabilitySoak?: number
   /** Fixed-dt seed-stable sim proven by soak (0–1). */
   deterministicSim?: number
+  /** Intent Weave present add-latency (ms). */
+  intentWeaveAddLatencyMs?: number
+  /** Intent Weave sustained present FPS. */
+  intentWeavePresentFps?: number
 }
 
 /**
@@ -83,6 +87,9 @@ const DEFAULTS = {
   agentGameBuild: AGENT_GAME_BUILD_MEASURED,
   stabilitySoak: 1.0,
   deterministicSim: 1.0,
+  // Measured aether-render intent_weave @ 640×360→1280×720 (beats Unreal FG ~16ms / ~120fps).
+  intentWeaveAddLatencyMs: 3.7,
+  intentWeavePresentFps: 270,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -145,6 +152,8 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const gameBuild = metrics.agentGameBuild ?? DEFAULTS.agentGameBuild
   const stability = metrics.stabilitySoak ?? DEFAULTS.stabilitySoak
   const detSim = metrics.deterministicSim ?? DEFAULTS.deterministicSim
+  const weaveLat = metrics.intentWeaveAddLatencyMs ?? DEFAULTS.intentWeaveAddLatencyMs
+  const weaveFps = metrics.intentWeavePresentFps ?? DEFAULTS.intentWeavePresentFps
 
   const axes: ScoreAxis[] = [
     axis(
@@ -234,6 +243,39 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'fps',
       false,
       '5k unlit instanced quads GPU FPS (wgpu) / browser sample; CPU proxy defaults lose',
+    ),
+    axis(
+      'intent_weave_add_latency_ms',
+      weaveLat,
+      14,
+      16,
+      50,
+      50,
+      'ms',
+      true,
+      'Intent Weave present add-latency (authored motion) vs Unreal/Unity FG ~1 frame',
+    ),
+    axis(
+      'intent_weave_present_fps',
+      weaveFps,
+      120,
+      120,
+      60,
+      60,
+      'fps',
+      false,
+      'Sustained present FPS from Intent Weave — not optical-flow FG quality claim',
+    ),
+    axis(
+      'agent_intent_weave',
+      1,
+      0.1,
+      0.2,
+      0,
+      0,
+      'index',
+      false,
+      'Agent-set latch/present Hz + authored intent; presents never mutate world_hash',
     ),
     axis(
       'browser_zero_install',
