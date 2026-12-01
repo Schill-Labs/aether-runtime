@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod toilet_latch;
 mod oven_latch;
 mod fridge_latch;
 mod sink_latch;
@@ -830,6 +831,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "toilet_latch", // ToiletLatch: seat at xz, tank half a unit behind
     "oven_latch", // OvenLatch: box y=0.5 and vent y=1.5
     "fridge_latch", // FridgeLatch: y=0, freezer split y=1.25, top y=1.75
     "sink_latch", // SinkLatch: rim y=1 and bowl y=0.75
@@ -9137,6 +9139,26 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_oven_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn toilet_latch_places_seat() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("toilet_latch", json!({"id": "y", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let seat = rt.call("inspect_entity", json!({"id": out["seat"]})).unwrap();
+        let tank = rt.call("inspect_entity", json!({"id": out["tank"]})).unwrap();
+        assert_eq!(seat["position"]["y"].as_f64(), Some(0.5));
+        assert_eq!(seat["position"]["z"].as_f64(), Some(0.0));
+        assert_eq!(tank["position"]["y"].as_f64(), Some(0.75));
+        assert_eq!(tank["position"]["z"].as_f64(), Some(0.5));
+        assert!(seat["tags"].as_array().unwrap().iter().any(|t| t == "toilet"));
+        let bb = rt.call("bb_get", json!({"key": "playable.flushed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_toilet_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

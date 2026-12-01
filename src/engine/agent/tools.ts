@@ -9295,6 +9295,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'toilet_latch',
+      description:
+        'ToiletLatch: place a seat at y=0.5 and a tank half a unit behind it at y=0.75, and set playable.flushed. NOT a toilet prefab + tank + flush.',
+      x_aether_tip: 'One call: id + x + z. z must sit in -64..63.5 so the tank stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

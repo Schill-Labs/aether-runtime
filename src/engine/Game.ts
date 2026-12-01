@@ -1070,6 +1070,7 @@ export class Game {
         'agent_sink_latch',
         'agent_fridge_latch',
         'agent_oven_latch',
+        'agent_toilet_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

@@ -406,7 +406,8 @@
     "cabinet_latch",
     "sink_latch",
     "fridge_latch",
-    "oven_latch"
+    "oven_latch",
+    "toilet_latch"
   ],
-  "tool_count": 393
+  "tool_count": 394
 }
