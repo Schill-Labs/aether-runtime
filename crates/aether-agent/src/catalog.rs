@@ -693,6 +693,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_sink_latch",
     // Append-only — FridgeLatch: freezer split under the cabinet heights
     "agent_fridge_latch",
+    // Append-only: DitherSeal full-res 4x4 Bayer (not a dither panel). Measure pending.
+    "agent_dither_seal",
     "agent_plan_play",
 ];
 
@@ -5633,6 +5635,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "FridgeLatch: base, freezer split, and top at y=0, y=1.25, y=1.75 — NOT a fridge prefab + door + cooler",
             )
         },
+        axis(
+            "agent_dither_frame_ms",
+            crate::dither_seal::RECORDED_MS,
+            crate::dither_seal::BUDGET_MS,
+            crate::dither_seal::BUDGET_MS,
+            crate::dither_seal::BUDGET_MS,
+            crate::dither_seal::BUDGET_MS,
+            "ms",
+            true,
+            "DitherSeal: 4x4 Bayer threshold at 1280x720. Ceiling 2.30ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a dither panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -15079,6 +15092,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let dither = wins.iter().position(|v| v == "agent_dither_seal").unwrap();
+        assert!(dither + 1 == i);
+    }
+
+    #[test]
+    fn dither_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_dither_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 2.30);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
