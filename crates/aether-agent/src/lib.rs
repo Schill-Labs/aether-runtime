@@ -45,6 +45,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod wallrun_latch;
 mod zip_latch;
 mod roll_latch;
 mod brace_latch;
@@ -198,6 +199,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use wallrun_latch::WallrunLatch;
 pub use zip_latch::ZipLatch;
 pub use roll_latch::RollLatch;
 pub use brace_latch::BraceLatch;
@@ -510,6 +512,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "wallrun_latch", // WallrunLatch wall-run seal — not parkour panels
     "zip_latch",  // ZipLatch: zipline seal (not cable panels)
     "roll_latch", // RollLatch: combat roll seal (not roll panels)
     "brace_latch", // BraceLatch: weapon brace seal (not stability panels)
@@ -3078,6 +3081,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn wallrun_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "wallrun_latch",
+                json!({ "id": "yard_wr", "wall_key": "prop.wall", "side": "left" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_wallrun_unity_parkour_panels");
+        assert_eq!(out["technique"], "wallrun_latch");
+        assert!(out["wallrun_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_wallrun_latch"));
     }
 
     #[test]
