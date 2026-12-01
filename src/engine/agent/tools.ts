@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'aim_latch',
+      description:
+        'AimLatch: aim/ADS seal → aim_hash. NOT UE Aim / Unity ADS panels — agent aim without aim/ADS UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Aim context id (e.g. yard_rifle)',
+          },
+          zoom: {
+            type: 'string',
+            enum: ['hip', 'ads', 'scope', 'iron'],
+            default: 'hip',
+            description: 'Zoom mode',
+          },
+          stance: {
+            type: 'string',
+            enum: ['stand', 'crouch', 'prone'],
+            default: 'stand',
+            description: 'Body stance',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'dash_latch',
       description:
         'DashLatch: dash/dodge recipe → dash_hash. NOT UE Dash / Unity dodge panels — id+direction+i_frames_ms seal.',

@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'aim_latch': {
+        // AimLatch — NOT UE Aim / Unity ADS panels.
+        const id = String(args.id ?? '').trim()
+        const zoom = String(args.zoom ?? 'hip').trim().toLowerCase()
+        const stance = String(args.stance ?? 'stand').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['hip', 'ads', 'scope', 'iron'].includes(zoom)) {
+          throw new Error('zoom must be hip|ads|scope|iron')
+        }
+        if (!['stand', 'crouch', 'prone'].includes(stance)) {
+          throw new Error('stance must be stand|crouch|prone')
+        }
+        const payload = `aim|${id}|${zoom}|${stance}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const aim_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _aimHash?: string })._aimHash = aim_hash
+        return {
+          ok: true,
+          aim_hash,
+          id,
+          zoom,
+          stance,
+          technique: 'aim_latch',
+          not: 'ue_aim_unity_ads_panels',
+          one_shot: true,
+        }
+      }
       case 'dash_latch': {
         // DashLatch — NOT UE Dash / Unity dodge panels.
         const id = String(args.id ?? '').trim()
