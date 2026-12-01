@@ -87,6 +87,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::dual_latch::DualLatch;
 use crate::wallrun_latch::WallrunLatch;
 use crate::zip_latch::ZipLatch;
 use crate::lean_latch::LeanLatch;
@@ -318,6 +319,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    dual_latch: DualLatch,
     push_latch: PushLatch,
     flash_latch: FlashLatch,
     wallrun_latch: WallrunLatch,
@@ -514,6 +516,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            dual_latch: DualLatch::default(),
             push_latch: PushLatch::default(),
             flash_latch: FlashLatch::default(),
             wallrun_latch: WallrunLatch::default(),
@@ -1018,6 +1021,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.dual_latch.clear();
                     self.push_latch.clear();
                     self.flash_latch.clear();
                     self.carry.clear();
@@ -1361,6 +1365,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.dual_latch.clear();
                 self.push_latch.clear();
                 self.flash_latch.clear();
                 self.carry.clear();
@@ -2707,6 +2712,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "dual_latch" => self.dual_latch_call(args),
             "push_latch" => self.push_latch_call(args),
             "flash_latch" => self.flash_latch_call(args),
             "carry_latch" => self.carry_latch(args),
@@ -5572,6 +5578,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// DualLatch — agent dual-wield seal. Not UE DualWield / Unity dual panels.
+    fn dual_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let primary = args
+            .get("primary")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "primary required".to_string())?;
+        let secondary = args
+            .get("secondary")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "secondary required".to_string())?;
+        self.dual_latch.seal(id, primary, secondary)
     }
 
     fn push_latch_call(&mut self, args: Value) -> Result<Value, String> {

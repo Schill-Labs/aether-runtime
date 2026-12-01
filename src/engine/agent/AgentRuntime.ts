@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'dual_latch': {
+        // DualLatch — NOT UE DualWield / Unity dual panels.
+        const id = String(args.id ?? '').trim()
+        const primary = String(args.primary ?? '').trim()
+        const secondary = String(args.secondary ?? '').trim()
+        if (!id || !primary || !secondary) {
+          throw new Error('id, primary, and secondary required')
+        }
+        const payload = `dual|${id}|${primary}|${secondary}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const dual_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _dualHash?: string })._dualHash = dual_hash
+        return {
+          ok: true,
+          dual_hash,
+          id,
+          primary,
+          secondary,
+          technique: 'dual_latch',
+          not: 'ue_dualwield_unity_dual_panels',
+          one_shot: true,
+        }
+      }
       case 'flash_latch': {
         // FlashLatch — NOT UE Flashlight / Unity light panels.
         const id = String(args.id ?? '').trim()

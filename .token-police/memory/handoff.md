@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (DualLatch Wave 4)
+- Invented DualLatch: dual_latch seals id + primary + secondary → FNV dual_hash
+- Append-only wins_at/scorecard axis agent_dual_latch; tip beats_all kept
+- Not UE DualWield / Unity dual panels; left Zip #187 alone
+- Branch cursor/dual-latch-938d
+
 ## 2026-12-01 (ZipLatch Wave 4)
 - Invented ZipLatch: zip_latch seals id + line_key + speed → FNV zip_hash
 - Append-only wins_at/scorecard axis agent_zip_latch; tip beats_all kept

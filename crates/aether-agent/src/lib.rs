@@ -46,6 +46,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod dual_latch;
 mod push_latch;
 mod flash_latch;
 mod wallrun_latch;
@@ -203,6 +204,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use dual_latch::DualLatch;
 pub use push_latch::PushLatch;
 pub use flash_latch::FlashLatch;
 pub use wallrun_latch::WallrunLatch;
@@ -518,6 +520,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "dual_latch", // DualLatch: dual-wield seal (not dual panels)
     "push_latch", // PushLatch: push/pull seal (not physics-interact panels)
     "flash_latch", // FlashLatch: flashlight seal (not light panels)
     "carry_latch", // CarryLatch: carry/pickup seal (not pickup panels)
@@ -1205,6 +1208,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn dual_latch_dual_wield_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "dual_latch",
+                json!({
+                    "id": "yard_dual",
+                    "primary": "w.pistol",
+                    "secondary": "w.knife"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "dual_latch");
+        assert_eq!(out["not"], "ue_dualwield_unity_dual_panels");
+        assert!(out["dual_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_dual_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn push_latch_seal() {
         let mut rt = ToolRuntime::new();
