@@ -601,6 +601,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_ship_act",
     // Append-only — build_round: goal, compose, play, observe card
     "agent_build_round",
+    // Append-only — play_loop: evidence loop, receipt tokens
+    "agent_play_loop",
     "agent_plan_play",
 ];
 
@@ -4850,6 +4852,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "build_round observe card {s,n} after goal→compose→play vs Godot/Unity/Unreal/Bevy editor panels (same estimator). Card ≤12",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::play_loop::panel_literature();
+            axis(
+                "play_loop_tokens",
+                crate::play_loop::play_loop_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "play_loop schema {g:win} plus {w} receipt vs Godot/Unity/Unreal/Bevy play-session panels (same estimator). Loop ≤12",
             )
         },
     ];
@@ -16631,6 +16647,31 @@ mod tests {
         assert!(i < play);
         assert_eq!(play + 1, wins.len());
     }
+    }
+
+    #[test]
+    fn play_loop_tokens_beat_godot_panels() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "play_loop_tokens")
+            .expect("missing play_loop_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 12.0);
+        assert_eq!(aether, crate::play_loop::play_loop_tokens());
+        assert!(axis["godot"].as_f64().unwrap() / aether >= 2.0);
+        assert!(LOSES_AT.is_empty());
+        assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_play_loop").unwrap();
+        let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < play);
+        assert_eq!(play + 1, wins.len());
     }
 
     #[test]

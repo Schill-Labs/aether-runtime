@@ -359,7 +359,8 @@
     "see_act",
     "plan_act",
     "ship_act",
-    "build_round"
+    "build_round",
+    "play_loop"
   ],
-  "tool_count": 346
+  "tool_count": 347
 }

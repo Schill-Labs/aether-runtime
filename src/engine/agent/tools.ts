@@ -8427,6 +8427,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'play_loop',
+      description:
+        'Evidence play loop in one call. Receipt is {w} only. play_loop_tokens is schema plus receipt (≤12).',
+      x_aether_tip: 'g is win. Possess, drive, check, and the command log stay inside.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default win' } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

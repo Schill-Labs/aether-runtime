@@ -61,6 +61,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("play loop") {
+        return json!({
+            "goal": goal,
+            "rationale": ["play_loop — possess, drive, win, log. Receipt is {w}."],
+            "steps": [{ "tool": "play_loop", "args": { "g": "win" } }],
+            "efficiency_notes": ["play_loop_tokens is schema plus receipt. Panels stay inside."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

@@ -3357,6 +3357,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "play_loop" => self.play_loop_call(args),
             "build_round" => self.build_round_call(args),
             "ship_act" => self.ship_act_call(args),
             "plan_act" => self.plan_act_call(args),
@@ -11850,6 +11851,24 @@ impl ToolRuntime {
         let seen = self.call("observe", json!({ "digest": true, "limit": 1 }))?;
         let n = seen.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         Ok(crate::build_round::card(label, n))
+    }
+
+    /// Evidence loop inside. Receipt is `{w}` only.
+    fn play_loop_call(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("win");
+        let scene = if goal.to_ascii_lowercase().contains("neon") {
+            "neon"
+        } else {
+            "demo"
+        };
+        let played = self.plan_play_call(json!({ "s": scene }))?;
+        let _log = self.call("command_log", json!({ "limit": 8 }))?;
+        let won = played.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+        Ok(json!({ "w": won }))
     }
 
 }

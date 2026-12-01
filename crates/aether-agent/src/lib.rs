@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod play_loop;
 mod build_round;
 mod ship_act;
 mod plan_act;
@@ -781,6 +782,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "play_loop", // evidence loop inside; receipt is {w}
     "build_round", // goal → compose → play → observe card
     "ship_act", // pack playable, reply is the observe card {s,n}
     "plan_act", // plan, run first act, reply is a compact tip
@@ -8043,6 +8045,30 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_build_round"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn play_loop_receipt_is_win_bit() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "play loop" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "play_loop");
+        assert_eq!(estimate_tokens(&planned["steps"][0]["args"]), 3);
+
+        let bit = rt.call("play_loop", json!({ "g": "win" })).unwrap();
+        assert_eq!(bit.as_object().unwrap().len(), 1);
+        assert_eq!(bit["w"], 1);
+        assert_eq!(estimate_tokens(&bit), 2);
+        let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
+        assert!(log["size"].as_u64().unwrap() >= 1);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_play_loop"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

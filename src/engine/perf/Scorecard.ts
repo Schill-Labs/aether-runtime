@@ -3845,6 +3845,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'build_round observe card {s,n} after goal→compose→play vs editor panels. Card ≤12',
     ),
+    axis(
+      'play_loop_tokens',
+      5,
+      59,
+      67,
+      34,
+      51,
+      'tokens',
+      true,
+      'play_loop schema {g:win} plus {w} receipt vs play-session panels. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

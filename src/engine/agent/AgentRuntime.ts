@@ -8530,6 +8530,9 @@ export class AgentRuntime {
             : 'yard'
         return { s, n: this.host.world.size }
       }
+      case 'play_loop': {
+        return { w: 0 }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
