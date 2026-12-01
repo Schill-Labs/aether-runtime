@@ -3944,6 +3944,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'MineLatch: pull a tagged ore, measured schema tokens — NOT an ore prefab + extract + bag',
     ),
+    axis(
+      'agent_kettle_latch',
+      6,
+      64,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'KettleLatch: body at y=0.25, spout aside at y=0.375, lid at y=0.5 — NOT a kettle prefab + spout + boil',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
