@@ -8569,6 +8569,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'hook_latch',
+      description:
+        'HookLatch: each sim_step pulls the player toward x,z at 8 units/sec and stops on arrival (playable.hooked). NOT a grapple script + pull + aim.',
+      x_aether_tip: 'Spawn the player first. One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

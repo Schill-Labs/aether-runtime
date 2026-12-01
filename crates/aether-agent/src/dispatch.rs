@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::hook_latch::HookLatch;
 use crate::grow_latch::GrowLatch;
 use crate::stamina_latch::StaminaLatch;
 use crate::hold_latch::HoldLatch;
@@ -436,6 +437,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    hook: HookLatch,
     grow: GrowLatch,
     stamina: StaminaLatch,
     hold: HoldLatch,
@@ -762,6 +764,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            hook: HookLatch::default(),
             grow: GrowLatch::default(),
             stamina: StaminaLatch::default(),
             hold: HoldLatch::default(),
@@ -1413,6 +1416,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.hook.clear();
                     self.grow.clear();
                     self.stamina.clear();
                     self.hold.clear();
@@ -1741,6 +1745,7 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.hook.tick(&mut self.world, &mut self.blackboard, secs);
                 self.grow.tick(&mut self.world, &mut self.blackboard, secs);
                 if self.hold.tick(&self.world, secs) {
                     self.blackboard.insert("playable.won".into(), json!(true));
@@ -1916,6 +1921,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.hook.clear();
                     self.grow.clear();
                     self.stamina.clear();
                     self.hold.clear();
@@ -3394,6 +3400,12 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "hook_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
+                self.hook.seal(&mut self.world, &mut self.blackboard, id, x, z)
+            }
             "grow_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
