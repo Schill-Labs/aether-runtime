@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'trade_latch': {
+        // TradeLatch — NOT UE Economy / Unity IAP panels.
+        const buyer = String(args.buyer ?? '').trim()
+        const seller = String(args.seller ?? '').trim()
+        const sku = String(args.sku ?? '').trim()
+        const price = Math.max(0, Math.floor(Number(args.price ?? 0)))
+        if (!buyer || !seller || !sku) throw new Error('buyer, seller, and sku required')
+        const payload = `trade|${buyer}|${seller}|${sku}|${price}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const trade_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _tradeHash?: string })._tradeHash = trade_hash
+        return {
+          ok: true,
+          trade_hash,
+          buyer,
+          seller,
+          sku,
+          price,
+          technique: 'trade_latch',
+          not: 'ue_economy_unity_iap_panels',
+          one_shot: true,
+        }
+      }
       case 'ai_latch': {
         // AiLatch — NOT UE Behavior Tree / Unity NavMeshAgent panels.
         const id = String(args.id ?? '').trim()

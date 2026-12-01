@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'trade_latch',
+      description:
+        'TradeLatch: economy/trade seal (buyer+seller+sku+price → trade_hash). NOT UE Economy / Unity IAP panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['buyer', 'seller', 'sku'],
+        properties: {
+          buyer: { type: 'string' },
+          seller: { type: 'string' },
+          sku: { type: 'string' },
+          price: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'Trade price (u32)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ai_latch',
       description:
         'AiLatch: NPC habit recipe → ai_hash. NOT UE Behavior Tree / Unity NavMeshAgent — agent id+habit+target seal.',

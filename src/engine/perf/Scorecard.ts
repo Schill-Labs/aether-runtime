@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — TradeLatch. Not UE Economy / Unity IAP panels.
+    axis(
+      'agent_trade_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'TradeLatch: buyer+seller+sku+price → trade_hash — NOT UE Economy / Unity IAP panels',
+    ),
     // Append-only — CraftLatch. Not UE/Unity crafting panels. closes-parity + beats_all.
     axis(
       'agent_craft_latch',
