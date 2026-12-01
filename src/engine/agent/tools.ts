@@ -9485,6 +9485,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'painting_latch',
+      description:
+        'PaintingLatch: place a 0.5×0.5 canvas with its bottom edge at y=1.5, and set playable.framed. NOT a painting prefab + canvas + hang.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63.5 so the right edge stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

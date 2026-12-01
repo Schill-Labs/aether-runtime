@@ -4461,6 +4461,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CurtainLatch: rod at y=2.25 spanning 1.5 and a hem at y=0.25 — NOT a curtain prefab + drape + hem',
     ),
+    axis(
+      'agent_painting_latch',
+      6,
+      65,
+      69,
+      43,
+      41,
+      'tokens',
+      true,
+      'PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

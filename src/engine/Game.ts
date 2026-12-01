@@ -1080,6 +1080,7 @@ export class Game {
         'agent_nightstand_latch',
         'agent_wardrobe_latch',
         'agent_curtain_latch',
+        'agent_painting_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

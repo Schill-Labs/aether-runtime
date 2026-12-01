@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod painting_latch;
 mod curtain_latch;
 mod wardrobe_latch;
 mod nightstand_latch;
@@ -840,6 +841,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "painting_latch", // PaintingLatch: 0.5 canvas, bottom edge y=1.5
     "curtain_latch", // CurtainLatch: rod y=2.25 span 1.5, hem y=0.25
     "wardrobe_latch", // WardrobeLatch: doors y=1 span 0.75, rail y=1.75
     "nightstand_latch", // NightstandLatch: top y=0.625, drawer y=0.375
@@ -9347,6 +9349,27 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_curtain_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn painting_latch_places_canvas() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("painting_latch", json!({"id": "p", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let corners = out["corners"].as_array().unwrap();
+        assert_eq!(corners.len(), 4);
+        let bl = rt.call("inspect_entity", json!({"id": corners[0]})).unwrap();
+        let tr = rt.call("inspect_entity", json!({"id": corners[3]})).unwrap();
+        assert_eq!(bl["position"]["y"].as_f64(), Some(1.5));
+        assert_eq!(tr["position"]["y"].as_f64(), Some(2.0));
+        assert_eq!(tr["position"]["x"].as_f64(), Some(2.5));
+        assert!(bl["tags"].as_array().unwrap().iter().any(|t| t == "painting"));
+        let bb = rt.call("bb_get", json!({"key": "playable.framed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_painting_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
