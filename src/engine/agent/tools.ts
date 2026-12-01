@@ -37,6 +37,38 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'parry_latch',
+      description:
+        'ParryLatch: parry/block seal → parry_hash. NOT UE Parry / Unity block panels — agent defense without combat UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Parry event id (e.g. yard_guard)',
+          },
+          window_ms: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 2000,
+            default: 120,
+            description: 'Parry window ms 1..=2000',
+          },
+          result: {
+            type: 'string',
+            enum: ['parry', 'block', 'miss', 'punish'],
+            default: 'parry',
+            description: 'Outcome of the defense window',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'climb_latch',
       description:
         'ClimbLatch: climb/mantle recipe → climb_hash. NOT UE Climb / Unity mantle panels — id+surface_key+style seal.',

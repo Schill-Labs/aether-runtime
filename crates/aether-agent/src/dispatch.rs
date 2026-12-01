@@ -72,6 +72,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::parry_latch::ParryLatch;
 use crate::codex_latch::CodexLatch;
 use crate::pet_latch::PetLatch;
 use crate::bounty_latch::BountyLatch;
@@ -287,6 +288,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    parry: ParryLatch,
     climb_latch: ClimbLatch,
     swim_latch: SwimLatch,
     codex_latch: CodexLatch,
@@ -454,6 +456,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            parry: ParryLatch::default(),
             climb_latch: ClimbLatch::default(),
             swim_latch: SwimLatch::default(),
             codex_latch: CodexLatch::default(),
@@ -931,6 +934,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.parry.clear();
                     self.climb_latch.clear();
                     self.swim_latch.clear();
                     self.codex_latch.clear();
@@ -1245,6 +1249,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.parry.clear();
                 self.climb_latch.clear();
                 self.swim_latch.clear();
                 self.codex_latch.clear();
@@ -2562,6 +2567,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "parry_latch" => self.parry_latch(args),
             "climb_latch" => self.climb_latch_call(args),
             "swim_latch" => self.swim_latch_call(args),
             "codex_latch" => self.codex_latch_call(args),
@@ -5398,6 +5404,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ParryLatch — parry/block seal. Not UE Parry / Unity block panels.
+    fn parry_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let window_ms = args
+            .get("window_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(120) as u32;
+        let result = args
+            .get("result")
+            .and_then(|v| v.as_str())
+            .unwrap_or("parry");
+        self.parry.seal(id, window_ms, result)
     }
 
     /// ClimbLatch — agent climb/mantle seal. Not climb/mantle panels.

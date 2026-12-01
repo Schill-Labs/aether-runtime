@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod parry_latch;
 mod pet_latch;
 mod mount_latch;
 mod dock_latch;
@@ -149,6 +150,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use parry_latch::ParryLatch;
 pub use pet_latch::PetLatch;
 pub use mount_latch::MountLatch;
 pub use dock_latch::DockLatch;
@@ -460,6 +462,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "parry_latch", // ParryLatch: parry/block seal (not combat panels)
     "climb_latch", // ClimbLatch: climb/mantle seal (not climb panels)
     "swim_latch", // SwimLatch: swim/dive seal (not swim/water panels)
     "codex_latch", // CodexLatch lore/codex seal — not encyclopedia panels
@@ -2492,6 +2495,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_pet_latch"));
+    }
+
+    #[test]
+    fn parry_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "parry_latch",
+                json!({ "id": "yard_guard", "window_ms": 120, "result": "parry" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "parry_latch");
+        assert_eq!(out["not"], "ue_parry_unity_block_panels");
+        assert!(out["parry_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_parry_latch"));
     }
 
     #[test]
