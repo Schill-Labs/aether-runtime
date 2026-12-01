@@ -369,6 +369,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod aniso_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -658,6 +659,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use aniso_seal::AnisoSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -872,6 +874,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "fork_latch", // ForkLatch: handle and two tines
     "glass_latch", // GlassLatch: foot, stem, and rim
     "napkin_latch", // NapkinLatch: 0.5 cloth at y=0.5
+    "aniso_seal", // AnisoSeal: full-res 4-tap stretch along screen X (not an isotropic blur)
     "coaster_latch", // CoasterLatch: 0.25 pad at y=0.375
     "tray_latch", // TrayLatch: 1x0.5 at y=0.25
     "pitcher_latch", // PitcherLatch: body y=0.375, spout and handle at y=0.5

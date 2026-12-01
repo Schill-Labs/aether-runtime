@@ -4,6 +4,7 @@
 //! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.
 //! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
+mod aniso_frame;
 mod density;
 mod pbr;
 mod post;
@@ -12,6 +13,7 @@ mod rt;
 mod rt_engine;
 mod weave;
 
+pub use aniso_frame::AnisoFrame;
 pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
