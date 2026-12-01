@@ -5270,6 +5270,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'fireplace_latch',
+      description:
+        'FireplaceLatch: place a hearth at y=0.125 spanning 1.5 and a mantel at y=1.25, and set playable.kindled. NOT a hearth prefab + mantel + fire.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..62.5 so the far hearth end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
