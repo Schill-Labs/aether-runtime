@@ -24,6 +24,11 @@
 - Catalog append agent_ability_seal; scorecard axis 1.05 beats_all; LOSES_AT=[]
 - Branch cursor/ability-seal-db7e; store docs/ability-seal.md
 
+## 2026-12-01 (AE-102 MorphLatch)
+- Invented MorphLatch: morph_latch id+weights → morph_hash (NOT Mecanim BlendShapes)
+- Append-only wins_at/scorecard agent_morph_latch; kept agent_pose_seal
+- Branch cursor/morph-latch-938d; store docs/morph-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

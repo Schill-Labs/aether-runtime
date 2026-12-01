@@ -1417,6 +1417,51 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'morph_latch': {
+        // MorphLatch — NOT Mecanim BlendShapes (agent morph weight seal).
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const raw = args.weights
+        const pairs: [string, number][] = []
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [name, w] of Object.entries(raw as Record<string, unknown>)) {
+            const n = name.trim()
+            if (!n) throw new Error('empty morph name')
+            const weight = Number(w)
+            if (!(weight >= 0 && weight <= 1)) throw new Error(`weight out of range for ${n}`)
+            pairs.push([n, weight])
+          }
+        } else if (Array.isArray(raw)) {
+          for (const item of raw as Record<string, unknown>[]) {
+            const n = String(item.name ?? '').trim()
+            if (!n) throw new Error('empty morph name')
+            const weight = Number(item.weight ?? item.w)
+            if (!(weight >= 0 && weight <= 1)) throw new Error(`weight out of range for ${n}`)
+            pairs.push([n, weight])
+          }
+        } else {
+          throw new Error('weights must be object or array')
+        }
+        if (!(pairs.length >= 1 && pairs.length <= 64)) throw new Error('weights must be 1..64')
+        const parts = pairs.map(([n, w]) => `${n}=${w.toFixed(4)}`).sort()
+        const payload = `morph|${id}|${parts.join(',')}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const morph_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _morphHash?: string })._morphHash = morph_hash
+        return {
+          ok: true,
+          morph_hash,
+          id,
+          channel_count: pairs.length,
+          technique: 'morph_latch',
+          not: 'mecanim_blendshapes',
+          one_shot: true,
+        }
+      }
       case 'ship_latch': {
         // ShipLatch — NOT Hub/UBT panels (agent publish/cook digest).
         const target = String(args.target ?? 'web').trim().toLowerCase()

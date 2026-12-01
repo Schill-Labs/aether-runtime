@@ -25,6 +25,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod morph_latch;
 mod vfx_latch;
 mod bus_latch;
 mod trace_digest;
@@ -80,6 +81,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use morph_latch::MorphLatch;
 pub use vfx_latch::VfxLatch;
 pub use bus_latch::BusLatch;
 pub use trace_digest::TraceDigest;
@@ -311,6 +313,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "morph_latch", // MorphLatch: morph/blendshape weights→hash (not Mecanim BlendShapes)
     "ship_latch", // ShipLatch publish/cook digest — not Hub/UBT panels
     "vfx_latch",  // VfxLatch: particle/VFX recipe→hash (not Niagara / VFX Graph)
     "soft_intent", // SoftIntent: soft-body/cloth recipe+hash (not Chaos cloth)
@@ -894,6 +897,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn morph_latch_weight_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "morph_latch",
+                json!({ "id": "face", "weights": { "smile": 0.5, "blink": 1.0 } }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "morph_latch");
+        assert_eq!(out["not"], "mecanim_blendshapes");
+        assert!(out["morph_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_morph_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_pose_seal"));
+    }
     #[test]
     fn bus_latch_mix_seal() {
         let mut rt = ToolRuntime::new();
