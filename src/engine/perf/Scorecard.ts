@@ -3433,6 +3433,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'DynamicLatch: dynamic-entry seal→dynamic_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    // Append-only Wave 4 — CenterfedLatch. Not CQB panels.
+    axis(
+      'agent_centerfed_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'CenterfedLatch: center-fed room recipe→centerfed_hash — NOT UE/Unity CQB panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

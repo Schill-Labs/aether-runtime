@@ -7479,6 +7479,35 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'centerfed_latch',
+      description:
+        'CenterfedLatch: center-fed room recipe → centerfed_hash. NOT UE/Unity CQB panels — id+depth+pace seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'depth', 'pace'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Center-fed room context id',
+          },
+          depth: {
+            type: 'string',
+            enum: ['shallow', 'mid', 'deep'],
+            description: 'Room penetration depth',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            description: 'Clear pace',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

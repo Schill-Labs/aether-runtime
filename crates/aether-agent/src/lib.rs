@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod centerfed_latch;
 mod dynamic_latch;
 mod pie_latch;
 mod fatalfunnel_latch;
@@ -272,6 +273,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use centerfed_latch::CenterfedLatch;
 pub use dynamic_latch::DynamicLatch;
 pub use pie_latch::PieLatch;
 pub use fatalfunnel_latch::FatalfunnelLatch;
@@ -710,6 +712,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "centerfed_latch", // CenterfedLatch: center-fed room seal (not CQB panels)
     "dynamic_latch", // DynamicLatch: dynamic-entry seal (not UE/Unity CQB panels)
     "pie_latch", // PieLatch: pieing seal (not CQB panels)
     "fatalfunnel_latch", // FatalfunnelLatch: fatal-funnel seal (not CQB panels)
@@ -7188,6 +7191,28 @@ mod tests {
             .iter()
             .any(|v| v == "agent_dynamic_latch"));
     }
+    #[test]
+    fn centerfed_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "centerfed_latch",
+                json!({ "id": "c1", "depth": "mid", "pace": "flow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "centerfed_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["depth"], "mid");
+        assert!(out["centerfed_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_centerfed_latch"));
+    }
+
 }
 
 #[cfg(test)]

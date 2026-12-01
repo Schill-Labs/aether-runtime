@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::centerfed_latch::CenterfedLatch;
 use crate::dynamic_latch::DynamicLatch;
 use crate::pie_latch::PieLatch;
 use crate::fatalfunnel_latch::FatalfunnelLatch;
@@ -393,6 +394,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    centerfed_latch: CenterfedLatch,
     dynamic: DynamicLatch,
     pie: PieLatch,
     fatalfunnel: FatalfunnelLatch,
@@ -682,6 +684,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            centerfed_latch: CenterfedLatch::default(),
             dynamic: DynamicLatch::default(),
             pie: PieLatch::default(),
             fatalfunnel: FatalfunnelLatch::default(),
@@ -1303,6 +1306,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.centerfed_latch.clear();
                     self.dynamic.clear();
                     self.pie.clear();
                     self.fatalfunnel.clear();
@@ -1741,6 +1745,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.centerfed_latch.clear();
                     self.dynamic.clear();
                     self.pie.clear();
                     self.fatalfunnel.clear();
@@ -3177,6 +3182,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "centerfed_latch" => self.centerfed_latch_call(args),
             "dynamic_latch" => self.dynamic_latch(args),
             "pie_latch" => self.pie_latch(args),
             "fatalfunnel_latch" => self.fatalfunnel_latch(args),
@@ -10689,6 +10695,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("soft");
         self.dynamic.seal(id, speed, cover)
+    }
+
+    /// CenterfedLatch — agent center-fed room seal. Not CQB panels.
+    fn centerfed_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "depth required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.centerfed_latch.seal(id, depth, pace)
     }
 
 }

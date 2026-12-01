@@ -10976,5 +10976,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "centerfed_latch",
+      "description": "CenterfedLatch: center-fed room recipe \u2192 centerfed_hash. NOT UE/Unity CQB panels \u2014 id+depth+pace seal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "depth",
+          "pace"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Center-fed room context id"
+          },
+          "depth": {
+            "type": "string",
+            "enum": [
+              "shallow",
+              "mid",
+              "deep"
+            ],
+            "description": "Room penetration depth"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "flow",
+              "dynamic"
+            ],
+            "description": "Clear pace"
+          }
+        }
+      }
+    }
   }
 ]
