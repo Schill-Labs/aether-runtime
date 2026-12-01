@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod blanket_latch;
 mod pillow_latch;
 mod hamper_latch;
 mod vase_latch;
@@ -849,6 +850,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "blanket_latch", // BlanketLatch: 1x1 cloth at y=0.25
     "pillow_latch", // PillowLatch: pad y=0.375 span 0.5
     "hamper_latch", // HamperLatch: rim y=0.5 span 0.5, floor y=0.125
     "vase_latch", // VaseLatch: base y=0.125, lip y=0.75
@@ -9527,6 +9529,26 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_pillow_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn blanket_latch_places_cloth() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("blanket_latch", json!({"id": "k", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let corners = out["corners"].as_array().unwrap();
+        assert_eq!(corners.len(), 4);
+        let far = rt.call("inspect_entity", json!({"id": corners[3]})).unwrap();
+        assert_eq!(far["position"]["y"].as_f64(), Some(0.25));
+        assert_eq!(far["position"]["x"].as_f64(), Some(3.0));
+        assert_eq!(far["position"]["z"].as_f64(), Some(1.0));
+        assert!(far["tags"].as_array().unwrap().iter().any(|t| t == "blanket"));
+        let bb = rt.call("bb_get", json!({"key": "playable.tucked"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_blanket_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

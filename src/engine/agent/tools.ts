@@ -9619,6 +9619,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'blanket_latch',
+      description:
+        'BlanketLatch: place a 1x1 cloth at y=0.25 and set playable.tucked. NOT a blanket prefab + hem + tuck.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..63 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

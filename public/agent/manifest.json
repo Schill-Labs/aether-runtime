@@ -426,7 +426,8 @@
     "fireplace_latch",
     "vase_latch",
     "hamper_latch",
-    "pillow_latch"
+    "pillow_latch",
+    "blanket_latch"
   ],
-  "tool_count": 413
+  "tool_count": 414
 }
