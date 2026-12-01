@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'blind_latch': {
+        // BlindLatch — NOT UE BlindFire / Unity hipfire panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? 'over').trim().toLowerCase()
+        const accuracy = String(args.accuracy ?? 'spread').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['left', 'right', 'over'].includes(side)) {
+          throw new Error('side must be left|right|over')
+        }
+        if (!['wild', 'spread', 'trained'].includes(accuracy)) {
+          throw new Error('accuracy must be wild|spread|trained')
+        }
+        const payload = `blind|${id}|${side}|${accuracy}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const blind_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _blindHash?: string })._blindHash = blind_hash
+        return {
+          ok: true,
+          blind_hash,
+          id,
+          side,
+          accuracy,
+          technique: 'blind_latch',
+          not: 'ue_blindfire_unity_hipfire_panels',
+          one_shot: true,
+        }
+      }
       case 'finisher_latch': {
         // FinisherLatch — NOT UE Finisher / Unity execute panels.
         const id = String(args.id ?? '').trim()

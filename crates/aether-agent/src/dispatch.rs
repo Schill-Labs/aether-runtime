@@ -52,6 +52,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::blind_latch::BlindLatch;
 use crate::charge_latch::ChargeLatch;
 use crate::foot_latch::FootLatch;
 use crate::scope_latch::ScopeLatch;
@@ -309,6 +310,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    blind: BlindLatch,
     foot: FootLatch,
     breath: BreathLatch,
     carry: CarryLatch,
@@ -517,6 +519,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            blind: BlindLatch::default(),
             foot: FootLatch::default(),
             breath: BreathLatch::default(),
             carry: CarryLatch::default(),
@@ -1054,6 +1057,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.blind.clear();
                     self.finisher_latch.clear();
                     self.charge_latch.clear();
                     self.pin_latch.clear();
@@ -1409,6 +1413,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.blind.clear();
                 self.finisher_latch.clear();
                 self.charge_latch.clear();
                 self.pin_latch.clear();
@@ -2767,6 +2772,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "blind_latch" => self.blind_latch(args),
             "finisher_latch" => self.finisher_latch_call(args),
             "charge_latch" => self.charge_latch_call(args),
             "pin_latch" => self.pin_latch_call(args),
@@ -5644,6 +5650,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// BlindLatch — blindfire seal. Not UE BlindFire / Unity hipfire panels.
+    fn blind_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .unwrap_or("over");
+        let accuracy = args
+            .get("accuracy")
+            .and_then(|v| v.as_str())
+            .unwrap_or("spread");
+        self.blind.seal(id, side, accuracy)
     }
 
     /// FinisherLatch — agent finisher seal. Not UE Finisher / Unity execute panels.

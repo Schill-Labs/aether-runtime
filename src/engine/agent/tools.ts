@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'blind_latch',
+      description:
+        'BlindLatch: blindfire seal → blind_hash. NOT UE BlindFire / Unity hipfire panels — agent blindfire without hipfire UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Blindfire context id (e.g. yard_blind)',
+          },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'over'],
+            default: 'over',
+            description: 'Blindfire side',
+          },
+          accuracy: {
+            type: 'string',
+            enum: ['wild', 'spread', 'trained'],
+            default: 'spread',
+            description: 'Blindfire accuracy band',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'finisher_latch',
       description:
         'FinisherLatch: finisher seal → finisher_hash. NOT UE Finisher / Unity execute panels — agent id+style+from seal.',

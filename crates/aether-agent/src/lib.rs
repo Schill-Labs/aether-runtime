@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod blind_latch;
 mod foot_latch;
 mod breath_latch;
 mod carry_latch;
@@ -190,6 +191,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use blind_latch::BlindLatch;
 pub use foot_latch::FootLatch;
 pub use breath_latch::BreathLatch;
 pub use carry_latch::CarryLatch;
@@ -542,6 +544,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "blind_latch", // BlindLatch: blindfire seal (not hipfire panels)
     "finisher_latch", // FinisherLatch: finisher seal (not execute panels)
     "charge_latch", // ChargeLatch: charge/rush seal (not rush panels)
     "pin_latch",  // PinLatch pin/hold seal — not grapple panels
@@ -1241,6 +1244,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn blind_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "blind_latch",
+                json!({ "id": "yard_blind", "side": "over", "accuracy": "spread" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "blind_latch");
+        assert_eq!(out["not"], "ue_blindfire_unity_hipfire_panels");
+        assert!(out["blind_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_blind_latch"));
+    }
     #[test]
     fn finisher_latch_finisher_seal() {
         let mut rt = ToolRuntime::new();
