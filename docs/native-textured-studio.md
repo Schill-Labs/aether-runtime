@@ -1,5 +1,7 @@
 # Native studio base color
 
+See the [native studio preview](native-studio-preview.md) for the full Lantern and Windows launcher.
+
 The native indexed PBR pass accepts an optional opaque base-color map per draw.
 It multiplies the existing linear base-color factor by sampled sRGB RGB.
 Each draw without a map samples a shared white texture. A supplied map requires

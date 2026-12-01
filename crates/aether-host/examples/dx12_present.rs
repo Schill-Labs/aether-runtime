@@ -47,6 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(windows)]
 mod win {
     use super::game::{Scene, MOVEMENT_KEYS};
+    use aether_host::studio::{StudioScene, STUDIO_EXTENT};
     use aether_render::SurfaceRenderer;
     #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
     use aether_render::{RenderError, Renderer};
@@ -56,7 +57,7 @@ mod win {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
     use wgpu::rwh::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
-    use windows::core::w;
+    use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -95,6 +96,8 @@ mod win {
 
     #[derive(Default)]
     struct Options {
+        studio: bool,
+        studio_assets: Option<PathBuf>,
         frames: Option<u32>,
         provider: Option<(Provider, PathBuf)>,
         framegen: Option<PathBuf>,
@@ -137,11 +140,28 @@ mod win {
                     Some("--headless") if !options.headless => options.headless = true,
                     Some("--ray-shadows") if !options.ray_shadows => options.ray_shadows = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
+                    Some("--studio") if !options.studio => options.studio = true,
+                    Some("--studio-assets") if options.studio_assets.is_none() => {
+                        options.studio_assets = Some(args.next().ok_or("--studio-assets requires a directory")?.into());
+                    }
                     Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
                         options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
                     }
-                    _ => return Err("usage: dx12_present [--orb-rush] [--ray-shadows] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
+                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR]] [--ray-shadows] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
                 }
+            }
+            if options.studio_assets.is_some() && !options.studio {
+                return Err("--studio-assets requires --studio".into());
+            }
+            if options.studio
+                && (options.orb_rush
+                    || options.ray_shadows
+                    || options.temporal_smoke
+                    || options.headless
+                    || options.provider.is_some()
+                    || options.framegen.is_some())
+            {
+                return Err("--studio selects the windowed DX12 PBR preview".into());
             }
             if options.ray_shadows {
                 if options.provider.is_some()
@@ -190,6 +210,9 @@ mod win {
         }
 
         fn output(&self) -> [u32; 2] {
+            if self.studio {
+                return STUDIO_EXTENT;
+            }
             if self.orb_rush || matches!(self.provider, Some((Provider::Dlss | Provider::Xess, _)))
             {
                 [1280, 720]
@@ -199,8 +222,25 @@ mod win {
         }
     }
 
+    fn window_title(orb_rush: bool) -> PCWSTR {
+        if orb_rush {
+            w!("Aether | Orb Rush - WASD to move")
+        } else {
+            w!("Aether | DX12 PBR Preview")
+        }
+    }
+
     pub fn run() -> Result<(), Box<dyn Error>> {
         let options = Options::parse()?;
+        let studio = if options.studio {
+            let asset_root = match &options.studio_assets {
+                Some(path) => path.clone(),
+                None => StudioScene::default_asset_root()?,
+            };
+            Some(StudioScene::load(&asset_root)?)
+        } else {
+            None
+        };
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = if options.ray_shadows {
             wgpu::Backends::VULKAN
@@ -220,7 +260,7 @@ mod win {
             if options.headless {
                 return super::framegen::headless(&instance, settings);
             }
-            let window = Window::open(settings.extent, settings.orb_rush)?;
+            let window = Window::open(settings.extent, window_title(settings.orb_rush))?;
             let (width, height) = window.size()?;
             settings.extent = [width, height];
             let surface = window.surface(&instance)?;
@@ -231,7 +271,12 @@ mod win {
             return run_headless(&instance, options);
         }
 
-        let window = Window::open(options.output(), options.orb_rush)?;
+        let title = if options.studio {
+            w!("Aether | Photoreal Studio")
+        } else {
+            window_title(options.orb_rush)
+        };
+        let window = Window::open(options.output(), title)?;
         let (width, height) = window.size()?;
         let surface = window.surface(&instance)?;
         if options.temporal_smoke {
@@ -279,8 +324,20 @@ mod win {
         if !options.ray_shadows {
             require_dx12(&renderer)?;
         }
-        let mut scene = Scene::load(options.orb_rush)?;
-        if let Some(geometry) = scene.geometry() {
+        let mut scene = if let Some(studio) = studio {
+            Scene::Studio(Box::new(studio))
+        } else {
+            Scene::load(options.orb_rush)?
+        };
+        if let Scene::Studio(studio) = &scene {
+            renderer.set_textured_indexed_meshes(
+                std::slice::from_ref(&studio.geometry),
+                &[Some(studio.base_color())],
+            )?;
+            renderer.set_clear(studio.clear);
+            renderer.set_ssr(false);
+            renderer.set_bounce_field(false);
+        } else if let Some(geometry) = scene.geometry() {
             renderer.set_indexed_meshes(&geometry.meshes)?;
             renderer.set_clear(geometry.clear);
             renderer.set_light(geometry.light);
@@ -474,7 +531,7 @@ mod win {
     pub(super) struct Window(HWND, HINSTANCE);
 
     impl Window {
-        fn open([width, height]: [u32; 2], orb_rush: bool) -> windows::core::Result<Self> {
+        fn open([width, height]: [u32; 2], title: PCWSTR) -> windows::core::Result<Self> {
             unsafe {
                 let module = GetModuleHandleW(None)?;
                 let instance = HINSTANCE(module.0);
@@ -499,11 +556,7 @@ mod win {
                 CreateWindowExW(
                     WINDOW_EX_STYLE::default(),
                     class,
-                    if orb_rush {
-                        w!("Aether | Orb Rush - WASD to move")
-                    } else {
-                        w!("Aether | DX12 PBR Preview")
-                    },
+                    title,
                     style,
                     CW_USEDEFAULT,
                     CW_USEDEFAULT,

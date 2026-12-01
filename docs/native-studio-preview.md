@@ -1,0 +1,47 @@
+# Native Windows studio preview
+
+Run the existing Direct3D 12 presentation host with the studio scene.
+
+```powershell
+cargo run --locked -p aether-host --example dx12_present -- --studio
+```
+
+The preview loads the studio manifest and Lantern GLB from `assets` beside the
+executable, or from the checkout's `public` directory for development.
+Use `--studio-assets DIR` with `--studio` to select a different asset directory.
+Close the window to exit. `--frames COUNT` bounds automated runs.
+
+The presentation is 1280 x 720. It uses the browser fixture's 40-degree vertical
+field of view, eye, target, and model transform. The importer applies the glTF
+node hierarchy to the body, chain, and lamp. All three authored primitives use
+the same material and occupy one indexed draw with one 2048 x 2048 base-color
+upload. The renderer uses its analytical light for this preview. The browser
+scene additionally uses the HDRI, ground visibility, and other material maps.
+
+## Portable package
+
+```powershell
+cargo build --release --locked -p aether-host --example dx12_present
+python scripts/package-native-studio.py path/to/release/examples/dx12_present.exe evidence/portable
+```
+
+Extract `AetherStudio-Windows-x64.zip` and double-click
+`Launch Aether Studio.cmd`. The archive includes the Windows x64 executable,
+manifest, Lantern GLB, and attribution.
+
+## MikeTest verification
+
+```powershell
+cargo test --locked -p aether-host --lib
+cargo test --locked -p aether-host --example dx12_present
+cargo run --locked -p aether-host --example textured_studio -- vulkan evidence/studio-full/vulkan
+cargo run --locked -p aether-host --example textured_studio -- dx12 evidence/studio-full/dx12
+```
+
+The scene test checks transformed vertices and index ranges for each primitive.
+A 240-present preview ran on MikeTest's RTX 5060 Ti in its Windows desktop
+session. Before mipmap generation, the full fixture produced 62,287 changed RGB
+pixels against a white map and 62,283 against constant UVs on both Vulkan and
+DX12 at 1280 x 720. The threshold was at least three codes in one channel.
+The headless images, desktop capture, and receipts are under
+`evidence/aether-native-studio-full` on MikeTest.

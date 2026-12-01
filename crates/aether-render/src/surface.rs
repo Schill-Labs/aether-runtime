@@ -145,6 +145,14 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_clear(clear);
     }
 
+    pub fn set_ssr(&mut self, enabled: bool) {
+        self.renderer.set_ssr(enabled);
+    }
+
+    pub fn set_bounce_field(&mut self, enabled: bool) {
+        self.renderer.set_bounce_field(enabled);
+    }
+
     pub fn set_indexed_meshes(&mut self, meshes: &[IndexedMesh]) -> Result<(), RenderError> {
         self.renderer.set_indexed_meshes(meshes)
     }

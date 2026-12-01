@@ -1,4 +1,4 @@
-use aether_host::orb_rush::OrbRushScene;
+use aether_host::{orb_rush::OrbRushScene, studio::StudioScene};
 use aether_render::{
     reflection_scene, Camera, ClearColor, IndexedMesh, Light, MeshInstance, TemporalInstance,
     Vertex,
@@ -10,6 +10,7 @@ pub const MOVEMENT_KEYS: [&str; 4] = ["KeyW", "KeyA", "KeyS", "KeyD"];
 pub enum Scene {
     Reflection(Vec<TemporalInstance>),
     OrbRush(Box<OrbRush>),
+    Studio(Box<StudioScene>),
 }
 
 pub struct OrbRush {
@@ -173,6 +174,7 @@ impl Scene {
         match self {
             Self::Reflection(_) => "reflection_scene",
             Self::OrbRush(_) => "agent_demo",
+            Self::Studio(_) => "photoreal_studio",
         }
     }
 
@@ -184,6 +186,7 @@ impl Scene {
                 ..Camera::default()
             },
             Self::OrbRush(state) => state.scene.camera(),
+            Self::Studio(studio) => studio.camera,
         }
     }
 
@@ -191,17 +194,21 @@ impl Scene {
         match self {
             Self::Reflection(instances) => instances,
             Self::OrbRush(state) => &state.geometry.instances,
+            Self::Studio(studio) => std::slice::from_ref(&studio.instance),
         }
     }
 
     pub fn geometry(&self) -> Option<&OrbRushGeometry> {
         match self {
-            Self::Reflection(_) => None,
+            Self::Reflection(_) | Self::Studio(_) => None,
             Self::OrbRush(state) => Some(&state.geometry),
         }
     }
 
     pub fn geometry_receipt(&self) -> Option<Value> {
+        if let Self::Studio(studio) = self {
+            return Some(studio.geometry_receipt());
+        }
         self.geometry().map(|geometry| {
             json!({
                 "mesh_parts": geometry.meshes.len(), "triangles": geometry.triangles,
@@ -212,7 +219,7 @@ impl Scene {
 
     pub fn goal(&self) -> Option<&Value> {
         match self {
-            Self::Reflection(_) => None,
+            Self::Reflection(_) | Self::Studio(_) => None,
             Self::OrbRush(state) => Some(&state.goal),
         }
     }
@@ -225,6 +232,7 @@ impl Scene {
         seconds: f64,
     ) -> Result<(), String> {
         match self {
+            Self::Studio(_) => {}
             Self::Reflection(instances) => {
                 if animate_fixture {
                     if let Some(cube) = instances.first_mut() {

@@ -17,6 +17,8 @@ aether-render.workspace = true
 glam.workspace = true
 serde_json.workspace = true
 pollster.workspace = true
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+png = "0.17.16"
 
 [features]
 amd-fsr = ["aether-render/amd-fsr"]
@@ -25,8 +27,6 @@ nvidia-dlss = ["aether-render/nvidia-dlss"]
 intel-xess = ["aether-render/intel-xess"]
 
 [dev-dependencies]
-gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
-png = "0.17.16"
 wgpu.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
