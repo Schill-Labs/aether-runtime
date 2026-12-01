@@ -5270,6 +5270,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'pitcher_latch',
+      description:
+        'PitcherLatch: place a body at y=0.375, a spout ahead at y=0.5, and a handle behind at y=0.5, and set playable.poured. NOT a pitcher prefab + spout + pour.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -63.75..63.5 so the spout and handle stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

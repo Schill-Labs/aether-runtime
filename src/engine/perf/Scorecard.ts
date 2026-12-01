@@ -4241,6 +4241,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'SignLatch: post at y=0 and board at y=2, measured schema tokens — NOT a sign prefab + text + snap',
     ),
+    axis(
+      'agent_pitcher_latch',
+      6,
+      64,
+      68,
+      45,
+      41,
+      'tokens',
+      true,
+      'PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
