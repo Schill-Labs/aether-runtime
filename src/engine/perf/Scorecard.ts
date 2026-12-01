@@ -727,6 +727,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    axis(
+      'agent_carry_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'CarryLatch: carry/pickup seal→carry_hash — NOT UE Carry / Unity pickup panels (dual-tag; AAA easy)',
+    ),
     // Append-only AAA easy — WallrunLatch. Not parkour panels.
     axis(
       'agent_wallrun_latch',

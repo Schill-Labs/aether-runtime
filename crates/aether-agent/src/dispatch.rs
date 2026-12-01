@@ -49,6 +49,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::carry_latch::CarryLatch;
 use crate::brace_latch::BraceLatch;
 use crate::hack_latch::HackLatch;
 use crate::pierce_latch::PierceLatch;
@@ -294,6 +295,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    carry: CarryLatch,
     hack: HackLatch,
     trail_latch: TrailLatch,
     emote_latch: EmoteLatch,
@@ -487,6 +489,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            carry: CarryLatch::default(),
             hack: HackLatch::default(),
             trail_latch: TrailLatch::default(),
             emote_latch: EmoteLatch::default(),
@@ -1009,6 +1012,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.carry.clear();
                     self.wallrun_latch.clear();
                     self.zip_latch.clear();
                     self.roll_latch.clear();
@@ -1349,6 +1353,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.carry.clear();
                 self.wallrun_latch.clear();
                 self.zip_latch.clear();
                 self.roll_latch.clear();
@@ -2692,6 +2697,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "carry_latch" => self.carry_latch(args),
             "wallrun_latch" => self.wallrun_latch_call(args),
             "zip_latch" => self.zip_latch_call(args),
             "roll_latch" => self.roll_latch_call(args),
@@ -5554,6 +5560,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CarryLatch — carry/pickup seal. Not UE Carry / Unity pickup panels.
+    fn carry_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let item_key = args
+            .get("item_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "item_key required".to_string())?;
+        let grip = args
+            .get("grip")
+            .and_then(|v| v.as_str())
+            .unwrap_or("one_hand");
+        self.carry.seal(id, item_key, grip)
     }
 
     /// WallrunLatch — agent wall-run seal. Not parkour panels.
