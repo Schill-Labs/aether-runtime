@@ -35,6 +35,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod dialog_latch;
 mod match_latch;
 mod replay_latch;
 mod cover_latch;
@@ -132,6 +133,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use dialog_latch::DialogLatch;
 pub use match_latch::MatchLatch;
 pub use replay_latch::ReplayLatch;
 pub use cover_latch::CoverLatch;
@@ -398,6 +400,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "dialog_latch", // DialogLatch: branching dialogue seal (not Dialogue System panels)
     "crowd_latch", // CrowdLatch: crowd seal (not Mass/crowd panels)
     "match_latch", // MatchLatch: match session seal (not OSS / Lobby panels)
     "perk_latch", // PerkLatch progression seal — not skill tree/talent panels
@@ -1025,6 +1028,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn dialog_latch_graph_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "dialog_latch",
+                json!({
+                    "id": "intro",
+                    "nodes": "greet,choice_a,choice_b,end",
+                    "start": "greet"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "dialog_latch");
+        assert_eq!(out["not"], "ue_unity_dialogue_panels");
+        assert!(out["dialog_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_dialog_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn replay_latch_seal() {
         let mut rt = ToolRuntime::new();

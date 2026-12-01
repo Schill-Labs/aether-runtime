@@ -37,6 +37,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dialog_latch',
+      description:
+        'DialogLatch: branching dialogue seal → dialog_hash. NOT UE Dialogue / Unity Dialogue System panels — agent id+nodes+start seal.',
+      x_aether_tip:
+        'One-shot dialogue graph — id + nodes CSV + start node; verify dialog_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'nodes', 'start'],
+        properties: {
+          id: { type: 'string', description: 'Dialogue graph id' },
+          nodes: {
+            type: 'string',
+            description: 'Node CSV e.g. greet,choice_a,choice_b,end',
+          },
+          start: { type: 'string', description: 'Start node id' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'crowd_latch',
       description:
         'CrowdLatch: crowd/NPC density seal → crowd_hash. NOT UE Mass Crowd / Unity crowd panels — agent crowds without Mass/crowd UI.',
