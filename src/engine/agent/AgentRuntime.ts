@@ -9989,6 +9989,14 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'piima_card': {
+        const raw = args.n
+        if (raw != null && args && Object.keys(args).some((k) => k !== 'n')) throw new Error('piima takes n')
+        const n = raw == null ? 1 : Number(raw)
+        if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error('n out of range')
+        this.dispatch('bb_set', { key: 'session.piima', value: n })
+        return { piima: n }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
