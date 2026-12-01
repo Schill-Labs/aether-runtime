@@ -540,6 +540,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — SubstanceConnect (sibling; not Substance DCC sync panels)
     "agent_substance_connect",
     "agent_plan_play",
+    // Append-only — HazeCard: haze|n tip after plan_play
+    "agent_haze_card",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -4348,6 +4350,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
+        {
+            let (u, ue, b, g) = crate::haze_card::literature_round_baselines();
+            axis(
+                "haze_card_round_tokens",
+                crate::haze_card::round_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "HazeCard: haze|n tip, at most five tokens",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -13793,7 +13809,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -15219,4 +15234,21 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn haze_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "haze_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_haze_card").unwrap();
+        assert!(plan < i);
+        assert_eq!(i, wins.len() - 1);
+    }
 }
