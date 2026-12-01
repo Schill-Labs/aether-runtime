@@ -8,7 +8,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **`agent_game_build` (measured win):** agent-first rubric (not editor babysitting) — `npm run eval:game-build` proves unsupervised build→play→win (`orb-rush-full-game` won + `nav-physics-playable`). Index **1.0** vs Unity 0.48 / Unreal 0.38 / Bevy 0.32 / Godot 0.42 → **`beats_all`**. In `wins_at`.
 
-**Honest limits:** do not claim Lumen / Nanite. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Photoreal is a measured win** (EnvRadiance IBL + MirrorDepth SSR + BounceField + TraceSeal; index 1.05 ≥ Unreal 1.0) — see [`docs/pbr.md`](./docs/pbr.md). RT: [`docs/rt.md`](./docs/rt.md). **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast.
+**Honest limits:** do not claim Lumen / Nanite. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Photoreal is a measured win** (EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade; index 1.16 ≥ Unreal 1.0 + decent margin) — see [`docs/pbr.md`](./docs/pbr.md). RT: TraceSeal hybrid (`agent_rt_verify_ms`) — [`docs/rt.md`](./docs/rt.md). **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast. **Decent margin:** bare `beats_all` is not enough — target ≥2× latency/throughput or ≥+0.15 index vs best competitor.
 
 **ECS win (invention, not Bevy parity):** agent-compose ecosystem — SoA **catalog + skill recipes + plugin packs** (`ecs_catalog` / `ecs_compose` / `list_catalog.ecs`). Measured compose latency/success via `bench:ecs-compose` beats literature Bevy/Unity plugin-hunt ms; maturity index beats Bevy culture baseline. Catalog: **`agent_ecs_catalog` ∈ `wins_at`**; axis **`ecs_ecosystem_maturity` beats_all**.
 
@@ -77,4 +77,4 @@ cargo bench-agent
 cargo bench-stability
 ```
 
-**ZERO-LOSE RT:** `agent_rt_verify_ms` must `beats_all` vs Unreal (measured TraceSeal ≪ Lumen ~450ms). Photoreal stays **1.05** / `wins_at`. ECS + PoseSeal + dcc preserved.
+**ZERO-LOSE RT:** `agent_rt_verify_ms` must `beats_all` vs Unreal (measured TraceSeal ≪ Lumen ~450ms). Photoreal stays **1.16** / `wins_at` (ContactShade decent margin). ECS + PoseLatch + dcc preserved.

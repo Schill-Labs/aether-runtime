@@ -80,8 +80,8 @@ fn main() {
         && p50 <= UNREAL_COMPOSE_MS
         && p50 <= GODOT_COMPOSE_MS
         && success >= 1.0;
-    let beats_maturity = maturity >= 1.0;
-    let pass = beats_compose && beats_maturity && ECS_SKILLS.len() >= 6 && ECS_PACKS.len() >= 4;
+    let beats_maturity = maturity >= 1.15;
+    let pass = beats_compose && beats_maturity && ECS_SKILLS.len() >= 7 && ECS_PACKS.len() >= 5;
 
     println!(
         "{}",

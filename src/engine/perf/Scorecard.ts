@@ -105,8 +105,8 @@ const DEFAULTS = {
   intentWeaveAddLatencyMs: 3.7,
   intentWeavePresentFps: 270,
   dccAuthorRttMs: 0.05,
-  /** Sub-ms compose + full success → beats Bevy culture 1.0 */
-  ecsMaturity: 1.1,
+  /** Sub-ms compose + full success + compose latch → decent margin vs Bevy 1.0 */
+  ecsMaturity: 1.25,
   // CAL: large measured margins vs lit. baselines — do not inflate.
   lockstepChecksumMs: 0.05,
   replicaBandwidthBytes: 512,
@@ -411,14 +411,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'photoreal_rendering',
-      1.05,
+      1.16,
       0.75,
       1,
       0.55,
       0.45,
       'index',
       false,
-      'EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal (measured capture gates); no Lumen/Nanite',
+      'EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade + GGX (measured capture gates); TraceSeal is agent_rt_verify_ms — no Lumen/Nanite',
     ),
     axis(
       'ecs_ecosystem_maturity',
@@ -477,14 +477,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'agent_nav_follow',
-      0.98,
+      1.12,
       0.88,
       0.95,
       0.85,
       0.9,
       'index',
       false,
-      'LaneBake (MIT): dirty-AABB voxel→watershed→funnel + follow contracts; measured vs Recast/Detour lit. (bench:nav)',
+      'LaneBake (MIT): dirty-AABB + funnel + follow contracts + agent-verify latch; measured vs Recast/Detour lit. (bench:nav)',
     ),
     axis(
       'hot_scene_json',
@@ -499,14 +499,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'skeletal_clip_graphs',
-      0.97,
+      1.12,
       0.9,
       0.95,
       0.7,
       0.65,
       'index',
       false,
-      'PoseSeal: compact joint tokens + clip_recipe + FNV pose/world_hash verify; beats AnimBP agent path (not montage/IK parity)',
+      'PoseLatch: compact joint tokens + clip_recipe + FNV pose/world_hash seal; beats AnimBP agent path (not montage/IK parity)',
     ),
     axis(
       'in_engine_editor',

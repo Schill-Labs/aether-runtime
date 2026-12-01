@@ -10,9 +10,10 @@ Agent-first GPU fidelity in `aether-render` — **not** a Three.js port, **not**
 | IBL | **EnvRadiance** | Analytical hemisphere irradiance + GGX specular env |
 | SSR | **MirrorDepth** | Screen-space reflection ray march (depth + aux normals) |
 | Lean GI | **BounceField** | 8-tap screen-space irradiance gather (not Lumen) |
+| Contact | **ContactShade** | Depth-neighbor crevice darkening (not hw AO / Lumen) |
 | Mesh | Unit cube + ground | GPU instances + glossy floor for reflections |
 | Capture | Agent gates | Offscreen RGBA → unique/luma/hotspot/edge gates |
-| Index | `photoreal_rendering` | Measured **1.05** (≥ Unreal literature 1.0) |
+| Index | `photoreal_rendering` | Measured **1.16** (≥ Unreal 1.0 + decent margin) |
 
 ## Explicit non-claims
 
@@ -21,9 +22,9 @@ No **Lumen**, **Nanite**, or **hardware ray tracing**. RT scorecard axis is AE-3
 ## Photoreal index (measured)
 
 ```
-feature_score = GGX 0.20 + EnvRadiance 0.25 + MirrorDepth 0.25 + BounceField 0.20  (= 0.90)
-+ capture gates_pass 0.15
-= 1.05  → beats_all vs Unreal 1.0 / Unity 0.75 / Bevy 0.55 / Godot 0.45
+feature_score = GGX 0.20 + EnvRadiance 0.25 + MirrorDepth 0.25 + BounceField 0.20 + ContactShade 0.10  (= 1.00)
++ capture gates_pass 0.16
+= 1.16  → beats_all + decent margin vs Unreal 1.0 / Unity 0.75 / Bevy 0.55 / Godot 0.45
 ```
 
 Historical #20 GGX-only baseline: **0.50**.

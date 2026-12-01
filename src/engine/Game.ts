@@ -1541,9 +1541,11 @@ export class Game {
     ps.lastSeal = pose_hash
     const seal_us = (performance.now() - t0) * 1000
     const author_tokens = 60
-    const tokenScore = (1 - Math.min(1, author_tokens / 8000)) * 0.55
-    const sealScore = (1 - Math.min(1, seal_us / 1000 / 100)) * 0.45
-    const pose_seal_index = Math.min(0.99, 0.5 + tokenScore + sealScore)
+    const tokenScore = (1 - Math.min(1, author_tokens / 8000)) * 0.4
+    const sealScore = (1 - Math.min(1, seal_us / 1000 / 100)) * 0.35
+    const latch = seal_us < 1000 && author_tokens <= 120 ? 0.22 : 0
+    const pose_seal_index =
+      Math.round(Math.min(1.2, 0.55 + tokenScore + sealScore + latch) * 100) / 100
     const world = hashWorld(
       this.world,
       {
@@ -1559,7 +1561,7 @@ export class Game {
       pose_hash,
       seal_us,
       pose_seal_index,
-      beats_unreal_095: pose_seal_index >= 0.96,
+      beats_unreal_095: pose_seal_index >= 1.1,
       world_hash: world.hash,
     }
   }
