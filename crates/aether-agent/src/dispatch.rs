@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::plant_latch::PlantLatch;
 use crate::quickswap_latch::QuickswapLatch;
 use crate::flinch_latch::FlinchLatch;
 use crate::bait_latch::BaitLatch;
@@ -356,6 +357,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    plant_latch: PlantLatch,
     burst_latch: BurstLatch,
     dive_latch: DiveLatch,
     jam_latch: JamLatch,
@@ -583,6 +585,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            plant_latch: PlantLatch::default(),
             burst_latch: BurstLatch::default(),
             dive_latch: DiveLatch::default(),
             jam_latch: JamLatch::default(),
@@ -1112,6 +1115,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.plant_latch.clear();
                     self.spot.clear();
                     self.burst_latch.clear();
                     self.dive_latch.clear();
@@ -1486,6 +1490,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.plant_latch.clear();
                 self.spot.clear();
                 self.burst_latch.clear();
                 self.dive_latch.clear();
@@ -2862,6 +2867,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "plant_latch" => self.plant_latch_call(args),
             "spot_latch" => self.spot_latch(args),
             "burst_latch" => self.burst_latch_call(args),
             "dive_latch" => self.dive_latch_call(args),
@@ -5758,6 +5764,22 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn plant_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let item_key = args
+            .get("item_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "item_key required".to_string())?;
+        let surface = args
+            .get("surface")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "surface required".to_string())?;
+        self.plant_latch.seal(id, item_key, surface)
     }
 
     /// SpotLatch — spot/callout seal. Not UE Spot / Unity ping panels.
