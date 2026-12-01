@@ -80,6 +80,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: RuneLatch hot scripts (AE-71) — land later in invent stack
     "agent_scripting",
     "rune_latch",
+    // Append-only Wave 2 — GltfLatch
+    "agent_gltf_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1054,6 +1056,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "RuneLatch: in-process JSON op scripts + world_hash verify — not a GDScript/C#/Bevy VM",
             )
         },
+        // Append-only Wave 2 — GltfLatch (deepens load_gltf stub).
+        axis(
+            "agent_gltf_latch",
+            0.97,
+            0.30,
+            0.26,
+            0.16,
+            0.20,
+            "index",
+            false,
+            "GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (not full decoder)",
+        ),
     ];
 
     let losing: Vec<&str> = axes

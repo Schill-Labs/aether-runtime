@@ -819,6 +819,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RuneLatch: in-process JSON op scripts + world_hash verify — not a GDScript/C#/Bevy VM',
     ),
+    axis(
+      'agent_gltf_latch',
+      0.97,
+      0.30,
+      0.26,
+      0.16,
+      0.20,
+      'index',
+      false,
+      'GltfLatch: glTF bind+mesh hash + world_hash seal — beats AssetDB/import+MCP (deepens load_gltf stub)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
