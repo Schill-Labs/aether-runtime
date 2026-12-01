@@ -563,6 +563,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_alley_latch",
     // Append-only — HangarLatch (1-step schema tokens, not CQB panels)
     "agent_hangar_latch",
+    // Append-only — GustCard: gust|n tip; plan_play stays the tip
+    "agent_gust_card",
     "agent_plan_play",
 ];
 
@@ -4522,6 +4524,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "HangarLatch: one-shot hangar seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::gust_card::literature_round_baselines();
+            axis(
+                "gust_card_round_tokens",
+                crate::gust_card::round_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "GustCard: gust|n tip, at most five tokens",
             )
         },
     ];
@@ -13969,7 +13985,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -15775,4 +15790,22 @@ mod tests {
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
+
+    #[test]
+    fn gust_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "gust_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let hangar = wins.iter().position(|v| v == "agent_hangar_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_gust_card").unwrap();
+        assert!(hangar < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
 }
