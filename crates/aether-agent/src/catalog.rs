@@ -665,6 +665,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_rail_latch",
     // Append-only — BenchLatch: seat at xz
     "agent_bench_latch",
+    // Append-only: VignetteSeal full-res radial falloff (not a vignette panel). Measure pending.
+    "agent_vignette_seal",
     "agent_plan_play",
 ];
 
@@ -5395,6 +5397,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "BenchLatch: seat at y=0.5 and back at y=1, measured schema tokens — NOT a bench prefab + sit + snap",
             )
         },
+        axis(
+            "agent_vignette_frame_ms",
+            crate::vignette_seal::RECORDED_MS,
+            crate::vignette_seal::BUDGET_MS,
+            crate::vignette_seal::BUDGET_MS,
+            crate::vignette_seal::BUDGET_MS,
+            crate::vignette_seal::BUDGET_MS,
+            "ms",
+            true,
+            "VignetteSeal: radial falloff at 1280x720. Ceiling 1.90ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a vignette panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14841,6 +14854,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let vignette = wins.iter().position(|v| v == "agent_vignette_seal").unwrap();
+        assert!(vignette + 1 == i);
+    }
+
+    #[test]
+    fn vignette_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_vignette_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 1.90);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
