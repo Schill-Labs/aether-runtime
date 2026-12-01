@@ -6674,6 +6674,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'hallclear_latch': {
+        // HallclearLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const width = String(args.width ?? 'narrow').trim().toLowerCase()
+        const pace = String(args.pace ?? 'flow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['narrow', 'wide', 't'].includes(width)) {
+          throw new Error('width must be narrow|wide|t')
+        }
+        if (!['slow', 'flow', 'dynamic'].includes(pace)) {
+          throw new Error('pace must be slow|flow|dynamic')
+        }
+        const payload = `hallclear|${id}|${width}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const hallclear_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _hallclearHash?: string })._hallclearHash = hallclear_hash
+        return {
+          ok: true,
+          hallclear_hash,
+          id,
+          width,
+          pace,
+          technique: 'hallclear_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

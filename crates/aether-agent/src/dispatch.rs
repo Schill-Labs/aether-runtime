@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::hallclear_latch::HallclearLatch;
 use crate::doorwedge_latch::DoorwedgeLatch;
 use crate::slice_latch::SliceLatch;
 use crate::stackup_latch::StackupLatch;
@@ -380,6 +381,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    hallclear: HallclearLatch,
     doorwedge_latch: DoorwedgeLatch,
     slice_latch: SliceLatch,
     stackup_latch: StackupLatch,
@@ -656,6 +658,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            hallclear: HallclearLatch::default(),
             doorwedge_latch: DoorwedgeLatch::default(),
             slice_latch: SliceLatch::default(),
             stackup_latch: StackupLatch::default(),
@@ -1264,6 +1267,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.hallclear.clear();
                     self.doorwedge_latch.clear();
                     self.slice_latch.clear();
                     self.stackup_latch.clear();
@@ -1689,6 +1693,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.hallclear.clear();
                     self.doorwedge_latch.clear();
                     self.slice_latch.clear();
                     self.stackup_latch.clear();
@@ -3112,6 +3117,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "hallclear_latch" => self.hallclear_latch(args),
             "doorwedge_latch" => self.doorwedge_latch_call(args),
             "slice_latch" => self.slice_latch_call(args),
             "stackup_latch" => self.stackup_latch_call(args),
@@ -10252,6 +10258,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "hold required".to_string())?;
         self.doorwedge_latch.seal(id, side, hold)
+    }
+
+    /// HallclearLatch — hallway-clear seal. Not UE/Unity CQB panels.
+    fn hallclear_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let width = args
+            .get("width")
+            .and_then(|v| v.as_str())
+            .unwrap_or("narrow");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.hallclear.seal(id, width, pace)
     }
 
 }

@@ -311,7 +311,8 @@
     "overwatchfire_latch",
     "stackup_latch",
     "slice_latch",
-    "doorwedge_latch"
+    "doorwedge_latch",
+    "hallclear_latch"
   ],
-  "tool_count": 298
+  "tool_count": 299
 }
