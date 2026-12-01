@@ -94,6 +94,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only: PathLatch one-shot path-trace recipe (not Lumen / UE path tracer)
+    "agent_path_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1172,6 +1174,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
             )
         },
+        // Append-only: PathLatch agent-loop index. Aether schema_tokens measured; competitor steps are literature.
+        axis(
+            "agent_path_latch",
+            crate::path_latch::agent_index(),
+            crate::path_latch::lit_index(crate::path_latch::UNITY),
+            crate::path_latch::lit_index(crate::path_latch::UNREAL),
+            crate::path_latch::lit_index(crate::path_latch::BEVY),
+            crate::path_latch::lit_index(crate::path_latch::GODOT),
+            "index",
+            false,
+            "PathLatch: 1 call seals spp+bounces. schema_tokens measured (ceil chars/4). Competitor steps are literature editor/MCP claims — not Lumen or a GPU path tracer. TraceSeal keeps agent_rt_verify_ms.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -2258,5 +2272,32 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn path_latch_agent_loop_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let a = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["axis"] == "agent_path_latch")
+            .unwrap();
+        assert_eq!(a["beats_all"], true);
+        let best = ["unity", "unreal", "bevy", "godot"]
+            .into_iter()
+            .map(|k| a[k].as_f64().unwrap())
+            .fold(0.0, f64::max);
+        let margin = a["aether"].as_f64().unwrap() - best;
+        assert!(margin >= 0.15, "margin {margin}");
+        assert!(crate::path_latch::step_advantage() >= 2.0);
+        assert!(crate::path_latch::schema_tokens() <= 16);
+        assert!(WINS_AT.contains(&"agent_path_latch"));
+        assert!(LOSES_AT.is_empty());
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_path_latch"));
     }
 }
