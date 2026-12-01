@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — TravelLatch. Not fast-travel/warp panels. closes-parity + beats_all.
+    axis(
+      'agent_travel_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'TravelLatch: fast-travel seal→travel_hash — NOT fast-travel/warp panels (closes-parity + beats_all)',
+    ),
     // Append-only AAA easy — ShopLatch. Not shop/IAP panels.
     axis(
       'agent_shop_latch',

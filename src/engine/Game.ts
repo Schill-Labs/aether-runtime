@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_travel_latch', // TravelLatch — not fast-travel/warp panels
         'agent_shop_latch', // ShopLatch — not shop/IAP panels
         'agent_mount_latch', // MountLatch — not mount/ride panels
         'agent_camp_latch', // CampLatch — not camp/rest panels
