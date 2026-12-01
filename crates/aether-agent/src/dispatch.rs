@@ -1197,6 +1197,19 @@ impl ToolRuntime {
                     }
                 }
             }
+            "query" => Ok(self.query_entities(&args)),
+            "inspect_entity" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| "id required".to_string())? as i32;
+                let radius = args
+                    .get("radius")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(6.0)
+                    .clamp(0.5, 40.0) as f32;
+                Ok(self.inspect_entity(id, radius))
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
@@ -1208,6 +1221,150 @@ impl ToolRuntime {
             out.push(self.call(&step.tool, step.args.clone())?);
         }
         Ok(out)
+    }
+
+    fn entity_components(&self, id: i32) -> Value {
+        let material = self.assets.materials.get(&id).cloned();
+        let anim = self.assets.anims.get(&id).map(|a| {
+            json!({ "clip": a.clip, "speed": a.speed })
+        });
+        json!({
+            "transform": true,
+            "renderable": material
+                .as_ref()
+                .map(|m| json!({ "material": m }))
+                .unwrap_or(Value::Bool(true)),
+            "rigidbody": false, // physics couple lands in #11
+            "animate": anim.unwrap_or(Value::Null),
+        })
+    }
+
+    fn has_component(&self, id: i32, name: &str) -> bool {
+        match name {
+            "transform" | "renderable" => true,
+            "rigidbody" => false,
+            "animate" => self.assets.anims.contains_key(&id),
+            "material" => self.assets.materials.contains_key(&id),
+            _ => false,
+        }
+    }
+
+    fn query_entities(&self, args: &Value) -> Value {
+        let limit = args
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(32)
+            .clamp(1, 200) as usize;
+        let tag = args.get("tag").and_then(|v| v.as_str());
+        let prefab = args.get("prefab").and_then(|v| v.as_str());
+        let has: Vec<&str> = args
+            .get("has")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+            .unwrap_or_default();
+        let near = args.get("near").and_then(|v| v.as_object());
+
+        let mut ids: Vec<i32> = if let Some(tag) = tag {
+            self.world.tagged(tag).map(|e| e.id).collect()
+        } else {
+            self.world.values().map(|e| e.id).collect()
+        };
+
+        if let Some(prefab) = prefab {
+            ids.retain(|id| {
+                self.world
+                    .get(*id)
+                    .map(|e| e.tags.contains(prefab))
+                    .unwrap_or(false)
+            });
+        }
+        if !has.is_empty() {
+            ids.retain(|id| has.iter().all(|c| self.has_component(*id, c)));
+        }
+        if let Some(near) = near {
+            let x = near.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let y = near.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let z = near.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let radius = near
+                .get("radius")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(6.0) as f32;
+            let r2 = radius * radius;
+            ids.retain(|id| {
+                let Some(e) = self.world.get(*id) else {
+                    return false;
+                };
+                let dx = e.x - x;
+                let dy = e.y - y;
+                let dz = e.z - z;
+                dx * dx + dy * dy + dz * dz <= r2
+            });
+        }
+
+        let out: Vec<Value> = ids
+            .into_iter()
+            .take(limit)
+            .filter_map(|id| {
+                let e = self.world.get(id)?;
+                Some(json!({
+                    "id": id,
+                    "name": e.name,
+                    "tags": e.tags.iter().collect::<Vec<_>>(),
+                    "position": {
+                        "x": round3(e.x),
+                        "y": round3(e.y),
+                        "z": round3(e.z),
+                    },
+                    "components": {
+                        "transform": true,
+                        "renderable": true,
+                        "rigidbody": false,
+                        "animate": self.assets.anims.contains_key(&id),
+                    },
+                }))
+            })
+            .collect();
+        Value::Array(out)
+    }
+
+    fn inspect_entity(&self, id: i32, radius: f32) -> Value {
+        let Some(e) = self.world.get(id) else {
+            return json!({ "ok": false });
+        };
+        let r2 = radius * radius;
+        let mut nearby: Vec<i32> = self
+            .world
+            .values()
+            .filter(|o| o.id != id)
+            .filter(|o| {
+                let dx = o.x - e.x;
+                let dy = o.y - e.y;
+                let dz = o.z - e.z;
+                dx * dx + dy * dy + dz * dz <= r2
+            })
+            .map(|o| o.id)
+            .collect();
+        nearby.sort_unstable();
+        nearby.truncate(24);
+        json!({
+            "ok": true,
+            "id": id,
+            "name": e.name,
+            "tags": e.tags.iter().collect::<Vec<_>>(),
+            "position": {
+                "x": round3(e.x),
+                "y": round3(e.y),
+                "z": round3(e.z),
+            },
+            "yaw": round3(e.yaw),
+            "scale": round3(e.scale),
+            "components": self.entity_components(id),
+            "nearby": nearby,
+            "spatial": {
+                "method": "bruteforce",
+                "entities": self.world.size(),
+            },
+        })
     }
 }
 

@@ -58,15 +58,15 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | net_interp_sample | done | delayed interpolate at `elapsed - delay` |
 | enable_physics / impulse / sim_stats | missing | couple to `aether-core` SoaStore |
 | pathfind / path_follow / flow_* / navmesh_* / rebuild_nav | missing | nav P2 |
-| inspect_entity / query | missing | |
+| inspect_entity / query | done | bruteforce near (no SpatialHash); rigidbody=false until #11 |
 | set_control_mode / set_ssr / set_exposure | missing | |
 | command_log / schedule_job / attach_script / list_scripts / attach_patrol | missing | |
 | editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
 | enable_worker_physics | missing | |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `query` / `inspect_entity` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `plan` branches that emit nav/physics/query/`editor_pick` still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets.
+**Honest gaps:** `plan` branches that emit nav/physics/`editor_pick` still fail at `run_plan` execute until those land (#11 for nav/physics). `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets.
 
 ## Full agent game-build (eval gaps)
 

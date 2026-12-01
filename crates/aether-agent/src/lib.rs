@@ -202,6 +202,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "net_predict",
     "net_interp_push",
     "net_interp_sample",
+    "query",
+    "inspect_entity",
 ];
 
 #[cfg(test)]
@@ -656,5 +658,76 @@ mod tests {
         let pub2 = rt.call("publish_replica", json!({})).unwrap();
         assert_eq!(pub2["seq"], 2);
         assert_eq!(pub2["upserts"], 1);
+    }
+
+    #[test]
+    fn query_and_inspect_entity() {
+        let mut rt = ToolRuntime::new();
+        let a = rt
+            .call("spawn", json!({ "kind": "orb", "x": 0.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap() as i32;
+        let b = rt
+            .call("spawn", json!({ "kind": "tower", "x": 3.0, "z": 0.0 }))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap() as i32;
+        rt.call(
+            "play_anim",
+            json!({ "id": a, "clip": "spin", "speed": 1.0 }),
+        )
+        .unwrap();
+
+        let q = rt
+            .call("query", json!({ "tag": "prop", "limit": 8 }))
+            .unwrap();
+        assert!(q.as_array().unwrap().len() >= 2);
+
+        let near = rt
+            .call(
+                "query",
+                json!({ "near": { "x": 0.0, "y": 0.0, "z": 0.0, "radius": 1.0 }, "limit": 8 }),
+            )
+            .unwrap();
+        let near_ids: Vec<i64> = near
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_i64().unwrap())
+            .collect();
+        assert!(near_ids.contains(&(a as i64)));
+        assert!(!near_ids.contains(&(b as i64)));
+
+        let anim = rt
+            .call("query", json!({ "has": ["animate"], "limit": 8 }))
+            .unwrap();
+        assert_eq!(anim.as_array().unwrap().len(), 1);
+        assert_eq!(anim[0]["id"], a);
+
+        let miss = rt.call("inspect_entity", json!({ "id": 99999 })).unwrap();
+        assert_eq!(miss["ok"], false);
+
+        let insp = rt
+            .call("inspect_entity", json!({ "id": a, "radius": 4.0 }))
+            .unwrap();
+        assert_eq!(insp["ok"], true);
+        assert_eq!(insp["id"], a);
+        assert_eq!(insp["components"]["animate"]["clip"], "spin");
+        assert!(insp["nearby"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_i64() == Some(b as i64)));
+
+        let plan = rt
+            .call("run_plan", json!({ "goal": "physics knock impulse" }))
+            .unwrap();
+        let steps = plan["plan"]["steps"].as_array().unwrap();
+        assert!(steps.iter().any(|s| s["tool"] == "query"));
+        let results = plan["results"].as_array().unwrap();
+        assert_eq!(results.len(), steps.len());
+        let qi = steps.iter().position(|s| s["tool"] == "query").unwrap();
+        assert!(results[qi]["result"].is_array());
     }
 }
