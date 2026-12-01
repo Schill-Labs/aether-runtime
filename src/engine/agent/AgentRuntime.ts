@@ -1450,6 +1450,46 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'locale_latch': {
+        // LocaleLatch — NOT TextMeshPro localization panels (agent string table + hash).
+        const locale = String(args.locale ?? '').trim()
+        if (!locale) throw new Error('locale required')
+        const raw = args.entries
+        const pairs: [string, string][] = []
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            pairs.push([k, String(v ?? '')])
+          }
+        } else if (Array.isArray(raw)) {
+          for (const item of raw as Record<string, unknown>[]) {
+            const k = String(item?.key ?? '').trim()
+            if (!k) throw new Error('entry.key required')
+            pairs.push([k, String(item?.value ?? '')])
+          }
+        } else {
+          throw new Error('entries required')
+        }
+        if (!(pairs.length >= 1 && pairs.length <= 512)) throw new Error('entries must be 1..512')
+        const parts = pairs.map(([k, v]) => `${k.trim()}=${String(v).trim()}`)
+        parts.sort()
+        const payload = `locale|${locale}|${parts.join('\n')}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const locale_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _localeHash?: string })._localeHash = locale_hash
+        return {
+          ok: true,
+          locale_hash,
+          locale,
+          entry_count: pairs.length,
+          technique: 'locale_latch',
+          not: 'tmp_localization_panel',
+          one_shot: true,
+        }
+      }
       case 'pose_latch_plus': {
         // PoseLatch++ — NOT Mecanim (extended joints beyond humanoid-8).
         const id = String(args.id ?? '').trim()
