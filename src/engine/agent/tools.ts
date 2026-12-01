@@ -37,6 +37,32 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dual_latch',
+      description:
+        'DualLatch: dual-wield seal → dual_hash. NOT UE DualWield / Unity dual panels — agent id+primary+secondary seal.',
+      x_aether_tip:
+        'One-shot dual — id + primary + secondary; verify dual_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'primary', 'secondary'],
+        properties: {
+          id: { type: 'string', description: 'Dual id (e.g. yard_dual)' },
+          primary: {
+            type: 'string',
+            description: 'Primary weapon key (e.g. w.pistol)',
+          },
+          secondary: {
+            type: 'string',
+            description: 'Secondary weapon key (e.g. w.knife)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'flash_latch',
       description:
         'FlashLatch: flashlight recipe → flash_hash. NOT UE Flashlight / Unity light panels — id+power+color seal.',

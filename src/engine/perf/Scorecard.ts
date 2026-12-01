@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — DualLatch. Not dual-wield panels.
+    axis(
+      'agent_dual_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'DualLatch: dual-wield seal→dual_hash — NOT UE DualWield / Unity dual panels (agent primary+secondary seal)',
+    ),
     // Append-only — PushLatch. Not physics-interact panels. closes-parity + beats_all.
     axis(
       'agent_push_latch',
