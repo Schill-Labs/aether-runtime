@@ -9524,6 +9524,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'climb_on',
+      description: 'ClimbOn: no args. Seals a mantle and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

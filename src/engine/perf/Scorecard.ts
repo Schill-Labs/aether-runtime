@@ -4483,6 +4483,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'VoLatch: one-shot recorded clip + timed visemes, measured schema tokens — NOT MetaHuman/Wave lip panels',
     ),
+    axis('climb_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'ClimbOn: omitted args seal a mantle and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

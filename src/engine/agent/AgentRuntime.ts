@@ -9969,6 +9969,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, clip, ms, visemes }).length / 4),
         }
       }
+      case 'climb_on': {
+        if (args.i != null) throw new Error('climb on takes no args')
+        this.dispatch('climb_latch', { id: 'player', surface_key: 'wall.main', style: 'mantle' })
+        this.dispatch('bb_set', { key: 'session.climb', value: 'mantle' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
