@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — EcsPack. Not DOTS/Mass panels.
+    axis(
+      'agent_ecs_pack',
+      1.05,
+      0.40,
+      0.45,
+      0.55,
+      0.30,
+      'index',
+      false,
+      'EcsPack: ECS composition pack→ecs_pack_hash — NOT DOTS/Mass panel packs',
+    ),
     // Append-only — HudBind. Not UMG ViewModels / UI Toolkit binding panels.
     axis(
       'agent_hud_bind',
