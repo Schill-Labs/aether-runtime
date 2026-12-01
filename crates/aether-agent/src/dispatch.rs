@@ -2948,7 +2948,11 @@ impl ToolRuntime {
                 }
             }
         }
-        let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
+        let (hash, entity_count) = world_hash_into(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+        );
         let matched = expect.as_ref().map(|e| e == &hash).unwrap_or(err.is_none());
         // Fidelity: 1.0 on hash match (or clean apply when no expect); else applied/steps.
         let fidelity = if matched && err.is_none() {
