@@ -5141,6 +5141,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'couch_latch',
+      description:
+        'CouchLatch: place two seats at y=0.5 from x to x+2 and a back behind the middle, and set playable.couched. NOT a couch prefab + back + snap.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..62 and z in -64..63.5.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
