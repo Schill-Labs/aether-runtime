@@ -37,6 +37,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'rank_latch',
+      description:
+        'RankLatch: XP/rank seal (owner+level+xp → rank_hash). NOT UE Progression / Unity XP panels.',
+      x_aether_tip:
+        'One-shot rank_hash seal — beats UE Progression / Unity XP panels (agent_rank_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['owner', 'level'],
+        properties: {
+          owner: { type: 'string', description: 'Owner id' },
+          level: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 65535,
+            description: 'Rank level >= 1',
+          },
+          xp: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'XP total',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'dock_latch',
       description:
         'DockLatch: vehicle dock/garage seal → dock_hash. NOT UE Hangar / Unity garage panels — agent docks without hangar/garage UI.',

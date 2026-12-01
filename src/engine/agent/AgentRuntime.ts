@@ -1451,6 +1451,32 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'rank_latch': {
+        // RankLatch — NOT UE Progression / Unity XP panels.
+        const owner = String(args.owner ?? '').trim()
+        const level = Number(args.level ?? 0) | 0
+        const xp = Math.max(0, Number(args.xp ?? 0) | 0)
+        if (!owner) throw new Error('owner required')
+        if (level < 1) throw new Error('level must be >= 1')
+        const payload = `rank|${owner}|${level}|${xp}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const rank_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _rankHash?: string })._rankHash = rank_hash
+        return {
+          ok: true,
+          rank_hash,
+          owner,
+          level,
+          xp,
+          technique: 'rank_latch',
+          not: 'ue_progression_unity_xp_panels',
+          one_shot: true,
+        }
+      }
       case 'dock_latch': {
         // DockLatch — NOT UE Hangar / Unity garage panels.
         const id = String(args.id ?? '').trim()
