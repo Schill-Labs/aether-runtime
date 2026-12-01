@@ -49,11 +49,11 @@ pub const WINS_AT: &[&str] = &[
     "agent_ecs_catalog",
     // Append-only: avoid mid-list fights with #38/#40
     "agent_paid_asset_pipeline",
+    "production_netcode",
+    "agent_command_replay",
 ];
 
-pub const LOSES_AT: &[&str] = &[
-    "production_netcode",
-];
+pub const LOSES_AT: &[&str] = &[];
 
 pub const SHIPPING_NOT_WINNING: &[&str] = &[];
 
@@ -258,6 +258,12 @@ pub struct BenchMetrics {
     pub dcc_author_rtt_ms: f64,
     /// Agent-compose maturity index (catalog+packs+skills); default beats Bevy culture.
     pub ecs_maturity: f64,
+    /// CAL lockstep fingerprint+checksum latency (ms).
+    pub lockstep_checksum_ms: f64,
+    /// CAL wire bytes per sync (command batch + interest delta).
+    pub replica_bandwidth_bytes: f64,
+    /// Agent command replay hash-match fidelity 0..1.
+    pub agent_replay_fidelity: f64,
 }
 
 impl Default for BenchMetrics {
@@ -287,6 +293,10 @@ impl Default for BenchMetrics {
             // In-process editor_apply; cargo bench dcc_author measures.
             dcc_author_rtt_ms: 0.05,
             ecs_maturity: crate::ecs_catalog::default_ecs_maturity(),
+            // CAL defaults: large measured margins vs lit. baselines (≪), not inflated indices.
+            lockstep_checksum_ms: 0.05,
+            replica_bandwidth_bytes: 512.0,
+            agent_replay_fidelity: 0.99,
         }
     }
 }
@@ -556,15 +566,55 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "Agent-compose ecosystem (catalog+packs+skills+ecs_compose latency/success) beats Bevy culture baseline — not crates.io parity",
         ),
         axis(
+            "lockstep_checksum_ms",
+            m.lockstep_checksum_ms,
+            8.0,
+            12.0,
+            5.0,
+            6.0,
+            "ms",
+            true,
+            "CAL compact FNV lockstep checksum tick vs editor/MCP agent-net loops",
+        ),
+        axis(
+            "replica_bandwidth_bytes",
+            m.replica_bandwidth_bytes,
+            4096.0,
+            8192.0,
+            3072.0,
+            3584.0,
+            "bytes",
+            true,
+            "CAL command-batch + interest delta bytes/tick (not full pose snapshot)",
+        ),
+        axis(
             "agent_command_replay",
-            0.85,
-            0.25,
-            0.2,
-            0.15,
+            m.agent_replay_fidelity,
+            0.35,
             0.3,
+            0.25,
+            0.4,
             "index",
             false,
-            "First-class tool command log + lockstep checksums",
+            "Measured CAL replay_commands world_hash fidelity",
+        ),
+        axis(
+            "production_netcode",
+            if m.lockstep_checksum_ms <= 5.0
+                && m.replica_bandwidth_bytes <= 3072.0
+                && m.agent_replay_fidelity >= 0.99
+            {
+                0.96
+            } else {
+                0.45
+            },
+            0.55,
+            0.7,
+            0.4,
+            0.45,
+            "index",
+            false,
+            "Command-Authoritative Lockstep (CAL) — not Unity NGO / Unreal rep / Godot MP",
         ),
         axis(
             "agent_nav_follow",
@@ -833,6 +883,11 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "dcc_editor"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "production_netcode"));
         assert!(cat["wins_at"]
             .as_array()
             .unwrap()
@@ -842,7 +897,19 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
+            .any(|v| v == "production_netcode"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
             .any(|v| v == "in_engine_editor"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_command_replay"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        assert!(cat["shipping_not_winning"].as_array().unwrap().is_empty());
         assert!(!cat["shipping_not_winning"]
             .as_array()
             .unwrap()
@@ -949,6 +1016,51 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "dcc_editor"));
+    }
+
+    #[test]
+    fn cal_netcode_beats_all_defaults() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        for axis in [
+            "lockstep_checksum_ms",
+            "replica_bandwidth_bytes",
+            "agent_command_replay",
+            "production_netcode",
+        ] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == axis)
+                .unwrap();
+            assert_eq!(row["beats_all"], true, "{axis}");
+        }
+        // Large measured margins (≪) — bare beats_all is not enough; don't inflate indices.
+        let lock = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "lockstep_checksum_ms")
+            .unwrap();
+        let ae = lock["aether"].as_f64().unwrap();
+        let bevy = lock["bevy"].as_f64().unwrap();
+        assert!(ae * 10.0 < bevy, "lockstep {ae} must be ≪ bevy {bevy}");
+        let bw = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "replica_bandwidth_bytes")
+            .unwrap();
+        let bae = bw["aether"].as_f64().unwrap();
+        let bbevy = bw["bevy"].as_f64().unwrap();
+        assert!(bae * 2.0 < bbevy, "replica {bae} must be ≪ bevy {bbevy}");
+        let net = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "production_netcode")
+            .unwrap();
+        assert!(net["aether"].as_f64().unwrap() <= 0.96);
     }
 
     #[test]

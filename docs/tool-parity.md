@@ -62,8 +62,10 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | skeleton_bind | done | PoseSeal humanoid-8 joint tokens |
 | clip_recipe | done | compact loco recipe (author tokens << AnimBP) |
 | pose_seal | done | joint sample → FNV pose_hash + world_hash; beats AnimBP agent path |
-| lockstep_tick | done | local ledger + FNV checksum; no peer sync |
-| publish_replica | done | interest + delta codec; **in-process bus only** (no BroadcastChannel/sockets) |
+| lockstep_tick | done | CAL compact FNV lockstep checksum (+ checksum_ms) |
+| publish_replica | done | CAL recovery interest delta; in-process bus (bytes reported) |
+| net_sync | done | **invention** — CAL production: command batch + checksum + interest delta |
+| replay_commands | done | **invention** — sealed command replay + world_hash fidelity |
 | net_predict | done | PredictionClock from last replica upserts |
 | net_interp_push | done | delayed InterpBuffer push |
 | net_interp_sample | done | delayed interpolate at `elapsed - delay` |

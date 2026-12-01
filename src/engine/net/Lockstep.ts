@@ -24,7 +24,7 @@ export class Lockstep {
     return input
   }
 
-  /** FNV-1a over a world fingerprint string. */
+  /** FNV-1a over a world fingerprint string (CAL lockstep gate). */
   commitChecksum(tick: number, fingerprint: string): number {
     let h = 2166136261
     for (let i = 0; i < fingerprint.length; i++) {

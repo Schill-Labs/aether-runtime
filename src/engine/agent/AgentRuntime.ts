@@ -60,7 +60,18 @@ export type AgentHost = {
     tick: number
     checksum: number
     peerId: string
+    checksum_ms?: number
+    protocol?: string
   }
+  netSync: (
+    radius?: number,
+    actions?: Record<string, unknown>,
+  ) => Record<string, unknown>
+  replayCommands: (
+    steps: Array<{ tool: string; args?: Record<string, unknown> }>,
+    expectHash?: string,
+    keep?: boolean,
+  ) => Promise<Record<string, unknown>>
   commandLog: CommandLog
   attachPatrol: (
     id: number,
@@ -194,6 +205,9 @@ export type AgentHost = {
     intentWeaveAddLatencyMs?: number
     intentWeavePresentFps?: number
     dccAuthorRttMs?: number
+    lockstepChecksumMs?: number
+    replicaBandwidthBytes?: number
+    agentReplayFidelity?: number
   }) => void
   undoCheckpoint: (label?: string) => { depth: number; label: string }
   undoLast: () => { undone: boolean; label: string | null; entities?: number }
@@ -233,7 +247,16 @@ export type AgentHost = {
   playGltfClip: (id: number, clip: string) => boolean
   publishReplica: (
     radius?: number,
-  ) => { published: number; radius?: number; seq?: number; upserts?: number; removes?: number }
+  ) => {
+    published: number
+    radius?: number
+    seq?: number
+    upserts?: number
+    removes?: number
+    delta_bytes?: number
+    snapshot_bytes?: number
+    protocol?: string
+  }
   enableWorkerPhysics: () => { ok: boolean }
 }
 
@@ -770,6 +793,23 @@ export class AgentRuntime {
             ? (args.actions as Record<string, unknown>)
             : {}
         return this.host.lockstepTick(actions)
+      }
+      case 'net_sync': {
+        const actions =
+          args.actions && typeof args.actions === 'object' && !Array.isArray(args.actions)
+            ? (args.actions as Record<string, unknown>)
+            : { kind: 'cal_sync' }
+        return this.host.netSync(num(args.radius, 40), actions)
+      }
+      case 'replay_commands': {
+        const steps = Array.isArray(args.steps)
+          ? (args.steps as Array<{ tool: string; args?: Record<string, unknown> }>)
+          : []
+        return this.host.replayCommands(
+          steps,
+          args.expect_hash != null ? String(args.expect_hash) : undefined,
+          Boolean(args.keep),
+        )
       }
       case 'command_log':
         return {

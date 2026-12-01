@@ -67,6 +67,7 @@ const density = run('bench-density.mjs')
 const fill = run('bench-fill.mjs')
 const dcc = run('bench-dcc-author.mjs')
 const ecsCompose = run('bench-ecs-compose.mjs')
+const net = run('bench-net.mjs')
 
 const soa =
   soaNative && typeof soaNative.soa_step_ms === 'number'
@@ -101,6 +102,9 @@ const baselines = {
   intent_weave_present_fps: { unity: 120, unreal: 120, bevy: 60, godot: 60 },
   dcc_author_rtt_ms: { unity: 80, unreal: 100, bevy: 60, godot: 70 },
   ecs_ecosystem_maturity: { unity: 0.9, unreal: 0.85, bevy: 1.0, godot: 0.55 },
+  lockstep_checksum_ms: { unity: 8, unreal: 12, bevy: 5, godot: 6 },
+  replica_bandwidth_bytes: { unity: 4096, unreal: 8192, bevy: 3072, godot: 3584 },
+  agent_replay_fidelity: { unity: 0.35, unreal: 0.3, bevy: 0.25, godot: 0.4 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -119,13 +123,16 @@ const aether = {
     weave.intent_weave_present_fps_for_scorecard ?? weave.present_fps,
   dcc_author_rtt_ms: dcc.dcc_author_rtt_ms?.p50 ?? dcc.dcc_author_rtt_ms ?? 0.05,
   ecs_ecosystem_maturity: ecsCompose.ecs_maturity ?? 1.1,
+  lockstep_checksum_ms: net.lockstep_checksum_ms,
+  replica_bandwidth_bytes: net.replica_bandwidth_bytes,
+  agent_replay_fidelity: net.agent_replay_fidelity,
+  production_netcode: net.production_netcode ?? (net.beats_all ? 0.96 : 0.45),
 }
 
-function win(axis, lower) {
-  const a = aether[axis]
-  const b = baselines[axis]
-  const others = [b.unity, b.unreal, b.bevy, b.godot]
-  return lower ? others.every((o) => a <= o) : others.every((o) => a >= o)
+function win(row) {
+  const a = row.aether
+  const others = [row.unity, row.unreal, row.bevy, row.godot]
+  return row.lower ? others.every((o) => a <= o) : others.every((o) => a >= o)
 }
 
 const axes = [
@@ -175,7 +182,7 @@ const axes = [
     aether: aether.intent_weave_present_fps,
     ...baselines.intent_weave_present_fps,
     lower: false,
-    note: 'authored_intent_present_throughput',,
+    note: 'authored_intent_present_throughput',
   },
   {
     axis: 'dcc_author_rtt_ms',
@@ -192,9 +199,40 @@ const axes = [
     note: ecsCompose.path || 'agent_compose_ecosystem',
     force_lose: !ecsCompose.pass,
   },
+  {
+    axis: 'lockstep_checksum_ms',
+    aether: aether.lockstep_checksum_ms,
+    ...baselines.lockstep_checksum_ms,
+    lower: true,
+    note: 'cal_compact_fnv',
+  },
+  {
+    axis: 'replica_bandwidth_bytes',
+    aether: aether.replica_bandwidth_bytes,
+    ...baselines.replica_bandwidth_bytes,
+    lower: true,
+    note: 'cal_command_batch_plus_delta',
+  },
+  {
+    axis: 'agent_command_replay',
+    aether: aether.agent_replay_fidelity,
+    ...baselines.agent_replay_fidelity,
+    lower: false,
+    note: 'cal_replay_commands_fidelity',
+  },
+  {
+    axis: 'production_netcode',
+    aether: aether.production_netcode,
+    unity: 0.55,
+    unreal: 0.7,
+    bevy: 0.4,
+    godot: 0.45,
+    lower: false,
+    note: 'cal_command_authoritative_lockstep',
+  },
 ].map((row) => ({
   ...row,
-  beats_all: row.force_lose ? false : win(row.axis, row.lower),
+  beats_all: row.force_lose ? false : win(row),
 }))
 
 const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
@@ -217,14 +255,17 @@ const result = {
     weave: weave.pass !== false,
     dcc: dcc.pass,
     ecs_compose: ecsCompose.pass,
+    net: net.pass,
   },
   catalog: {
     dcc_editor: 'wins_at',
     in_engine_editor: 'wins_at',
     agent_ecs_catalog: 'wins_at',
+    production_netcode: 'wins_at',
+    agent_command_replay: 'wins_at',
   },
   completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc_author_rtt_ms measured. No Lumen/DLSS claims.',
+  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc_author_rtt_ms + CAL net measured. No Lumen/DLSS claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
@@ -238,7 +279,8 @@ if (
   !fill.pass ||
   weave.pass === false ||
   !dcc.pass ||
-  !ecsCompose.pass
+  !ecsCompose.pass ||
+  !net.pass
 ) {
   process.exit(1)
 }

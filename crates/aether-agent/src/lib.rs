@@ -234,7 +234,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "clip_recipe",
     "pose_seal",
     "lockstep_tick",
-    "publish_replica", // in-process bus; no BroadcastChannel
+    "publish_replica", // CAL recovery delta (in-process bus)
+    "net_sync",        // CAL production: command batch + checksum + interest delta
+    "replay_commands", // CAL agent command replay + fidelity
     "net_predict",
     "net_interp_push",
     "net_interp_sample",
@@ -963,8 +965,44 @@ mod tests {
             .unwrap();
         assert_eq!(pub1["published"], 1);
         assert_eq!(pub1["transport"], "in_process");
-        assert!(pub1["note"].as_str().unwrap().contains("In-process"));
+        assert_eq!(pub1["protocol"], "cal");
+        assert!(pub1["delta_bytes"].as_u64().unwrap() > 0);
         assert_eq!(pub1["upserts"], 1);
+
+        let sync = rt.call("net_sync", json!({ "radius": 40 })).unwrap();
+        assert_eq!(sync["ok"], true);
+        assert_eq!(sync["protocol"], "cal");
+        assert!(sync["checksum_ms"].as_f64().unwrap() >= 0.0);
+        assert!(sync["bandwidth_bytes"].as_u64().unwrap() > 0);
+        assert!(
+            sync["bandwidth_bytes"].as_u64().unwrap()
+                <= sync["snapshot_bytes"].as_u64().unwrap()
+                    + sync["command_bytes"].as_u64().unwrap()
+        );
+
+        rt.call("undo_checkpoint", json!({ "label": "cal" })).unwrap();
+        rt.call(
+            "set_transform",
+            json!({ "id": 1, "x": 9.0, "y": 0.0, "z": 9.0 }),
+        )
+        .unwrap();
+        let expect = rt.call("world_hash", json!({})).unwrap()["hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        rt.call("undo", json!({})).unwrap();
+        let replay = rt
+            .call(
+                "replay_commands",
+                json!({
+                    "steps": [{ "tool": "set_transform", "args": { "id": 1, "x": 9.0, "y": 0.0, "z": 9.0 } }],
+                    "expect_hash": expect,
+                    "keep": true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(replay["fidelity"], 1.0);
+        assert_eq!(replay["matched"], true);
 
         let pred = rt.call("net_predict", json!({ "id": 1 })).unwrap();
         assert_eq!(pred["ok"], true);
@@ -981,14 +1019,14 @@ mod tests {
         assert_eq!(sample["ok"], true);
         assert!(sample["pose"].is_object());
 
-        // Second publish with moved entity → delta upsert
+        // Publish with moved entity → delta upsert (seq advanced by prior net_sync)
         rt.call(
             "set_transform",
             json!({ "id": 1, "x": 5.0 }),
         )
         .unwrap();
         let pub2 = rt.call("publish_replica", json!({})).unwrap();
-        assert_eq!(pub2["seq"], 2);
+        assert!(pub2["seq"].as_u64().unwrap() >= 2);
         assert_eq!(pub2["upserts"], 1);
     }
 

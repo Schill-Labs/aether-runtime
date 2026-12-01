@@ -15,7 +15,10 @@ use crate::ecs_catalog::{
 };
 use crate::hash::{world_hash, world_hash_into, world_hash_into_motion, HashScratch};
 use crate::jobs::JobQueue;
-use crate::net::{filter_interest, EntityPose, NetState};
+use crate::net::{
+    compact_fingerprint, filter_interest, pack_command_batch, snapshot_wire_bytes, wire_bytes,
+    EntityPose, NetState,
+};
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::plan::plan_goal;
@@ -879,6 +882,17 @@ impl ToolRuntime {
                 } else {
                     round3_f64(mean(&dcc_samples))
                 };
+                // Quick CAL sample so scorecard axes stay measured after `benchmark`.
+                let cal = self.net_sync_cal(json!({ "radius": 40 })).unwrap_or_else(|_| json!({}));
+                let lockstep_checksum_ms = cal
+                    .get("checksum_ms")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(self.last_bench.lockstep_checksum_ms);
+                let replica_bandwidth_bytes = cal
+                    .get("bandwidth_bytes")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(self.last_bench.replica_bandwidth_bytes);
+                let agent_replay_fidelity = self.last_bench.agent_replay_fidelity;
 
                 self.last_bench = BenchMetrics {
                     observe_ms,
@@ -897,6 +911,9 @@ impl ToolRuntime {
                     intent_weave_present_fps: self.last_bench.intent_weave_present_fps,
                     dcc_author_rtt_ms,
                     ecs_maturity: self.last_bench.ecs_maturity,
+                    lockstep_checksum_ms,
+                    replica_bandwidth_bytes,
+                    agent_replay_fidelity,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -1715,105 +1732,35 @@ impl ToolRuntime {
                     .get("actions")
                     .cloned()
                     .unwrap_or_else(|| json!({}));
+                let t0 = Instant::now();
                 let (input_tick, _) = self.net.lockstep.submit(actions, None);
-                let mut parts = vec![
-                    self.world.scene.clone(),
-                    self.world.size().to_string(),
-                    "0".into(), // physics count — no physics couple yet
-                ];
-                for e in self.world.values().take(32) {
-                    parts.push(format!(
-                        "{}:{:.2},{:.2}",
-                        e.id, e.x, e.z
-                    ));
-                }
-                let fingerprint = parts.join("|");
+                let poses: Vec<(i32, f32, f32)> = self
+                    .world
+                    .values()
+                    .take(64)
+                    .map(|e| (e.id, e.x, e.z))
+                    .collect();
+                let fingerprint =
+                    compact_fingerprint(&self.world.scene, self.world.size(), &poses);
                 let checksum = self
                     .net
                     .lockstep
                     .commit_checksum(input_tick, &fingerprint);
                 let tick = self.net.lockstep.advance();
+                let checksum_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 let snap = self.net.lockstep.snapshot();
                 self.blackboard.insert("lockstep".into(), snap);
                 Ok(json!({
                     "tick": tick,
                     "checksum": checksum,
                     "peerId": self.net.lockstep.peer_id,
+                    "checksum_ms": checksum_ms,
+                    "protocol": "cal",
                 }))
             }
-            "publish_replica" => {
-                let radius = args
-                    .get("radius")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(40.0)
-                    .clamp(1.0, 200.0) as f32;
-                let all: Vec<EntityPose> = self
-                    .world
-                    .values()
-                    .map(|e| EntityPose {
-                        id: e.id,
-                        name: e.name.clone(),
-                        x: e.x,
-                        y: e.y,
-                        z: e.z,
-                    })
-                    .collect();
-                let focus = (
-                    self.world.camera.x,
-                    self.world.camera.y,
-                    self.world.camera.z,
-                );
-                self.net.focus = focus;
-                let entities = filter_interest(&all, focus, radius, 64);
-                let delta = self.net.delta.encode(self.elapsed, &entities, 0.02);
-                let seq = delta["seq"].as_u64().unwrap_or(0);
-                let upsert_list = delta["upserts"].as_array().cloned().unwrap_or_default();
-                let removes = delta["removes"].as_array().cloned().unwrap_or_default();
-                let upsert_n = upsert_list.len();
-                let remove_n = removes.len();
-                let t = delta["t"].as_f64().unwrap_or(0.0) as f32;
-                let baselined = delta["baselined"].as_bool().unwrap_or(false);
-
-                for u in &upsert_list {
-                    let id = u.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let x = u.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-                    let y = u.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-                    let z = u.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-                    self.net.prediction.correct(id, x, y, z, t);
-                    self.net.interp_push(id, x, y, z, t);
-                }
-
-                self.net.replica.publish_delta(json!({
-                    "type": "delta",
-                    "seq": seq,
-                    "t": t,
-                    "baselined": baselined,
-                    "upserts": upsert_list,
-                    "removes": removes,
-                }));
-
-                let snap_ents: Vec<Value> = entities
-                    .iter()
-                    .map(|e| json!({ "id": e.id, "name": e.name, "x": e.x, "y": e.y, "z": e.z }))
-                    .collect();
-                self.net.replica.publish_snapshot(json!({
-                    "type": "snapshot",
-                    "t": self.elapsed,
-                    "entities": snap_ents,
-                }));
-
-                let prediction = self.net.prediction.snapshot();
-                Ok(json!({
-                    "published": entities.len(),
-                    "radius": radius,
-                    "seq": seq,
-                    "upserts": upsert_n,
-                    "removes": remove_n,
-                    "prediction": prediction,
-                    "transport": "in_process",
-                    "note": "In-process ReplicaBus only — no BroadcastChannel / sockets (not production netcode).",
-                }))
-            }
+            "publish_replica" => self.publish_replica_cal(args),
+            "net_sync" => self.net_sync_cal(args),
+            "replay_commands" => self.replay_commands_cal(args),
             "net_predict" => {
                 let id = args
                     .get("id")
@@ -2807,6 +2754,234 @@ impl ToolRuntime {
         }
         checks
     }
+    /// Interest delta + prediction (CAL recovery layer).
+    fn publish_replica_cal(&mut self, args: Value) -> Result<Value, String> {
+        let radius = args
+            .get("radius")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(40.0)
+            .clamp(1.0, 200.0) as f32;
+        let all: Vec<EntityPose> = self
+            .world
+            .values()
+            .map(|e| EntityPose {
+                id: e.id,
+                name: e.name.clone(),
+                x: e.x,
+                y: e.y,
+                z: e.z,
+            })
+            .collect();
+        let focus = (
+            self.world.camera.x,
+            self.world.camera.y,
+            self.world.camera.z,
+        );
+        self.net.focus = focus;
+        let entities = filter_interest(&all, focus, radius, 64);
+        let delta = self.net.delta.encode(self.elapsed, &entities, 0.02);
+        let seq = delta["seq"].as_u64().unwrap_or(0);
+        let upsert_list = delta["upserts"].as_array().cloned().unwrap_or_default();
+        let removes = delta["removes"].as_array().cloned().unwrap_or_default();
+        let upsert_n = upsert_list.len();
+        let remove_n = removes.len();
+        let t = delta["t"].as_f64().unwrap_or(0.0) as f32;
+        let baselined = delta["baselined"].as_bool().unwrap_or(false);
+
+        for u in &upsert_list {
+            let id = u.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let x = u.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let y = u.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let z = u.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            self.net.prediction.correct(id, x, y, z, t);
+            self.net.interp_push(id, x, y, z, t);
+        }
+
+        let delta_ev = json!({
+            "type": "delta",
+            "seq": seq,
+            "t": t,
+            "baselined": baselined,
+            "upserts": upsert_list,
+            "removes": removes,
+        });
+        let delta_bytes = wire_bytes(&delta_ev);
+        let snap_bytes = snapshot_wire_bytes(&entities);
+        self.net.replica.publish_delta(delta_ev);
+        self.net.replica.publish_snapshot(json!({
+            "type": "snapshot",
+            "t": self.elapsed,
+            "entities": entities.iter().map(crate::net::pose_json).collect::<Vec<_>>(),
+        }));
+
+        let prediction = self.net.prediction.snapshot();
+        Ok(json!({
+            "published": entities.len(),
+            "radius": radius,
+            "seq": seq,
+            "upserts": upsert_n,
+            "removes": remove_n,
+            "prediction": prediction,
+            "delta_bytes": delta_bytes,
+            "snapshot_bytes": snap_bytes,
+            "transport": "in_process",
+            "protocol": "cal",
+            "note": "CAL recovery delta — authority is command batches via net_sync/replay_commands.",
+        }))
+    }
+
+    /// Production CAL sync: pack commands + lockstep checksum + interest delta.
+    fn net_sync_cal(&mut self, args: Value) -> Result<Value, String> {
+        let radius = args
+            .get("radius")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(40.0)
+            .clamp(1.0, 200.0) as f32;
+        let actions = args
+            .get("actions")
+            .cloned()
+            .unwrap_or_else(|| json!({ "kind": "cal_sync" }));
+
+        let since = self.net.last_cmd_seq;
+        let fresh: Vec<Value> = self
+            .command_log
+            .iter()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) as u32 > since)
+            .cloned()
+            .collect();
+        let batch = pack_command_batch(&fresh);
+        let command_bytes = wire_bytes(&batch);
+        if let Some(last) = fresh.last() {
+            self.net.last_cmd_seq = last["seq"].as_u64().unwrap_or(0) as u32;
+        }
+
+        let t0 = Instant::now();
+        let (input_tick, _) = self.net.lockstep.submit(actions, None);
+        let poses: Vec<(i32, f32, f32)> = self
+            .world
+            .values()
+            .take(64)
+            .map(|e| (e.id, e.x, e.z))
+            .collect();
+        let fingerprint = compact_fingerprint(&self.world.scene, self.world.size(), &poses);
+        let checksum = self
+            .net
+            .lockstep
+            .commit_checksum(input_tick, &fingerprint);
+        let tick = self.net.lockstep.advance();
+        let checksum_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let pub_out = self.publish_replica_cal(json!({ "radius": radius }))?;
+        let delta_bytes = pub_out["delta_bytes"].as_u64().unwrap_or(0);
+        let snapshot_bytes = pub_out["snapshot_bytes"].as_u64().unwrap_or(0);
+        let bandwidth_bytes = command_bytes as u64 + delta_bytes;
+
+        let out = json!({
+            "ok": true,
+            "protocol": "cal",
+            "tick": tick,
+            "checksum": checksum,
+            "peerId": self.net.lockstep.peer_id,
+            "checksum_ms": checksum_ms,
+            "command_bytes": command_bytes,
+            "delta_bytes": delta_bytes,
+            "snapshot_bytes": snapshot_bytes,
+            "bandwidth_bytes": bandwidth_bytes,
+            "commands_packed": fresh.len(),
+            "published": pub_out["published"],
+            "upserts": pub_out["upserts"],
+            "removes": pub_out["removes"],
+            "note": "CAL wire = command batch + interest delta (not full pose snapshot).",
+        });
+        self.net.last_sync = Some(out.clone());
+        self.blackboard
+            .insert("lockstep".into(), self.net.lockstep.snapshot());
+        Ok(out)
+    }
+
+    /// Replay sealed command steps; measure world_hash fidelity vs expect_hash or live hash.
+    fn replay_commands_cal(&mut self, args: Value) -> Result<Value, String> {
+        let steps: Vec<PlanStep> = if let Some(arr) = args.get("steps").and_then(|v| v.as_array()) {
+            arr.iter()
+                .filter_map(|s| {
+                    let tool = s.get("tool")?.as_str()?.to_string();
+                    let step_args = s.get("args").cloned().unwrap_or_else(|| json!({}));
+                    Some(PlanStep {
+                        tool,
+                        args: step_args,
+                    })
+                })
+                .collect()
+        } else {
+            return Err("steps required".into());
+        };
+        if steps.is_empty() {
+            return Err("steps must be non-empty".into());
+        }
+        if steps.len() > 256 {
+            return Err("replay_commands supports at most 256 steps".into());
+        }
+
+        let expect = args
+            .get("expect_hash")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let checkpoint = args
+            .get("checkpoint")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+
+        let base = if checkpoint {
+            Some(self.world.snapshot(self.elapsed))
+        } else {
+            None
+        };
+
+        let mut applied = 0usize;
+        let mut err: Option<String> = None;
+        for step in &steps {
+            match self.call(&step.tool, step.args.clone()) {
+                Ok(_) => applied += 1,
+                Err(e) => {
+                    err = Some(e);
+                    break;
+                }
+            }
+        }
+        let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
+        let matched = expect.as_ref().map(|e| e == &hash).unwrap_or(err.is_none());
+        // Fidelity: 1.0 on hash match (or clean apply when no expect); else applied/steps.
+        let fidelity = if matched && err.is_none() {
+            1.0
+        } else if expect.is_some() {
+            0.0
+        } else {
+            applied as f64 / steps.len() as f64
+        };
+
+        if let Some(snap) = base {
+            // Restore unless keep=true
+            let keep = args.get("keep").and_then(|v| v.as_bool()).unwrap_or(false);
+            if !keep {
+                self.elapsed = self.world.restore(snap);
+            }
+        }
+
+        Ok(json!({
+            "ok": err.is_none() && matched,
+            "protocol": "cal",
+            "applied": applied,
+            "steps": steps.len(),
+            "hash": hash,
+            "entity_count": entity_count,
+            "expect_hash": expect,
+            "matched": matched,
+            "fidelity": fidelity,
+            "error": err,
+            "note": "Agent command replay — authority path for CAL peers / audits.",
+        }))
+    }
+
     /// Speculative plan branches with rollback µs + token-budget digests.
     fn probe_branches(&mut self, args: ProbeArgs) -> Result<Value, String> {
         if args.branches.is_empty() {

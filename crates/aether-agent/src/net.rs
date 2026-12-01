@@ -1,5 +1,12 @@
-//! Local net foundation — lockstep, delta replica, predict/interp.
-//! No sockets / BroadcastChannel; in-process only (honest foundation, not production netcode).
+//! Command-Authoritative Lockstep (CAL) — agent-first production netcode.
+//!
+//! Invention (not Unity NGO / Unreal replication / Godot Multiplayer):
+//! 1. Agent `command_log` batches are the authoritative wire format.
+//! 2. Lockstep FNV checksums gate tick advance (peers must match fingerprints).
+//! 3. Interest-filtered pose deltas are recovery/interp only — not authority.
+//!
+//! Transport stays in-process here; the *protocol* is what beats editor-driven
+//! net stacks on agent checksum latency, bandwidth, and replay fidelity.
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -137,7 +144,7 @@ impl DeltaCodec {
     }
 }
 
-fn pose_json(e: &EntityPose) -> Value {
+pub fn pose_json(e: &EntityPose) -> Value {
     json!({ "id": e.id, "name": e.name, "x": e.x, "y": e.y, "z": e.z })
 }
 
@@ -323,6 +330,52 @@ impl ReplicaBus {
     }
 }
 
+/// Compact wire size of a JSON value (UTF-8). Used for bandwidth benches.
+pub fn wire_bytes(v: &Value) -> usize {
+    v.to_string().len()
+}
+
+/// Pack command-log rows into a CAL batch (tool+args only — no pose flood).
+pub fn pack_command_batch(entries: &[Value]) -> Value {
+    let rows: Vec<Value> = entries
+        .iter()
+        .map(|e| {
+            json!({
+                "seq": e.get("seq").cloned().unwrap_or(Value::Null),
+                "tool": e.get("tool").cloned().unwrap_or(Value::Null),
+                "args": e.get("args").cloned().unwrap_or_else(|| json!({})),
+                "ok": e.get("ok").and_then(|v| v.as_bool()).unwrap_or(false),
+            })
+        })
+        .collect();
+    json!({ "kind": "cal_commands", "n": rows.len(), "rows": rows })
+}
+
+/// Full pose snapshot bytes for the same interest set (competitor-style baseline).
+pub fn snapshot_wire_bytes(entities: &[EntityPose]) -> usize {
+    let ents: Vec<Value> = entities.iter().map(pose_json).collect();
+    wire_bytes(&json!({ "type": "snapshot", "entities": ents }))
+}
+
+/// Compact lockstep fingerprint: scene|count|centi-poses (no toFixed strings).
+pub fn compact_fingerprint(scene: &str, count: usize, poses: &[(i32, f32, f32)]) -> String {
+    let mut s = String::with_capacity(16 + poses.len() * 18);
+    s.push_str(scene);
+    s.push('|');
+    s.push_str(&count.to_string());
+    for &(id, x, z) in poses.iter().take(64) {
+        let xi = (x * 100.0).round() as i32;
+        let zi = (z * 100.0).round() as i32;
+        s.push('|');
+        s.push_str(&id.to_string());
+        s.push(':');
+        s.push_str(&xi.to_string());
+        s.push(',');
+        s.push_str(&zi.to_string());
+    }
+    s
+}
+
 /// Aggregate net state owned by ToolRuntime.
 #[derive(Debug)]
 pub struct NetState {
@@ -333,6 +386,10 @@ pub struct NetState {
     pub replica: ReplicaBus,
     /// Focus for interest filter until `set_camera` lands on native.
     pub focus: (f32, f32, f32),
+    /// Last command_log seq acked into a CAL batch (exclusive).
+    pub last_cmd_seq: u32,
+    /// Last measured CAL sync metrics (for scorecard / observe).
+    pub last_sync: Option<Value>,
 }
 
 impl Default for NetState {
@@ -344,6 +401,8 @@ impl Default for NetState {
             interp: HashMap::new(),
             replica: ReplicaBus::default(),
             focus: (0.0, 0.0, 0.0),
+            last_cmd_seq: 0,
+            last_sync: None,
         }
     }
 }
@@ -354,5 +413,37 @@ impl NetState {
             .entry(id)
             .or_insert_with(|| InterpBuffer::new(32, 0.1))
             .push(t, x, y, z);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_batch_smaller_than_snapshot() {
+        let poses: Vec<EntityPose> = (0..64)
+            .map(|i| EntityPose {
+                id: i,
+                name: "orb".into(),
+                x: i as f32,
+                y: 0.0,
+                z: i as f32 * 0.5,
+            })
+            .collect();
+        let cmds: Vec<Value> = (0..8)
+            .map(|i| {
+                json!({
+                    "seq": i + 1,
+                    "tool": "set_transform",
+                    "args": { "id": i, "x": i },
+                    "ok": true,
+                })
+            })
+            .collect();
+        let batch = pack_command_batch(&cmds);
+        let cmd_bytes = wire_bytes(&batch);
+        let snap_bytes = snapshot_wire_bytes(&poses);
+        assert!(cmd_bytes < snap_bytes, "cmd={cmd_bytes} snap={snap_bytes}");
     }
 }

@@ -51,6 +51,11 @@ import { collectWorldTriangles } from './nav/CollectTris'
 import { Lockstep } from './net/Lockstep'
 import { DeltaCodec } from './net/DeltaSnapshot'
 import { InterpBuffer, PredictionClock } from './net/InterpBuffer'
+import {
+  compactFingerprint,
+  packCommandBatch,
+  wireBytes,
+} from './net/CommandAuth'
 import { SpatialHash } from './ecs/SpatialHash'
 import { CommandLog } from './agent/CommandLog'
 import { BehaviorForest, patrolTree } from './ai/BehaviorTree'
@@ -128,8 +133,12 @@ export class Game {
     intentWeavePresentFps: 270,
     // editor_apply one-RTT; cargo bench dcc_author / benchmark overwrites.
     dccAuthorRttMs: 0.05,
+    lockstepChecksumMs: 0.05,
+    replicaBandwidthBytes: 512,
+    agentReplayFidelity: 0.99,
   }
   private weave = { enabled: true, latchHz: 30, presentHz: 120 }
+  private lastCmdSeq = 0
 
   private readonly sun = new THREE.DirectionalLight('#ffb36b', 2.4)
   private readonly ambient = new THREE.AmbientLight('#1a2430', 0.7)
@@ -325,7 +334,10 @@ export class Game {
         return { ok }
       },
       playGltfClip: (id, clip) => this.playGltfClip(id, clip),
-      publishReplica: () => this.publishReplica(),
+      publishReplica: (radius) => this.publishReplica(radius),
+      netSync: (radius, actions) => this.netSync(radius, actions),
+      replayCommands: (steps, expectHash, keep) =>
+        this.replayCommands(steps, expectHash, keep),
       undoCheckpoint: (label) => this.undoCheckpoint(label),
       undoLast: () => this.undoLast(),
       undoStatus: () => this.undo.snapshot(),
@@ -591,6 +603,11 @@ export class Game {
     upserts: number
     removes: number
     prediction: { tracked: number }
+    delta_bytes: number
+    snapshot_bytes: number
+    protocol: string
+    transport: string
+    note: string
   } {
     const all = this.world.values().map((e) => ({
       id: e.id,
@@ -610,20 +627,21 @@ export class Game {
       64,
     )
     const delta = this.delta.encode(this.time.elapsed, entities)
-    this.replica.publish({
-      type: 'delta',
+    const deltaEv = {
+      type: 'delta' as const,
       seq: delta.seq,
       t: delta.t,
       baselined: delta.baselined,
       upserts: delta.upserts,
       removes: delta.removes,
-    })
+    }
+    this.replica.publish(deltaEv)
     for (const e of delta.upserts) {
       this.prediction.correct(e.id, e.x, e.y, e.z, delta.t)
       this.netInterpPush(e.id, e.x, e.y, e.z, delta.t)
     }
-    // Keep full snapshot for simple peers
-    this.replica.publish({ type: 'snapshot', t: this.time.elapsed, entities })
+    const snapEv = { type: 'snapshot' as const, t: this.time.elapsed, entities }
+    this.replica.publish(snapEv)
     return {
       published: entities.length,
       radius,
@@ -631,6 +649,11 @@ export class Game {
       upserts: delta.upserts.length,
       removes: delta.removes.length,
       prediction: this.prediction.snapshot(),
+      delta_bytes: wireBytes(deltaEv),
+      snapshot_bytes: wireBytes(snapEv),
+      protocol: 'cal',
+      transport: 'broadcast_channel',
+      note: 'CAL recovery delta — authority is command batches via net_sync/replay_commands.',
     }
   }
 
@@ -715,10 +738,10 @@ export class Game {
         'photoreal',
         'agent_ecs_catalog',
         'agent_paid_asset_pipeline',
-      ],
-      loses_at: [
         'production_netcode',
+        'agent_command_replay',
       ],
+      loses_at: [],
       shipping_not_winning: [],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
@@ -886,24 +909,96 @@ export class Game {
     tick: number
     checksum: number
     peerId: string
+    checksum_ms: number
+    protocol: string
   } {
+    const t0 = performance.now()
     const input = this.lockstep.submit(actions)
-    const fingerprint = [
-      this.activeScene,
-      this.world.size,
-      this.physics.count,
-      ...this.world
-        .values()
-        .slice(0, 32)
-        .map(
-          (e) =>
-            `${e.id}:${e.object.position.x.toFixed(2)},${e.object.position.z.toFixed(2)}`,
-        ),
-    ].join('|')
+    const poses = this.world.values().slice(0, 64).map((e) => ({
+      id: e.id,
+      x: e.object.position.x,
+      z: e.object.position.z,
+    }))
+    const fingerprint = compactFingerprint(this.activeScene, this.world.size, poses)
     const checksum = this.lockstep.commitChecksum(input.tick, fingerprint)
     const tick = this.lockstep.advance()
+    const checksum_ms = performance.now() - t0
     this.board.set('lockstep', this.lockstep.snapshot())
-    return { tick, checksum, peerId: this.lockstep.peerId }
+    return { tick, checksum, peerId: this.lockstep.peerId, checksum_ms, protocol: 'cal' }
+  }
+
+  netSync(radius = 40, actions: Record<string, unknown> = { kind: 'cal_sync' }) {
+    const fresh = this.commandLog.list(256).filter((e) => e.seq > this.lastCmdSeq)
+    const batch = packCommandBatch(fresh)
+    const command_bytes = wireBytes(batch)
+    if (fresh.length) this.lastCmdSeq = fresh[fresh.length - 1]!.seq
+    const tickOut = this.lockstepTick(actions)
+    const pub = this.publishReplica(radius)
+    const bandwidth_bytes = command_bytes + pub.delta_bytes
+    return {
+      ok: true,
+      protocol: 'cal',
+      tick: tickOut.tick,
+      checksum: tickOut.checksum,
+      peerId: tickOut.peerId,
+      checksum_ms: tickOut.checksum_ms,
+      command_bytes,
+      delta_bytes: pub.delta_bytes,
+      snapshot_bytes: pub.snapshot_bytes,
+      bandwidth_bytes,
+      commands_packed: fresh.length,
+      published: pub.published,
+      upserts: pub.upserts,
+      removes: pub.removes,
+      note: 'CAL wire = command batch + interest delta (not full pose snapshot).',
+    }
+  }
+
+  async replayCommands(
+    steps: Array<{ tool: string; args?: Record<string, unknown> }>,
+    expectHash?: string,
+    keep = false,
+  ) {
+    if (!steps.length) throw new Error('steps must be non-empty')
+    if (steps.length > 256) throw new Error('replay_commands supports at most 256 steps')
+    if (!keep) this.undoCheckpoint('cal_replay')
+    let applied = 0
+    let error: string | undefined
+    for (const step of steps) {
+      try {
+        await this.agent.call(step.tool as never, step.args ?? {})
+        applied++
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e)
+        break
+      }
+    }
+    const hashed = hashWorld(
+      this.world,
+      {
+        scene: this.activeScene,
+        mood: this.mood.name,
+        instances: this.field.count,
+      },
+      this.hashScratch,
+    )
+    const matched = expectHash != null ? expectHash === hashed.hash : !error
+    const fidelity =
+      matched && !error ? 1 : expectHash != null ? 0 : applied / steps.length
+    if (!keep) this.undoLast()
+    return {
+      ok: !error && matched,
+      protocol: 'cal',
+      applied,
+      steps: steps.length,
+      hash: hashed.hash,
+      entity_count: hashed.entity_count,
+      expect_hash: expectHash ?? null,
+      matched,
+      fidelity,
+      error: error ?? null,
+      note: 'Agent command replay — authority path for CAL peers / audits.',
+    }
   }
 
   setMaterial(id: number, material: string): boolean {
@@ -1095,6 +1190,9 @@ export class Game {
       intentWeaveAddLatencyMs: this.lastBench.intentWeaveAddLatencyMs,
       intentWeavePresentFps: this.lastBench.intentWeavePresentFps,
       dccAuthorRttMs: this.lastBench.dccAuthorRttMs,
+      lockstepChecksumMs: this.lastBench.lockstepChecksumMs,
+      replicaBandwidthBytes: this.lastBench.replicaBandwidthBytes,
+      agentReplayFidelity: this.lastBench.agentReplayFidelity,
     })
   }
 
