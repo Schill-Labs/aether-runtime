@@ -1064,6 +1064,26 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'shelf_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 63 || z < -64 || z > 64) {
+          throw new Error('x and z required')
+        }
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          technique: 'shelf_latch',
+          not: 'shelf_prefab_snap_slot',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
