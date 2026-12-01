@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ping_latch',
+      description:
+        'PingLatch: ping/sonar seal → ping_hash. NOT UE/Unity ping panels — agent ping without ping UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Ping context id (e.g. ping1)',
+          },
+          medium: {
+            type: 'string',
+            enum: ['sonar', 'lidar', 'radio'],
+            default: 'sonar',
+            description: 'Ping medium',
+          },
+          reach: {
+            type: 'string',
+            enum: ['short', 'medium', 'long'],
+            default: 'short',
+            description: 'Ping reach',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
