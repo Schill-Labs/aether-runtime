@@ -30,6 +30,7 @@ use crate::joint_latch::{
     graph_latch_index, graph_literature_baselines, joint_latch_index, literature_baselines as joint_literature,
     literature_json as joint_literature_json, JointStore, KINDS as JOINT_KINDS,
 };
+use crate::underpass_latch::UnderpassLatch;
 use crate::hud_compose::{
     hud_compose_index, literature_baselines as hud_literature,
     literature_axis_baselines as hud_axis_baselines, parse_hud_op, HudStore, WIDGETS as HUD_WIDGETS,
@@ -169,6 +170,7 @@ pub struct ToolRuntime {
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
+    underpass: UnderpassLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -238,6 +240,7 @@ impl ToolRuntime {
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
+            underpass: UnderpassLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -617,6 +620,7 @@ impl ToolRuntime {
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
+                    self.underpass.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -832,6 +836,7 @@ impl ToolRuntime {
                 self.joints.clear();
                 self.sounds.clear();
                 self.hud.clear();
+                self.underpass.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1991,6 +1996,7 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "underpass_latch" => self.underpass_latch_call(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -4379,6 +4385,23 @@ impl ToolRuntime {
             "not": ["unreal_umg", "unity_ugui", "godot_control", "spark_ui_panel"],
             "baselines": hud_literature(),
         }))
+    }
+
+    /// UnderpassLatch — one-shot underpass crossing seal. Not UE/Unity CQB panels.
+    fn underpass_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let length = args
+            .get("length")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "length required".to_string())?;
+        let cover = args
+            .get("cover")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "cover required".to_string())?;
+        self.underpass.seal(id, length, cover)
     }
 
 }

@@ -1459,6 +1459,41 @@ export class AgentRuntime {
           invention: 'HudCompose',
         }
       }
+      case 'underpass_latch': {
+        const id = String(args.id ?? '').trim()
+        const length = String(args.length ?? '')
+          .trim()
+          .toLowerCase()
+        const cover = String(args.cover ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['short', 'mid', 'long'].includes(length)) {
+          throw new Error('length must be short|mid|long')
+        }
+        if (!['pillar', 'wall', 'open'].includes(cover)) {
+          throw new Error('cover must be pillar|wall|open')
+        }
+        const payload = `underpass|${id}|${length}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const schema_tokens = Math.ceil(JSON.stringify({ id, length, cover }).length / 4)
+        return {
+          ok: true,
+          underpass_hash: h.toString(16).padStart(8, '0'),
+          id,
+          length,
+          cover,
+          technique: 'underpass_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+          steps: 1,
+          schema_tokens,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
