@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::ride_latch::RideLatch;
 use crate::hook_latch::HookLatch;
 use crate::grow_latch::GrowLatch;
 use crate::stamina_latch::StaminaLatch;
@@ -437,6 +438,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    ride: RideLatch,
     hook: HookLatch,
     grow: GrowLatch,
     stamina: StaminaLatch,
@@ -764,6 +766,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            ride: RideLatch::default(),
             hook: HookLatch::default(),
             grow: GrowLatch::default(),
             stamina: StaminaLatch::default(),
@@ -1416,6 +1419,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.ride.clear();
                     self.hook.clear();
                     self.grow.clear();
                     self.stamina.clear();
@@ -1745,6 +1749,7 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                self.ride.tick(&mut self.world);
                 self.hook.tick(&mut self.world, &mut self.blackboard, secs);
                 self.grow.tick(&mut self.world, &mut self.blackboard, secs);
                 if self.hold.tick(&self.world, secs) {
@@ -1921,6 +1926,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.ride.clear();
                     self.hook.clear();
                     self.grow.clear();
                     self.stamina.clear();
@@ -3400,6 +3406,11 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "ride_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");
+                self.ride.seal(&mut self.world, &mut self.blackboard, id, tag)
+            }
             "mine_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let tag = args.get("tag").and_then(|v| v.as_str()).unwrap_or("");

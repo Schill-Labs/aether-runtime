@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod ride_latch;
 mod mine_latch;
 mod hook_latch;
 mod grow_latch;
@@ -793,6 +794,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ride_latch", // RideLatch: mount or dismount; sim_step keeps the seat
     "mine_latch", // MineLatch: pull a tagged ore off the ground
     "hook_latch", // HookLatch: pull the player to one xz point
     "grow_latch", // GrowLatch: crop scales to 2 and marks ripe
@@ -8283,6 +8285,37 @@ mod tests {
         assert_eq!(bb["value"], "ore");
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_mine_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ride_latch_mounts_and_steps_off() {
+        let mut rt = ToolRuntime::new();
+        let horse = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "horse", "x": 4.0}))
+            .unwrap();
+        let player = rt.call("spawn", json!({"kind": "orb", "tag": "player"})).unwrap();
+        let on = rt.call("ride_latch", json!({"id": "r1", "tag": "horse"})).unwrap();
+        assert_eq!(on["steps"], 1);
+        assert_eq!(on["schema_tokens"], 7);
+        assert_eq!(on["mounted"], true);
+        rt.call("set_transform", json!({"id": horse["id"], "x": 7.0})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.1})).unwrap();
+        let seat = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(seat["position"]["x"].as_f64(), Some(7.0));
+        assert_eq!(seat["position"]["y"].as_f64(), Some(1.0));
+        let off = rt.call("ride_latch", json!({"id": "r1", "tag": "horse"})).unwrap();
+        assert_eq!(off["mounted"], false);
+        let ground = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(ground["position"]["x"].as_f64(), Some(8.5));
+        assert_eq!(ground["position"]["y"].as_f64(), Some(0.0));
+        rt.call("sim_step", json!({"seconds": 0.2})).unwrap();
+        let stayed = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(stayed["position"]["x"].as_f64(), Some(8.5));
+        let bb = rt.call("bb_get", json!({"key": "playable.mounted"})).unwrap();
+        assert_eq!(bb["value"], false);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ride_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

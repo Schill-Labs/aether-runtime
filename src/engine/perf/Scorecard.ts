@@ -3944,6 +3944,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'MineLatch: pull a tagged ore, measured schema tokens — NOT an ore prefab + extract + bag',
     ),
+    axis(
+      'agent_ride_latch',
+      7,
+      63,
+      66,
+      43,
+      40,
+      'tokens',
+      true,
+      'RideLatch: one call mounts or dismounts, measured schema tokens — NOT a mount script + dismount + ride anim',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -12442,5 +12442,30 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ride_latch",
+      "description": "RideLatch: put the player on the first entity with this tag. The same call again steps off 1.5 units. While mounted, sim_step keeps the seat. NOT a mount script + dismount + ride anim.",
+      "x_aether_tip": "Spawn the mount and the player first. One call: id + tag (not \"player\"). Call again to dismount.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "tag"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string",
+            "description": "Mount tag (e.g. horse)"
+          }
+        }
+      }
+    }
   }
 ]
