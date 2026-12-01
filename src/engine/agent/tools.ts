@@ -37,6 +37,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'match_latch',
+      description:
+        'MatchLatch: match session recipe → match_hash. NOT UE Online Subsystem / Unity Lobby — mode+seats+region seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['mode', 'seats', 'region'],
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['solo', 'duo', 'squad', 'ffa', 'coop'],
+            description: 'Match mode',
+          },
+          seats: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 64,
+            description: 'Seat count (1..=64)',
+          },
+          region: {
+            type: 'string',
+            description: 'Match region token (e.g. us-east)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'perk_latch',
       description:
         'PerkLatch: progression/perk seal (id+tree+rank → perk_hash). NOT UE Skill Tree / Unity talent panels.',

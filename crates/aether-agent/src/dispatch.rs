@@ -36,6 +36,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::match_latch::MatchLatch;
 use crate::assist_latch::{assist_latch_index, AssistLatch};
 use crate::ik_intent::IkIntent;
 use crate::height_intent::HeightIntent;
@@ -252,6 +253,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    match_latch: MatchLatch,
     replay_latch: ReplayLatch,
     cover_latch: CoverLatch,
     weather: WeatherLatch,
@@ -386,6 +388,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            match_latch: MatchLatch::default(),
             replay_latch: ReplayLatch::default(),
             cover_latch: CoverLatch::default(),
             weather: WeatherLatch::default(),
@@ -830,6 +833,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.match_latch.clear();
                     self.replay_latch.clear();
                     self.cover_latch.clear();
                     self.weather.clear();
@@ -1111,6 +1115,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.match_latch.clear();
                 self.replay_latch.clear();
                 self.cover_latch.clear();
                 self.weather.clear();
@@ -2397,6 +2402,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "match_latch" => self.match_latch_call(args),
             "perk_latch" => self.perk_latch_call(args),
             "replay_latch" => self.replay_latch_call(args),
             "cover_latch" => self.cover_latch_call(args),
@@ -5200,6 +5206,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MatchLatch — agent match session seal. Not OSS / Lobby panels.
+    fn match_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        let seats = args
+            .get("seats")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "seats required".to_string())? as u8;
+        let region = args
+            .get("region")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "region required".to_string())?;
+        self.match_latch.seal(mode, seats, region)
     }
 
     /// PerkLatch — agent progression/perk seal. Not skill tree / talent panels.
