@@ -2738,6 +2738,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_ladder_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'LadderLatch: climb from y=0 to y=3 at xz, measured schema tokens — NOT a ladder prefab + climb + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
