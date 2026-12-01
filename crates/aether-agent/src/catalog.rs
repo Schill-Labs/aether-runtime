@@ -67,6 +67,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    // Append-only Wave 4 — EcsPack composition seal (not DOTS/Mass panels)
+    "agent_ecs_pack",
     // Append-only — HudBind HUD data-bind (not UMG ViewModels / UI Toolkit)
     "agent_hud_bind",
     // Append-only Wave 4 — MatLatch PBR recipe (not Shader Graph / Material Editor)
@@ -1059,6 +1061,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels",
             )
         },
+        // Append-only Wave 4 — EcsPack (DOTS/Mass literature/est).
+        axis(
+            "agent_ecs_pack",
+            1.05,
+            0.40,
+            0.45,
+            0.55,
+            0.30,
+            "index",
+            false,
+            "EcsPack: ECS composition pack→ecs_pack_hash — NOT DOTS/Mass panel packs",
+        ),
         // Append-only — HudBind. Not UMG ViewModels / UI Toolkit binding panels.
         {
             let (u, ue, b, g) = crate::hud_bind::literature_baselines();
@@ -2802,6 +2816,67 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_scripting" || v == "agent_script_edit_run_ms"));
+    }
+
+    #[test]
+    fn ecs_pack_beats_all_keep_ecs_catalog() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_ecs_pack")
+            .expect("missing axis agent_ecs_pack");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && (axis["note"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("dots")
+                || axis["note"]
+                    .as_str()
+                    .unwrap()
+                    .to_ascii_lowercase()
+                    .contains("mass")));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_pack"));
+        let maturity = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "ecs_ecosystem_maturity")
+            .expect("ecs_ecosystem_maturity axis");
+        assert_eq!(maturity["beats_all"], true, "ecs_ecosystem_maturity held");
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_pack"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

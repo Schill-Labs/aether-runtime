@@ -31,6 +31,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod ecs_pack;
 mod mat_latch;
 mod job_latch;
 mod mobile_host;
@@ -108,6 +109,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use ecs_pack::EcsPack;
 pub use mat_latch::MatLatch;
 pub use job_latch::JobLatch;
 pub use mobile_host::MobileHost;
@@ -359,6 +361,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ecs_pack",   // EcsPack: ECS composition pack seal (not DOTS/Mass panels)
     "hud_bind",   // HudBind HUD data-bind digest — not UMG ViewModels / UI Toolkit
     "mat_latch",  // MatLatch: PBR material recipe seal (not Shader Graph / Material Editor)
     "line_latch", // LineLatch dialogue/VO bind+hash — not MetaHuman/Wave panels
@@ -1521,6 +1524,36 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_mat_latch"));
+    }
+
+    #[test]
+    fn ecs_pack_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "ecs_pack",
+                json!({
+                    "id": "combatant",
+                    "components": ["Transform", "Velocity", "Health"],
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "ecs_pack");
+        assert_eq!(out["not"], "dots_mass_panels");
+        assert_eq!(out["component_count"], 3);
+        assert!(out["ecs_pack_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_pack"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
     }
 
     #[test]

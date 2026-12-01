@@ -54,6 +54,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::ecs_pack::EcsPack;
 use crate::mat_latch::MatLatch;
 use crate::job_latch::JobLatch;
 use crate::mobile_host::MobileHost;
@@ -230,6 +231,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    ecs_pack: EcsPack,
     mat_latch: MatLatch,
     job_latch: JobLatch,
     mobile_host: MobileHost,
@@ -347,6 +349,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            ecs_pack: EcsPack::default(),
             mat_latch: MatLatch::default(),
             job_latch: JobLatch::default(),
             mobile_host: MobileHost::default(),
@@ -774,6 +777,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.ecs_pack.clear();
                     self.mat_latch.clear();
                     self.job_latch.clear();
                     self.mobile_host.clear();
@@ -1038,6 +1042,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.ecs_pack.clear();
                 self.mat_latch.clear();
                 self.job_latch.clear();
                 self.mobile_host.clear();
@@ -2310,6 +2315,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "ecs_pack" => self.ecs_pack_call(args),
             "hud_bind" => self.hud_bind(args),
             "mat_latch" => self.mat_latch_call(args),
             "line_latch" => self.line_latch(args),
@@ -5096,6 +5102,27 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// EcsPack — agent ECS composition pack seal. Not DOTS/Mass panels.
+    fn ecs_pack_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let components = args
+            .get("components")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "components required".to_string())?;
+        let components: Vec<String> = components
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| "components must be strings".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.ecs_pack.seal(id, &components)
     }
 
     /// HudBind — agent HUD data-bind digest. Not UMG ViewModels / UI Toolkit panels.

@@ -1451,6 +1451,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'ecs_pack': {
+        // EcsPack — NOT DOTS/Mass panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const raw = args.components
+        if (!Array.isArray(raw) || raw.length < 1 || raw.length > 128) {
+          throw new Error('components must be 1..128')
+        }
+        const components = raw
+          .map((c) => String(c ?? '').trim())
+          .filter((c) => c.length > 0)
+        if (!components.length) throw new Error('components empty after trim')
+        components.sort()
+        const dedup = [...new Set(components)]
+        const payload = `ecs_pack|${id}|${dedup.join(',')}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const ecs_pack_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _ecsPackHash?: string })._ecsPackHash = ecs_pack_hash
+        return {
+          ok: true,
+          ecs_pack_hash,
+          id,
+          component_count: dedup.length,
+          technique: 'ecs_pack',
+          not: 'dots_mass_panels',
+          one_shot: true,
+        }
+      }
       case 'hud_bind': {
         // HudBind — NOT UMG ViewModels / UI Toolkit binding panels.
         const id = String(args.id ?? '').trim()

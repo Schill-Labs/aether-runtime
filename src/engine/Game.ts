@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_ecs_pack', // EcsPack — not DOTS/Mass panels
         'agent_hud_bind', // HudBind — not UMG ViewModels / UI Toolkit panels
         'agent_mat_latch', // MatLatch — not Shader Graph / Material Editor
         'agent_line_latch', // LineLatch — not MetaHuman/Wave panels

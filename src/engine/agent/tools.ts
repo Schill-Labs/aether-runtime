@@ -37,6 +37,32 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'ecs_pack',
+      description:
+        'EcsPack: ECS composition pack seal → ecs_pack_hash. NOT DOTS/Mass panels — agent id+components recipe.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'components'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Pack id (e.g. combatant)',
+          },
+          components: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 128,
+            items: { type: 'string', minLength: 1 },
+            description: 'Component names in the pack (1..128)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'hud_bind',
       description:
         'HudBind: widget→path HUD data-bind digest → hud_bind_hash. NOT UMG ViewModels / UI Toolkit binding panels.',
