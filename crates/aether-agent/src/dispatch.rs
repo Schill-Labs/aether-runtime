@@ -56,6 +56,7 @@ use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::root_seal::RootSeal;
 use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
@@ -174,6 +175,7 @@ pub struct ToolRuntime {
     gltf_latch: GltfLatch,
     gens: GenStore,
     height: HeightIntent,
+    root_seal: RootSeal,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -246,6 +248,7 @@ impl ToolRuntime {
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
             height: HeightIntent::default(),
+            root_seal: RootSeal::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -628,6 +631,7 @@ impl ToolRuntime {
                     self.gltf_latch.clear();
                     self.gens.clear();
                     self.height.clear();
+                    self.root_seal.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -846,6 +850,7 @@ impl ToolRuntime {
                 self.gltf_latch.clear();
                 self.gens.clear();
                 self.height.clear();
+                self.root_seal.clear();
                 self.joints.clear();
                 self.sounds.clear();
                 self.hud.clear();
@@ -2073,6 +2078,7 @@ impl ToolRuntime {
             "skeleton_bind" => self.skeleton_bind(args),
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
+            "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
                 let actions = args
                     .get("actions")
@@ -3322,6 +3328,17 @@ impl ToolRuntime {
         }))
     }
 
+    fn root_seal(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| "id required".to_string())? as i32;
+        let dx = args.get("dx").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let dz = args.get("dz").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        self.root_seal
+            .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
 
     fn detach_entity(&mut self, id: i32) {
         self.physics.free_entity(id);
