@@ -1,6 +1,8 @@
 use crate::{capture, changed_pixels, write_png, Result, HEIGHT, WIDTH};
 use aether_host::studio::StudioScene;
-use aether_render::{Camera, HdrEnvironment, IndexedMesh, Light, MeshInstance, Renderer, Vertex};
+use aether_render::{
+    Camera, HdrEnvironment, IndexedMesh, Light, MeshInstance, Renderer, ToneMap, Vertex,
+};
 use serde_json::json;
 use std::{fs, path::Path};
 
@@ -283,7 +285,66 @@ async fn verify_temporal_rt_and_reflections(
         "hardware RT reflection did not occlude mirror sky reflection behind blocker: off={off_luma}, on={on_luma}"
     );
 
-    // Benchmark 4-ray temporal skylight + 1-ray RT specular reflections + TAA on Photoreal Studio.
+    // 1-bounce colored hit-shaded reflection + emissive diffuse GI color bleeding!
+    let green_panel = IndexedMesh {
+        emission: [0.0, 2.5, 0.0],
+        ..quad([-1.5, 1.5, -1.5, 1.5], 0.0)
+    };
+    let floor2 = quad([-6.0, 6.0, -6.0, 6.0], 0.0);
+    rt_taa.set_indexed_meshes(&[floor2, green_panel])?;
+    rt_taa.set_instances(&[mirror, overhead]);
+    rt_taa.set_ray_traced_gi(true)?;
+    rt_taa.set_ray_traced_reflections(1)?;
+    let hit_refl = capture(&mut rt_taa).await?;
+    let hit_rgb = [hit_refl[center], hit_refl[center + 1], hit_refl[center + 2]];
+    assert!(
+        hit_rgb[1] > hit_rgb[0] + 50 && hit_rgb[1] > hit_rgb[2] + 50,
+        "1-bounce RT reflection did not reflect green emissive panel: {hit_rgb:?}"
+    );
+
+    // Matte white floor beside a vertical red emissive wall: GI enabled must bleed warm red onto the floor.
+    let red_wall = IndexedMesh {
+        vertices: [
+            [-2.5, 0.0, 0.0],
+            [2.5, 0.0, 0.0],
+            [2.5, 2.5, 0.0],
+            [-2.5, 2.5, 0.0],
+        ]
+        .map(|position| Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+        })
+        .to_vec(),
+        indices: vec![0, 1, 2, 0, 2, 3],
+        emission: [4.0, 0.1, 0.05],
+    };
+    let matte_floor = quad([-6.0, 6.0, -6.0, 6.0], 0.0);
+    rt_taa.set_indexed_meshes(&[matte_floor, red_wall])?;
+    let matte_inst = MeshInstance::dielectric([0.0; 3], 1.0, [0.9; 3], 0.9);
+    let wall_inst = MeshInstance::dielectric([0.0, 0.0, -1.2], 1.0, [0.9, 0.1, 0.05], 0.9);
+    rt_taa.set_camera(Camera {
+        eye: [0.0, 2.2, 4.5],
+        target: [0.0, 0.0, -0.4],
+        fovy_deg: 40.0,
+        ..Camera::default()
+    });
+    rt_taa.set_ibl_intensity(0.25);
+    rt_taa.set_instances(&[matte_inst, wall_inst]);
+    rt_taa.set_ray_traced_reflections(0)?;
+    rt_taa.set_ray_traced_skylight_samples(16)?;
+    rt_taa.set_ray_traced_gi(false)?;
+    let gi_off = capture(&mut rt_taa).await?;
+    rt_taa.set_ray_traced_gi(true)?;
+    let gi_on = capture(&mut rt_taa).await?;
+    let floor_px = 4 * ((HEIGHT as usize * 55 / 100) * WIDTH as usize + WIDTH as usize / 2);
+    let gi_off_red_minus_blue = i16::from(gi_off[floor_px]) - i16::from(gi_off[floor_px + 2]);
+    let gi_on_red_minus_blue = i16::from(gi_on[floor_px]) - i16::from(gi_on[floor_px + 2]);
+    assert!(
+        gi_on_red_minus_blue > gi_off_red_minus_blue + 25,
+        "1-bounce RT GI did not bleed red emissive bounce onto floor: off_rb={gi_off_red_minus_blue}, on_rb={gi_on_red_minus_blue}"
+    );
+
+    // Benchmark 4-ray temporal skylight + 1-ray RT reflections + 1-bounce GI + TAA + ACES Filmic on Photoreal Studio.
     let meshes = [studio.geometry.clone(), studio.floor.geometry.clone()];
     let materials = [
         Some(studio.indexed_material()),
@@ -297,6 +358,9 @@ async fn verify_temporal_rt_and_reflections(
     rt_taa.set_temporal_aa(true)?;
     rt_taa.set_ray_traced_skylight_samples(4)?;
     rt_taa.set_ray_traced_reflections(1)?;
+    rt_taa.set_ray_traced_gi(true)?;
+    rt_taa.set_tone_map(ToneMap::AcesFilmic);
+    rt_taa.set_exposure(1.1)?;
     rt_taa.reset_temporal_history();
     for _ in 0..16 {
         rt_taa.set_temporal_scene(studio.camera, &instances)?;
@@ -313,9 +377,16 @@ async fn verify_temporal_rt_and_reflections(
             "center_rgb_sum_off": off_luma,
             "center_rgb_sum_on": on_luma,
         },
-        "studio_temporal_4ray_skylight_1ray_refl_taa": {
+        "colored_hit_reflection_rgb": hit_rgb,
+        "diffuse_gi_emissive_bleed_rb_delta": {
+            "gi_off": gi_off_red_minus_blue,
+            "gi_on": gi_on_red_minus_blue,
+        },
+        "studio_temporal_4ray_gi_1ray_refl_taa_aces": {
             "skylight_rays_per_frame": 4,
             "reflection_rays_per_frame": 1,
+            "ray_traced_gi": true,
+            "tone_map": "AcesFilmic",
             "taa_enabled": true,
             "frames": samples.len(),
             "pbr_median_ms": pbr[pbr.len() / 2],

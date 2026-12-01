@@ -2,6 +2,7 @@ struct Resolve {
     depth_range: vec2f,
     jitter_delta: vec2f,
     history_valid: u32,
+    tone_map_exposure: f32,
 };
 
 @group(0) @binding(0) var current_color: texture_2d<f32>;
@@ -77,5 +78,12 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
             }
         }
     }
-    return Resolved(vec4f(result, 1.0), eye_depth, vec4f(result / (result + vec3f(1.0)), 1.0));
+    let c = max(result, vec3f(0.0)) * abs(settings.tone_map_exposure);
+    var mapped: vec3f;
+    if settings.tone_map_exposure < 0.0 {
+        mapped = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+    } else {
+        mapped = c / (c + vec3f(1.0));
+    }
+    return Resolved(vec4f(result, 1.0), eye_depth, vec4f(mapped, 1.0));
 }

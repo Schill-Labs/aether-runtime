@@ -82,6 +82,13 @@ pub enum RenderBackend {
     Wgpu,
 }
 
+/// Output display tone-mapping curve applied to scene-linear HDR radiance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToneMap {
+    Reinhard,
+    AcesFilmic,
+}
+
 /// Linear clear color (sRGB target; values are written as float clear).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClearColor {
@@ -236,6 +243,9 @@ pub struct Renderer {
     sun_half_angle_sin_sq: f32,
     ray_traced_skylight_samples: u32,
     ray_traced_reflection_samples: u32,
+    ray_traced_gi: bool,
+    tone_map: ToneMap,
+    exposure: f32,
     taa_enabled: bool,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
@@ -265,6 +275,9 @@ impl Renderer {
             sun_half_angle_sin_sq: 0.0,
             ray_traced_skylight_samples: 0,
             ray_traced_reflection_samples: 0,
+            ray_traced_gi: false,
+            tone_map: ToneMap::Reinhard,
+            exposure: 1.0,
             taa_enabled: false,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
@@ -788,6 +801,9 @@ impl Renderer {
             sun_half_angle_sin_sq: 0.0,
             ray_traced_skylight_samples: 0,
             ray_traced_reflection_samples: 0,
+            ray_traced_gi: false,
+            tone_map: ToneMap::Reinhard,
+            exposure: 1.0,
             taa_enabled: false,
             gpu: Some(GpuState {
                 device,
@@ -1092,6 +1108,47 @@ impl Renderer {
         self.ray_traced_reflection_samples
     }
 
+    /// Enable or disable 1-bounce hardware ray-traced diffuse GI and colored hit-shaded specular reflections.
+    pub fn set_ray_traced_gi(&mut self, enabled: bool) -> Result<(), RenderError> {
+        if enabled
+            && self
+                .gpu
+                .as_ref()
+                .and_then(|gpu| gpu.pbr.ray_shadows.as_ref())
+                .is_none()
+        {
+            return Err(RenderError::Lighting(
+                "ray-traced GI requires the ray-shadow renderer",
+            ));
+        }
+        self.ray_traced_gi = enabled;
+        Ok(())
+    }
+
+    pub fn ray_traced_gi(&self) -> bool {
+        self.ray_traced_gi
+    }
+
+    pub fn set_tone_map(&mut self, mode: ToneMap) {
+        self.tone_map = mode;
+    }
+
+    pub fn tone_map(&self) -> ToneMap {
+        self.tone_map
+    }
+
+    pub fn set_exposure(&mut self, exposure: f32) -> Result<(), RenderError> {
+        if !exposure.is_finite() || exposure <= 0.0 {
+            return Err(RenderError::Lighting("exposure must be finite and positive"));
+        }
+        self.exposure = exposure;
+        Ok(())
+    }
+
+    pub fn exposure(&self) -> f32 {
+        self.exposure
+    }
+
     /// Upload static geometry once. Subsequent scene updates supply one pose per mesh in this order.
     /// An empty slice restores the built-in cube and ground geometry.
     pub fn set_indexed_meshes(&mut self, meshes: &[IndexedMesh]) -> Result<(), RenderError> {
@@ -1151,7 +1208,7 @@ impl Renderer {
         if meshes.is_empty() {
             gpu.pbr.indexed = None;
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-                shadows.replace(&gpu.device, &gpu.queue, None);
+                shadows.replace(&gpu.device, &gpu.queue, None, Vec::new(), Vec::new());
             }
             return Ok(());
         }
@@ -1162,6 +1219,8 @@ impl Renderer {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         let mut draws = Vec::with_capacity(meshes.len());
+        let mut bounce_albedos = Vec::with_capacity(meshes.len());
+        let mut bounce_emissions = Vec::with_capacity(meshes.len());
         let mut uploaded_maps = UploadedMaps::new();
         let limits = gpu.device.limits();
         let blas_usage = if gpu.pbr.ray_shadows.is_some() {
@@ -1203,6 +1262,18 @@ impl Renderer {
             if let Some(map) = material {
                 map.validate(mesh.vertices.len(), limits.max_texture_dimension_2d)?;
             }
+            let mean_albedo = material
+                .and_then(|m| m.textures.base_color)
+                .map_or([1.0; 3], mean_srgb_rgb);
+            let mean_emissive_tex = material
+                .and_then(|m| m.textures.emissive)
+                .map_or([1.0; 3], mean_srgb_rgb);
+            bounce_albedos.push(mean_albedo);
+            bounce_emissions.push([
+                mesh.emission[0] * mean_emissive_tex[0],
+                mesh.emission[1] * mean_emissive_tex[1],
+                mesh.emission[2] * mean_emissive_tex[2],
+            ]);
             draws.push(IndexedDraw {
                 vertices: vertices.len() as u32..vertices_end as u32,
                 indices: indices.len() as u32..indices_end as u32,
@@ -1239,7 +1310,13 @@ impl Renderer {
             uploaded_maps: uploaded_maps.len(),
         });
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-            shadows.replace(&gpu.device, &gpu.queue, gpu.pbr.indexed.as_ref());
+            shadows.replace(
+                &gpu.device,
+                &gpu.queue,
+                gpu.pbr.indexed.as_ref(),
+                bounce_albedos,
+                bounce_emissions,
+            );
         }
         Ok(())
     }
@@ -1417,6 +1494,10 @@ impl Renderer {
         } else {
             0.0
         };
+        let tone_map_exposure = match self.tone_map {
+            ToneMap::Reinhard => self.exposure,
+            ToneMap::AcesFilmic => -self.exposure,
+        };
         let uniforms = FrameUniforms {
             view_proj: vp.to_cols_array_2d(),
             camera_pos: [eye.x, eye.y, eye.z, 1.0],
@@ -1428,7 +1509,7 @@ impl Renderer {
                 self.sun_half_angle_sin_sq,
             ],
             ibl_sky: [0.35, 0.55, 0.95, self.ibl_intensity],
-            ibl_ground: [0.18, 0.14, 0.10, 0.0],
+            ibl_ground: [0.18, 0.14, 0.10, tone_map_exposure],
             environment: gpu.pbr.environment.uniforms(),
             previous_view_proj: previous.to_cols_array_2d(),
             viewport_jitter: [self.width as f32, self.height as f32, jitter[0], jitter[1]],
@@ -1436,7 +1517,7 @@ impl Renderer {
                 self.ray_traced_skylight_samples as f32,
                 self.ray_traced_reflection_samples as f32,
                 rt_phase,
-                0.0,
+                if self.ray_traced_gi { 1.0 } else { 0.0 },
             ],
         };
 
@@ -1493,7 +1574,7 @@ impl Renderer {
             encoder.write_timestamp(q.set, q.base);
         }
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-            shadows.prepare(&mut encoder, &self.instances);
+            shadows.prepare(&gpu.queue, &mut encoder, &self.instances);
         }
 
         // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth
@@ -1605,6 +1686,7 @@ impl Renderer {
                     &gpu.pbr.scene_color_view,
                     [self.camera.znear, self.camera.zfar],
                     jitter,
+                    tone_map_exposure,
                 );
             }
         }
@@ -1767,6 +1849,34 @@ fn pack_tight_rgba(padded: &[u8], width: u32, height: u32, bytes_per_row: u32) -
     out
 }
 
+fn mean_srgb_rgb(map: RgbaMap<'_>) -> [f32; 3] {
+    let total = map.rgba.len() / 4;
+    if total == 0 {
+        return [1.0; 3];
+    }
+    let stride = (total / 2048).max(1);
+    let mut sum = [0.0f64; 3];
+    let mut count = 0u64;
+    for px in map.rgba.chunks_exact(4).step_by(stride) {
+        for c in 0..3 {
+            let s = f64::from(px[c]) / 255.0;
+            let lin = if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            };
+            sum[c] += lin;
+        }
+        count += 1;
+    }
+    let denom = count.max(1) as f64;
+    [
+        (sum[0] / denom) as f32,
+        (sum[1] / denom) as f32,
+        (sum[2] / denom) as f32,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1794,12 +1904,24 @@ mod tests {
         assert!(!r.ray_traced_skylight());
         assert_eq!(r.ray_traced_skylight_samples(), 0);
         assert_eq!(r.ray_traced_reflection_samples(), 0);
+        assert!(!r.ray_traced_gi());
+        assert_eq!(r.tone_map(), ToneMap::Reinhard);
+        assert_eq!(r.exposure(), 1.0);
         assert!(r.set_ray_traced_skylight(false).is_ok());
         assert!(r.set_ray_traced_skylight(true).is_err());
         assert!(r.set_ray_traced_skylight_samples(65).is_err());
         assert!(r.set_ray_traced_reflections(0).is_ok());
         assert!(r.set_ray_traced_reflections(1).is_err());
         assert!(r.set_ray_traced_reflections(9).is_err());
+        assert!(r.set_ray_traced_gi(false).is_ok());
+        assert!(r.set_ray_traced_gi(true).is_err());
+        r.set_tone_map(ToneMap::AcesFilmic);
+        assert_eq!(r.tone_map(), ToneMap::AcesFilmic);
+        assert!(r.set_exposure(0.0).is_err());
+        assert!(r.set_exposure(-1.0).is_err());
+        assert!(r.set_exposure(f32::NAN).is_err());
+        assert!(r.set_exposure(1.35).is_ok());
+        assert!((r.exposure() - 1.35).abs() < 1e-6);
         assert!(!r.ray_traced_skylight());
     }
 

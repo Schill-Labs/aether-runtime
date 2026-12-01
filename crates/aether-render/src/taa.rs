@@ -10,7 +10,8 @@ struct ResolveUniforms {
     depth_range: [f32; 2],
     jitter_delta: [f32; 2],
     history_valid: u32,
-    _padding: [u32; 3],
+    tone_map_exposure: f32,
+    _padding: [u32; 2],
 }
 
 pub(crate) struct TaaGpu {
@@ -102,12 +103,14 @@ impl TaaGpu {
     pub fn resolve(
         &mut self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder,
         scene_color: &wgpu::TextureView, depth_range: [f32; 2], jitter: [f32; 2],
+        tone_map_exposure: f32,
     ) {
         let uniform = ResolveUniforms {
             depth_range,
             jitter_delta: [self.previous_jitter[0] - jitter[0], self.previous_jitter[1] - jitter[1]],
             history_valid: u32::from(self.frame != 0),
-            _padding: [0; 3],
+            tone_map_exposure,
+            _padding: [0; 2],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let write = 1 - self.read;

@@ -1,6 +1,7 @@
 use crate::{
     Camera, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, Light, MeshInstance,
     OpaqueBaseColor, PbrTextureSet, RenderError, Renderer, TemporalFrame, TemporalInstance,
+    ToneMap,
 };
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
@@ -176,6 +177,18 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn set_ray_traced_reflections(&mut self, samples: u32) -> Result<(), RenderError> {
         self.renderer.set_ray_traced_reflections(samples)
+    }
+
+    pub fn set_ray_traced_gi(&mut self, enabled: bool) -> Result<(), RenderError> {
+        self.renderer.set_ray_traced_gi(enabled)
+    }
+
+    pub fn set_tone_map(&mut self, mode: ToneMap) {
+        self.renderer.set_tone_map(mode);
+    }
+
+    pub fn set_exposure(&mut self, exposure: f32) -> Result<(), RenderError> {
+        self.renderer.set_exposure(exposure)
     }
 
     pub fn set_clear(&mut self, clear: ClearColor) {

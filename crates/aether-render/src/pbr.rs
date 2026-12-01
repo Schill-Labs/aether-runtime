@@ -474,17 +474,41 @@ fn panorama_direction(dir: vec3f) -> vec3f {
     return vec3f(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
 }
 
+fn tone_map(hdr: vec3<f32>, mode_exposure: f32) -> vec3<f32> {
+    let c = max(hdr, vec3<f32>(0.0)) * abs(mode_exposure);
+    if mode_exposure < 0.0 {
+        let a = 2.51;
+        let b = 0.03;
+        let d = 2.43;
+        let e = 0.59;
+        let f = 0.14;
+        return clamp((c * (a * c + b)) / (c * (d * c + e) + f), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return c / (c + vec3<f32>(1.0));
+}
+
 fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32, screen_xy: vec2f) -> vec3<f32> {
     if frame.environment.w != 0.0 {
         let irradiance = textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(n), 0.0).rgb;
         let direction = panorama_direction(reflect(-v, n));
-        let specular = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
+        let env_spec = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
         let f0 = mix(vec3f(0.04), albedo, metallic);
         let fresnel = F_Schlick(max(dot(n, v), 0.0), f0);
-        let diffuse = (vec3f(1.0) - fresnel) * (1.0 - metallic) * albedo * irradiance;
-        let sky = skylight_visibility(position, geometric, n, screen_xy);
-        let spec_vis = specular_visibility(position, geometric, n, v, roughness, screen_xy);
-        return (diffuse * sky + fresnel * specular * spec_vis) * frame.ibl_sky.w;
+        let kd = (vec3f(1.0) - fresnel) * (1.0 - metallic) * albedo;
+        var diffuse: vec3f;
+        if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
+            diffuse = kd * skylight_gi_radiance(position, geometric, n, screen_xy);
+        } else {
+            let sky = skylight_visibility(position, geometric, n, screen_xy);
+            diffuse = kd * irradiance * sky;
+        }
+        var spec_rad = env_spec;
+        if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
+            spec_rad = specular_hit_radiance(position, geometric, n, v, roughness, screen_xy, env_spec);
+        } else {
+            spec_rad = env_spec * specular_visibility(position, geometric, n, v, roughness, screen_xy);
+        }
+        return (diffuse + fresnel * spec_rad) * frame.ibl_sky.w;
     }
     let up = frame.ibl_sky.xyz;
     let down = frame.ibl_ground.xyz;
@@ -495,15 +519,25 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     let NoV = max(dot(n, v), 0.0);
     let F = F_Schlick_roughness(NoV, f0, roughness);
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
-    let diffuse_ibl = kd * albedo * irradiance * skylight_visibility(position, geometric, n, screen_xy);
+    var diffuse_ibl: vec3f;
+    if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
+        diffuse_ibl = kd * albedo * skylight_gi_radiance(position, geometric, n, screen_xy) * frame.ibl_sky.w;
+    } else {
+        diffuse_ibl = kd * albedo * irradiance * skylight_visibility(position, geometric, n, screen_xy);
+    }
 
     // Specular: sample env along reflection with roughness lobe blur (analytic).
     let r = reflect(-v, n);
     let spec_env = mix(down, up, r.y * 0.5 + 0.5);
     // Roughness fades sharp specular env; metals keep tint.
     let spec_intensity = frame.ibl_sky.w * (1.0 - roughness * 0.85);
-    let spec_vis = specular_visibility(position, geometric, n, v, roughness, screen_xy);
-    let specular_ibl = F * spec_env * spec_intensity * mix(0.35, 1.0, metallic) * spec_vis;
+    var spec_rad = spec_env * spec_intensity * mix(0.35, 1.0, metallic);
+    if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
+        spec_rad = specular_hit_radiance(position, geometric, n, v, roughness, screen_xy, spec_rad);
+    } else {
+        spec_rad = spec_rad * specular_visibility(position, geometric, n, v, roughness, screen_xy);
+    }
+    let specular_ibl = F * spec_rad;
 
     return diffuse_ibl + specular_ibl;
 }
@@ -558,7 +592,7 @@ fn shade(in: VsOut) -> TemporalOut {
     let ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness, in.clip.xy);
     let emission = in.emission * textureSample(emissive_map, material_sampler, in.uv).rgb;
     let color = direct + ibl + emission;
-    let mapped = color / (color + vec3<f32>(1.0));
+    let mapped = tone_map(color, frame.ibl_ground.w);
 
     var out: TemporalOut;
     out.color = vec4<f32>(mapped, 1.0);
