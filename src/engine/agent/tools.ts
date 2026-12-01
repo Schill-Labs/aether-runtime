@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'flash_latch',
+      description:
+        'FlashLatch: flashlight recipe → flash_hash. NOT UE Flashlight / Unity light panels — id+power+color seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'power', 'color'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Flashlight context id',
+          },
+          power: {
+            type: 'string',
+            enum: ['off', 'low', 'high'],
+            description: 'Power level',
+          },
+          color: {
+            type: 'string',
+            enum: ['white', 'warm', 'uv'],
+            description: 'Beam color',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'carry_latch',
       description:
         'CarryLatch: carry/pickup seal → carry_hash. NOT UE Carry / Unity pickup panels — agent carry without pickup UI.',

@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — FlashLatch. Not light panels.
+    axis(
+      'agent_flash_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'FlashLatch: flashlight recipe→flash_hash — NOT UE Flashlight / Unity light panels',
+    ),
     axis(
       'agent_carry_latch',
       1.06,

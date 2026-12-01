@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'flash_latch': {
+        // FlashLatch — NOT UE Flashlight / Unity light panels.
+        const id = String(args.id ?? '').trim()
+        const power = String(args.power ?? '').trim().toLowerCase()
+        const color = String(args.color ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['off', 'low', 'high'].includes(power)) {
+          throw new Error('power must be off|low|high')
+        }
+        if (!['white', 'warm', 'uv'].includes(color)) {
+          throw new Error('color must be white|warm|uv')
+        }
+        const payload = `flash|${id}|${power}|${color}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const flash_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _flashHash?: string })._flashHash = flash_hash
+        return {
+          ok: true,
+          flash_hash,
+          id,
+          power,
+          color,
+          technique: 'flash_latch',
+          not: 'ue_flashlight_unity_light_panels',
+          one_shot: true,
+        }
+      }
       case 'carry_latch': {
         // CarryLatch — NOT UE Carry / Unity pickup panels.
         const id = String(args.id ?? '').trim()
