@@ -8839,6 +8839,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'bridge_latch',
+      description:
+        'BridgeLatch: place a span from x,z to x+4 (y=0.5) and set playable.bridged. NOT a bridge prefab + deck + nav.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..60 so the far end stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

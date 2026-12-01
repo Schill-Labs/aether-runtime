@@ -382,7 +382,8 @@
     "wall_latch",
     "repair_latch",
     "barter_latch",
-    "fence_latch"
+    "fence_latch",
+    "bridge_latch"
   ],
-  "tool_count": 369
+  "tool_count": 370
 }
