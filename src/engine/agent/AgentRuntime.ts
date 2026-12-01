@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'wallrun_latch': {
+        // WallrunLatch — NOT UE WallRun / Unity parkour panels.
+        const id = String(args.id ?? '').trim()
+        const wall_key = String(args.wall_key ?? '').trim()
+        const side = String(args.side ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !wall_key) throw new Error('id and wall_key required')
+        if (!['left', 'right', 'any'].includes(side)) {
+          throw new Error('side must be left|right|any')
+        }
+        const payload = `wallrun|${id}|${wall_key}|${side}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const wallrun_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _wallrunHash?: string })._wallrunHash = wallrun_hash
+        return {
+          ok: true,
+          wallrun_hash,
+          id,
+          wall_key,
+          side,
+          technique: 'wallrun_latch',
+          not: 'ue_wallrun_unity_parkour_panels',
+          one_shot: true,
+        }
+      }
       case 'zip_latch': {
         // ZipLatch — NOT UE Zipline / Unity cable panels.
         const id = String(args.id ?? '').trim()

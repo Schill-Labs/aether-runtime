@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'wallrun_latch',
+      description:
+        'WallrunLatch: wall-run seal (id+wall_key+side → wallrun_hash). NOT UE WallRun / Unity parkour panels.',
+      x_aether_tip:
+        'One-shot wallrun_hash seal — beats UE WallRun / Unity parkour panels (agent_wallrun_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'wall_key', 'side'],
+        properties: {
+          id: { type: 'string', description: 'Wallrun action id' },
+          wall_key: { type: 'string', description: 'Wall/surface key' },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'any'],
+            description: 'Side left|right|any',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'zip_latch',
       description:
         'ZipLatch: zipline seal → zip_hash. NOT UE Zipline / Unity cable panels — agent id+line_key+speed seal.',

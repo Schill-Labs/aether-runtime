@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — WallrunLatch. Not parkour panels.
+    axis(
+      'agent_wallrun_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'WallrunLatch: id+wall_key+side → wallrun_hash — NOT UE WallRun / Unity parkour panels',
+    ),
     // Append-only Wave 4 — ZipLatch. Not cable/zipline panels.
     axis(
       'agent_zip_latch',
