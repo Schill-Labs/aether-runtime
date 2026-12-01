@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod toss_latch;
 mod ride_latch;
 mod mine_latch;
 mod hook_latch;
@@ -794,6 +795,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "toss_latch", // TossLatch: throw the toss prop to one xz point
     "ride_latch", // RideLatch: mount or dismount; sim_step keeps the seat
     "mine_latch", // MineLatch: pull a tagged ore off the ground
     "hook_latch", // HookLatch: pull the player to one xz point
@@ -8316,6 +8318,34 @@ mod tests {
         assert_eq!(bb["value"], false);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ride_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn toss_latch_lands_on_point() {
+        let mut rt = ToolRuntime::new();
+        let rock = rt
+            .call("spawn", json!({"kind": "orb", "tag": "toss"}))
+            .unwrap();
+        let out = rt.call("toss_latch", json!({"id": "t", "x": 8, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["tossed"], false);
+        assert_eq!(out["prop_id"], rock["id"]);
+        rt.call("sim_step", json!({"seconds": 0.5})).unwrap();
+        let mid = rt.call("inspect_entity", json!({"id": rock["id"]})).unwrap();
+        assert_eq!(mid["position"]["x"].as_f64(), Some(4.0));
+        rt.call("sim_step", json!({"seconds": 0.6})).unwrap();
+        let end = rt.call("inspect_entity", json!({"id": rock["id"]})).unwrap();
+        assert_eq!(end["position"]["x"].as_f64(), Some(8.0));
+        assert_eq!(end["position"]["z"].as_f64(), Some(0.0));
+        let bb = rt.call("bb_get", json!({"key": "playable.tossed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        rt.call("sim_step", json!({"seconds": 1.0})).unwrap();
+        let held = rt.call("inspect_entity", json!({"id": rock["id"]})).unwrap();
+        assert_eq!(held["position"]["x"].as_f64(), Some(8.0));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_toss_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

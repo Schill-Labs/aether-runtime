@@ -8868,6 +8868,57 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const toss = (this as unknown as { _toss?: { id: number; x: number; z: number; done: boolean } | null })._toss
+        const prop = toss ? this.host.world.get(toss.id) : undefined
+        if (toss && prop && !toss.done) {
+          const dx = toss.x - prop.object.position.x
+          const dz = toss.z - prop.object.position.z
+          const dist = Math.hypot(dx, dz)
+          const stepLen = Math.min(8 * Math.max(0, seconds), dist)
+          if (dist <= 0.4 || dist - stepLen <= 0.4) {
+            prop.object.position.x = toss.x
+            prop.object.position.z = toss.z
+            toss.done = true
+          } else if (dist > 1e-4) {
+            prop.object.position.x += (dx / dist) * stepLen
+            prop.object.position.z += (dz / dist) * stepLen
+          }
+        }
+        return step
+      }
+      case 'toss_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 64 || z < -64 || z > 64) {
+          throw new Error('x and z required')
+        }
+        const prop = this.host.world.tagged('toss')[0]
+        if (!prop) throw new Error('toss missing')
+        ;(this as unknown as { _toss?: { id: number; x: number; z: number; done: boolean } | null })._toss = {
+          id: prop.id,
+          x,
+          z,
+          done: false,
+        }
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          prop_id: prop.id,
+          tossed: false,
+          technique: 'toss_latch',
+          not: 'throw_script_aim_arc',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

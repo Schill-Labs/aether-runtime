@@ -1034,6 +1034,7 @@ export class Game {
         'agent_hook_latch',
         'agent_mine_latch',
         'agent_ride_latch',
+        'agent_toss_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

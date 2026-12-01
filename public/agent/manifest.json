@@ -370,7 +370,8 @@
     "grow_latch",
     "hook_latch",
     "mine_latch",
-    "ride_latch"
+    "ride_latch",
+    "toss_latch"
   ],
-  "tool_count": 357
+  "tool_count": 358
 }

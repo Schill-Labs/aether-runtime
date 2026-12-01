@@ -3955,6 +3955,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RideLatch: one call mounts or dismounts, measured schema tokens — NOT a mount script + dismount + ride anim',
     ),
+    axis(
+      'agent_toss_latch',
+      6,
+      60,
+      65,
+      43,
+      39,
+      'tokens',
+      true,
+      'TossLatch: throw the toss prop to one xz point, measured schema tokens — NOT a throw script + aim + arc',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
