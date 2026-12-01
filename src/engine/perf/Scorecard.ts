@@ -3649,6 +3649,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'AlleyLatch: alley seal→alley_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis('walk_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'WalkOn: omitted args seal a walk gait and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

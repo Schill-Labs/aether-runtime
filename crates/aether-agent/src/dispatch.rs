@@ -3509,6 +3509,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "walk_on" => self.walk_on(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4943,6 +4944,19 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn walk_on(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("walk on takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("walk on takes no args".into());
+        }
+        self.call("sprint_latch", json!({ "id": "player", "gait": "walk", "stamina_key": "stat.stamina" }))?;
+        self.blackboard.insert("session.gait".into(), json!("walk"));
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {

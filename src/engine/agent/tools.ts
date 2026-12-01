@@ -8133,6 +8133,16 @@ export const AGENT_TOOLS = [
           },
         },
       },
+  {
+    type: 'function' as const,
+    function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'walk_on',
+      description: 'WalkOn: no args. Seals a walk gait and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
 ] as const
