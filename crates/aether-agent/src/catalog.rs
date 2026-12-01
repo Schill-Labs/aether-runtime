@@ -609,6 +609,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_reach_latch",
     // Append-only — SwitchLatch: toggle a tagged prop
     "agent_switch_latch",
+    // see_act request schema. Tip stays agent_plan_play.
+    "agent_see_schema",
     "agent_plan_play",
 ];
 
@@ -4917,6 +4919,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "SwitchLatch: one-shot toggle a tagged prop, measured schema tokens — NOT lamp prefab/toggle script/HUD",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::see_act::round_token_literature();
+            axis(
+                "see_act_schema_tokens",
+                crate::see_act::schema_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "see_act request {a:go} vs one editor dump plus later act calls. The combined round stays see_act_round_tokens.",
             )
         },
     ];
@@ -14365,6 +14381,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_see_schema");
+        let req = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "see_act_schema_tokens").unwrap();
+        assert_eq!(req["beats_all"], true);
+        assert_eq!(req["aether"], 3.0);
+        let best = [req["unity"].as_f64().unwrap(), req["unreal"].as_f64().unwrap(), req["bevy"].as_f64().unwrap(), req["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 3.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
