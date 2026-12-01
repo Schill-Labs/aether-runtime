@@ -8297,6 +8297,26 @@ export class AgentRuntime {
           }),
         )
       }
+      case 'blanket_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 63 || z < -64 || z > 63) {
+          throw new Error('x and z required')
+        }
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          technique: 'blanket_latch',
+          not: 'blanket_prefab_hem_tuck',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'loop_latch': {
         const v = String(args.v ?? '')
           .trim()

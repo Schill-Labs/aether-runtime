@@ -3767,6 +3767,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LoopLatch: one verb/win/fail call (measured schema tokens) vs Unity/UE/Bevy/Godot game-mode loops (literature/est)',
     ),
+    axis(
+      'agent_blanket_latch',
+      6,
+      64,
+      67,
+      45,
+      41,
+      'tokens',
+      true,
+      'BlanketLatch: 1x1 cloth at y=0.25 — NOT a blanket prefab + hem + tuck',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
