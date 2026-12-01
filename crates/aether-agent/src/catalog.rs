@@ -15710,6 +15710,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing tip {name}"));
             assert_eq!(kept["beats_all"], true, "{name}");
         }
+    }
+
+    #[test]
     fn walk_on_beats_all_append_only() {
         let sc = agent_scorecard(BenchMetrics::default(), 96, true);
         let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "walk_on_round_tokens").unwrap();
