@@ -413,6 +413,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pulse_latch",
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
+    // Append-only: ClothSeal pinned soft cloth strip (not a cloth panel).
+    "agent_cloth_seal",
     "agent_plan_play",
 ];
 
@@ -3496,6 +3498,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_cloth_frame_ms",
+            crate::cloth_seal::RECORDED_MS,
+            crate::cloth_seal::BUDGET_MS,
+            crate::cloth_seal::BUDGET_MS,
+            crate::cloth_seal::BUDGET_MS,
+            crate::cloth_seal::BUDGET_MS,
+            "ms",
+            true,
+            "ClothSeal: 64x12 soft cloth strip, top row pinned, at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.20ms over measured worst 0.1886. Baselines are 16ms frame budgets, not competitor GPU benches. Not a cloth panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes

@@ -480,6 +480,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    cloth_seal: crate::cloth_seal::ClothSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -714,6 +715,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            cloth_seal: crate::cloth_seal::ClothSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1258,6 +1260,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.cloth_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -1639,6 +1642,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.cloth_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3860,6 +3864,13 @@ impl ToolRuntime {
                     .unwrap_or(kind)
                     .to_string();
                 self.game_port_call(&kind, args)
+            }
+            "cloth_seal" => {
+                let cols = args
+                    .get("cols")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(64) as u32;
+                self.cloth_seal.seal(cols)
             }
             "pulse_latch" => {
                 let instances = args.get("instances").and_then(|v| v.as_u64()).ok_or_else(|| "instances required".to_string())? as u32;
