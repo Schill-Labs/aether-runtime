@@ -621,6 +621,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_hook_latch",
     // Append-only — MineLatch: pull a tagged ore
     "agent_mine_latch",
+    // build_round request schema. Tip stays agent_plan_play.
+    "agent_build_schema",
     "agent_plan_play",
 ];
 
@@ -5019,6 +5021,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "MineLatch: pull a tagged ore, measured schema tokens — NOT an ore prefab + extract + bag",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::build_round::panel_literature();
+            axis(
+                "build_round_schema_tokens",
+                crate::build_round::schema_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "build_round request {g:yard} vs editor panels. The observe card stays build_round_card_tokens.",
             )
         },
     ];
@@ -14467,6 +14483,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_build_schema");
+        let req = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "build_round_schema_tokens").unwrap();
+        assert_eq!(req["beats_all"], true);
+        assert_eq!(req["aether"], 3.0);
+        let best = [req["unity"].as_f64().unwrap(), req["unreal"].as_f64().unwrap(), req["bevy"].as_f64().unwrap(), req["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / 3.0 >= 2.0, "{best}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
