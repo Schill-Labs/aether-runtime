@@ -2171,6 +2171,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'nav_tokens',
+      3,
+      76,
+      68,
+      42,
+      50,
+      'tokens',
+      true,
+      'NavCard: goal|dist|ok — beats Unity navmesh inspector / UE path debug / Bevy nav query / Godot navigation dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
