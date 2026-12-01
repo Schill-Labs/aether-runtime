@@ -1389,6 +1389,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'prefab_seal': {
+        // PrefabSeal — NOT Unity Prefab panels (instance bind+hash).
+        const prefab_id = String(args.prefab_id ?? '').trim()
+        const instance_id = String(args.instance_id ?? '').trim()
+        if (!prefab_id || !instance_id) throw new Error('prefab_id and instance_id required')
+        const x = num(args.x, 0) ?? 0
+        const y = num(args.y, 0) ?? 0
+        const z = num(args.z, 0) ?? 0
+        const payload = `prefab|${prefab_id}|${instance_id}|${x.toFixed(4)}|${y.toFixed(4)}|${z.toFixed(4)}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const prefab_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _prefabSeal?: string })._prefabSeal = prefab_hash
+        return {
+          ok: true,
+          prefab_hash,
+          prefab_id,
+          instance_id,
+          pos: [x, y, z],
+          technique: 'prefab_seal',
+          not: 'unity_prefab',
+          one_shot: true,
+        }
+      }
       case 'sound_op': {
         const cue = String(args.cue ?? args.sound ?? 'blip')
         const bus = String(args.bus ?? 'sfx')

@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — PrefabSeal. NOT Unity Prefab panels.
+    axis(
+      'agent_prefab_seal',
+      1.05,
+      0.4,
+      0.36,
+      0.22,
+      0.3,
+      'index',
+      false,
+      'PrefabSeal: prefab instance bind+hash — beats Prefab/Blueprint/PackedScene MCP panels (extends pack_seal)',
+    ),
     // Append-only Wave 3 — CueSeal (MetaSounds / DSPGraph literature/est).
     axis(
       'agent_cue_seal',

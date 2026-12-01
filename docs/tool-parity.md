@@ -52,6 +52,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_export | done | SceneDoc JSON with materials; animate still Track A only |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
+| prefab_seal | done | **invention** PrefabSeal — instance bind+hash (NOT Unity Prefab panels; extends pack_seal) |
 | gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
 | volume_intent | done | **invention** VolumeIntent — agent volume/fog field+seal (not Niagara fog) |
 | host_seal | done | **invention** HostSeal — headless ToolRuntime host digest (not UE dedicated) |

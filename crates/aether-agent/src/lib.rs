@@ -31,6 +31,7 @@ mod patrol;
 mod plan;
 mod play;
 mod pose_seal;
+mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
@@ -75,6 +76,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
@@ -277,6 +279,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bind_prefab",
     "pack_latch", // one-shot import+bind (adoption bar vs AssetDB+MCP)
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
+    "prefab_seal", // PrefabSeal: instance bind+hash — not Unity Prefab panels
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
@@ -1083,6 +1086,33 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn prefab_seal_instance_bind_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "prefab_seal",
+                json!({
+                    "prefab_id": "crate_v1",
+                    "instance_id": "c0",
+                    "x": 1.0,
+                    "y": 0.0,
+                    "z": 2.0
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "prefab_seal");
+        assert_eq!(out["not"], "unity_prefab");
+        assert!(out["prefab_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_prefab_seal"));
     }
 
     #[test]
