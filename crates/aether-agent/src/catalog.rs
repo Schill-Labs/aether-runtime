@@ -633,6 +633,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_lockpick_latch",
     // Append-only — FishLatch: stay by water to catch; leaving resets
     "agent_fish_latch",
+    // PathLatch outer steps. Tip stays agent_plan_play.
+    "agent_path_steps",
     "agent_plan_play",
 ];
 
@@ -5123,6 +5125,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "FishLatch: stay by water to catch, leaving resets, measured schema tokens — NOT a rod + bobber + bite UI",
             )
         },
+        axis(
+            "path_latch_steps",
+            f64::from(crate::path_latch::STEPS),
+            f64::from(crate::path_latch::UNITY.steps),
+            f64::from(crate::path_latch::UNREAL.steps),
+            f64::from(crate::path_latch::BEVY.steps),
+            f64::from(crate::path_latch::GODOT.steps),
+            "steps",
+            true,
+            "PathLatch outer steps vs the literature editor/MCP step counts on LitLoop. Token axis stays separate. Not Lumen.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14569,6 +14582,12 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_path_steps");
+        let steps = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "path_latch_steps").unwrap();
+        assert_eq!(steps["beats_all"], true);
+        assert_eq!(steps["aether"], 1.0);
+        assert!(steps["godot"].as_f64().unwrap() / 1.0 >= 2.0);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
