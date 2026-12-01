@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'spectate_latch',
+      description:
+        'SpectateLatch: spectate seal (id+target_key+mode → spectate_hash). NOT UE Spectate / Unity spectator panels.',
+      x_aether_tip:
+        'One-shot spectate_hash seal — beats UE Spectate / Unity spectator panels (agent_spectate_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key', 'mode'],
+        properties: {
+          id: { type: 'string', description: 'Spectate session id' },
+          target_key: { type: 'string', description: 'Target entity/player key' },
+          mode: {
+            type: 'string',
+            enum: ['follow', 'free', 'director', 'killcam'],
+            description: 'Mode follow|free|director|killcam',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'parry_latch',
       description:
         'ParryLatch: parry/block seal → parry_hash. NOT UE Parry / Unity block panels — agent defense without combat UI.',

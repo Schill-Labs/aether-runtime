@@ -42,6 +42,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod spectate_latch;
 mod climb_latch;
 mod swim_latch;
 mod codex_latch;
@@ -171,6 +172,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use spectate_latch::SpectateLatch;
 pub use climb_latch::ClimbLatch;
 pub use swim_latch::SwimLatch;
 pub use codex_latch::CodexLatch;
@@ -462,6 +464,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "spectate_latch", // SpectateLatch spectate seal — not spectator panels
     "parry_latch", // ParryLatch: parry/block seal (not combat panels)
     "climb_latch", // ClimbLatch: climb/mantle seal (not climb panels)
     "swim_latch", // SwimLatch: swim/dive seal (not swim/water panels)
@@ -2649,6 +2652,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn spectate_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "spectate_latch",
+                json!({ "id": "yard_cam", "target_key": "player.1", "mode": "follow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_spectate_unity_spectator_panels");
+        assert_eq!(out["technique"], "spectate_latch");
+        assert!(out["spectate_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_spectate_latch"));
     }
 
     #[test]
