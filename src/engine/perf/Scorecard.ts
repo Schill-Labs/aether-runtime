@@ -271,7 +271,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       6,
       'ms',
       true,
-      'Native still faster at raw spawn; Aether batches for agents',
+      'Lean InstanceSoa / InstancedField fill — measure via benchmark / bench:scorecard',
     ),
     axis(
       'photoreal_rendering',

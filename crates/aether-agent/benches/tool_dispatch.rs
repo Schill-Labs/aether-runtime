@@ -142,6 +142,22 @@ fn main() -> ExitCode {
     let _ = rt.run_steps(&steps);
     let plan_run_ms = t_run.elapsed().as_secs_f64() * 1000.0;
 
+    // Lean InstanceSoa 5k fill (scorecard `instanced_fill_5k_ms`).
+    for _ in 0..20 {
+        let _ = rt.call("burst_spawn", json!({ "count": 5000, "radius": 20 }));
+    }
+    let fill_iters = 100usize;
+    let mut fill_ms_samples = Vec::with_capacity(fill_iters);
+    for _ in 0..fill_iters {
+        let v = rt
+            .call("burst_spawn", json!({ "count": 5000, "radius": 20 }))
+            .expect("burst");
+        fill_ms_samples.push(v["ms"].as_f64().unwrap_or(0.0));
+    }
+    let fill_mean = mean(&fill_ms_samples);
+    let fill_p50 = percentile(&mut fill_ms_samples.clone(), 0.50);
+    let beats_fill = fill_p50 <= 2.0; // vs Bevy literature baseline
+
     // Literature/est competitor baselines (not measured in this harness).
     let baselines = json!({
         "source": "literature_agent_workflow_v1",
@@ -149,6 +165,7 @@ fn main() -> ExitCode {
         "agent_rtt_ms": { "unity": 45.0, "unreal": 55.0, "bevy": 30.0, "godot": 40.0 },
         "observe_tokens": { "unity": 4000, "unreal": 8000, "bevy": 2500, "godot": 3500 },
         "verify_loop_ms": { "unity": 120.0, "unreal": 150.0, "bevy": 200.0, "godot": 100.0 },
+        "instanced_fill_5k_ms": { "unity": 4.0, "unreal": 5.0, "bevy": 2.0, "godot": 6.0 },
     });
 
     let beats_all_verify = verify_p50 <= 120.0
@@ -163,6 +180,7 @@ fn main() -> ExitCode {
         "observe_tokens_lt": 500,
         "verify_p50_ms_lt": 5.0,
         "beats_all_verify": true,
+        "instanced_fill_5k_ms_lt": 2.0,
         "compact_lt_full": true,
         "plan_verify_tools": true,
         "plan_observe_compact": true,
@@ -174,6 +192,7 @@ fn main() -> ExitCode {
         && observe_tokens < 500
         && verify_p50 < 5.0
         && beats_all_verify
+        && beats_fill
         && compact_bytes < full_bytes
         && plan_has_verify
         && plan_uses_compact;
@@ -204,6 +223,12 @@ fn main() -> ExitCode {
             "impl": "compact_fnv+soa+checkpoint_pool",
         },
         "beats_all_verify": beats_all_verify,
+        "instanced_fill_5k_ms": {
+            "mean": round6(fill_mean),
+            "p50": round6(fill_p50),
+            "beats_all": beats_fill,
+            "backend": "instance_soa",
+        },
         "plan_compile_ms": round6(plan_compile_ms),
         "plan_run_steps_ms": round6(plan_run_ms),
         "plan_tools": steps.iter().map(|s| s.tool.clone()).collect::<Vec<_>>(),
