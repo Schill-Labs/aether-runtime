@@ -593,6 +593,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_arena_latch",
     // Append-only — CheckpointLatch: place the player in one call
     "agent_checkpoint_latch",
+    // Raw FrameSeal schema tokens. Tip stays agent_plan_play.
+    "agent_frame_tokens",
     "agent_plan_play",
 ];
 
@@ -4774,6 +4776,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore",
             )
         },
+        axis(
+            "frame_schema_tokens",
+            crate::frame_seal::schema_tokens() as f64,
+            f64::from(crate::frame_seal::UNITY.schema_tokens),
+            f64::from(crate::frame_seal::UNREAL.schema_tokens),
+            f64::from(crate::frame_seal::BEVY.schema_tokens),
+            f64::from(crate::frame_seal::GODOT.schema_tokens),
+            "tokens",
+            true,
+            "FrameSeal SCHEMA chars/4 vs the literature frame-gen schema sizes on LitLoop — not DLSS/FSR/XeSS. Index stays agent_frame_seal.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14220,6 +14233,12 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_frame_tokens");
+        let frame = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "frame_schema_tokens").unwrap();
+        assert_eq!(frame["beats_all"], true);
+        assert_eq!(frame["aether"], 11.0);
+        assert!(frame["godot"].as_f64().unwrap() / 11.0 >= 2.0);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
