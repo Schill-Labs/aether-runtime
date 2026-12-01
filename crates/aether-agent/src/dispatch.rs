@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::crossdeck_latch::CrossdeckLatch;
 use crate::obj_connect::{ObjConnect, OPS as OBJ_OPS};
 use crate::highlow_latch::HighlowLatch;
 use crate::cornerclear_latch::CornerclearLatch;
@@ -402,6 +403,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    crossdeck: CrossdeckLatch,
     obj_connect: ObjConnect,
     highlow: HighlowLatch,
     cornerclear: CornerclearLatch,
@@ -700,6 +702,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            crossdeck: CrossdeckLatch::default(),
             obj_connect: ObjConnect::default(),
             highlow: HighlowLatch::default(),
             cornerclear: CornerclearLatch::default(),
@@ -1330,6 +1333,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.crossdeck.clear();
                     self.obj_connect.clear();
                     self.highlow.clear();
                     self.cornerclear.clear();
@@ -1777,6 +1781,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.crossdeck.clear();
                     self.obj_connect.clear();
                     self.highlow.clear();
                     self.cornerclear.clear();
@@ -3222,6 +3227,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "crossdeck_latch" => self.crossdeck_latch(args),
             "obj_connect" => self.obj_connect_tool(args),
             "obj_export" => self.obj_export_oneshot(args),
             "highlow_latch" => self.highlow_latch(args),
@@ -11311,6 +11317,23 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// CrossdeckLatch — cross-deck seal. Not UE/Unity CQB panels.
+    fn crossdeck_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let span = args
+            .get("span")
+            .and_then(|v| v.as_str())
+            .unwrap_or("mid");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.crossdeck.seal(id, span, pace)
     }
 
 }

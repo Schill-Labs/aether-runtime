@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod crossdeck_latch;
 mod obj_connect;
 mod highlow_latch;
 mod cornerclear_latch;
@@ -281,6 +282,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use crossdeck_latch::CrossdeckLatch;
 pub use obj_connect::{ObjConnect, FIXTURE_GLTF_URL as OBJ_FIXTURE_GLTF_URL};
 pub use highlow_latch::HighlowLatch;
 pub use cornerclear_latch::CornerclearLatch;
@@ -728,6 +730,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "crossdeck_latch", // CrossdeckLatch: cross-deck seal (not UE/Unity CQB panels)
     "obj_connect", // ObjConnect: seal|export|invoke|verify (not Unity/UE OBJ docks)
     "obj_export",  // one-shot stub/obj → glTF → GltfLatch + hash verify
     "highlow_latch", // HighlowLatch: high-low entry seal (not CQB panels)
@@ -7449,6 +7452,26 @@ mod tests {
             .iter()
             .any(|v| v == "agent_obj_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+    #[test]
+    fn crossdeck_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "crossdeck_latch",
+                json!({ "id": "x1", "span": "mid", "pace": "flow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "crossdeck_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["crossdeck_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_crossdeck_latch"));
     }
 }
 

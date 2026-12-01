@@ -329,7 +329,8 @@
     "bounding_latch",
     "serpentine_latch",
     "cornerclear_latch",
-    "highlow_latch"
+    "highlow_latch",
+    "crossdeck_latch"
   ],
-  "tool_count": 316
+  "tool_count": 317
 }

@@ -3538,6 +3538,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ObjConnect: one-shot stub/obj→glTF→GltfLatch+hash — NOT Unity/UE OBJ import docks (closes-parity + beats_all)',
     ),
+    axis(
+      'agent_crossdeck_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'CrossdeckLatch: cross-deck seal→crossdeck_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
