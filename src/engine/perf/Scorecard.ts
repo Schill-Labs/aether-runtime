@@ -3966,6 +3966,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'TossLatch: throw the toss prop to one xz point, measured schema tokens — NOT a throw script + aim + arc',
     ),
+    axis(
+      'agent_dig_latch',
+      6,
+      61,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'DigLatch: open a hole at xz, measured schema tokens — NOT a dig script + hole mesh + nav dirty',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

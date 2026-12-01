@@ -8919,6 +8919,27 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'dig_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = Number(args.x)
+        const z = Number(args.z)
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(x) || !Number.isFinite(z) || x < -64 || x > 64 || z < -64 || z > 64) {
+          throw new Error('x and z required')
+        }
+        return {
+          ok: true,
+          id,
+          x,
+          z,
+          y: -1,
+          technique: 'dig_latch',
+          not: 'dig_script_hole_mesh_nav',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

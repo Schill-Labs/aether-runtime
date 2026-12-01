@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod dig_latch;
 mod toss_latch;
 mod ride_latch;
 mod mine_latch;
@@ -795,6 +796,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "dig_latch", // DigLatch: open a hole at xz
     "toss_latch", // TossLatch: throw the toss prop to one xz point
     "ride_latch", // RideLatch: mount or dismount; sim_step keeps the seat
     "mine_latch", // MineLatch: pull a tagged ore off the ground
@@ -8346,6 +8348,24 @@ mod tests {
         assert_eq!(held["position"]["x"].as_f64(), Some(8.0));
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_toss_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn dig_latch_opens_hole() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("dig_latch", json!({"id": "d", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let seen = rt.call("inspect_entity", json!({"id": out["hole_id"]})).unwrap();
+        assert_eq!(seen["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(seen["position"]["y"].as_f64(), Some(-1.0));
+        assert_eq!(seen["position"]["z"].as_f64(), Some(0.0));
+        assert!(seen["tags"].as_array().unwrap().iter().any(|t| t == "hole"));
+        let bb = rt.call("bb_get", json!({"key": "playable.dug"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_dig_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
