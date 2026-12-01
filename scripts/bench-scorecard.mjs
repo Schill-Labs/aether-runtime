@@ -260,6 +260,7 @@ const axes = [
     lower: false,
     note: 'bevy_floor_rtt_over_engine_rtt',
     force_lose: !pack.pass || !(aether.cross_engine_import_margin > 100),
+  },
   // Agent Ease Kit — append-only
   {
     axis: 'steps_to_playable',
@@ -320,15 +321,13 @@ const result = {
     agent_command_replay: 'wins_at',
     pack_latch: 'wins_at',
     cross_engine_asset_import: 'wins_at',
-  },
-  completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers native; Intent Weave + dcc + CAL net + PackLatch import RTT/margin measured. No Lumen/DLSS claims.',
+    // Agent Ease Kit — append-only
     agent_ease: 'wins_at',
     boot_playable: 'wins_at',
     repair_from_error: 'wins_at',
   },
   completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc_author_rtt_ms + CAL net + Agent Ease Kit measured. No Lumen/DLSS claims.',
+  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc + CAL net + PackLatch + Agent Ease Kit measured. No Lumen/DLSS claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
@@ -346,7 +345,7 @@ if (
   !dcc.pass ||
   !ecsCompose.pass ||
   !net.pass ||
-  !pack.pass
+  !pack.pass ||
   !(ease.pass?.steps_2x && ease.pass?.heal_plus_015 && ease.pass?.clarity_plus_015)
 ) {
   process.exit(1)
