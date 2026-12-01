@@ -3834,6 +3834,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_act observe card {s,n} after packing a playable vs pack+inspect dumps. Card ≤10',
     ),
+    axis(
+      'build_round_card_tokens',
+      5,
+      78,
+      82,
+      37,
+      61,
+      'tokens',
+      true,
+      'build_round observe card {s,n} after goal→compose→play vs editor panels. Card ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

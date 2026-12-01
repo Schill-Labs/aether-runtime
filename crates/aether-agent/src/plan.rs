@@ -52,6 +52,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("build round") {
+        return json!({
+            "goal": goal,
+            "rationale": ["build_round — compose, play, return the observe card."],
+            "steps": [{ "tool": "build_round", "args": { "g": "yard" } }],
+            "efficiency_notes": ["Card is {s,n}. Panel dumps stay inside the call."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

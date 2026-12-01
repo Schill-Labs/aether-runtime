@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod build_round;
 mod ship_act;
 mod plan_act;
 mod see_act;
@@ -780,6 +781,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "build_round", // goal → compose → play → observe card
     "ship_act", // pack playable, reply is the observe card {s,n}
     "plan_act", // plan, run first act, reply is a compact tip
     "checkpoint_latch", // CheckpointLatch: place the player (not prefab+trigger+restore)
@@ -8014,6 +8016,33 @@ mod tests {
         assert!(estimate_tokens(&card) * 2 < estimate_tokens(&digest));
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ship_act"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn build_round_composes_plays_and_cards() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "build round" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "build_round");
+
+        let card = rt.call("build_round", json!({ "g": "yard" })).unwrap();
+        assert_eq!(card["s"], "yard");
+        assert_eq!(card["n"], 12);
+        assert_eq!(card.as_object().unwrap().len(), 2);
+        assert!(estimate_tokens(&card) <= 12);
+        assert!(rt.elapsed > 0.0);
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        assert!(estimate_tokens(&card) * 2 < estimate_tokens(&digest));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_build_round"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

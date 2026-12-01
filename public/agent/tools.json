@@ -12162,5 +12162,22 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "build_round",
+      "description": "Goal \u2192 compose \u2192 play \u2192 observe card {s,n} only (\u226412 tokens).",
+      "x_aether_tip": "g is yard, arena, or vault.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 ]

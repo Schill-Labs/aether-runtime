@@ -8413,6 +8413,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'build_round',
+      description:
+        'Goal → compose → play → observe card {s,n} only (≤12 tokens). Not Godot editor panels.',
+      x_aether_tip: 'g is yard, arena, vault, or a compose prompt. Panel dumps stay inside the call.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default yard' } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -1023,6 +1023,7 @@ export class Game {
         'agent_see_act',
         'agent_plan_act',
         'agent_ship_act',
+        'agent_build_round',
       ],
       loses_at: [],
       shipping_not_winning: [],
