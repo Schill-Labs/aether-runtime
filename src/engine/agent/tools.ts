@@ -9314,6 +9314,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'shower_latch',
+      description:
+        'ShowerLatch: place a tray at y=0.125 spanning 1 and a head at y=2.25, and set playable.rinsed. NOT a shower prefab + head + spray.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63 so the far tray corner stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

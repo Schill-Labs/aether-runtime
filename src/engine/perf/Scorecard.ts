@@ -4362,6 +4362,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ToiletLatch: seat at xz and a tank half a unit behind — NOT a toilet prefab + tank + flush',
     ),
+    axis(
+      'agent_shower_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'ShowerLatch: tray corners at y=0.125 spanning 1 and a head at y=2.25 — NOT a shower prefab + head + spray',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

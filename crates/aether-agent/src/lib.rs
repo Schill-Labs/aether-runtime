@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod shower_latch;
 mod toilet_latch;
 mod oven_latch;
 mod fridge_latch;
@@ -831,6 +832,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "shower_latch", // ShowerLatch: tray y=0.125 span 1, head y=2.25
     "toilet_latch", // ToiletLatch: seat at xz, tank half a unit behind
     "oven_latch", // OvenLatch: box y=0.5 and vent y=1.5
     "fridge_latch", // FridgeLatch: y=0, freezer split y=1.25, top y=1.75
@@ -9159,6 +9161,23 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_toilet_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn shower_latch_places_stall() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("shower_latch", json!({"id": "h", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let head = rt.call("inspect_entity", json!({"id": out["head"]})).unwrap();
+        assert_eq!(head["position"]["y"].as_f64(), Some(2.25));
+        assert_eq!(head["position"]["x"].as_f64(), Some(2.5));
+        assert!(head["tags"].as_array().unwrap().iter().any(|t| t == "shower"));
+        let bb = rt.call("bb_get", json!({"key": "playable.rinsed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_shower_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

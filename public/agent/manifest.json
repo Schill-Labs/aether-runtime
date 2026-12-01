@@ -410,7 +410,8 @@
     "toilet_latch",
     "bathtub_latch",
     "zbrush_connect",
-    "zbrush_export"
+    "zbrush_export",
+    "shower_latch"
   ],
-  "tool_count": 397
+  "tool_count": 398
 }
