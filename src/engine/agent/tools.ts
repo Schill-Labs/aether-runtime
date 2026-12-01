@@ -37,6 +37,49 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'locale_latch',
+      description:
+        'LocaleLatch: string table bind → locale_hash. NOT TextMeshPro / localization panels — agent recipe+hash seal, not TMP UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['locale', 'entries'],
+        properties: {
+          locale: {
+            type: 'string',
+            description: 'Locale id (e.g. en, ja)',
+          },
+          entries: {
+            description:
+              'String table: object map { key: value } or array of { key, value } (1..512)',
+            oneOf: [
+              {
+                type: 'object',
+                additionalProperties: { type: 'string' },
+              },
+              {
+                type: 'array',
+                minItems: 1,
+                maxItems: 512,
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['key', 'value'],
+                  properties: {
+                    key: { type: 'string' },
+                    value: { type: 'string' },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'pose_latch_plus',
       description:
         'PoseLatch++: bind extended joints beyond humanoid-8 → pose_plus_hash. NOT Mecanim/AnimBP — keeps agent_pose_seal.',

@@ -27,6 +27,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod locale_latch;
 mod music_latch;
 mod morph_latch;
 mod vfx_latch;
@@ -87,6 +88,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use locale_latch::LocaleLatch;
 pub use pose_latch_plus::PoseLatchPlus;
 pub use music_latch::MusicLatch;
 pub use morph_latch::MorphLatch;
@@ -322,6 +324,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "locale_latch", // LocaleLatch: string table bind+hash (not TextMeshPro panels)
     "pose_latch_plus", // PoseLatch++ extended joints beyond humanoid-8 (not Mecanim)
     "music_latch", // MusicLatch: adaptive music stem seal (not Quartz/MetaSounds)
     "foliage_latch", // FoliageLatch: scatter bind+hash (not UE Foliage paint)
@@ -1210,6 +1213,35 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_pose_seal"));
+    }
+
+    #[test]
+    fn locale_latch_string_table_bind() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "locale_latch",
+                json!({
+                    "locale": "en",
+                    "entries": { "ui.start": "Start", "ui.quit": "Quit" }
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "locale_latch");
+        assert_eq!(out["not"], "tmp_localization_panel");
+        assert!(out["locale_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_locale_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "digest_world_memory"));
     }
 
     #[test]

@@ -52,6 +52,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::locale_latch::LocaleLatch;
 use crate::pose_latch_plus::PoseLatchPlus;
 use crate::query_latch::QueryLatch;
 use crate::foliage_latch::FoliageLatch;
@@ -205,6 +206,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    locale: LocaleLatch,
     pose_latch_plus: PoseLatchPlus,
     music_latch: MusicLatch,
     foliage: FoliageLatch,
@@ -304,6 +306,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            locale: LocaleLatch::default(),
             pose_latch_plus: PoseLatchPlus::default(),
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
@@ -713,6 +716,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.locale.clear();
                     self.pose_latch_plus.clear();
                     self.music_latch.clear();
                     self.foliage.clear();
@@ -958,6 +962,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.locale.clear();
                 self.pose_latch_plus.clear();
                 self.music_latch.clear();
                 self.foliage.clear();
@@ -2217,6 +2222,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "locale_latch" => self.locale_latch(args),
             "pose_latch_plus" => self.pose_latch_plus(args),
             "music_latch" => self.music_latch(args),
             "foliage_latch" => self.foliage_latch(args),
@@ -4928,6 +4934,42 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// LocaleLatch — agent string table bind+hash. Not TextMeshPro localization panels.
+    fn locale_latch(&mut self, args: Value) -> Result<Value, String> {
+        let locale = args
+            .get("locale")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "locale required".to_string())?;
+        let entries_val = args
+            .get("entries")
+            .ok_or_else(|| "entries required".to_string())?;
+        let mut entries: Vec<(String, String)> = Vec::new();
+        if let Some(obj) = entries_val.as_object() {
+            for (k, v) in obj {
+                let val = match v {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                entries.push((k.clone(), val));
+            }
+        } else if let Some(arr) = entries_val.as_array() {
+            for item in arr {
+                let k = item
+                    .get("key")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "entry.key required".to_string())?;
+                let v = item
+                    .get("value")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                entries.push((k.to_string(), v.to_string()));
+            }
+        } else {
+            return Err("entries must be object map or [{key,value},…]".into());
+        }
+        self.locale.bind(locale, &entries)
     }
 
     /// PoseLatch++ — extended joint bind beyond humanoid-8. Not Mecanim/AnimBP.
