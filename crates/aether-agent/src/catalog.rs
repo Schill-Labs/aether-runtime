@@ -470,6 +470,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_rappel_latch",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — play_loop: evidence loop, receipt tokens
+    "agent_play_loop",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3846,6 +3848,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::play_loop::panel_literature();
+            axis(
+                "play_loop_tokens",
+                crate::play_loop::play_loop_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "play_loop schema {g:win} plus {w} receipt vs Godot/Unity/Unreal/Bevy play-session panels (same estimator). Loop ≤12",
             )
         },
     ];
@@ -13293,6 +13309,31 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
+        assert!(i < wins.len() - 1);
+    }
+
+    #[test]
+    fn play_loop_tokens_beat_godot_panels() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "play_loop_tokens")
+            .expect("missing play_loop_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 12.0);
+        assert_eq!(aether, crate::play_loop::play_loop_tokens());
+        assert!(axis["godot"].as_f64().unwrap() / aether >= 2.0);
+        assert!(LOSES_AT.is_empty());
+        assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_play_loop").unwrap();
+        let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(play < i);
         assert_eq!(i, wins.len() - 1);
     }
 }

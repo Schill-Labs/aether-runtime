@@ -3128,6 +3128,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RappelLatch: rappel seal→rappel_hash — NOT rappel panels (closes-parity + beats_all)',
     ),
+    axis(
+      'play_loop_tokens',
+      5,
+      59,
+      67,
+      34,
+      51,
+      'tokens',
+      true,
+      'play_loop schema {g:win} plus {w} receipt vs play-session panels. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

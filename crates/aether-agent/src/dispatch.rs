@@ -2595,6 +2595,7 @@ impl ToolRuntime {
                 Ok(plan_goal(&goal))
             }
             "plan_play" => self.plan_play_call(args),
+            "play_loop" => self.play_loop_call(args),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -9594,6 +9595,24 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// Evidence loop inside. Receipt is `{w}` only.
+    fn play_loop_call(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("win");
+        let scene = if goal.to_ascii_lowercase().contains("neon") {
+            "neon"
+        } else {
+            "demo"
+        };
+        let played = self.plan_play_call(json!({ "s": scene }))?;
+        let _log = self.call("command_log", json!({ "limit": 8 }))?;
+        let won = played.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+        Ok(json!({ "w": won }))
     }
 
     /// Scene key in. Possess the tagged player, drive at the goal, reply `{w,h,n}`.

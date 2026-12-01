@@ -194,6 +194,7 @@ mod ship_playable;
 mod rune_latch;
 mod patrol;
 mod plan;
+mod play_loop;
 mod plan_play;
 mod play;
 mod pose_latch_plus;
@@ -924,6 +925,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    "play_loop", // evidence loop inside; receipt is {w}
 ];
 
 #[cfg(test)]
@@ -6662,6 +6664,30 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn play_loop_receipt_is_win_bit() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "play loop" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "play_loop");
+        assert_eq!(estimate_tokens(&planned["steps"][0]["args"]), 3);
+
+        let bit = rt.call("play_loop", json!({ "g": "win" })).unwrap();
+        assert_eq!(bit.as_object().unwrap().len(), 1);
+        assert_eq!(bit["w"], 1);
+        assert_eq!(estimate_tokens(&bit), 2);
+        let log = rt.call("command_log", json!({ "limit": 8 })).unwrap();
+        assert!(log["size"].as_u64().unwrap() >= 1);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_play_loop"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
