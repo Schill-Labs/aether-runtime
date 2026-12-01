@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'vehicleclear_latch',
+      description:
+        'VehicleclearLatch: vehicle-clear seal (id+vehicle+approach → vehicleclear_hash). NOT UE/Unity CQB panels.',
+      x_aether_tip:
+        'One-shot vehicleclear_hash seal — beats UE/Unity CQB panels (agent_vehicleclear_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'vehicle', 'approach'],
+        properties: {
+          id: { type: 'string', description: 'Vehicleclear action id' },
+          vehicle: {
+            type: 'string',
+            enum: ['car', 'van', 'bus', 'truck'],
+            description: 'Vehicle car|van|bus|truck',
+          },
+          approach: {
+            type: 'string',
+            enum: ['near', 'far', 'rear'],
+            description: 'Approach near|far|rear',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
