@@ -74,6 +74,11 @@
 - npm run eval:aaa-slice; paste internal/aaa-eval-paste/; plan docs/aaa-eval-plan.md
 - Branch cursor/aaa-eval-harness-ee96; blocked on invent merge for full 6-step path
 
+## 2026-12-01 (AE-127 InputLatch)
+- Invented InputLatch: input_latch map_id+actions+device → input_hash (NOT Unity Input System / UE Enhanced Input)
+- Append-only wins_at/scorecard agent_input_latch; kept agent_ease / game_build tip beats_all
+- Branch cursor/input-latch-938d; store docs/input-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

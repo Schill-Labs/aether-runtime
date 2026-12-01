@@ -55,6 +55,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::input_latch::InputLatch;
 use crate::quest_latch::QuestLatch;
 use crate::ecs_pack::EcsPack;
 use crate::mat_latch::MatLatch;
@@ -235,6 +236,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    input_latch: InputLatch,
     save_latch: SaveLatch,
     quest: QuestLatch,
     ecs_pack: EcsPack,
@@ -356,6 +358,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            input_latch: InputLatch::default(),
             save_latch: SaveLatch::default(),
             quest: QuestLatch::default(),
             ecs_pack: EcsPack::default(),
@@ -787,6 +790,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.input_latch.clear();
                     self.save_latch.clear();
                     self.quest.clear();
                     self.ecs_pack.clear();
@@ -1055,6 +1059,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.input_latch.clear();
                 self.save_latch.clear();
                 self.quest.clear();
                 self.ecs_pack.clear();
@@ -2330,6 +2335,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "input_latch" => self.input_latch_call(args),
             "save_latch" => self.save_latch_call(args),
             "quest_latch" => self.quest_latch(args),
             "market_latch" => self.market_latch(args),
@@ -5120,6 +5126,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// InputLatch — agent action map bind+seal. Not Unity Input System / UE Enhanced Input panels.
+    fn input_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let map_id = args
+            .get("map_id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "map_id required".to_string())?;
+        let actions = args
+            .get("actions")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "actions required".to_string())?;
+        let device = args
+            .get("device")
+            .and_then(|v| v.as_str())
+            .unwrap_or("any");
+        self.input_latch.bind(map_id, actions, device)
     }
 
     /// SaveLatch — agent save/load slot seal. Not UE SaveGame / PlayerPrefs panels.

@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'input_latch',
+      description:
+        'InputLatch: action map bind → input_hash. NOT Unity Input System / UE Enhanced Input panels — agent map_id+actions+device seal.',
+      x_aether_tip:
+        'One-shot input map — map_id + actions CSV + device keyboard|gamepad|touch|mixed|any; verify input_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['map_id', 'actions'],
+        properties: {
+          map_id: { type: 'string', description: 'Action map id (e.g. player)' },
+          actions: {
+            type: 'string',
+            description: 'Comma-separated action names (e.g. move,jump,fire)',
+          },
+          device: {
+            type: 'string',
+            enum: ['keyboard', 'gamepad', 'touch', 'mixed', 'any'],
+            default: 'any',
+            description: 'Device class for the map',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'quest_latch',
       description:
         'QuestLatch: objective/quest seal → quest_hash. NOT UE Quest Framework / Unity Quest System panels — agent objectives without quest UI.',

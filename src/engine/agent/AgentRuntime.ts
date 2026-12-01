@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'input_latch': {
+        // InputLatch — NOT Unity Input System / UE Enhanced Input panels.
+        const map_id = String(args.map_id ?? '').trim()
+        const actions = String(args.actions ?? '').trim()
+        if (!map_id || !actions) throw new Error('map_id and actions required')
+        const device = String(args.device ?? 'any').trim().toLowerCase()
+        if (!['keyboard', 'gamepad', 'touch', 'mixed', 'any'].includes(device)) {
+          throw new Error('device must be keyboard|gamepad|touch|mixed|any')
+        }
+        const payload = `input|${map_id}|${actions}|${device}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const input_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _inputHash?: string })._inputHash = input_hash
+        return {
+          ok: true,
+          input_hash,
+          map_id,
+          device,
+          technique: 'input_latch',
+          not: 'unity_input_system_enhanced_input_panels',
+          one_shot: true,
+        }
+      }
       case 'quest_latch': {
         // QuestLatch — NOT UE Quest Framework / Unity Quest System panels.
         const id = String(args.id ?? '').trim()
