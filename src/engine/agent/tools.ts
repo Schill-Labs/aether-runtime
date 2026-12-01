@@ -1951,6 +1951,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'escort_latch',
+      description:
+        'EscortLatch: one ally with this tag steps toward the player each sim_step and stops short of stacking. NOT a follow script + nav + offset.',
+      x_aether_tip: 'Spawn the ally first. One call: id + tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'tag'],
+        properties: {
+          id: { type: 'string' },
+          tag: { type: 'string', description: 'Ally tag (e.g. ally)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

@@ -52,6 +52,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod escort_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -133,6 +134,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use escort_latch::EscortLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use line_latch::{line_latch_index, LineLatch};
@@ -395,6 +397,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "escort_latch", // EscortLatch: ally steps toward the player (not follow script/nav)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -503,6 +506,26 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn escort_latch_closes_gap() {
+        let mut rt = ToolRuntime::new();
+        let ally = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "ally", "x": 0.0}))
+            .unwrap();
+        rt.call("spawn", json!({"kind": "orb", "tag": "player", "x": 8.0})).unwrap();
+        let out = rt.call("escort_latch", json!({"id": "e1", "tag": "ally"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["ally_id"], ally["id"]);
+        rt.call("sim_step", json!({"seconds": 1.0})).unwrap();
+        let seen = rt.call("inspect_entity", json!({"id": ally["id"]})).unwrap();
+        let x = seen["x"].as_f64().or_else(|| seen["position"]["x"].as_f64()).unwrap();
+        assert!(x > 4.0, "moved {x}");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_escort_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

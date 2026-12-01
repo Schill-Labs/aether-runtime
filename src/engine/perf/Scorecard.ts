@@ -1370,6 +1370,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'agent_escort_latch',
+      6,
+      65,
+      69,
+      44,
+      43,
+      'tokens',
+      true,
+      'EscortLatch: one ally steps toward the player, measured schema tokens — NOT follow script/nav/offset',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -1061,8 +1061,45 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
+        const step = this.host.stepSim(seconds)
+        const escort = (this as unknown as { _escort?: { id: number } | null })._escort
+        const player = this.host.world.tagged('player')[0]
+        const ally = escort ? this.host.world.get(escort.id) : undefined
+        if (player && ally && ally.id !== player.id) {
+          const dx = player.object.position.x - ally.object.position.x
+          const dz = player.object.position.z - ally.object.position.z
+          const dist = Math.hypot(dx, dz)
+          const gap = 1.5
+          if (dist > gap) {
+            const move = Math.min(6 * Math.max(0, seconds), dist - gap)
+            ally.object.position.x += (dx / dist) * move
+            ally.object.position.z += (dz / dist) * move
+          }
+        }
+        return step
+      }
+      case 'escort_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const ally = this.host.world.tagged(tag)[0]
+        if (!ally) throw new Error('ally missing')
+        ;(this as unknown as { _escort?: { id: number } | null })._escort = { id: ally.id }
+        return {
+          ok: true,
+          id,
+          tag,
+          ally_id: ally.id,
+          technique: 'escort_latch',
+          not: 'follow_script_nav_offset',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
