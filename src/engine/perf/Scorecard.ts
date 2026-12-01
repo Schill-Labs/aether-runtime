@@ -3045,6 +3045,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'temp_tokens',
+      2,
+      64,
+      56,
+      36,
+      44,
+      'tokens',
+      true,
+      'TempCard: temp|n — beats Unity temperature inspector / UE temp widget / Bevy climate query / Godot meter dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
