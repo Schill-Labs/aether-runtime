@@ -12,6 +12,7 @@ cargo bench --locked -p aether-render --bench pbr_instances -- --1080p --readbac
 cargo bench --locked -p aether-render --bench trace_seal
 cargo bench --locked -p aether-render --bench photoreal_measure
 cargo bench --locked -p aether-render --bench photoreal_measure -- --capture ../aether-reference.pam
+cargo run --locked --release -p aether-host --example dx12_present -- --frames 60
 ```
 
 The browser harness uses installed Chrome, Vite's production preview server, and local assets. It runs Atrium and Orb Rush at Balanced and Ultra. Each result records 120 frames after a 30-frame warmup, p50/p95/p99 frame intervals, renderer CPU time, GPU time when the adapter exposes a valid timer, `observe` digest latency, and a lossless canvas screenshot. After capture, the Orb Rush cases time `build_win` and verify that the player reached the actual goal. For a prebuilt bundle, pass its directory after the output directory. The harness reports the build index fingerprint and actual canvas and compositing sizes. Set `AETHER_BENCH_HEADED=1` to repeat in a visible browser session.
@@ -35,7 +36,7 @@ The optimized Rust PBR benchmark on the same Radeon via Vulkan measured 2.91/3.6
 
 ## Native graphics targets
 
-The shipped browser and Apple wrapper use a WebGL 2 gameplay renderer. The Rust renderer runs offscreen GPU and readback workloads, including a hardware ray-query path in TraceSeal on compatible adapters. These paths have separate timings. Vendor SDKs need native command queues and resources, and frame generation needs a native presentation path. Aether's browser quality scaling and authored-motion Intent Weave have their own controls and measurements.
+The shipped browser and Apple wrapper use a WebGL 2 gameplay renderer. The Rust renderer runs offscreen GPU and readback workloads, including a hardware ray-query path in TraceSeal on compatible adapters. On Windows, `dx12_present` uses the Rust PBR renderer's own device and queue for a 640×360 swapchain. The RX 7900 XTX completed 60 acquire, draw and present calls in `Bgra8UnormSrgb`. This verifies the fixed-size PBR preview. Monitor scanout and presentation latency require separate measurement. Vendor SDK integrations require access to native resources, synchronization, and the per-frame signals described below. Aether's browser quality scaling and authored-motion Intent Weave have their own controls and measurements.
 
 | Target | Verified vendor capability and delivery status |
 | --- | --- |
