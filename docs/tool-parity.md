@@ -54,6 +54,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
 | prefab_seal | done | **invention** PrefabSeal — instance bind+hash (NOT Unity Prefab panels; extends pack_seal) |
 | gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
+| listener_latch | done | **invention** ListenerLatch — 3D listener/attenuation seal (not AudioSource panels) |
 | cook_seal | done | **invention** CookSeal — asset cook/addressable digest (not Addressables/IoStore) |
 | soft_intent | done | **invention** SoftIntent — agent soft-body/cloth recipe+hash (not Chaos cloth) |
 | ik_intent | done | **invention** IkIntent — agent IK bone goal+seal (not Control Rig) |

@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'listener_latch',
+      description:
+        'ListenerLatch: bind 3D listener pose + max_distance → listener_hash. Not Unity AudioSource attenuation panels.',
+      x_aether_tip:
+        'One-shot spatial listener seal for agent verify — not AudioSource rolloff UI. Keeps agent_rtt path.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'max_distance'],
+        properties: {
+          id: { type: 'string', description: 'Listener id' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+          max_distance: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            maximum: 10000,
+            description: 'Attenuation max distance',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'locale_latch',
       description:
         'LocaleLatch: string table bind → locale_hash. NOT TextMeshPro / localization panels — agent recipe+hash seal, not TMP UI.',

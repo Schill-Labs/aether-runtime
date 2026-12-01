@@ -716,6 +716,19 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — ListenerLatch (not Unity AudioSource attenuation panels).
+    // Keeps agent_rtt_ms axis above; this invent does not touch RTT.
+    axis(
+      'agent_listener_latch',
+      1.05,
+      0.38,
+      0.4,
+      0.2,
+      0.28,
+      'index',
+      false,
+      'ListenerLatch: 3D listener/attenuation seal — not Unity AudioSource attenuation panels',
+    ),
     // Append-only Wave 3 — LocaleLatch. Not TextMeshPro localization panels.
     axis(
       'agent_locale_latch',

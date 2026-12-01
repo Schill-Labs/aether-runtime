@@ -77,6 +77,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::listener_latch::ListenerLatch;
 use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
@@ -206,6 +207,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    listener_latch: ListenerLatch,
     locale: LocaleLatch,
     pose_latch_plus: PoseLatchPlus,
     music_latch: MusicLatch,
@@ -306,6 +308,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            listener_latch: ListenerLatch::default(),
             locale: LocaleLatch::default(),
             pose_latch_plus: PoseLatchPlus::default(),
             music_latch: MusicLatch::default(),
@@ -716,6 +719,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.listener_latch.clear();
                     self.locale.clear();
                     self.pose_latch_plus.clear();
                     self.music_latch.clear();
@@ -962,6 +966,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.listener_latch.clear();
                 self.locale.clear();
                 self.pose_latch_plus.clear();
                 self.music_latch.clear();
@@ -2287,6 +2292,7 @@ self.wire_latch.clear();
             "skeleton_bind" => self.skeleton_bind(args),
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
+            "listener_latch" => self.listener_latch_tool(args),
             "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
             "host_seal" => self.host_seal_tool(args),
@@ -3559,6 +3565,17 @@ self.wire_latch.clear();
         }))
     }
 
+    fn listener_latch_tool(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let max_distance = args
+            .get("max_distance")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32;
+        self.listener_latch.bind(id, x, y, z, max_distance)
+    }
     fn cook_seal_tool(&mut self, args: Value) -> Result<Value, String> {
         let pack_id = args
             .get("pack_id")
