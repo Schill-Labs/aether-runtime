@@ -18,7 +18,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `soa_step_ms` | `bench:soa` / `aether-core` soa_step | yes |
 | `cold_start_ms` | `bench:cold` | yes |
 | `observe_tokens` | `bench:agent` (chars/4) | yes |
-| `verify_loop_ms` | `bench:verify` | yes |
+| `verify_loop_ms` | `bench:verify` / native `tool_dispatch` (compact FNV + SoA + pool) | yes |
 | `density_fps_5k` | `bench:density` (CPU proxy) / browser `benchmark` | no |
 
 Full axis list + methodology: Project store `docs/completion-bar.md`. Competitor numbers: `literature_agent_workflow_v1` until shared harness exists.

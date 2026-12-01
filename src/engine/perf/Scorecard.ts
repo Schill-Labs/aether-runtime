@@ -43,7 +43,7 @@ const DEFAULTS = {
   soaStepMs: 1.05,
   coldStartMs: 2500,
   observeTokens: 180,
-  verifyLoopMs: 0.8,
+  verifyLoopMs: 0.05,
   densityFps5k: 45,
   agentGameBuild: 0.55,
 }
@@ -183,7 +183,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       100,
       'ms',
       true,
-      'undo_checkpoint → mutate → world_hash → undo → world_hash',
+      'undo_checkpoint → mutate → world_hash → undo → world_hash (compact FNV + SoA + pool)',
     ),
     axis(
       'density_fps_5k',

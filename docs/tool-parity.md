@@ -14,8 +14,8 @@ Status legend: **done** = native handler Â· **stub** = accepted but incomplete Â
 | set_transform | done | |
 | despawn | done | id or tag; frees physics/path/flow |
 | clear | done | ai vs all props; clears instances + SoA + followers |
-| world_hash | done | FNV-1a name-sorted (TS WorldHash parity) |
-| undo_checkpoint | done | WorldSnap stack (incl. camera/quality/accent) |
+| world_hash | done | Compact FNV-1a name-sorted + SoA centi pack (TS WorldHash parity) |
+| undo_checkpoint | done | Pooled WorldSnap stack (incl. camera/quality/accent) |
 | undo | done | |
 | undo_status | done | |
 | sim_pause | done | clock flag |

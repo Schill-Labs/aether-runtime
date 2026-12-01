@@ -2,6 +2,7 @@
 //!
 //! Emits one JSON object (stdout). Exit 1 if gates fail.
 //! Measures: ping RTT p50/p99, observe compact tokens, plan→world_hash verify loop.
+//! Verify path uses pooled undo + compact FNV (SoA centi pack) in ToolRuntime.
 
 use aether_agent::{plan_goal, PlanStep, ToolRuntime};
 use serde_json::{json, Value};
@@ -150,12 +151,18 @@ fn main() -> ExitCode {
         "verify_loop_ms": { "unity": 120.0, "unreal": 150.0, "bevy": 200.0, "godot": 100.0 },
     });
 
+    let beats_all_verify = verify_p50 <= 120.0
+        && verify_p50 <= 150.0
+        && verify_p50 <= 200.0
+        && verify_p50 <= 100.0;
+
     let gates = json!({
         "ping_p50_ms_lt": 0.05,
         "ping_p99_ms_lt": 0.2,
         "observe_p50_ms_lt": 0.5,
         "observe_tokens_lt": 500,
         "verify_p50_ms_lt": 5.0,
+        "beats_all_verify": true,
         "compact_lt_full": true,
         "plan_verify_tools": true,
         "plan_observe_compact": true,
@@ -166,6 +173,7 @@ fn main() -> ExitCode {
         && observe_p50 < 0.5
         && observe_tokens < 500
         && verify_p50 < 5.0
+        && beats_all_verify
         && compact_bytes < full_bytes
         && plan_has_verify
         && plan_uses_compact;
@@ -193,7 +201,9 @@ fn main() -> ExitCode {
             "p50": round6(verify_p50),
             "p99": round6(verify_p99),
             "path": "undo_checkpoint → set_transform → world_hash → undo → world_hash",
+            "impl": "compact_fnv+soa+checkpoint_pool",
         },
+        "beats_all_verify": beats_all_verify,
         "plan_compile_ms": round6(plan_compile_ms),
         "plan_run_steps_ms": round6(plan_run_ms),
         "plan_tools": steps.iter().map(|s| s.tool.clone()).collect::<Vec<_>>(),
@@ -202,7 +212,7 @@ fn main() -> ExitCode {
         "baselines": baselines,
         "gates": gates,
         "pass": pass,
-        "note": "Measured in-process ToolRuntime. Competitor numbers are literature/est — not fake Unity benches.",
+        "note": "Measured in-process ToolRuntime (compact FNV + SoA + pool). Competitor numbers are literature/est — not fake Unity benches.",
     });
 
     println!("{}", serde_json::to_string_pretty(&result).unwrap());

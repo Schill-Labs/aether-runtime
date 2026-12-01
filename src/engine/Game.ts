@@ -27,8 +27,8 @@ import { ActionMap } from './core/Actions'
 import { GltfAnimator } from './anim/GltfAnimator'
 import { ReplicaBus } from './net/Replica'
 import { filterInterest } from './net/Interest'
-import { captureWorld, type WorldSnapshot } from './world/Snapshot'
-import { hashWorld } from './world/WorldHash'
+import { captureWorld, captureWorldInto, type WorldSnapshot } from './world/Snapshot'
+import { createHashScratch, hashWorld } from './world/WorldHash'
 import { UndoStack } from './agent/UndoStack'
 import { captureCanvas } from './agent/Capture'
 import { ComponentStore } from './ecs/Components'
@@ -85,6 +85,7 @@ export class Game {
   readonly spatial = new SpatialHash(4)
   readonly commandLog = new CommandLog()
   readonly undo = new UndoStack(32)
+  private readonly hashScratch = createHashScratch(256)
   readonly behaviors = new BehaviorForest()
   readonly editor = new Editor()
   private readonly clipGraphs = new Map<number, ClipGraph>()
@@ -108,7 +109,8 @@ export class Game {
     soaStepMs: 1.05,
     coldStartMs: 2500,
     observeTokens: 180,
-    verifyLoopMs: 0.8,
+    // Measured headless verify; browser Three restore higher but ≪ editor MCP loops.
+    verifyLoopMs: 0.05,
     densityFps5k: null as number | null,
     agentGameBuild: 0.55,
   }
@@ -272,11 +274,15 @@ export class Game {
       undoLast: () => this.undoLast(),
       undoStatus: () => this.undo.snapshot(),
       worldHash: () =>
-        hashWorld(this.world, {
-          scene: this.activeScene,
-          mood: this.mood.name,
-          instances: this.field.count,
-        }),
+        hashWorld(
+          this.world,
+          {
+            scene: this.activeScene,
+            mood: this.mood.name,
+            instances: this.field.count,
+          },
+          this.hashScratch,
+        ),
       captureFrame: (maxWidth, quality) =>
         captureCanvas(this.canvas, { maxWidth, quality }),
       injectKey: (code, down) => {
@@ -418,7 +424,7 @@ export class Game {
 
   /** Push a restore point before agent mutations (sellable vs opaque editor undo). */
   undoCheckpoint(label = 'checkpoint'): { depth: number; label: string } {
-    const snap = captureWorld(this.snapOpts())
+    const snap = captureWorldInto(this.undo.acquire(), this.snapOpts())
     this.undo.push(label, snap)
     return { depth: this.undo.snapshot().depth, label }
   }
@@ -427,6 +433,7 @@ export class Game {
     const entry = this.undo.pop()
     if (!entry) return { undone: false, label: null }
     const loaded = this.loadWorld(entry.snap, { silent: true })
+    this.undo.release(entry.snap)
     return { undone: loaded.loaded, label: entry.label, entities: loaded.entities }
   }
 
