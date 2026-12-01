@@ -2027,6 +2027,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    // Append-only: HaltSeal. 1 = omitted args + true.
+    axis(
+      'halt_round_tokens',
+      1,
+      77,
+      85,
+      69,
+      61,
+      'tokens',
+      true,
+      'HaltSeal: omitted args pause the sim and reply true — not go_seal, win_seal, nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

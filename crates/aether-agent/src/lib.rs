@@ -127,6 +127,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod halt_seal;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -552,6 +553,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "halt_seal", // HaltSeal: omitted args pause the sim; reply is true
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -667,6 +669,31 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn halt_seal_omitted_args_pauses() {
+        let mut rt = ToolRuntime::new();
+        assert!(!rt.paused);
+        let out = rt.call("halt_seal", serde_json::Value::Null).unwrap();
+        assert_eq!(out, true);
+        assert!(rt.paused);
+        let again = rt.call("halt_seal", json!({})).unwrap();
+        assert_eq!(again, true);
+        assert!(rt.paused);
+        rt.call("sim_resume", json!({})).unwrap();
+        assert!(!rt.paused);
+        assert_eq!(rt.call("halt_seal", json!({})).unwrap(), true);
+        assert!(rt.paused);
+        assert!(rt.call("halt_seal", json!({ "i": 1 })).is_err());
+        assert!(rt.paused);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_halt_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

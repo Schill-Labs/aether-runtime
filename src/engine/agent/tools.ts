@@ -4600,6 +4600,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'halt_seal',
+      description:
+        'HaltSeal: no args object. Pauses the sim and replies true. Not go_seal, win_seal, nod_seal, pip_seal, out_seal, ship_playable, plan_play, compose_seal, play_seal, or ship_latch.',
+      x_aether_tip: 'Omit args. Success is true and the sim is paused. Resume with sim_resume.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
