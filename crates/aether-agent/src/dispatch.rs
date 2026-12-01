@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::glide_latch::GlideLatch;
 use crate::swim_latch::SwimLatch;
 use crate::travel_latch::TravelLatch;
 use crate::slot_latch::SlotLatch;
@@ -290,6 +291,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    glide_latch: GlideLatch,
     trophy_latch: TrophyLatch,
     spectate_latch: SpectateLatch,
     parry: ParryLatch,
@@ -460,6 +462,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            glide_latch: GlideLatch::default(),
             trophy_latch: TrophyLatch::default(),
             spectate_latch: SpectateLatch::default(),
             parry: ParryLatch::default(),
@@ -940,6 +943,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.glide_latch.clear();
                     self.trophy_latch.clear();
                     self.spectate_latch.clear();
                     self.parry.clear();
@@ -1257,6 +1261,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.glide_latch.clear();
                 self.trophy_latch.clear();
                 self.spectate_latch.clear();
                 self.parry.clear();
@@ -2577,6 +2582,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "glide_latch" => self.glide_latch_call(args),
             "trophy_latch" => self.trophy_latch_call(args),
             "spectate_latch" => self.spectate_latch_call(args),
             "parry_latch" => self.parry_latch(args),
@@ -5416,6 +5422,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// GlideLatch — agent glide/soar seal. Not glide/flight panels.
+    fn glide_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let wing_key = args
+            .get("wing_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "wing_key required".to_string())?;
+        let lift = args
+            .get("lift")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "lift required".to_string())?;
+        self.glide_latch.seal(id, wing_key, lift)
     }
 
     /// TrophyLatch — agent achievement/trophy seal. Not UE Achievements / Unity trophy panels.
