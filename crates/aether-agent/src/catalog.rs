@@ -761,6 +761,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_tray_latch",
     // Append-only — CoasterLatch: 0.25 pad. plan_play stays last.
     "agent_coaster_latch",
+    // Recorded nav loop length. Tip stays agent_plan_play.
+    "agent_nav_loop",
     "agent_plan_play",
 ];
 
@@ -6210,6 +6212,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::nav_loop::literature();
+            axis(
+                "nav_loop_tokens",
+                crate::nav_loop::nav_loop_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "nav loop length as {k} vs steps_literature × one editor_play payload. Not the hop count. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15658,6 +15674,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_nav_loop");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "nav_loop_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
