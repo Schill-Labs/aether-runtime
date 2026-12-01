@@ -595,6 +595,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_checkpoint_latch",
     // Append-only — see_act: one observe→act round, digest stays inside
     "agent_see_act",
+    // Raw PathLatch schema tokens. Tip stays agent_plan_play.
+    "agent_path_tokens",
     "agent_plan_play",
 ];
 
@@ -4804,6 +4806,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls (same estimator)",
             )
         },
+        axis(
+            "path_schema_tokens",
+            crate::path_latch::schema_tokens() as f64,
+            f64::from(crate::path_latch::UNITY.schema_tokens),
+            f64::from(crate::path_latch::UNREAL.schema_tokens),
+            f64::from(crate::path_latch::BEVY.schema_tokens),
+            f64::from(crate::path_latch::GODOT.schema_tokens),
+            "tokens",
+            true,
+            "PathLatch SCHEMA chars/4 vs the literature path-trace schema sizes on LitLoop — not Lumen. Index stays agent_path_latch.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14250,6 +14263,12 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_path_tokens");
+        let path = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "path_schema_tokens").unwrap();
+        assert_eq!(path["beats_all"], true);
+        assert_eq!(path["aether"], 10.0);
+        assert!(path["godot"].as_f64().unwrap() / 10.0 >= 2.0);
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
