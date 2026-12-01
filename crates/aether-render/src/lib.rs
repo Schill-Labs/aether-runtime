@@ -5,6 +5,7 @@
 //! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
 mod density;
+mod mesh_budget;
 mod pbr;
 mod post;
 mod quality;
@@ -16,6 +17,7 @@ pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
 };
+pub use mesh_budget::{MeshBudget, TRIS as MESH_TRIS};
 
 pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, MAX_INSTANCES};
 pub use quality::{
