@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::emp_latch::EmpLatch;
 use crate::overwatchfire_latch::OverwatchfireLatch;
 use crate::breachhold_latch::BreachholdLatch;
 use crate::stun_latch::StunLatch;
@@ -375,6 +376,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    emp_latch: EmpLatch,
     overwatchfire_latch: OverwatchfireLatch,
     breachhold_latch: BreachholdLatch,
     stun_latch: StunLatch,
@@ -646,6 +648,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            emp_latch: EmpLatch::default(),
             overwatchfire_latch: OverwatchfireLatch::default(),
             breachhold_latch: BreachholdLatch::default(),
             stun_latch: StunLatch::default(),
@@ -1249,6 +1252,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.emp_latch.clear();
                     self.overwatchfire_latch.clear();
                     self.breachhold_latch.clear();
                     self.stun_latch.clear();
@@ -1669,6 +1673,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.emp_latch.clear();
                     self.overwatchfire_latch.clear();
                     self.breachhold_latch.clear();
                     self.stun_latch.clear();
@@ -3087,6 +3092,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "emp_latch" => self.emp_latch_call(args),
             "overwatchfire_latch" => self.overwatchfire_latch_call(args),
             "breachhold_latch" => self.breachhold_latch_call(args),
             "stun_latch" => self.stun_latch_call(args),
@@ -10139,6 +10145,22 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "discipline required".to_string())?;
         self.overwatchfire_latch.seal(id, arc, discipline)
+    }
+
+    fn emp_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let yield_ = args
+            .get("yield")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "yield required".to_string())?;
+        let radius = args
+            .get("radius")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "radius required".to_string())?;
+        self.emp_latch.seal(id, yield_, radius)
     }
 
 }
