@@ -9638,6 +9638,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'window_latch',
+      description:
+        'WindowLatch: place a 1x1 pane with its sill at y=1, and set playable.glazed. NOT a window prefab + sill + glass.',
+      x_aether_tip: 'One call: id + x + z. x must sit in -64..63 so the far jamb stays in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

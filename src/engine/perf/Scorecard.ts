@@ -4549,6 +4549,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BlanketLatch: 1x1 cloth at y=0.25 — NOT a blanket prefab + hem + tuck',
     ),
+    axis(
+      'agent_window_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'WindowLatch: 1×1 pane with its sill at y=1 — NOT a window prefab + sill + glass',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
