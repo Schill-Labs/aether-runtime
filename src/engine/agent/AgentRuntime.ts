@@ -1364,6 +1364,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mark_latch': {
+        // MarkLatch — NOT UE/Unity mark panels.
+        const id = String(args.id ?? '').trim()
+        const kind = String(args.kind ?? 'laser').trim().toLowerCase()
+        const priority = String(args.priority ?? 'normal').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['laser', 'paint', 'ping'].includes(kind)) {
+          throw new Error('kind must be laser|paint|ping')
+        }
+        if (!['low', 'normal', 'high'].includes(priority)) {
+          throw new Error('priority must be low|normal|high')
+        }
+        const payload = `mark|${id}|${kind}|${priority}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mark_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _markHash?: string })._markHash = mark_hash
+        return {
+          ok: true,
+          mark_hash,
+          id,
+          kind,
+          priority,
+          technique: 'mark_latch',
+          not: 'ue_unity_mark_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

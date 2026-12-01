@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mark_latch',
+      description:
+        'MarkLatch: target-mark seal → mark_hash. NOT UE/Unity mark panels — agent mark without mark UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Mark context id (e.g. t1)',
+          },
+          kind: {
+            type: 'string',
+            enum: ['laser', 'paint', 'ping'],
+            default: 'laser',
+            description: 'Mark kind',
+          },
+          priority: {
+            type: 'string',
+            enum: ['low', 'normal', 'high'],
+            default: 'normal',
+            description: 'Mark priority',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
