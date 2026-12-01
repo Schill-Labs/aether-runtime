@@ -2325,6 +2325,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis('mute_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'MuteSeal: omitted args set master gain to 0 and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -5124,6 +5124,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'mute_seal',
+      description: 'MuteSeal: no args object. Sets master gain to 0 and replies true.',
+      x_aether_tip: 'Omit args. Success is true and the master bus is silent.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
