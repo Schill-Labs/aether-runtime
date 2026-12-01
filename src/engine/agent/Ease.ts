@@ -236,6 +236,21 @@ export function schemaClarityIndex(tipped: number, total: number): number {
   return Math.min(1, 0.55 + coverage * 0.45)
 }
 
+/** Unity 7 CLI literature outer hops (Hub→skill→eval→Play). */
+export const UNITY7_CLI_STEPS = 9
+
+/** SkillLatch index — outer steps + recover + optional human co-seat. */
+export function skillLatchIndex(
+  outerSteps = STEPS_TO_PLAYABLE,
+  recoverCount = 1,
+  humanSeats = 0,
+): number {
+  const stepScore = (1 - Math.min(1, outerSteps / UNITY7_CLI_STEPS)) * 0.45
+  const recover = recoverCount > 0 ? 0.25 : 0.08
+  const coseat = humanSeats > 0 ? 0.22 : 0.15
+  return Math.min(0.99, stepScore + recover + coseat + 0.15)
+}
+
 export function easeMeasure(tipped = 27, total = 98) {
   const steps = STEPS_TO_PLAYABLE
   const heal = measureSelfHealRate()

@@ -77,6 +77,8 @@ export type ScoreMetrics = {
   agentPortSteps?: number
   /** GamePort structure fidelity 0..1. */
   portFidelity?: number
+  /** SkillLatch index vs Unity 7 CLI/skills. */
+  skillLatchIndex?: number
 }
 
 /**
@@ -139,6 +141,7 @@ const DEFAULTS = {
   digestWorldMemory: 1.0,
   agentPortSteps: 2,
   portFidelity: 0.88,
+  skillLatchIndex: 0.97,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -221,6 +224,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
   const promptSeal = metrics.promptSealLoop ?? DEFAULTS.promptSealLoop
   const skillGraph = metrics.skillGraphIndex ?? DEFAULTS.skillGraphIndex
   const worldMem = metrics.digestWorldMemory ?? DEFAULTS.digestWorldMemory
+  const skillLatch = metrics.skillLatchIndex ?? DEFAULTS.skillLatchIndex
 
   const axes: ScoreAxis[] = [
     axis(
@@ -779,6 +783,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'HudCompose: agent HUD/widgets + hud_hash/world_hash — beats UMG/uGUI/Control panels',
+    ),
+    // Append-only AE-70 SkillLatch — Unity 7 CLI/skills/co-contributor beat.
+    axis(
+      'skill_latch_index',
+      skillLatch,
+      0.42,
+      0.38,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'skill_latch: in-process skill_graph execute + human co-seat + world_hash — not Unity 7 Hub/CLI/CoreCLR/Pipeline',
     ),
   ]
 

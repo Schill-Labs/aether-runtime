@@ -2104,6 +2104,36 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'skill_latch',
+      description:
+        'SkillLatch: compile+execute skill_graph (+ optional human_steps co-seat) → world_hash. Beats Unity 7 Hub/CLI/CoreCLR/Pipeline — one outer call.',
+      x_aether_tip:
+        'Prefer skill_latch over unity-style CLI skill install+eval. Pass human_steps for agents+humans same seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          goal: { type: 'string', minLength: 1, maxLength: 240 },
+          prompt: { type: 'string', description: 'Alias for goal' },
+          human_steps: {
+            type: 'array',
+            description: 'Optional human co-contributor tool steps (same DAG/seal as agent).',
+            items: {
+              type: 'object',
+              properties: {
+                tool: { type: 'string' },
+                args: { type: 'object' },
+              },
+            },
+          },
+          execute: { type: 'boolean', default: true },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'world_memory',
       description:
         'Named digest world-memory slots (remember/recall/list/forget). Replaces Editor RAG/Knowledge Base for agent loops.',

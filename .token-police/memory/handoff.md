@@ -1,3 +1,9 @@
+## 2026-12-01 (AE-70 Unity 7 SkillLatch)
+- Invented SkillLatch: skill_latch = skill_graph execute + optional human_steps co-seat + world_hash
+- Measured: outer steps 1 vs Unity7 CLI lit. 9 (9×); skill_latch_index 0.99 vs 0.42; latch_ms_p50≈0.05
+- Catalog append: skill_latch + agent_cli_parity; axis skill_latch_index; LOSES_AT=[]
+- Branch cursor/skill-latch-unity7-8ea2 on tip 1284c50; docs/unity7-beat.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

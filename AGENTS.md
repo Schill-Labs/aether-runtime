@@ -10,11 +10,15 @@ Schemas: `/agent/tools.json`
 
 Prefer `observe({ digest: true })` (schema-min rows + coupled `h` world_hash); use `delta: true` on subsequent loops.
 
+Unity 7 CLI/skills beat: `skill_latch` (in-process skill_graph execute + optional `human_steps` co-seat → `world_hash`) — not Hub/CoreCLR/Pipeline.
+
 ---
 
 ## Default autonomy path (use this)
 
 ```js
+await aether.call('skill_latch', { goal: 'neon yard with cinematic camera' })
+// or playable without co-seat seal path:
 await aether.call('boot_playable', { goal: 'neon yard with cinematic camera' })
 // multi-step / win loops:
 await aether.call('run_plan', { goal: 'orb rush playable' })

@@ -74,6 +74,9 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after VerseLatch → SparkPath tip races (AE-68 audio/UI) — rebase, never force-merge
     "agent_sound_latch",
     "agent_hud_compose",
+    // Append-only: SkillLatch beats Unity 7 CLI/skills/co-contributors (AE-70)
+    "skill_latch",
+    "agent_cli_parity",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -318,6 +321,8 @@ pub struct BenchMetrics {
     pub agent_port_steps: f64,
     /// Structure fidelity 0..1 after GamePort map (honest <1.0 — no full language runtime).
     pub port_fidelity: f64,
+    /// SkillLatch index (vs Unity 7 CLI/skills/co-contributor); bench:skill-latch overwrites.
+    pub skill_latch_index: f64,
 }
 
 impl Default for BenchMetrics {
@@ -364,6 +369,8 @@ impl Default for BenchMetrics {
             // GamePort: one-shot apply + verify; cargo bench game_port measures.
             agent_port_steps: crate::game_port::measured_port_steps(true),
             port_fidelity: 0.88,
+            // SkillLatch: agent+human co-seat in-process; cargo bench skill_latch measures.
+            skill_latch_index: crate::skill_latch::skill_latch_index(1.0, 2, 1),
         }
     }
 }
@@ -997,6 +1004,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "HudCompose: agent HUD/widgets + hud_hash/world_hash verify — beats UMG/uGUI/Control panels (not editor clones)",
+            )
+        },
+        // Append-only AE-70 SkillLatch — Unity 7 CLI/skills/co-contributor beat.
+        {
+            let (u, ue, b, g) = crate::skill_latch::skill_latch_literature();
+            axis(
+                "skill_latch_index",
+                m.skill_latch_index,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "skill_latch: in-process skill_graph execute + human co-seat + world_hash — not Unity 7 Hub/CLI/CoreCLR/Pipeline",
             )
         },
     ];
@@ -1779,7 +1801,7 @@ mod tests {
         let sound_i = wins.iter().position(|v| v == "agent_sound_latch").unwrap();
         let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
         assert!(sound_i < hud_i);
-        assert_eq!(hud_i, wins.len() - 1);
+        // later invents append after this pair
         for w in [
             "agent_sound_latch",
             "agent_hud_compose",
@@ -1790,6 +1812,42 @@ mod tests {
             "agent_rt_verify",
         ] {
             assert!(wins.iter().any(|v| v == w), "missing wins_at {w}");
+        }
+    }
+
+    #[test]
+    fn skill_latch_beats_unity7_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "skill_latch_index")
+            .expect("skill_latch_index axis");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let unity = axis["unity"].as_f64().unwrap();
+        assert!(aether - unity >= 0.15, "margin {aether} vs unity {unity}");
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "skill_latch_index"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        for w in [
+            "skill_latch",
+            "agent_cli_parity",
+            "skill_graph",
+            "agent_ease",
+            "agent_pack_seal",
+            "agent_gen_ops",
+            "production_netcode",
+        ] {
+            assert!(
+                cat["wins_at"].as_array().unwrap().iter().any(|v| v == w),
+                "missing wins_at {w}"
+            );
         }
     }
 
