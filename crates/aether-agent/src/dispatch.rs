@@ -1,9 +1,11 @@
 //! In-process `aether.agent.v1` tool dispatch (native host path).
 
 use crate::catalog::{
-    agent_scorecard, apply_scene, get_scene, list_catalog, list_scene_names, BenchMetrics,
+    agent_scorecard, apply_scene, get_scene, list_catalog, list_scene_names, BenchMetrics, MOODS,
 };
+use crate::compose::compose;
 use crate::hash::world_hash;
+use crate::plan::plan_goal;
 use crate::undo::UndoStack;
 use crate::world::World;
 use crate::{
@@ -12,6 +14,8 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::time::Instant;
+
+const QUALITY_TIERS: &[&str] = &["ultra", "high", "balanced", "fast", "auto"];
 
 fn round3(n: f32) -> f32 {
     (n * 1000.0).round() / 1000.0
@@ -112,9 +116,33 @@ impl ToolRuntime {
                         "instances": self.world.instances,
                         "scene": self.world.scene,
                         "mood": self.world.mood,
+                        "quality": self.world.quality,
+                        "accent": self.world.accent,
+                        "camera": {
+                            "x": round3(self.world.camera.x),
+                            "y": round3(self.world.camera.y),
+                            "z": round3(self.world.camera.z),
+                            "yaw": round3(self.world.camera.yaw),
+                            "pitch": round3(self.world.camera.pitch),
+                        },
                         "objects": objects,
                     }))
                 }
+            }
+            "compose" => {
+                let prompt = args
+                    .get("prompt")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if prompt.is_empty() {
+                    return Err("prompt required".into());
+                }
+                let mut accent = self.world.accent.clone();
+                let result = compose(&prompt, &mut self.world, &mut accent)?;
+                self.world.accent = accent;
+                Ok(result)
             }
             "spawn" => {
                 let a: SpawnArgs = serde_json::from_value(args)
@@ -188,7 +216,9 @@ impl ToolRuntime {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
                 let removed = if all {
-                    self.world.clear_props()
+                    let n = self.world.clear_props();
+                    self.world.instances = 0; // TS: burstSpawn(0, 1)
+                    n
                 } else {
                     self.world.clear_ai()
                 };
@@ -370,26 +400,143 @@ impl ToolRuntime {
                     "note": "Full call() latency. Instanced fill is entity spawn (no GPU field on native).",
                 }))
             }
-            "run_plan" => {
-                // Native path: execute explicit steps only (no NL planner yet).
+            "set_mood" => {
+                let name = args
+                    .get("mood")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "mood required".to_string())?;
+                if !MOODS.iter().any(|m| *m == name) {
+                    return Err(format!("unknown mood: {name}"));
+                }
+                self.world.mood = name.into();
+                Ok(json!({ "mood": name }))
+            }
+            "set_camera" => {
+                let c = &mut self.world.camera;
+                if let Some(x) = args.get("x").and_then(|v| v.as_f64()) {
+                    c.x = x as f32;
+                }
+                if let Some(y) = args.get("y").and_then(|v| v.as_f64()) {
+                    c.y = y as f32;
+                }
+                if let Some(z) = args.get("z").and_then(|v| v.as_f64()) {
+                    c.z = z as f32;
+                }
+                if let Some(yaw) = args.get("yaw").and_then(|v| v.as_f64()) {
+                    c.yaw = yaw as f32;
+                }
+                if let Some(pitch) = args.get("pitch").and_then(|v| v.as_f64()) {
+                    c.pitch = pitch as f32;
+                }
+                Ok(json!({
+                    "x": round3(c.x),
+                    "y": round3(c.y),
+                    "z": round3(c.z),
+                    "yaw": round3(c.yaw),
+                    "pitch": round3(c.pitch),
+                }))
+            }
+            "set_quality" => {
+                let tier = args
+                    .get("tier")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("auto");
+                if !QUALITY_TIERS.iter().any(|t| *t == tier) {
+                    return Err(format!("unknown tier: {tier}"));
+                }
+                // auto → balanced base (TS FrameBudget starts high+auto; native stores resolved tier)
+                let resolved = if tier == "auto" { "balanced" } else { tier };
+                self.world.quality = resolved.into();
+                Ok(json!({
+                    "tier": resolved,
+                    "auto": tier == "auto",
+                    "requested": tier,
+                }))
+            }
+            "burst_spawn" => {
+                let count = args
+                    .get("count")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(2000)
+                    .clamp(1, 20_000) as u32;
+                let radius = args
+                    .get("radius")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(18.0)
+                    .clamp(2.0, 80.0) as f32;
+                let t0 = Instant::now();
+                // Honest: no GPU InstancedField — mark instance count; optional clear via count path on clear(all).
+                // Time a transform fill loop so ms reflects bulk authoring cost without entity spam.
+                let mut scratch = Vec::with_capacity(count as usize);
+                for i in 0..count {
+                    let a = i as f32 * 0.618_034;
+                    let r = radius * (0.2 + (i % 7) as f32 * 0.1);
+                    scratch.push((a.cos() * r, 0.0_f32, a.sin() * r));
+                }
+                let ms = round3_f64(t0.elapsed().as_secs_f64() * 1000.0);
+                let n = scratch.len() as u32;
+                drop(scratch);
+                self.world.instances = n;
+                Ok(json!({
+                    "count": n,
+                    "drawCalls": 0,
+                    "ms": ms,
+                    "backend": "transform_fill",
+                    "note": "No GPU InstancedField on native — instances counter + CPU fill timing.",
+                }))
+            }
+            "optimize" => {
+                let fps = self.fps;
+                let mut tier = self.world.quality.clone();
+                if fps > 0.0 && fps < 40.0 {
+                    tier = "fast".into();
+                } else if fps > 0.0 && fps < 55.0 {
+                    tier = "balanced".into();
+                }
+                self.world.quality = tier.clone();
+                let report = json!({
+                    "fps": fps,
+                    "tier": tier,
+                    "culled_anims": 0,
+                    "draws": 0,
+                    "entities": self.world.size(),
+                    "instances": self.world.instances,
+                    "note": "Native: quality from fps only; no anim cull / draw counts.",
+                });
+                self.blackboard
+                    .insert("last_optimize".into(), report.clone());
+                Ok(report)
+            }
+            "plan" => {
                 let goal = args
                     .get("goal")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                let steps: Vec<PlanStep> = args
+                Ok(plan_goal(&goal))
+            }
+            "run_plan" => {
+                let goal = args
+                    .get("goal")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let explicit: Vec<PlanStep> = args
                     .get("steps")
                     .cloned()
                     .and_then(|v| serde_json::from_value(v).ok())
                     .unwrap_or_default();
-                if steps.is_empty() {
-                    return Ok(json!({
-                        "goal": goal,
-                        "executed": 0,
-                        "note": "no steps — NL plan compile is Track A / P1",
-                        "results": [],
-                    }));
-                }
+                let (planned, steps) = if explicit.is_empty() {
+                    let planned = plan_goal(&goal);
+                    let steps: Vec<PlanStep> = planned
+                        .get("steps")
+                        .cloned()
+                        .and_then(|v| serde_json::from_value(v).ok())
+                        .unwrap_or_default();
+                    (Some(planned), steps)
+                } else {
+                    (None, explicit)
+                };
                 let mut results = Vec::new();
                 for step in &steps {
                     let r = self.call(&step.tool, step.args.clone())?;
@@ -397,6 +544,7 @@ impl ToolRuntime {
                 }
                 Ok(json!({
                     "goal": goal,
+                    "plan": planned,
                     "executed": results.len(),
                     "results": results,
                 }))

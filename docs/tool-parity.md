@@ -9,13 +9,13 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | Tool | Rust | Notes |
 |------|------|-------|
 | ping | done | identity + entity count |
-| observe | done | compact + full digest |
+| observe | done | compact + full digest (camera/quality/accent on full) |
 | spawn | done | prefab kinds; no mesh/spin yet |
 | set_transform | done | |
 | despawn | done | id or tag |
-| clear | done | ai vs all props |
+| clear | done | ai vs all props; all clears instances |
 | world_hash | done | FNV-1a name-sorted (TS WorldHash parity) |
-| undo_checkpoint | done | WorldSnap stack |
+| undo_checkpoint | done | WorldSnap stack (incl. camera/quality/accent) |
 | undo | done | |
 | undo_status | done | |
 | sim_pause | done | clock flag |
@@ -24,15 +24,17 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | bb_set / bb_get / bb_list | done | in-process map |
 | list_catalog | done | wins_at/loses_at + scenes/prefabs/materials/clips/moods/tools |
 | list_scenes | done | embedded demos + arena/vault |
-| load_scene | done | SceneDoc apply; no mesh/nav/physics yet |
+| load_scene | done | SceneDoc apply + camera; no mesh/nav/physics yet |
 | scorecard | done | Scorecard.ts axes; browser_zero_install=false on native |
 | benchmark | done | observe/ping call latency; fill = entity registry (no GPU field) |
-| run_plan | stub | executes explicit `steps`; no NL compile |
-| plan | missing | NL → steps (Track A) |
-| compose | missing | intent parser |
-| burst_spawn | missing | GPU instances |
-| set_mood / set_camera / set_quality | missing | render/host |
-| optimize | missing | fps/quality/nav tune |
+| plan | done | Offline regex compile (`planGoal` port); not an LLM |
+| compose | done | Offline intent parser; deterministic RNG; no Three mesh |
+| burst_spawn | done | CPU transform fill + `instances` counter; drawCalls=0 |
+| set_mood | done | dusk/neon/storm/ember/crystal |
+| set_camera | done | fly camera state on World |
+| set_quality | done | ultra/high/balanced/fast/auto |
+| optimize | done | fps→tier; no anim cull / draw counts on native |
+| run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | enable_physics / impulse / sim_stats | missing | couple to `aether-core` SoaStore |
 | pathfind / path_follow / flow_* / navmesh_* / rebuild_nav | missing | nav P2 |
 | save_world / load_world | missing | |
@@ -46,6 +48,8 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_* | missing | editor surface |
 | enable_worker_physics | missing | |
 
-**Unblocks agent loops today:** `list_catalog` → `list_scenes` / `load_scene` → `observe` / `world_hash` → `scorecard` (+ `benchmark`); closed-loop still `undo_checkpoint` → mutate → `undo`.
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `observe` / `world_hash` → `scorecard`; mood/camera/quality setters; closed-loop still `undo_checkpoint` → mutate → `undo`.
+
+**Honest gaps:** `plan` branches that emit nav/editor/net/physics/query still fail at `run_plan` execute until those land. `burst_spawn` is not a GPU instanced draw.
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`

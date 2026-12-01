@@ -18,4 +18,8 @@
 ## 2026-12-01 (catalog/scenes/scorecard)
 - Native: list_catalog, list_scenes, load_scene, scorecard, benchmark (entity-fill)
 - Embedded scenes.json (5 demos + arena/vault); Scorecard.ts axes; no Lumen/Nanite
-- optimize / burst_spawn / plan still missing
+
+## 2026-12-01 (plan/compose/spawn AE-6)
+- Native: plan, compose, burst_spawn, set_mood/set_camera/set_quality, optimize; run_plan via plan
+- PR #5 cursor/rust-plan-compose-spawn-4211; cargo test --workspace green
+- Remaining: nav, query, physics, save/load, playtest, assets, audio, editor, net

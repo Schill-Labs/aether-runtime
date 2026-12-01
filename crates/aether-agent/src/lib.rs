@@ -1,16 +1,20 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod catalog;
+mod compose;
 mod dispatch;
 mod hash;
+mod plan;
 mod undo;
 mod world;
 
 pub use catalog::{agent_scorecard, list_catalog, list_scene_names, BenchMetrics, SceneDoc};
+pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use hash::world_hash;
+pub use plan::plan_goal;
 pub use undo::{UndoEntry, UndoStack};
-pub use world::{Entity, World, WorldSnap};
+pub use world::{Camera, Entity, World, WorldSnap};
 
 use schemars::{schema_for, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -160,7 +164,14 @@ pub const NATIVE_DONE: &[&str] = &[
     "load_scene",
     "scorecard",
     "benchmark", // helper for scorecard metrics; fill = entity registry
-    "run_plan",  // explicit steps only
+    "plan",      // offline regex compile (TS planGoal)
+    "compose",   // offline intent parser
+    "burst_spawn", // CPU transform fill; no GPU InstancedField
+    "set_mood",
+    "set_camera",
+    "set_quality",
+    "optimize",
+    "run_plan", // explicit steps, or plan(goal) then execute
 ];
 
 #[cfg(test)]
@@ -284,5 +295,69 @@ mod tests {
             .call("load_scene", json!({ "name": "nope" }))
             .unwrap_err()
             .contains("unknown scene"));
+    }
+
+    #[test]
+    fn plan_compose_burst_mood_camera_optimize() {
+        let mut rt = ToolRuntime::new();
+        let planned = rt
+            .call("plan", json!({ "goal": "neon yard with cinematic camera" }))
+            .unwrap();
+        let tools: Vec<&str> = planned["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["tool"].as_str().unwrap())
+            .collect();
+        assert!(tools.contains(&"load_scene"));
+        assert!(tools.contains(&"set_camera"));
+
+        let run = rt
+            .call(
+                "run_plan",
+                json!({ "goal": "neon yard with cinematic camera" }),
+            )
+            .unwrap();
+        assert!(run["executed"].as_u64().unwrap() >= 3);
+        assert_eq!(rt.world.scene, "neon_yard");
+
+        let composed = rt
+            .call("compose", json!({ "prompt": "12 golden monoliths" }))
+            .unwrap();
+        assert_eq!(composed["spawned"], 12);
+
+        assert!(rt
+            .call("compose", json!({ "prompt": "" }))
+            .unwrap_err()
+            .contains("prompt required"));
+
+        let mood = rt
+            .call("set_mood", json!({ "mood": "neon" }))
+            .unwrap();
+        assert_eq!(mood["mood"], "neon");
+        assert!(rt
+            .call("set_mood", json!({ "mood": "bogus" }))
+            .unwrap_err()
+            .contains("unknown mood"));
+
+        let cam = rt
+            .call(
+                "set_camera",
+                json!({ "x": 1.0, "y": 2.0, "z": 3.0, "yaw": 0.5, "pitch": -0.1 }),
+            )
+            .unwrap();
+        assert_eq!(cam["x"], 1.0);
+
+        let burst = rt
+            .call("burst_spawn", json!({ "count": 500, "radius": 12 }))
+            .unwrap();
+        assert_eq!(burst["count"], 500);
+        assert_eq!(burst["drawCalls"], 0);
+        assert_eq!(rt.world.instances, 500);
+
+        rt.call("set_quality", json!({ "tier": "fast" })).unwrap();
+        let opt = rt.call("optimize", json!({})).unwrap();
+        assert!(opt["tier"].is_string());
+        assert_eq!(opt["culled_anims"], 0);
     }
 }
