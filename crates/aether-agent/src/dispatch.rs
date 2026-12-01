@@ -52,6 +52,7 @@ use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
 use crate::post_latch::{post_latch_index, PostLatch};
+use crate::tick_seal::TickSeal;
 use crate::volume_intent::VolumeIntent;
 use crate::sound_latch::{
     literature_baselines as sound_literature, literature_axis_baselines as sound_axis_baselines,
@@ -198,6 +199,7 @@ pub struct ToolRuntime {
     ability_seal: AbilitySeal,
     beat_track: BeatTrack,
     post: PostLatch,
+    tick_seal: TickSeal,
     prefab_seal: PrefabSeal,
     cue_seal: CueSeal,
     volume: VolumeIntent,
@@ -286,6 +288,7 @@ impl ToolRuntime {
             ability_seal: AbilitySeal::default(),
             beat_track: BeatTrack::default(),
             post: PostLatch::default(),
+            tick_seal: TickSeal::default(),
             prefab_seal: PrefabSeal::default(),
             cue_seal: CueSeal::default(),
             volume: VolumeIntent::default(),
@@ -684,6 +687,7 @@ impl ToolRuntime {
                     self.ability_seal.clear();
                     self.beat_track.clear();
                     self.post.clear();
+                    self.tick_seal.clear();
                     self.prefab_seal.clear();
                     self.cue_seal.clear();
                     self.volume.clear();
@@ -918,6 +922,7 @@ self.wire_latch.clear();
                 self.ability_seal.clear();
                 self.beat_track.clear();
                 self.post.clear();
+                self.tick_seal.clear();
                 self.prefab_seal.clear();
                 self.cue_seal.clear();
                 self.volume.clear();
@@ -2902,6 +2907,13 @@ self.wire_latch.clear();
                     .unwrap_or(kind)
                     .to_string();
                 self.game_port_call(&kind, args)
+            }
+            "tick_seal" => {
+                let id = args.get("id").and_then(|v| v.as_str()).ok_or_else(|| "id required".to_string())?;
+                let dt_ms = args.get("dt_ms").and_then(|v| v.as_u64()).ok_or_else(|| "dt_ms required".to_string())? as u32;
+                let sub = args.get("sub").and_then(|v| v.as_u64()).ok_or_else(|| "sub required".to_string())? as u32;
+                let g = args.get("g").and_then(|v| v.as_f64()).ok_or_else(|| "g required".to_string())? as f32;
+                self.tick_seal.seal(id, dt_ms, sub, g)
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }

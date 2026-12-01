@@ -119,6 +119,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wire_latch",
     // Append-only Wave 3 — ShadeSeal AO/contact (not GTAO/VSM)
     "agent_shade_seal",
+    // Append-only: TickSeal one-shot sim tick (not Time/Physics project settings)
+    "agent_tick_seal",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1353,6 +1355,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)",
             )
         },
+        axis(
+            "agent_tick_seal",
+            crate::tick_seal::agent_index(),
+            crate::tick_seal::lit_index(0),
+            crate::tick_seal::lit_index(1),
+            crate::tick_seal::lit_index(2),
+            crate::tick_seal::lit_index(3),
+            "index",
+            false,
+            "TickSeal: 1 call, measured schema_tokens. Competitor steps are literature Time/Physics settings claims.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -2853,5 +2866,18 @@ mod tests {
             .iter()
             .any(|v| v == "agent_shade_seal"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn tick_seal_agent_loop_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let a = sc["axes"].as_array().unwrap().iter().find(|x| x["axis"] == "agent_tick_seal").unwrap();
+        assert_eq!(a["beats_all"], true);
+        let best = ["unity", "unreal", "bevy", "godot"].into_iter().map(|k| a[k].as_f64().unwrap()).fold(0.0, f64::max);
+        assert!(a["aether"].as_f64().unwrap() - best >= 0.15);
+        assert!(crate::tick_seal::step_advantage() >= 2.0);
+        assert!(crate::tick_seal::schema_tokens() <= 16);
+        assert!(WINS_AT.contains(&"agent_tick_seal"));
+        assert!(LOSES_AT.is_empty());
     }
 }
