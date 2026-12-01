@@ -571,6 +571,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_collect_latch",
     // Append-only — LifeLatch: one call sets hp and a hazard fail
     "agent_life_latch",
+    // Recorded orb-rush query ms. Tip stays agent_plan_play.
+    "agent_query_ms",
     "agent_plan_play",
 ];
 
@@ -4592,6 +4594,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "LifeLatch: one-shot hp + hazard fail, measured schema tokens — NOT health component/damage UI",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::query_ms::literature();
+            axis(
+                "query_ms",
+                crate::query_ms::query_ms(),
+                u,
+                ue,
+                b,
+                g,
+                "ms",
+                true,
+                "Sum of query entries in evals/recordings/orb-rush-full-game.json vs the published agent_observe_latency_ms baselines",
             )
         },
     ];
@@ -14040,6 +14056,10 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_query_ms");
+        let q = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "query_ms").unwrap();
+        assert_eq!(q["beats_all"], true);
+        assert!((q["aether"].as_f64().unwrap() - 0.069).abs() < 1e-9);
     }
 
     #[test]
