@@ -3688,6 +3688,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels',
     ),
+    axis(
+      'agent_vase_latch',
+      6,
+      62,
+      64,
+      43,
+      40,
+      'tokens',
+      true,
+      'VaseLatch: base at y=0.125 and a lip at y=0.75 — NOT a vase prefab + lip + stem',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
