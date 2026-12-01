@@ -319,6 +319,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod tonemap_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -607,6 +608,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use tonemap_seal::TonemapSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -824,6 +826,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "floor_latch", // FloorLatch: 1x1 tile at y=0
     "pillar_latch", // PillarLatch: column from y=0 to y=4 at xz
     "roof_latch", // RoofLatch: slab at y=3 over xz..x+2, z..z+2
+    "tonemap_seal", // TonemapSeal: full-res 5-coefficient filmic curve (not the exposure pyramid)
     "ramp_latch", // RampLatch: slope from xz up to x+2
     "ladder_latch", // LadderLatch: climb from y=0 to y=3 at xz
     "door_latch", // DoorLatch: place a gate, same xz opens it (gate_latch is the progress seal)

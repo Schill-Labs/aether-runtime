@@ -677,6 +677,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    tonemap_seal: crate::tonemap_seal::TonemapSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -1009,6 +1010,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            tonemap_seal: crate::tonemap_seal::TonemapSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1651,6 +1653,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.tonemap_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -2164,6 +2167,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.tonemap_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3471,6 +3475,10 @@ impl ToolRuntime {
                 let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
                 let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32;
                 crate::roof_latch::seal(&mut self.world, &mut self.blackboard, id, x, z)
+            }
+            "tonemap_seal" => {
+                let coeffs = args.get("coeffs").and_then(|v| v.as_u64()).unwrap_or(5) as u32;
+                self.tonemap_seal.seal(coeffs)
             }
             "ramp_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");

@@ -40,3 +40,7 @@ harness = false
 [[bench]]
 name = "trace_seal"
 harness = false
+
+[[bench]]
+name = "tonemap_frame"
+harness = false
