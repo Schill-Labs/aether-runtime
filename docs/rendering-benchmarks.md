@@ -87,6 +87,19 @@ The original camera includes 623,998 opaque pixels. The rotated camera includes 
 
 In Chrome with ANGLE D3D11, 120 native 4K frames after 30 warmup frames gave 3.577 ms p50 and 4.616 ms p95 on the GPU. Browser frame intervals were 9.6 ms p50 and 10.2 ms p95. At 720p the GPU used 2.722 ms p50 and 4.099 ms p95. The earlier interactive 4K run had median GPU time 3.587 ms. Across these runs the probe adds one-time scene load work and has no consistent measured steady-state GPU cost. Both the studio and the Atrium produced byte-identical screenshots before and after forced WebGL context restoration.
 
+### Lossless browser Studio transfer
+
+The distributable browser build can use the authored Lantern with lossless WebP textures. The conversion checks its source asset hash and each decoded RGBA texel. Prepare it with `python scripts/optimize-studio-model.py public/scenes/photoreal-studio/Lantern.glb <separate-web-model.glb>` in the benchmark Python environment. Stage the result as `scenes/photoreal-studio/Lantern.glb` in the browser package. Keep the authored GLB for the native renderer and reference harness.
+
+The GLB is 5,879,636 bytes, down from 9,564,264 bytes. The 1280 × 720 Chrome screenshot and linear RGBA16F captures on the MikeTest RTX 5060 Ti were byte-identical to the authored model. Four alternating fresh browser contexts per build measured from the load request to GPU completion using the same Vite build and an explicit `gl.finish()`.
+
+| Connection | Authored GLB median first complete frame | Lossless WebP median first complete frame |
+| --- | ---: | ---: |
+| Loopback | 386.75 ms | 387.10 ms |
+| Chrome 40 Mbps down, 20 ms added latency | 3,015.50 ms | 2,216.55 ms |
+
+Use `node scripts/bench-studio-startup.mjs <output.json> <authored build> <WebP build>` in the interactive Windows session. Set `AETHER_STUDY_40_MBPS=1` for the throttled run. The measurements cover the packaged Studio and its four exact textures.
+
 ### Native-resolution Studio timing on MikeTest
 
 These runs use the same RTX 5060 Ti, studio asset, authored camera, HDR source, and native output size. Aether measures the composed WebGL renderer with GPU timer queries across 120 samples per size. Unreal 5.8.4 measures the outer graphics-frame scope in its standalone offscreen DX12 game viewport, with hardware Lumen, native TAA and 100% internal scale. Aether uses SMAA and a static reflection probe. Aether's browser frame intervals measure callback cadence. The runs used separate processes and omit scanout.
