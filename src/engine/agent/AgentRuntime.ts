@@ -1711,6 +1711,41 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'flashbang_latch': {
+        // FlashbangLatch — NOT UE/Unity stun panels.
+        const id = String(args.id ?? '').trim()
+        const power = String(args.power ?? '')
+          .trim()
+          .toLowerCase()
+        const fuse = String(args.fuse ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['low', 'standard', 'high'].includes(power)) {
+          throw new Error('power must be low|standard|high')
+        }
+        if (!['short', 'medium', 'long'].includes(fuse)) {
+          throw new Error('fuse must be short|medium|long')
+        }
+        const payload = `flashbang|${id}|${power}|${fuse}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const flashbang_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _flashbangHash?: string })._flashbangHash = flashbang_hash
+        return {
+          ok: true,
+          flashbang_hash,
+          id,
+          power,
+          fuse,
+          technique: 'flashbang_latch',
+          not: 'ue_unity_stun_panels',
+          one_shot: true,
+        }
+      }
       case 'medevac_latch': {
         // MedevacLatch — NOT UE/Unity medevac panels.
         const id = String(args.id ?? '').trim()
