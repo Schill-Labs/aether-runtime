@@ -10049,6 +10049,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'travel_on': {
+        if (args.i != null) throw new Error('travel on takes no args')
+        this.dispatch('travel_latch', { id: 'player', from_key: 'here', to_key: 'camp' })
+        this.dispatch('bb_set', { key: 'session.travel', value: 'camp' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

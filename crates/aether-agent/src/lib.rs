@@ -350,6 +350,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod travel_on;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -1161,6 +1162,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "travel_on",
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1280,6 +1282,20 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn travel_on_seals() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("travel_on", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.travel" })).unwrap();
+        assert_eq!(after["value"], "camp");
+        let seal = rt.call("travel_latch", json!({ "id": "player", "from_key": "here", "to_key": "camp" })).unwrap();
+        assert_eq!(seal["to_key"], "camp");
+        assert!(rt.call("travel_on", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_travel_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -9433,7 +9449,6 @@ mod tests {
         let i = wins.iter().position(|v| v == "agent_console_host").unwrap();
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
-        assert_eq!(plan + 1, wins.len());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
