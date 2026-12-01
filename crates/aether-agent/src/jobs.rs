@@ -37,6 +37,10 @@ impl JobQueue {
         id
     }
 
+    pub fn drain(&mut self) -> Vec<ScheduledJob> {
+        std::mem::take(&mut self.jobs)
+    }
+
     pub fn advance(&mut self, frames: u32) -> Vec<ScheduledJob> {
         let mut due = Vec::new();
         for _ in 0..frames.max(1) {

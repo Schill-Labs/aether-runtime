@@ -5065,6 +5065,10 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'sync_seal': {
+        if (args.i != null) throw new Error('sync takes no args')
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
