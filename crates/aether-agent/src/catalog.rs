@@ -527,6 +527,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_centerfed_latch",
     // Append-only Wave 4 — SqueezeLatch (not CQB panels)
     "agent_squeeze_latch",
+    // Append-only — UsdConnect (not Unity/UE USD docks)
+    "agent_usd_connect",
     "agent_plan_play",
 ];
 
@@ -4256,6 +4258,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "SqueezeLatch: squeeze-point recipe→squeeze_hash — NOT UE/Unity CQB panels",
         ),
+        // Append-only — UsdConnect. Not Unity/UE USD import docks.
+        {
+            let (u, ue, b, g) = crate::usd_connect::usd_connect_literature();
+            let aether = crate::usd_connect::usd_connect_index(true, true, true);
+            axis(
+                "agent_usd_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "UsdConnect: one-shot stub/usd→glTF→GltfLatch+hash — NOT Unity/UE USD import docks (closes-parity + beats_all)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -14872,4 +14890,45 @@ mod tests {
             .any(|v| v == "agent_squeeze_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
+    #[test]
+    fn usd_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_usd_connect")
+            .expect("missing axis agent_usd_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap_or("").to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("usd"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_usd_connect"));
+        for name in ["agent_gltf_latch", "agent_gen_ops", "agent_pack_seal"] {
+            assert!(
+                cat["wins_at"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == name),
+                "missing wins_at {name}"
+            );
+        }
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
 }

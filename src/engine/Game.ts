@@ -988,6 +988,8 @@ export class Game {
         'agent_dynamic_latch', // DynamicLatch — not UE/Unity CQB panels
         'agent_centerfed_latch', // CenterfedLatch — not CQB panels
         'agent_squeeze_latch', // SqueezeLatch — not CQB panels
+        'agent_gltf_latch',
+        'agent_usd_connect', // UsdConnect — not Unity/UE USD import docks
       ],
       loses_at: [],
       shipping_not_winning: [],

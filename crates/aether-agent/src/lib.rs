@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod usd_connect;
 mod squeeze_latch;
 mod centerfed_latch;
 mod dynamic_latch;
@@ -274,6 +275,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use usd_connect::{UsdConnect, FIXTURE_GLTF_URL as USD_FIXTURE_GLTF_URL};
 pub use squeeze_latch::SqueezeLatch;
 pub use centerfed_latch::CenterfedLatch;
 pub use dynamic_latch::DynamicLatch;
@@ -714,6 +716,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "usd_connect", // UsdConnect: seal|export|invoke|verify (not Unity/UE USD docks)
+    "usd_export",  // one-shot stub/usd → glTF → GltfLatch + hash verify
     "squeeze_latch", // SqueezeLatch: squeeze-point seal (not CQB panels)
     "centerfed_latch", // CenterfedLatch: center-fed room seal (not CQB panels)
     "dynamic_latch", // DynamicLatch: dynamic-entry seal (not UE/Unity CQB panels)
@@ -7238,6 +7242,41 @@ mod tests {
             .any(|v| v == "agent_squeeze_latch"));
     }
 
+
+    #[test]
+    fn usd_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "usd_export",
+                json!({ "source": "stub://hero", "latch": true, "verify": true }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "usd_connect");
+        assert_eq!(out["not"], "unity_ue_usd_import_docks");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("usd_connect"));
+        assert!(out["beats_unity_usd"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "usd_connect",
+                json!({ "op": "seal", "id": "hero", "source": "usd", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_usd_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
 }
 
 #[cfg(test)]

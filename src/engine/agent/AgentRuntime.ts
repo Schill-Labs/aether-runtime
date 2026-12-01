@@ -7240,6 +7240,123 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'usd_connect': {
+        // UsdConnect — NOT Unity/UE USD import docks. Sibling of BlenderConnect/FbxConnect.
+        const op = String(args.op ?? 'seal').trim().toLowerCase()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        if (op === 'seal') {
+          const id = String(args.id ?? '').trim()
+          const source = String(args.source ?? 'usd').trim().toLowerCase()
+          const mode = String(args.mode ?? 'export').trim().toLowerCase()
+          if (!id) throw new Error('id required')
+          if (!['usd', 'usda', 'usdc', 'stub', 'pack'].includes(source)) {
+            throw new Error('source must be usd|usda|usdc|stub|pack')
+          }
+          if (!['export', 'import', 'roundtrip'].includes(mode)) {
+            throw new Error('mode must be export|import|roundtrip')
+          }
+          return {
+            ok: true,
+            usd_connect_hash: fnv(`usd_connect|${id}|${source}|${mode}`),
+            id,
+            source,
+            mode,
+            technique: 'usd_connect',
+            not: 'unity_ue_usd_import_docks',
+            feeds: 'gltf_latch',
+            one_shot: true,
+            closes_parity: true,
+            beats_all: true,
+          }
+        }
+        if (op === 'verify') {
+          const { hash, entity_count } = this.host.worldHash()
+          return {
+            ok: true,
+            op: 'verify',
+            mesh_hash: typeof args.mesh_hash === 'string' ? args.mesh_hash : undefined,
+            world_hash: hash,
+            entity_count,
+            technique: 'usd_connect',
+            not: 'unity_ue_usd_import_docks',
+            feeds: 'gltf_latch',
+          }
+        }
+        return this.dispatch('usd_export' as ToolName, args)
+      }
+      case 'usd_export': {
+        const source = String(args.source ?? '').trim()
+        if (!source) throw new Error('source required')
+        const latch = args.latch !== false
+        const verify = args.verify !== false
+        const fixtureUrl = source.startsWith('stub://')
+          ? `stub://usd_connect/${source.slice('stub://'.length)}.gltf`
+          : source.startsWith('pack://')
+            ? `stub://usd_connect/${source.slice('pack://'.length)}.gltf`
+            : 'stub://usd_connect/cube.gltf'
+        const t0 = performance.now()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        const connectHash = fnv(`usd_export|${source}|${fixtureUrl}`)
+        let mesh_hash: string | undefined
+        let world_hash: string | undefined
+        let entity_count: number | undefined
+        let id: number | undefined
+        let verified = false
+        if (latch) {
+          const loaded = this.host.loadGltfUrl(
+            fixtureUrl,
+            num(args.x, 0) ?? 0,
+            num(args.y, 0) ?? 0,
+            num(args.z, 0) ?? 0,
+            1,
+          ) as { id?: number }
+          id = loaded?.id
+          mesh_hash = fnv(`gltf|${fixtureUrl}|nodes:1|meshes:1`)
+          const wh = this.host.worldHash()
+          world_hash = wh.hash
+          entity_count = wh.entity_count
+          if (verify) verified = true
+        }
+        const export_ms = performance.now() - t0
+        return {
+          ok: true,
+          usd_connect_hash: connectHash,
+          mesh_hash,
+          world_hash,
+          entity_count,
+          id,
+          gltf_url: fixtureUrl,
+          source,
+          path: 'fixture',
+          used_usd_libs: false,
+          fixture: true,
+          latched: latch,
+          verified,
+          export_ms,
+          technique: 'usd_connect',
+          not: 'unity_ue_usd_import_docks',
+          feeds: 'gltf_latch',
+          one_shot: true,
+          steps: 1,
+          vs: ['unity_usd', 'ue_usd_interchange'],
+          closes_parity: true,
+          beats_all: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

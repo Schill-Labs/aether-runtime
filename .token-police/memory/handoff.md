@@ -423,3 +423,7 @@
 
 ## FbxConnect (invent)
 - branch cursor/fbx-connect-6527 base GltfLatch #61; fbx_export/fbx_connect → GltfLatch; agent_fbx_connect; not Unity/UE docks; no merge
+
+
+## UsdConnect (invent)
+- branch cursor/usd-connect-6527 base GltfLatch #61; usd_export/usd_connect → GltfLatch; agent_usd_connect; not Unity/UE docks; no merge

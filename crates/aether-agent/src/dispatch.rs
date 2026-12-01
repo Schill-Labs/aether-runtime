@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::usd_connect::{UsdConnect, OPS as USD_OPS};
 use crate::squeeze_latch::SqueezeLatch;
 use crate::centerfed_latch::CenterfedLatch;
 use crate::dynamic_latch::DynamicLatch;
@@ -395,6 +396,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    usd_connect: UsdConnect,
     squeeze_latch: SqueezeLatch,
     centerfed_latch: CenterfedLatch,
     dynamic: DynamicLatch,
@@ -686,6 +688,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            usd_connect: UsdConnect::default(),
             squeeze_latch: SqueezeLatch::default(),
             centerfed_latch: CenterfedLatch::default(),
             dynamic: DynamicLatch::default(),
@@ -1309,6 +1312,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.usd_connect.clear();
                     self.squeeze_latch.clear();
                     self.centerfed_latch.clear();
                     self.dynamic.clear();
@@ -1749,6 +1753,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.usd_connect.clear();
                     self.squeeze_latch.clear();
                     self.centerfed_latch.clear();
                     self.dynamic.clear();
@@ -3187,6 +3192,8 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "usd_connect" => self.usd_connect_tool(args),
+            "usd_export" => self.usd_export_oneshot(args),
             "squeeze_latch" => self.squeeze_latch_call(args),
             "centerfed_latch" => self.centerfed_latch_call(args),
             "dynamic_latch" => self.dynamic_latch(args),
@@ -10735,6 +10742,160 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "pace required".to_string())?;
         self.squeeze_latch.seal(id, width, pace)
+    }
+
+    fn usd_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("usd");
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export");
+                self.usd_connect.seal(id, source, mode)
+            }
+            "export" => {
+                let mut out = self.usd_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("export"));
+                }
+                Ok(out)
+            }
+            "invoke" => {
+                let mut out = self.usd_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("invoke"));
+                    obj.insert("ops".into(), json!(USD_OPS));
+                }
+                Ok(out)
+            }
+            "verify" => {
+                let expected = args
+                    .get("mesh_hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.gltf_latch.last_mesh_hash.clone());
+                let seal = self.gltf_latch.seal(
+                    &self.world,
+                    &self.assets.materials,
+                    expected.as_deref(),
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "op": "verify",
+                    "mesh_hash": seal["mesh_hash"],
+                    "world_hash": seal["world_hash"],
+                    "entity_count": seal["entity_count"],
+                    "gltf_url": self.usd_connect.last_url(),
+                    "technique": "usd_connect",
+                    "not": "unity_ue_usd_import_docks",
+                    "feeds": "gltf_latch",
+                }))
+            }
+            other => Err(format!(
+                "op must be {} (got {other})",
+                USD_OPS.join("|")
+            )),
+        }
+    }
+
+    /// One-shot: USD stub/file → GltfLatch → mesh/world hash verify.
+    fn usd_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "source required".to_string())?;
+        let latch = args
+            .get("latch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let spawn = args
+            .get("spawn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let verify = args
+            .get("verify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+
+        let t0 = Instant::now();
+        let mut out = self.usd_connect.export(source)?;
+        let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
+
+        let mut mesh_hash = Value::Null;
+        let mut world_hash_v = Value::Null;
+        let mut entity_id = Value::Null;
+        let mut entity_count = Value::Null;
+        let mut verified = false;
+
+        if latch {
+            let latched = self.gltf_latch.latch(
+                &mut self.world,
+                &self.assets.materials,
+                &gltf_url,
+                spawn,
+                x,
+                y,
+                z,
+            )?;
+            mesh_hash = latched["mesh_hash"].clone();
+            world_hash_v = latched["world_hash"].clone();
+            entity_id = latched["id"].clone();
+            entity_count = latched["entity_count"].clone();
+            if verify {
+                let mh = mesh_hash.as_str();
+                let seal = self
+                    .gltf_latch
+                    .seal(&self.world, &self.assets.materials, mh)?;
+                world_hash_v = seal["world_hash"].clone();
+                entity_count = seal["entity_count"].clone();
+                verified = true;
+            }
+        }
+
+        let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = crate::usd_connect::usd_connect_index(true, latch, verified || !verify);
+        let (u, ue, _, _) = crate::usd_connect::usd_connect_literature();
+
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("mesh_hash".into(), mesh_hash);
+            obj.insert("world_hash".into(), world_hash_v);
+            obj.insert("id".into(), entity_id);
+            obj.insert("entity_count".into(), entity_count);
+            obj.insert("latched".into(), json!(latch));
+            obj.insert("verified".into(), json!(verified));
+            obj.insert("export_ms".into(), json!(export_ms));
+            obj.insert("usd_connect_index".into(), json!(index));
+            obj.insert("beats_unity_usd".into(), json!(index - u >= 0.15));
+            obj.insert(
+                "beats_ue_usd_interchange".into(),
+                json!(index - ue >= 0.15),
+            );
+            obj.insert(
+                "literature".into(),
+                json!({
+                    "unity_usd": u,
+                    "ue_usd_interchange": ue,
+                    "note": "literature/est — not fake Unity/UE USD benches",
+                }),
+            );
+        }
+        Ok(out)
     }
 
 }

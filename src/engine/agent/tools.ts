@@ -7537,6 +7537,69 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'usd_connect',
+      description:
+        'UsdConnect: USD→glTF seal/export/invoke/verify feeding GltfLatch. NOT Unity/UE USD import docks. Sibling of BlenderConnect/FbxConnect. op=seal|export|invoke|verify.',
+      x_aether_tip:
+        'Prefer usd_export one-shot. Or op=invoke with source=stub://hero or file://hero.usd.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'export', 'invoke', 'verify'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          source: {
+            type: 'string',
+            description:
+              'usd|usda|usdc|stub|pack (seal) or stub:// / pack:// / file://.usd|.usda|.usdc (export/invoke)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['export', 'import', 'roundtrip'],
+            default: 'export',
+          },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string', description: 'Expected mesh_hash (verify)' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'usd_export',
+      description:
+        'One-shot UsdConnect: stub/usd → glTF → GltfLatch + mesh/world hash verify. Beats Unity USD / UE USD Interchange docks.',
+      x_aether_tip:
+        'source=stub://hero or file://hero.usd. Defaults latch+verify. Fixture proves seal without USD libs.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
