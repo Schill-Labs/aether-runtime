@@ -717,6 +717,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'narrowhall_latch',
+      description:
+        'NarrowhallLatch: narrow-hall seal → narrowhall_hash. NOT UE/Unity CQB panels — agent narrow hall without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Narrowhall context id (e.g. h1)',
+          },
+          width: {
+            type: 'string',
+            enum: ['tight', 'single', 'double'],
+            default: 'tight',
+            description: 'Hall width',
+          },
+          pace: {
+            type: 'string',
+            enum: ['crawl', 'walk', 'bound'],
+            default: 'crawl',
+            description: 'Move pace',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
