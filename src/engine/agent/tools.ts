@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mantle_latch',
+      description:
+        'MantleLatch: mantle/ledge seal (id+ledge_key+height → mantle_hash). NOT UE Mantle / Unity vault panels.',
+      x_aether_tip:
+        'One-shot mantle_hash seal — beats UE Mantle / Unity vault panels (agent_mantle_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'ledge_key', 'height'],
+        properties: {
+          id: { type: 'string', description: 'Mantle action id' },
+          ledge_key: { type: 'string', description: 'Ledge/surface key' },
+          height: {
+            type: 'string',
+            enum: ['low', 'mid', 'high'],
+            description: 'Height low|mid|high',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'dual_latch',
       description:
         'DualLatch: dual-wield seal → dual_hash. NOT UE DualWield / Unity dual panels — agent id+primary+secondary seal.',

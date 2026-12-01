@@ -46,6 +46,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod mantle_latch;
 mod dual_latch;
 mod push_latch;
 mod flash_latch;
@@ -204,6 +205,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use mantle_latch::MantleLatch;
 pub use dual_latch::DualLatch;
 pub use push_latch::PushLatch;
 pub use flash_latch::FlashLatch;
@@ -520,6 +522,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mantle_latch", // MantleLatch mantle/ledge seal — not vault/mantle panels
     "dual_latch", // DualLatch: dual-wield seal (not dual panels)
     "push_latch", // PushLatch: push/pull seal (not physics-interact panels)
     "flash_latch", // FlashLatch: flashlight seal (not light panels)
@@ -3167,6 +3170,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn mantle_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "mantle_latch",
+                json!({ "id": "yard_mantle", "ledge_key": "ledge.a", "height": "mid" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_mantle_unity_vault_panels");
+        assert_eq!(out["technique"], "mantle_latch");
+        assert!(out["mantle_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_mantle_latch"));
     }
 
     #[test]

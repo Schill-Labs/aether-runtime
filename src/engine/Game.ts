@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_mantle_latch', // MantleLatch — not vault/mantle panels
         'agent_dual_latch', // DualLatch — not dual-wield panels
         'agent_push_latch', // PushLatch — not physics-interact panels
         'agent_flash_latch', // FlashLatch — not light panels

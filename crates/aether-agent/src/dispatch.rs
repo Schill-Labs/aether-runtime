@@ -87,6 +87,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::mantle_latch::MantleLatch;
 use crate::dual_latch::DualLatch;
 use crate::wallrun_latch::WallrunLatch;
 use crate::zip_latch::ZipLatch;
@@ -319,6 +320,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    mantle_latch: MantleLatch,
     dual_latch: DualLatch,
     push_latch: PushLatch,
     flash_latch: FlashLatch,
@@ -516,6 +518,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            mantle_latch: MantleLatch::default(),
             dual_latch: DualLatch::default(),
             push_latch: PushLatch::default(),
             flash_latch: FlashLatch::default(),
@@ -1021,6 +1024,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.mantle_latch.clear();
                     self.dual_latch.clear();
                     self.push_latch.clear();
                     self.flash_latch.clear();
@@ -1365,6 +1369,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.mantle_latch.clear();
                 self.dual_latch.clear();
                 self.push_latch.clear();
                 self.flash_latch.clear();
@@ -2712,6 +2717,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "mantle_latch" => self.mantle_latch_call(args),
             "dual_latch" => self.dual_latch_call(args),
             "push_latch" => self.push_latch_call(args),
             "flash_latch" => self.flash_latch_call(args),
@@ -5578,6 +5584,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MantleLatch — agent mantle/ledge seal. Not vault/mantle panels.
+    fn mantle_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let ledge_key = args
+            .get("ledge_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "ledge_key required".to_string())?;
+        let height = args
+            .get("height")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "height required".to_string())?;
+        self.mantle_latch.seal(id, ledge_key, height)
     }
 
     /// DualLatch — agent dual-wield seal. Not UE DualWield / Unity dual panels.

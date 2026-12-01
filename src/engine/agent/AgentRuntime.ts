@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mantle_latch': {
+        // MantleLatch — NOT UE Mantle / Unity vault panels.
+        const id = String(args.id ?? '').trim()
+        const ledge_key = String(args.ledge_key ?? '').trim()
+        const height = String(args.height ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !ledge_key) throw new Error('id and ledge_key required')
+        if (!['low', 'mid', 'high'].includes(height)) {
+          throw new Error('height must be low|mid|high')
+        }
+        const payload = `mantle|${id}|${ledge_key}|${height}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mantle_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _mantleHash?: string })._mantleHash = mantle_hash
+        return {
+          ok: true,
+          mantle_hash,
+          id,
+          ledge_key,
+          height,
+          technique: 'mantle_latch',
+          not: 'ue_mantle_unity_vault_panels',
+          one_shot: true,
+        }
+      }
       case 'dual_latch': {
         // DualLatch — NOT UE DualWield / Unity dual panels.
         const id = String(args.id ?? '').trim()
