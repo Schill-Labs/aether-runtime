@@ -57,6 +57,7 @@ import { BehaviorForest, patrolTree } from './ai/BehaviorTree'
 import { ClipGraph } from './anim/ClipGraph'
 import { Editor } from './editor/Editor'
 import { loadGltf } from './assets/Gltf'
+import { registerPaidExport, type PaidPrefab } from './assets/PaidPack'
 import { planGoal } from './ai/Planner'
 import { queryEntities } from './ai/Query'
 import { agentScorecard } from './perf/Scorecard'
@@ -98,6 +99,7 @@ export class Game {
   private readonly clipGraphs = new Map<number, ClipGraph>()
   private readonly btBoard = new Map<string, unknown>()
   private readonly gltfClips = new Map<number, THREE.AnimationClip[]>()
+  private readonly paidPacks = new Map<string, PaidPrefab>()
   readonly input: Input
   readonly fly: FlyCamera
   readonly character = new CharacterController()
@@ -295,6 +297,7 @@ export class Game {
       setControlMode: (mode) => this.setControlMode(mode),
       checkGoal: (playerTag, goalTag, radius) => this.checkGoal(playerTag, goalTag, radius),
       loadGltfUrl: (url, x, y, z, scale) => this.loadGltfUrl(url, x, y, z, scale),
+      importPaidPack: (source, args) => this.importPaidPack(source, args),
       recordBench: (m) => {
         this.lastBench = { ...this.lastBench, ...m }
       },
@@ -711,6 +714,7 @@ export class Game {
         'intent_weave',
         'photoreal',
         'agent_ecs_catalog',
+        'agent_paid_asset_pipeline',
       ],
       loses_at: [
         'production_netcode',
@@ -720,13 +724,31 @@ export class Game {
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),
       scene_files: '/scenes/*.json',
-      prefabs: ['monolith', 'crystal', 'orb', 'tower', 'knot', 'spire', 'arch', 'drone', 'gltf'],
+      prefabs: [
+        'monolith',
+        'crystal',
+        'orb',
+        'tower',
+        'knot',
+        'spire',
+        'arch',
+        'drone',
+        'gltf',
+        ...this.paidPacks.keys(),
+      ],
+      paid_packs: [...this.paidPacks.keys()],
       materials: listMaterials(),
       clips: listClips(),
       moods: Object.keys(MOODS),
       tools: this.agent.tools.map((t) => t.function.name),
       default_agent_entry: 'run_plan',
       ecs: ecsCatalogSummary(),
+      paid_store: {
+        tools: ['convert_unity_pack', 'convert_unreal_export', 'import_paid_pack'],
+        accepts: ['gltf', 'glb', 'fbx', 'png', 'jpg', 'ktx2'],
+        refuses: ['uasset', 'umap', 'unitypackage', 'pak', 'assetbundle'],
+        license: 'User-owned purchases + official editor export only — no DRM crack',
+      },
       lockstep: this.lockstep.snapshot(),
       path_followers: this.paths.active(),
       path_follow_contract: this.paths.contract(),
@@ -957,6 +979,17 @@ export class Game {
     }
   }
 
+  importPaidPack(source: string, args: Record<string, unknown>) {
+    const src =
+      source === 'unity' || source === 'asset_store'
+        ? 'unity_asset_store'
+        : source === 'unreal' || source === 'marketplace'
+          ? 'unreal_marketplace'
+          : source
+    const out = registerPaidExport(this.paidPacks, src, args)
+    return out
+  }
+
   async loadGltfUrl(
     url: string,
     x = 0,
@@ -964,8 +997,33 @@ export class Game {
     z = 0,
     scale = 1,
   ): Promise<{ id: number; url: string; clips: string[] }> {
-    if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) {
-      throw new Error('gltf url must be http(s) or site-relative')
+    if (!/^https?:\/\//i.test(url) && !url.startsWith('/') && !url.startsWith('stub://')) {
+      throw new Error('gltf url must be http(s), site-relative, or stub://')
+    }
+    if (url.startsWith('stub://')) {
+      const object = new THREE.Group()
+      object.position.set(x, y, z)
+      object.scale.setScalar(scale)
+      this.scene.add(object)
+      const entity = this.world.add({
+        name: 'gltf',
+        tags: new Set(['prop', 'ai', 'gltf', 'paid_pack']),
+        object,
+      })
+      this.components.set('transform', entity.id, {
+        x, y, z, yaw: 0, pitch: 0, roll: 0, sx: scale, sy: scale, sz: scale,
+      })
+      this.components.set('renderable', entity.id, {
+        prefab: 'gltf',
+        material: 'metal_dark',
+        castShadow: true,
+      })
+      const clipNames = url
+        .slice('stub://'.length)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      return { id: entity.id, url, clips: clipNames }
     }
     const { root: object, clips } = await loadGltf(url)
     object.position.set(x, y, z)

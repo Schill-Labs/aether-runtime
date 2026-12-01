@@ -26,6 +26,8 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 
 ECS win (not Bevy parity): `await aether.call('ecs_compose', { skill: 'knockable' })` or `{ pack: 'stage_kit' }`. Status: `wins_at` (`agent_ecs_catalog`); `ecs_ecosystem_maturity` beats_all.
 
+Paid store (legal export only): `convert_unity_pack` / `convert_unreal_export` / `import_paid_pack` — glTF/FBX/textures from Unity Asset Store / Unreal Marketplace after official editor export. Never `.uasset` / `.unitypackage`. See `docs/paid-store-assets.md`.
+
 Schemas: `/agent/tools.json`
 
 ---

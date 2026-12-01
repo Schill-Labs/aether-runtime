@@ -5,9 +5,10 @@ use crate::assets::{
     AssetStore, ClipBlend, ClipEdge, ClipGraph, ClipNode,
 };
 use crate::catalog::{
-    agent_scorecard, apply_scene, export_scene, get_scene, list_catalog, list_scene_names,
-    BenchMetrics, MOODS,
+    agent_scorecard, apply_scene, export_scene, get_scene, list_catalog_with_prefabs,
+    list_scene_names, BenchMetrics, MOODS,
 };
+use crate::paid_pack::{register_paid_export, PaidPackRegistry};
 use crate::compose::compose;
 use crate::ecs_catalog::{
     bind_last, ecs_catalog, resolve_compose_target, skill_steps,
@@ -160,6 +161,8 @@ pub struct ToolRuntime {
     weave_enabled: bool,
     weave_latch_hz: f32,
     weave_present_hz: f32,
+    /// Paid store prefabs from legal glTF/FBX exports (no DRM).
+    paid_packs: PaidPackRegistry,
 }
 
 impl Default for ToolRuntime {
@@ -210,6 +213,7 @@ impl ToolRuntime {
             patrols: PatrolSystem::default(),
             jobs: JobQueue::default(),
             observe_track: ObserveDeltaTrack::default(),
+            paid_packs: PaidPackRegistry::default(),
         }
     }
 
@@ -696,7 +700,10 @@ impl ToolRuntime {
                 let keys: Vec<&String> = self.blackboard.keys().collect();
                 Ok(json!({ "keys": keys, "n": keys.len() }))
             }
-            "list_catalog" => Ok(list_catalog(NATIVE_DONE)),
+            "list_catalog" => Ok(list_catalog_with_prefabs(
+                NATIVE_DONE,
+                &self.paid_packs.prefab_ids(),
+            )),
             "ecs_catalog" => {
                 let section = args
                     .get("section")
@@ -2089,6 +2096,21 @@ impl ToolRuntime {
                 let id = self.jobs.schedule(name, tool_name, job_args, delay);
                 Ok(json!({ "id": id }))
             }
+            "convert_unity_pack" => self.import_paid("unity_asset_store", args),
+            "convert_unreal_export" => self.import_paid("unreal_marketplace", args),
+            "import_paid_pack" => {
+                let source = match args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("paid_pack")
+                {
+                    "unity" | "unity_asset_store" | "asset_store" => "unity_asset_store",
+                    "unreal" | "unreal_marketplace" | "marketplace" => "unreal_marketplace",
+                    other => other,
+                }
+                .to_string();
+                self.import_paid(&source, args)
+            }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
     }
@@ -2100,6 +2122,49 @@ impl ToolRuntime {
             out.push(self.call(&step.tool, step.args.clone())?);
         }
         Ok(out)
+    }
+
+    /// Legal export → catalog. DRM paths return structured refuse (not Err) so agents get recipes.
+    fn import_paid(&mut self, source: &str, args: Value) -> Result<Value, String> {
+        match register_paid_export(&mut self.paid_packs, source, &args) {
+            Ok(mut v) => {
+                let spawn = args.get("spawn").and_then(|x| x.as_bool()).unwrap_or(false);
+                if spawn {
+                    let mesh = v["mesh"].as_str().unwrap_or("stub://");
+                    let x = args.get("x").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    let y = args.get("y").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    let z = args.get("z").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                    let scale = args
+                        .get("scale")
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(1.0)
+                        .clamp(0.01, 100.0) as f32;
+                    let prefab = v["prefab"].as_str().unwrap_or("paid_pack").to_string();
+                    let clips = self
+                        .paid_packs
+                        .get(&prefab)
+                        .map(|p| p.clips.clone())
+                        .unwrap_or_default();
+                    let id = self.world.spawn(
+                        prefab.clone(),
+                        vec!["gltf".into(), "paid_pack".into(), prefab.clone()],
+                        x,
+                        y,
+                        z,
+                        0.0,
+                        scale,
+                    );
+                    self.assets.gltf_urls.insert(id, mesh.to_string());
+                    self.assets.gltf_clips.insert(id, clips.clone());
+                    self.assets.materials.insert(id, "metal_dark".into());
+                    v["entity_id"] = json!(id);
+                    v["spawned"] = json!(true);
+                    v["clips"] = json!(clips);
+                }
+                Ok(v)
+            }
+            Err(refuse) => Ok(refuse), // honest refuse + official export recipe
+        }
     }
 
     fn entity_components(&self, id: i32) -> Value {

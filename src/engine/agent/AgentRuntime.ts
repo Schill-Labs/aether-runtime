@@ -177,6 +177,7 @@ export type AgentHost = {
     z: number,
     scale: number,
   ) => Promise<{ id: number; url: string; clips: string[] }>
+  importPaidPack: (source: string, args: Record<string, unknown>) => Record<string, unknown>
   recordBench: (m: {
     observeMs?: number
     pingMs?: number
@@ -438,6 +439,27 @@ export class AgentRuntime {
       tool_count: AGENT_TOOLS.length,
       designed_for: 'coding_agents_and_llm_tool_callers',
     }
+  }
+
+  private dispatchPaidImport(source: string, args: Record<string, unknown>): unknown {
+    const out = this.host.importPaidPack(source, args)
+    if (out.ok && args.spawn === true && typeof out.mesh === 'string') {
+      return this.host
+        .loadGltfUrl(
+          out.mesh,
+          num(args.x, 0) ?? 0,
+          num(args.y, 0) ?? 0,
+          num(args.z, 0) ?? 0,
+          num(args.scale, 1) ?? 1,
+        )
+        .then((spawned) => ({
+          ...out,
+          entity_id: spawned.id,
+          spawned: true,
+          clips: spawned.clips,
+        }))
+    }
+    return out
   }
 
   private dispatch(tool: ToolName, args: Record<string, unknown>): unknown {
@@ -1049,6 +1071,14 @@ export class AgentRuntime {
           num(args.z, 0) ?? 0,
           num(args.scale, 1) ?? 1,
         )
+      }
+      case 'convert_unity_pack':
+        return this.dispatchPaidImport('unity_asset_store', args)
+      case 'convert_unreal_export':
+        return this.dispatchPaidImport('unreal_marketplace', args)
+      case 'import_paid_pack': {
+        const source = String(args.source ?? 'paid_pack')
+        return this.dispatchPaidImport(source, args)
       }
       case 'bb_set': {
         const key = String(args.key ?? '')

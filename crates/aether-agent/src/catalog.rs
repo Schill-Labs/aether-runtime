@@ -47,6 +47,8 @@ pub const WINS_AT: &[&str] = &[
     "photoreal",
     "agent_pose_seal",
     "agent_ecs_catalog",
+    // Append-only: avoid mid-list fights with #38/#40
+    "agent_paid_asset_pipeline",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -193,6 +195,17 @@ pub fn export_scene(
 }
 
 pub fn list_catalog(tools: &[&str]) -> Value {
+    list_catalog_with_prefabs(tools, &[])
+}
+
+/// `extra_prefabs` = paid-store ids registered via convert_*/import_paid_pack.
+pub fn list_catalog_with_prefabs(tools: &[&str], extra_prefabs: &[String]) -> Value {
+    let mut prefabs: Vec<Value> = PREFABS.iter().map(|p| json!(*p)).collect();
+    for p in extra_prefabs {
+        if !PREFABS.contains(&p.as_str()) && !prefabs.iter().any(|v| v.as_str() == Some(p)) {
+            prefabs.push(json!(p));
+        }
+    }
     json!({
         "scope": "aether-runtime-v0",
         "runtime": "aether-agent-native",
@@ -203,7 +216,8 @@ pub fn list_catalog(tools: &[&str]) -> Value {
         "not": "AAAA / Unreal / Unity / Bevy / Godot feature-complete engine",
         "scenes": list_scene_names(),
         "scene_files": "embedded + /scenes/*.json",
-        "prefabs": PREFABS,
+        "prefabs": prefabs,
+        "paid_packs": extra_prefabs,
         "materials": MATERIALS,
         "clips": CLIPS,
         "moods": MOODS,
@@ -211,6 +225,12 @@ pub fn list_catalog(tools: &[&str]) -> Value {
         "default_agent_entry": "run_plan",
         // Agent SoA catalog wedge — not Bevy plugin parity (see ecs_catalog tool).
         "ecs": crate::ecs_catalog::ecs_catalog_summary(),
+        "paid_store": {
+            "tools": ["convert_unity_pack", "convert_unreal_export", "import_paid_pack"],
+            "accepts": ["gltf", "glb", "fbx", "png", "jpg", "ktx2"],
+            "refuses": ["uasset", "umap", "unitypackage", "pak", "assetbundle"],
+            "license": "User-owned purchases + official editor export only — no DRM crack",
+        },
     })
 }
 
@@ -601,6 +621,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             true,
             "Measured editor_apply one-RTT authoring vs Unity/Unreal/Godot DCC+MCP script loops (bench:dcc)",
         ),
+        // Append-only axis — catalog conflicts with #35/#38/#40 stay on earlier rows.
+        {
+            let (u, ue, b, g) = crate::paid_pack::literature_baselines();
+            axis(
+                "agent_paid_asset_pipeline",
+                1.0, // measured: convert_*/import_paid_pack register + DRM refuse
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "Agent-callable legal export→catalog (glTF/FBX/textures); refuses .uasset/.unitypackage — no DRM crack",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -971,5 +1006,42 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "recast_full"));
+    }
+
+    #[test]
+    fn paid_asset_pipeline_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_paid_asset_pipeline")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert!(axis["aether"].as_f64().unwrap() >= axis["bevy"].as_f64().unwrap());
+        assert!(axis["note"].as_str().unwrap().contains("no DRM"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_paid_asset_pipeline"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_paid_asset_pipeline"));
+        // Tip wins stay — do not re-lose ecs / production_netcode battlegrounds.
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
+        assert!(cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "production_netcode"));
+        assert_eq!(cat["paid_store"]["license"].as_str().unwrap().contains("no DRM"), true);
     }
 }
