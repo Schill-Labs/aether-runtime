@@ -37,6 +37,7 @@ try{
           gpu:gpu?gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL):null,
           model:aether.world.tagged('gltf').length,elapsed:aether.time.elapsed,
           environment_source_length:aether.scene.environment?.image?.data?.length,
+          studio_probe:aether.scene.environment?.isRenderTargetTexture && aether.scene.environment?.isCubeTexture,
           exposure:renderer.toneMappingExposure,
         }
       })

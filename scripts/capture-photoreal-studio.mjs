@@ -86,7 +86,8 @@ try {
           fov: camera.fov, near: camera.near, far: camera.far,
           exposure: renderer.toneMappingExposure, environment_intensity: aether.scene.environmentIntensity,
           visible_lights: visibleLights,
-          hdr_loaded: Boolean(aether.scene.environment?.isDataTexture),
+          hdr_loaded: Boolean(aether.scene.environment?.isDataTexture || aether.scene.environment?.isCubeTexture),
+          studio_probe: aether.scene.environment?.isRenderTargetTexture && aether.scene.environment?.isCubeTexture,
           ground_visibility: {
             width: visibility.width, height: visibility.height,
             occluded_texels: visibility.data.reduce((count, value) => count + (value < 255), 0),

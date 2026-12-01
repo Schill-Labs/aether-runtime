@@ -125,6 +125,7 @@ export class Game {
   private stageFixturesVisible = true
   private sceneLoadGeneration = 0
   private restoreStudio?: () => void
+  private refreshStudioProbe?: () => void
   private readonly baseY = new Map<number, number>()
   private lastBench = {
     observeMs: 0.4,
@@ -2132,6 +2133,22 @@ export class Game {
     const visibility = hidden.map((object) => object.visible)
     const { color, roughness, metalness } = environment.ground
     const ground = new THREE.MeshStandardMaterial({ color, roughness, metalness, aoMap: aoMap ?? null })
+    // Capture the studio floor once so materials receive reflected floor light below the horizon.
+    const probeTarget = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType })
+    const probe = new THREE.CubeCamera(0.01, 512, probeTarget)
+    const probeScene = new THREE.Scene()
+    probeScene.background = hdr
+    probeScene.environment = hdr
+    const receiver = this.ground.clone()
+    receiver.material = ground
+    probeScene.add(receiver)
+    const model = this.world.tagged('gltf')[0]?.object
+    if (model) new THREE.Box3().setFromObject(model).getCenter(probe.position)
+    this.refreshStudioProbe = () => {
+      if (renderer.getContext().isContextLost()) return
+      probe.update(renderer, probeScene)
+      scene.environment = probeTarget.texture
+    }
     this.restoreStudio = () => {
       scene.fog = previous.fog
       scene.environment = previous.environment
@@ -2144,6 +2161,8 @@ export class Game {
       renderer.toneMappingExposure = previous.exposure
       this.character.enabled = previous.character
       hidden.forEach((object, i) => { object.visible = visibility[i] ?? true })
+      this.refreshStudioProbe = undefined
+      probeTarget.dispose()
       ground.dispose()
       aoMap?.dispose()
       hdr.dispose()
@@ -2157,6 +2176,7 @@ export class Game {
     scene.fog = null
     hidden.forEach((object) => { object.visible = false })
     this.ground.material = ground
+    this.refreshStudioProbe()
     this.character.enabled = false
     this.fly.position.set(...view.eye)
     this.fly.yaw = Math.atan2(view.eye[0] - view.target[0], view.eye[2] - view.target[2])
@@ -2287,6 +2307,7 @@ export class Game {
     // The VSM targets belong to the old context and are rebuilt on the next draw.
     this.sun.shadow.map = null
     this.sun.shadow.mapPass = null
+    this.refreshStudioProbe?.()
     this.onResize()
   }
 

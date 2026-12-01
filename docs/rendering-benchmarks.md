@@ -72,6 +72,21 @@ MikeTest's RTX 5060 Ti, driver 596.49, ran Chrome 158 using ANGLE D3D11. Each ro
 
 A second run in MikeTest's Windows SSH service session used the same RTX, driver, production scene and headless Chrome. At 4K it recorded a 1.255 ms median GPU time and a 22.6 ms median browser interval. At 720p it recorded 0.163 ms and 16.6 ms respectively. The substantial variation between Windows sessions is part of the result. The [Sponza traversal](benchmark-sponza.md) covers a larger interior and moving camera.
 
+### Local floor lighting
+
+Photoreal Studio now captures the authored HDR and diffuse floor in a half-float reflection probe when entering the scene. The runtime reuses the filtered probe per frame and rebuilds it after graphics context restoration.
+
+On the MikeTest RTX 5060 Ti, the probe improved lantern-body HDR RMSE from 0.03705 to 0.02384 at the original camera and from 0.04656 to 0.02422 at a second camera rotated 60 degrees about the authored target. The second pose was fixed before comparing the probe. The reference used 1,024 undenoised path-tracing samples per pixel. Scores use only pixels with full coverage in both real-time images and the reference.
+
+| Camera | Baseline Aether HDR RMSE / SSIM | Aether with probe HDR RMSE / SSIM | Lumen HDR RMSE / SSIM |
+| --- | ---: | ---: | ---: |
+| Original | 0.01910 / 0.97693 | 0.01601 / 0.98036 | 0.00834 / 0.98438 |
+| Rotated 60 degrees | 0.02887 / 0.97508 | 0.02851 / 0.97844 | 0.04027 / 0.96362 |
+
+The original camera includes 623,998 opaque pixels. The rotated camera includes 605,387. The probe increased the rotated view's floor RMSE from 0.02755 to 0.02835. The floor carries about 83% of Aether's remaining excess squared error at the original angle.
+
+In Chrome with ANGLE D3D11, 120 native 4K frames after 30 warmup frames gave 3.577 ms p50 and 4.616 ms p95 on the GPU. Browser frame intervals were 9.6 ms p50 and 10.2 ms p95. At 720p the GPU used 2.722 ms p50 and 4.099 ms p95. The earlier interactive 4K run had median GPU time 3.587 ms. Across these runs the probe adds one-time scene load work and has no consistent measured steady-state GPU cost. Both the studio and the Atrium produced byte-identical screenshots before and after forced WebGL context restoration.
+
 ### Studio comparison against Unreal 5.8.4
 
 The MikeTest RTX 5060 Ti rendered the same Lantern mesh, authored maps, 2K studio HDR, ground material and fixed 1280 by 720 camera. Six direction probes checked the latitude, longitude and interpolation coordinates of the HDR after conversion from Three.js world axes to Unreal cubemap axes. The Unreal capture uses a 270-degree cubemap source angle and an authored scene yaw of zero. Unreal's path tracer used 1,024 samples per pixel, eight bounces and no denoiser. A separate 64-sample path trace measured reference convergence.
