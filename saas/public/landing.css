@@ -302,6 +302,142 @@ a {
   text-decoration: underline;
 }
 
+/* Minimal product nav — does not compete with hero brand */
+.site-nav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  gap: 1.25rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.site-nav a:hover {
+  color: var(--ink);
+}
+
+.doc {
+  align-content: start;
+  padding-top: clamp(4rem, 10vw, 6rem);
+}
+
+.doc-panel {
+  max-width: 40rem;
+  width: 100%;
+  animation: rise 0.85s ease-out both;
+}
+
+.doc .brand {
+  font-size: clamp(2.5rem, 10vw, 4rem);
+  margin-bottom: 0.75rem;
+}
+
+.doc .headline {
+  max-width: 28ch;
+}
+
+.doc-body {
+  margin: 0 0 1.5rem;
+  color: var(--muted);
+  font-size: 1.02rem;
+  line-height: 1.55;
+}
+
+.doc-body p {
+  margin: 0 0 1rem;
+}
+
+.doc-body ol,
+.doc-body ul {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+}
+
+.doc-body li {
+  margin-bottom: 0.45rem;
+}
+
+.doc-body code,
+.tier code {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.9em;
+  color: var(--brand);
+}
+
+.doc-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin: 0 0 1.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.doc-nav a[aria-current='page'] {
+  color: var(--brand);
+}
+
+.doc-nav a:hover {
+  color: var(--ink);
+}
+
+.tier-grid {
+  display: grid;
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+}
+
+@media (min-width: 720px) {
+  .tier-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.tier {
+  border: 1px solid var(--line);
+  padding: 1.25rem 1.35rem;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.tier h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.35rem;
+  margin: 0 0 0.35rem;
+  letter-spacing: -0.02em;
+}
+
+.tier .price {
+  margin: 0 0 0.85rem;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.tier ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.tier li {
+  margin-bottom: 0.35rem;
+}
+
+.sketch {
+  margin: 0 0 1.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 @media (max-width: 640px) {
   .hero {
     align-content: end;
@@ -310,5 +446,9 @@ a {
 
   .brand {
     font-size: clamp(3.5rem, 22vw, 5rem);
+  }
+
+  .doc .brand {
+    font-size: clamp(2.25rem, 14vw, 3.25rem);
   }
 }

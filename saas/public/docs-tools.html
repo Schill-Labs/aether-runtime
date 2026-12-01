@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether — tools.json</title>
+    <meta
+      name="description"
+      content="Customer overview of aether.agent.v1 tool schemas at /agent/tools.json."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <nav class="site-nav" aria-label="Product">
+      <a href="/">Home</a>
+      <a href="/pricing">Pricing</a>
+    </nav>
+    <main class="hero doc">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="doc-panel">
+        <h1 class="brand">Aether<span>.</span></h1>
+        <p class="headline">tools.json overview</p>
+        <nav class="doc-nav" aria-label="Docs">
+          <a href="/docs">Getting started</a>
+          <a href="/docs/tools" aria-current="page">tools.json</a>
+          <a href="/docs/api-keys">API keys</a>
+        </nav>
+        <div class="doc-body">
+          <p>
+            Protocol <code>aether.agent.v1</code>. Entry:
+            <code>await aether.call(tool, args)</code>. Live OpenAI-style function schemas:
+            entitled <code>GET /agent/tools.json</code> (Bearer or session cookie required).
+          </p>
+          <p>Use the catalog as the source of truth — tip fields (<code>x_aether_tip</code>) steer agents.</p>
+          <ul>
+            <li><strong style="color: var(--ink); font-weight: 600">Autonomy</strong> — <code>boot_playable</code>, <code>run_plan</code>, <code>plan</code>, <code>repair_from_error</code></li>
+            <li><strong style="color: var(--ink); font-weight: 600">Sense</strong> — <code>observe</code> (prefer <code>digest</code> / <code>delta</code>), <code>query</code>, <code>world_hash</code></li>
+            <li><strong style="color: var(--ink); font-weight: 600">Content</strong> — <code>list_catalog</code>, <code>load_scene</code>, <code>ecs_compose</code>, PackLatch / GamePort tools</li>
+            <li><strong style="color: var(--ink); font-weight: 600">Verify</strong> — <code>undo_checkpoint</code>, <code>world_hash</code>, <code>scorecard</code> (live matrix in workspace)</li>
+          </ul>
+          <pre class="snippet" tabindex="0">// After aether:ready
+const tools = await fetch('/agent/tools.json', {
+  headers: { Authorization: `Bearer ${apiKey}` },
+}).then((r) => r.json())
+await aether.call('list_catalog', {})
+await aether.call('boot_playable', { goal: 'neon yard' })</pre>
+          <p>
+            Do not invent tool names. If a call fails, prefer
+            <code>repair_from_error({ execute: true })</code> before rewriting the plan.
+          </p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/docs">Getting started</a>
+          <a class="btn btn-ghost" href="/docs/api-keys">API keys</a>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

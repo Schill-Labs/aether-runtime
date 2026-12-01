@@ -110,7 +110,7 @@ try {
   })
   assert.equal(denied2.status, 401)
 
-  // Landing serves + billing CTAs
+  // Landing serves + billing CTAs + product links
   const land = await fetch(`${BASE}/`)
   assert.equal(land.status, 200)
   const html = await land.text()
@@ -119,6 +119,24 @@ try {
   assert.ok(html.includes('Manage billing'))
   assert.ok(html.includes('Workspace'))
   assert.ok(html.includes('aria-disabled'))
+  assert.ok(html.includes('href="/docs"'))
+  assert.ok(html.includes('href="/pricing"'))
+
+  const docs = await fetch(`${BASE}/docs`)
+  assert.equal(docs.status, 200)
+  assert.ok((await docs.text()).includes('Getting started'))
+  const toolsDoc = await fetch(`${BASE}/docs/tools`)
+  assert.equal(toolsDoc.status, 200)
+  assert.ok((await toolsDoc.text()).includes('tools.json'))
+  const keysDoc = await fetch(`${BASE}/docs/api-keys`)
+  assert.equal(keysDoc.status, 200)
+  assert.ok((await keysDoc.text()).includes('Authorization: Bearer'))
+  const pricing = await fetch(`${BASE}/pricing`)
+  assert.equal(pricing.status, 200)
+  const pricingHtml = await pricing.text()
+  assert.ok(pricingHtml.includes('Agent'))
+  assert.ok(pricingHtml.includes('Studio'))
+  assert.ok(pricingHtml.includes('Skeleton only'))
 
   // Portal without key → 401
   const portalDenied = await fetch(`${BASE}/api/portal`, { method: 'POST' })

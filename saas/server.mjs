@@ -195,6 +195,18 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/onboarding') {
       return serveStatic(res, 'onboarding.html')
     }
+    if (req.method === 'GET' && (pathname === '/docs' || pathname === '/docs/getting-started')) {
+      return serveStatic(res, 'docs.html')
+    }
+    if (req.method === 'GET' && pathname === '/docs/tools') {
+      return serveStatic(res, 'docs-tools.html')
+    }
+    if (req.method === 'GET' && pathname === '/docs/api-keys') {
+      return serveStatic(res, 'docs-keys.html')
+    }
+    if (req.method === 'GET' && pathname === '/pricing') {
+      return serveStatic(res, 'pricing.html')
+    }
     if (req.method === 'GET' && pathname === '/health') {
       const cfg = stripeConfig()
       return json(res, 200, {

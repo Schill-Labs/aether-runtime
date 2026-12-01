@@ -15,6 +15,8 @@ npm run test:saas     # entitlement + webhook self-check
 Open `/` → **Subscribe** (Checkout) → `/success` key → `/onboarding` (name workspace + boot snippet) → **First playable** (`/app/?first=1`) or **Workspace** (enabled when entitled).  
 **Manage billing** opens Stripe Customer Portal (mock redirect when Stripe env unset).
 
+Public product pages (no auth): `/docs`, `/docs/tools`, `/docs/api-keys`, `/pricing`. Landing links Docs + Pricing.
+
 Returning users: `/workspace` with Bearer / cookie key.
 
 ## Secrets (Cursor bind / env)

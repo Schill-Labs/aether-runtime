@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether — Pricing</title>
+    <meta
+      name="description"
+      content="Aether subscription tiers: Agent and Studio. Skeleton pricing — not final list prices."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <nav class="site-nav" aria-label="Product">
+      <a href="/">Home</a>
+      <a href="/docs">Docs</a>
+    </nav>
+    <main class="hero doc">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="doc-panel">
+        <h1 class="brand">Aether<span>.</span></h1>
+        <p class="headline">Pricing</p>
+        <p class="sketch">
+          Skeleton only — amounts are planning sketches, not published list prices. Checkout shows the
+          live Stripe price when configured.
+        </p>
+        <div class="tier-grid">
+          <section class="tier" aria-labelledby="tier-agent">
+            <h2 id="tier-agent">Agent</h2>
+            <p class="price">Self-serve · sketch ~$49–99 / mo</p>
+            <ul>
+              <li>1 seat, 1 hosted workspace</li>
+              <li>API key + <code>/agent/tools.json</code></li>
+              <li>Standard tool loop + soft caps</li>
+              <li>Community support</li>
+              <li>Optional trial window at launch</li>
+            </ul>
+          </section>
+          <section class="tier" aria-labelledby="tier-studio">
+            <h2 id="tier-studio">Studio</h2>
+            <p class="price">Custom · contact</p>
+            <ul>
+              <li>SSO + seat packs</li>
+              <li>SLA + dedicated capacity</li>
+              <li>Higher metering ceilings</li>
+              <li>Optional licensed SDK download (Path 2 add-on)</li>
+              <li>Design-partner onboarding</li>
+            </ul>
+          </section>
+        </div>
+        <div class="doc-body">
+          <p>
+            Hosted SaaS is the product. Source, benches, and scorecard harness stay with the company.
+            Annual and Team seat packs may appear later — not committed here.
+          </p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/">Subscribe</a>
+          <a class="btn btn-ghost" href="/docs">Docs</a>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

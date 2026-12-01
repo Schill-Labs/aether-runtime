@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether — Getting started</title>
+    <meta
+      name="description"
+      content="After you subscribe: open your workspace, name it, and run your first aether.call."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <nav class="site-nav" aria-label="Product">
+      <a href="/">Home</a>
+      <a href="/pricing">Pricing</a>
+    </nav>
+    <main class="hero doc">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="doc-panel">
+        <h1 class="brand">Aether<span>.</span></h1>
+        <p class="headline">Getting started</p>
+        <nav class="doc-nav" aria-label="Docs">
+          <a href="/docs" aria-current="page">Getting started</a>
+          <a href="/docs/tools">tools.json</a>
+          <a href="/docs/api-keys">API keys</a>
+        </nav>
+        <div class="doc-body">
+          <p>
+            Aether is a subscription product: hosted workspace + <code>aether.agent.v1</code> tools.
+            You do not clone the engine — you subscribe, receive a key, and call tools.
+          </p>
+          <ol>
+            <li>
+              <strong style="color: var(--ink); font-weight: 600">Subscribe</strong> from the
+              <a href="/">home page</a> (Checkout). Mock billing works locally when Stripe env is unset.
+            </li>
+            <li>
+              On <strong style="color: var(--ink); font-weight: 600">/success</strong>, copy your
+              <code>aeth_…</code> key (shown once). Cookie <code>aether_key</code> is set for this browser.
+            </li>
+            <li>
+              Continue to <a href="/onboarding">/onboarding</a> — name the workspace and grab the boot snippet.
+            </li>
+            <li>
+              Open <strong style="color: var(--ink); font-weight: 600">First playable</strong> or call:
+            </li>
+          </ol>
+          <pre class="snippet" tabindex="0">await aether.call('boot_playable', { goal: 'neon yard with cinematic camera' })
+// multi-step: await aether.call('run_plan', { goal: 'orb rush playable' })
+// on failure: await aether.call('repair_from_error', { execute: true })</pre>
+          <p>
+            Schemas live at entitled <code>/agent/tools.json</code>. Prefer
+            <code>observe({ digest: true })</code> on every loop.
+          </p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/">Subscribe</a>
+          <a class="btn btn-ghost" href="/docs/api-keys">API keys</a>
+          <a class="btn btn-ghost" href="/workspace">Workspace</a>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
