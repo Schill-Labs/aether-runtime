@@ -14,6 +14,11 @@
 - wins_at agent_post_latch; scorecard axis agent_post_latch beats_all; LOSES_AT=[]
 - Branch cursor/post-latch-93ca; store docs/post-latch.md; 5 lib tests passed
 
+## 2026-11-30 (Wave 3 BeatTrack)
+- Invented BeatTrack: beat_track tool — track_id+bpm+beats → beat_hash (not Timeline/Sequencer panels)
+- Append-only wins_at + scorecard axis agent_beat_track; LOSES_AT=[]
+- Branch cursor/beat-track-eab9; store docs/beat-track.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated
