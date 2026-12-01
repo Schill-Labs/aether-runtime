@@ -9984,5 +9984,200 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "rappel_latch",
+      "description": "RappelLatch: rappel seal (id+height+speed \u2192 rappel_hash). NOT UE/Unity rappel panels.",
+      "x_aether_tip": "One-shot rappel_hash seal \u2014 beats UE/Unity rappel panels (agent_rappel_latch beats_all).",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "height",
+          "speed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Rappel action id"
+          },
+          "height": {
+            "type": "string",
+            "enum": [
+              "low",
+              "mid",
+              "high"
+            ],
+            "description": "Height low|mid|high"
+          },
+          "speed": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "controlled",
+              "fast"
+            ],
+            "description": "Speed slow|controlled|fast"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "flashbang_latch",
+      "description": "FlashbangLatch: flashbang seal (id+power+fuse \u2192 flashbang_hash). NOT UE/Unity stun panels.",
+      "x_aether_tip": "One-shot flashbang_hash seal \u2014 beats UE/Unity stun panels (agent_flashbang_latch beats_all).",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "power",
+          "fuse"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Flashbang action id"
+          },
+          "power": {
+            "type": "string",
+            "enum": [
+              "low",
+              "standard",
+              "high"
+            ],
+            "description": "Power low|standard|high"
+          },
+          "fuse": {
+            "type": "string",
+            "enum": [
+              "short",
+              "medium",
+              "long"
+            ],
+            "description": "Fuse short|medium|long"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "substance_connect",
+      "description": "SubstanceConnect: Substance\u2192glTF/texture seal/export/invoke/verify feeding GltfLatch. NOT Substance DCC sync panels. Sibling of Blender/Maya/Zbrush. op=seal|export|invoke|verify.",
+      "x_aether_tip": "Prefer substance_export one-shot. Or op=invoke with source=stub://mat or file://mat.sbsar.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "seal",
+              "export",
+              "invoke",
+              "verify"
+            ],
+            "default": "seal"
+          },
+          "id": {
+            "type": "string",
+            "description": "Binding id (seal)"
+          },
+          "source": {
+            "type": "string",
+            "description": "sbsar|sbs|stub|pack (seal) or stub:// / pack:// / file://.sbsar|.sbs (export/invoke)"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "export",
+              "import",
+              "roundtrip"
+            ],
+            "default": "export"
+          },
+          "latch": {
+            "type": "boolean",
+            "default": true
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "spawn": {
+            "type": "boolean",
+            "default": true
+          },
+          "mesh_hash": {
+            "type": "string",
+            "description": "Expected mesh_hash (verify)"
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "substance_export",
+      "description": "One-shot SubstanceConnect: stub/sbsar/sbs \u2192 glTF/texture \u2192 GltfLatch + mesh/world hash verify. Beats Substance\u2192Unity / Substance\u2192UE plugin panels.",
+      "x_aether_tip": "source=stub://mat or file://mat.sbsar. Defaults latch+verify. Fixture proves seal without Substance install.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "latch": {
+            "type": "boolean",
+            "default": true
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "spawn": {
+            "type": "boolean",
+            "default": true
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          }
+        }
+      }
+    }
   }
 ]
