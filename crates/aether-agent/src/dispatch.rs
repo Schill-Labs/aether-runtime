@@ -10,7 +10,7 @@ use crate::catalog::{
 };
 use crate::compose::compose;
 use crate::ecs_catalog::ecs_catalog;
-use crate::hash::{world_hash_into, HashScratch};
+use crate::hash::{world_hash, world_hash_into, HashScratch};
 use crate::jobs::JobQueue;
 use crate::net::{filter_interest, EntityPose, NetState};
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
@@ -148,20 +148,84 @@ impl ToolRuntime {
         &self.keys
     }
 
+    fn editor_hash_fields(&self) -> Value {
+        let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+        json!({ "world_hash": hash, "entity_count": entity_count })
+    }
+
     fn editor_select(&mut self, id: Option<i32>) -> Value {
         if !self.editor_enabled {
             self.editor_enabled = true;
         }
-        match id {
+        let selected = match id {
             Some(id) if self.world.get(id).is_some() => {
                 self.selected_id = Some(id);
-                json!({ "selected": id })
+                json!(id)
             }
             _ => {
                 self.selected_id = None;
-                json!({ "selected": null })
+                json!(null)
+            }
+        };
+        let mut out = self.editor_hash_fields();
+        out.as_object_mut()
+            .expect("hash object")
+            .insert("selected".into(), selected);
+        out
+    }
+
+    fn editor_enable(&mut self, enabled: bool) -> Value {
+        self.editor_enabled = enabled;
+        if !enabled {
+            self.selected_id = None;
+        }
+        json!({
+            "enabled": self.editor_enabled,
+            "selected": self.selected_id,
+        })
+    }
+
+    /// NDC pick without GPU: project entities into camera view, nearest in screen space.
+    fn editor_pick(&mut self, ndc_x: f32, ndc_y: f32) -> Value {
+        if !self.editor_enabled {
+            self.editor_enabled = true;
+        }
+        let cam = self.world.camera;
+        let cy = cam.yaw.cos();
+        let sy = cam.yaw.sin();
+        let cp = cam.pitch.cos();
+        let sp = cam.pitch.sin();
+        // Camera basis (Y-up, yaw around Y, pitch around X).
+        let forward = [sy * cp, sp, -cy * cp];
+        let right = [cy, 0.0, sy];
+        let up = [
+            -sy * sp,
+            cp,
+            cy * sp,
+        ];
+        let mut best: Option<(i32, f32)> = None;
+        for e in self.world.values() {
+            let dx = e.x - cam.x;
+            let dy = e.y - cam.y;
+            let dz = e.z - cam.z;
+            let depth = dx * forward[0] + dy * forward[1] + dz * forward[2];
+            if depth <= 0.05 {
+                continue;
+            }
+            let sx = (dx * right[0] + dy * right[1] + dz * right[2]) / depth;
+            let sy = (dx * up[0] + dy * up[1] + dz * up[2]) / depth;
+            // Rough NDC map (fov proxy).
+            let nx = (sx * 1.2).clamp(-2.0, 2.0);
+            let ny = (sy * 1.2).clamp(-2.0, 2.0);
+            let dist = (nx - ndc_x).hypot(ny - ndc_y);
+            if dist > 0.35 {
+                continue;
+            }
+            if best.map(|(_, d)| dist < d).unwrap_or(true) {
+                best = Some((e.id, dist));
             }
         }
+        self.editor_select(best.map(|(id, _)| id))
     }
 
     fn selected_mut(&mut self) -> Result<&mut crate::world::Entity, String> {
@@ -171,6 +235,14 @@ impl ToolRuntime {
             return Err("nothing selected".into());
         }
         Ok(self.world.get_mut(id).expect("selected id checked"))
+    }
+
+    fn editor_ok_hash(&self) -> Value {
+        let mut out = self.editor_hash_fields();
+        out.as_object_mut()
+            .expect("hash object")
+            .insert("ok".into(), json!(true));
+        out
     }
 
     pub fn protocol(&self) -> &'static str {
@@ -233,7 +305,11 @@ impl ToolRuntime {
                             .map(|e| (e.id, e.name.clone(), round3(e.x), round3(e.z)))
                             .collect()
                     };
-                    let (hash, _) = world_hash_into(&self.world, &mut self.hash_scratch);
+                    let (hash, _) = world_hash_into(
+                        &self.world,
+                        &self.assets.materials,
+                        &mut self.hash_scratch,
+                    );
                     let t = round3(self.elapsed);
                     let n = self.world.size();
                     if delta {
@@ -414,7 +490,11 @@ impl ToolRuntime {
                 Ok(json!({ "cleared": true, "all": all, "removed": removed }))
             }
             "world_hash" => {
-                let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
+                let (hash, entity_count) = world_hash_into(
+                    &self.world,
+                    &self.assets.materials,
+                    &mut self.hash_scratch,
+                );
                 Ok(json!({ "hash": hash, "entity_count": entity_count }))
             }
             "undo_checkpoint" => {
@@ -422,13 +502,18 @@ impl ToolRuntime {
                     serde_json::from_value(args).unwrap_or(UndoCheckpointArgs {
                         label: "checkpoint".into(),
                     });
-                self.undo
-                    .checkpoint(a.label.clone(), &self.world, self.elapsed);
+                self.undo.checkpoint(
+                    a.label.clone(),
+                    &self.world,
+                    self.elapsed,
+                    self.assets.materials.clone(),
+                );
                 Ok(json!({ "depth": self.undo.depth(), "label": a.label }))
             }
             "undo" => {
                 let entry = self.undo.pop().ok_or_else(|| "undo stack empty".to_string())?;
                 self.elapsed = self.world.restore_from(&entry.snap);
+                self.assets.materials = entry.materials;
                 let label = entry.label.clone();
                 self.undo.recycle(entry.snap);
                 Ok(json!({
@@ -911,6 +996,13 @@ impl ToolRuntime {
                     "pitch": round3(c.pitch),
                 }))
             }
+            "editor_enable" => {
+                let enabled = args
+                    .get("enabled")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                Ok(self.editor_enable(enabled))
+            }
             "editor_select" => {
                 let id = match args.get("id") {
                     None | Some(Value::Null) => None,
@@ -921,6 +1013,11 @@ impl ToolRuntime {
                 };
                 Ok(self.editor_select(id))
             }
+            "editor_pick" => {
+                let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                Ok(self.editor_pick(x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)))
+            }
             "editor_translate" => {
                 let dx = args.get("dx").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
                 let dy = args.get("dy").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
@@ -929,7 +1026,7 @@ impl ToolRuntime {
                 e.x += dx;
                 e.y += dy;
                 e.z += dz;
-                Ok(json!({ "ok": true }))
+                Ok(self.editor_ok_hash())
             }
             "editor_rotate" => {
                 let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
@@ -940,7 +1037,7 @@ impl ToolRuntime {
                 );
                 let e = self.selected_mut()?;
                 e.yaw += dyaw;
-                Ok(json!({ "ok": true }))
+                Ok(self.editor_ok_hash())
             }
             "editor_scale" => {
                 let factor = args
@@ -950,7 +1047,27 @@ impl ToolRuntime {
                 let f = factor.clamp(0.05, 16.0);
                 let e = self.selected_mut()?;
                 e.scale = (e.scale * f).clamp(0.05, 16.0);
-                Ok(json!({ "ok": true }))
+                Ok(self.editor_ok_hash())
+            }
+            "editor_material" => {
+                let material = args
+                    .get("material")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "material required".to_string())?;
+                let id = self.selected_id.ok_or_else(|| "nothing selected".to_string())?;
+                if self.world.get(id).is_none() {
+                    self.selected_id = None;
+                    return Err("nothing selected".into());
+                }
+                if !known_material(material) {
+                    return Err(format!("failed material on {id}"));
+                }
+                self.assets.materials.insert(id, material.to_string());
+                let mut out = self.editor_ok_hash();
+                out.as_object_mut()
+                    .expect("hash object")
+                    .insert("material".into(), json!(material));
+                Ok(out)
             }
             "editor_export" => {
                 let name = args
@@ -965,8 +1082,67 @@ impl ToolRuntime {
                             self.world.scene.clone()
                         }
                     });
-                let doc = export_scene(&self.world, &name);
+                let doc = export_scene(&self.world, &name, &self.assets.materials);
                 serde_json::to_value(doc).map_err(|e| format!("export serialize: {e}"))
+            }
+            // Agent-first invention: one RTT select + xform + material + hash (+ optional export).
+            "editor_apply" => {
+                if let Some(id) = args.get("id").and_then(|v| {
+                    v.as_i64()
+                        .map(|i| i as i32)
+                        .or_else(|| v.as_f64().map(|f| f as i32))
+                }) {
+                    let _ = self.editor_select(Some(id));
+                    if self.selected_id.is_none() {
+                        return Err(format!("editor_apply: unknown id {id}"));
+                    }
+                }
+                let id = self.selected_id.ok_or_else(|| "nothing selected".to_string())?;
+                if self.world.get(id).is_none() {
+                    self.selected_id = None;
+                    return Err("nothing selected".into());
+                }
+                let dx = args.get("dx").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let dy = args.get("dy").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let dz = args.get("dz").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let factor = args.get("factor").and_then(|v| v.as_f64()).map(|f| f as f32);
+                {
+                    let e = self.world.get_mut(id).expect("selected checked");
+                    e.x += dx;
+                    e.y += dy;
+                    e.z += dz;
+                    e.yaw += dyaw;
+                    if let Some(f) = factor {
+                        e.scale = (e.scale * f.clamp(0.05, 16.0)).clamp(0.05, 16.0);
+                    }
+                }
+                let mut material_out = None;
+                if let Some(material) = args.get("material").and_then(|v| v.as_str()) {
+                    if !known_material(material) {
+                        return Err(format!("failed material on {id}"));
+                    }
+                    self.assets.materials.insert(id, material.to_string());
+                    material_out = Some(material.to_string());
+                }
+                let mut out = self.editor_ok_hash();
+                let obj = out.as_object_mut().expect("hash object");
+                obj.insert("selected".into(), json!(id));
+                if let Some(m) = material_out {
+                    obj.insert("material".into(), json!(m));
+                }
+                if let Some(name) = args
+                    .get("export")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    let doc = export_scene(&self.world, name, &self.assets.materials);
+                    obj.insert(
+                        "export".into(),
+                        serde_json::to_value(doc).map_err(|e| format!("export serialize: {e}"))?,
+                    );
+                }
+                Ok(out)
             }
             "enable_physics" => {
                 let id = args
@@ -1167,6 +1343,7 @@ impl ToolRuntime {
                 let tag = args.get("tag").and_then(|v| v.as_str());
                 Ok(budget_observe(
                     &self.world,
+                    &self.assets.materials,
                     self.elapsed,
                     self.fps,
                     budget,
@@ -2147,13 +2324,16 @@ impl ToolRuntime {
             return Err("probe supports at most 16 branches".into());
         }
         let base = self.world.snapshot(self.elapsed);
+        let base_mats = self.assets.materials.clone();
         let budget = args.token_budget.max(32);
         let mut reports = Vec::with_capacity(args.branches.len());
         let mut winner_snap = None;
+        let mut winner_mats = None;
         let mut winner_id: Option<String> = None;
 
         for branch in &args.branches {
             self.elapsed = self.world.restore(base.clone());
+            self.assets.materials = base_mats.clone();
             let t_exec = Instant::now();
             let mut tools_ok = 0usize;
             let mut err: Option<String> = None;
@@ -2167,14 +2347,27 @@ impl ToolRuntime {
                 }
             }
             let exec_us = t_exec.elapsed().as_micros() as u64;
-            let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
-            let digest = budget_observe(&self.world, self.elapsed, self.fps, budget, None);
+            let (hash, entity_count) = world_hash_into(
+                &self.world,
+                &self.assets.materials,
+                &mut self.hash_scratch,
+            );
+            let digest = budget_observe(
+                &self.world,
+                &self.assets.materials,
+                self.elapsed,
+                self.fps,
+                budget,
+                None,
+            );
             let tokens_est = digest.get("tokens_est").and_then(|v| v.as_u64()).unwrap_or(0);
             let pruned = digest.get("pruned").and_then(|v| v.as_u64()).unwrap_or(0);
             let branch_snap = self.world.snapshot(self.elapsed);
+            let branch_mats = self.assets.materials.clone();
 
             let t_rb = Instant::now();
             self.elapsed = self.world.restore(base.clone());
+            self.assets.materials = base_mats.clone();
             let rollback_us = t_rb.elapsed().as_micros() as u64;
 
             let ok = err.is_none();
@@ -2182,6 +2375,7 @@ impl ToolRuntime {
                 let hash_ok = args.expect_hash.as_ref().map(|e| e == &hash).unwrap_or(true);
                 if hash_ok {
                     winner_snap = Some(branch_snap);
+                    winner_mats = Some(branch_mats);
                     winner_id = Some(branch.id.clone());
                 }
             }
@@ -2204,9 +2398,13 @@ impl ToolRuntime {
         }
 
         self.elapsed = self.world.restore(base);
+        self.assets.materials = base_mats;
         let mut committed = false;
         if let Some(snap) = winner_snap {
             self.elapsed = self.world.restore(snap);
+            if let Some(mats) = winner_mats {
+                self.assets.materials = mats;
+            }
             committed = true;
         }
 
@@ -2246,6 +2444,7 @@ impl ToolRuntime {
                 .unwrap_or_default()
         };
         let base = self.world.snapshot(self.elapsed);
+        let base_mats = self.assets.materials.clone();
         let budget = args.token_budget.max(32);
         let t0 = Instant::now();
         let mut tools_ok = 0usize;
@@ -2260,8 +2459,19 @@ impl ToolRuntime {
             }
         }
         let exec_us = t0.elapsed().as_micros() as u64;
-        let (hash, entity_count) = world_hash_into(&self.world, &mut self.hash_scratch);
-        let digest = budget_observe(&self.world, self.elapsed, self.fps, budget, None);
+        let (hash, entity_count) = world_hash_into(
+            &self.world,
+            &self.assets.materials,
+            &mut self.hash_scratch,
+        );
+        let digest = budget_observe(
+            &self.world,
+            &self.assets.materials,
+            self.elapsed,
+            self.fps,
+            budget,
+            None,
+        );
         let tokens_est = digest.get("tokens_est").and_then(|v| v.as_u64()).unwrap_or(0);
         let pruned = digest.get("pruned").and_then(|v| v.as_u64()).unwrap_or(0);
 
@@ -2272,6 +2482,7 @@ impl ToolRuntime {
         if fail && args.on_fail == "rollback" {
             let t_rb = Instant::now();
             self.elapsed = self.world.restore(base);
+            self.assets.materials = base_mats;
             rollback_us = t_rb.elapsed().as_micros() as u64;
             rolled_back = true;
         }

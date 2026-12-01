@@ -198,10 +198,14 @@ pub const NATIVE_DONE: &[&str] = &[
     "capture_frame", // stub: no GPU; prefer observe/world_hash
     "inject_key",
     "inject_look",
+    "editor_enable",
     "editor_select",
+    "editor_pick",
     "editor_translate",
     "editor_rotate",
     "editor_scale",
+    "editor_material",
+    "editor_apply",
     "editor_export",
     "run_plan", // explicit steps, or plan(goal) then execute
     "sound",
@@ -657,17 +661,32 @@ mod tests {
             .unwrap_err()
             .contains("nothing selected"));
 
+        let en = rt
+            .call("editor_enable", json!({ "enabled": true }))
+            .unwrap();
+        assert_eq!(en["enabled"], true);
+
         let sel = rt.call("editor_select", json!({ "id": id })).unwrap();
         assert_eq!(sel["selected"], id);
+        assert!(sel.get("world_hash").and_then(|v| v.as_str()).is_some());
         assert!(rt.editor_enabled);
+        let h0 = sel["world_hash"].as_str().unwrap().to_string();
 
-        rt.call(
-            "editor_translate",
-            json!({ "dx": 1.0, "dy": 0.5, "dz": -1.0 }),
-        )
-        .unwrap();
+        let moved = rt
+            .call(
+                "editor_translate",
+                json!({ "dx": 1.0, "dy": 0.5, "dz": -1.0 }),
+            )
+            .unwrap();
+        assert_eq!(moved["ok"], true);
+        assert_ne!(moved["world_hash"], h0);
         rt.call("editor_rotate", json!({ "dyaw": 0.2 })).unwrap();
         rt.call("editor_scale", json!({ "factor": 2.0 })).unwrap();
+        let mat = rt
+            .call("editor_material", json!({ "material": "gold_emit" }))
+            .unwrap();
+        assert_eq!(mat["material"], "gold_emit");
+        assert_ne!(mat["world_hash"], moved["world_hash"]);
 
         let e = rt.world.get(id).unwrap();
         assert!((e.x - 2.0).abs() < 1e-5);
@@ -684,6 +703,7 @@ mod tests {
         assert_eq!(doc["entities"].as_array().unwrap().len(), 1);
         assert_eq!(doc["entities"][0]["prefab"], "monolith");
         assert_eq!(doc["entities"][0]["position"][0], 2.0);
+        assert_eq!(doc["entities"][0]["material"], "gold_emit");
 
         let cleared = rt.call("editor_select", json!({ "id": null })).unwrap();
         assert!(cleared["selected"].is_null());
@@ -691,6 +711,76 @@ mod tests {
             .call("editor_scale", json!({ "factor": 1.1 }))
             .unwrap_err()
             .contains("nothing selected"));
+    }
+
+    #[test]
+    fn editor_closed_loop_undo_hash() {
+        let mut rt = ToolRuntime::new();
+        let sp = rt
+            .call(
+                "spawn",
+                json!({ "kind": "orb", "x": 0.0, "y": 1.0, "z": 0.0 }),
+            )
+            .unwrap();
+        let id = sp["id"].as_i64().unwrap() as i32;
+
+        rt.call("undo_checkpoint", json!({ "label": "editor_loop" }))
+            .unwrap();
+        let before = rt.call("world_hash", json!({})).unwrap();
+        let h_before = before["hash"].as_str().unwrap().to_string();
+
+        rt.call("editor_select", json!({ "id": id })).unwrap();
+        let after_move = rt
+            .call("editor_translate", json!({ "dx": 2.0, "dy": 0.0, "dz": 0.0 }))
+            .unwrap();
+        assert_ne!(after_move["world_hash"], h_before);
+        rt.call("editor_material", json!({ "material": "ice" }))
+            .unwrap();
+        let mid = rt.call("world_hash", json!({})).unwrap();
+        assert_ne!(mid["hash"], h_before);
+
+        rt.call("undo", json!({})).unwrap();
+        let restored = rt.call("world_hash", json!({})).unwrap();
+        assert_eq!(restored["hash"], h_before);
+        let doc = rt.call("editor_export", json!({ "name": "chk" })).unwrap();
+        assert!(doc["entities"][0]["material"].is_null());
+        let _ = id;
+    }
+
+    #[test]
+    fn editor_apply_one_shot_hash() {
+        let mut rt = ToolRuntime::new();
+        let sp = rt
+            .call(
+                "spawn",
+                json!({ "kind": "orb", "x": 0.0, "y": 0.0, "z": 0.0 }),
+            )
+            .unwrap();
+        let id = sp["id"].as_i64().unwrap() as i32;
+        let before = rt.call("world_hash", json!({})).unwrap();
+        let applied = rt
+            .call(
+                "editor_apply",
+                json!({
+                    "id": id,
+                    "dx": 3.0,
+                    "dyaw": 0.5,
+                    "factor": 2.0,
+                    "material": "teal_glass",
+                    "export": "apply_out"
+                }),
+            )
+            .unwrap();
+        assert_eq!(applied["ok"], true);
+        assert_eq!(applied["selected"], id);
+        assert_eq!(applied["material"], "teal_glass");
+        assert_ne!(applied["world_hash"], before["hash"]);
+        assert_eq!(applied["export"]["name"], "apply_out");
+        assert_eq!(applied["export"]["entities"][0]["material"], "teal_glass");
+        let e = rt.world.get(id).unwrap();
+        assert!((e.x - 3.0).abs() < 1e-5);
+        assert!((e.yaw - 0.5).abs() < 1e-5);
+        assert!((e.scale - 2.0).abs() < 1e-5);
     }
 
     #[test]

@@ -116,6 +116,7 @@ function layoutHash(w) {
     h = feedI32(h, quantCenti(w.pz[i]))
     h = feedI32(h, quantCenti(w.yaw[i]))
     h = feedI32(h, quantCenti(w.scale[i]))
+    h = feedStr(h, '-') // material slot (editor closed-loop; empty = '-')
   }
   return h.toString(16).padStart(8, '0')
 }

@@ -1,12 +1,13 @@
-//! Pooled agent-mutation undo stack — restores prior WorldSnap without per-loop alloc churn.
+//! Pooled agent-mutation undo stack — restores prior WorldSnap + materials without per-loop alloc churn.
 
 use crate::world::{World, WorldSnap};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Debug, Clone)]
 pub struct UndoEntry {
     pub label: String,
     pub snap: WorldSnap,
+    pub materials: BTreeMap<i32, String>,
 }
 
 #[derive(Debug)]
@@ -32,8 +33,14 @@ impl UndoStack {
         }
     }
 
-    /// Acquire a snap slot (pooled) and fill from `world` — agent-first checkpoint.
-    pub fn checkpoint(&mut self, label: impl Into<String>, world: &World, elapsed: f32) {
+    /// Acquire a snap slot (pooled) and fill from `world` + materials — agent-first checkpoint.
+    pub fn checkpoint(
+        &mut self,
+        label: impl Into<String>,
+        world: &World,
+        elapsed: f32,
+        materials: BTreeMap<i32, String>,
+    ) {
         let mut snap = self.pool.pop().unwrap_or_else(WorldSnap::empty);
         world.snapshot_into(&mut snap, elapsed);
         while self.stack.len() >= self.max {
@@ -44,11 +51,17 @@ impl UndoStack {
         self.stack.push_back(UndoEntry {
             label: label.into(),
             snap,
+            materials,
         });
     }
 
-    /// Legacy push path (owned snap). Prefer `checkpoint` for hot verify loops.
-    pub fn push(&mut self, label: impl Into<String>, snap: WorldSnap) {
+    /// Legacy push path (owned snap + materials). Prefer `checkpoint` for hot verify loops.
+    pub fn push(
+        &mut self,
+        label: impl Into<String>,
+        snap: WorldSnap,
+        materials: BTreeMap<i32, String>,
+    ) {
         while self.stack.len() >= self.max {
             if let Some(old) = self.stack.pop_front() {
                 self.recycle(old.snap);
@@ -57,6 +70,7 @@ impl UndoStack {
         self.stack.push_back(UndoEntry {
             label: label.into(),
             snap,
+            materials,
         });
     }
 
@@ -98,13 +112,13 @@ mod tests {
         let mut world = World::new();
         world.spawn("orb", None::<String>, 0.0, 1.0, 0.0, 0.0, 1.0);
         let mut undo = UndoStack::new(4);
-        undo.checkpoint("a", &world, 0.0);
+        undo.checkpoint("a", &world, 0.0, BTreeMap::new());
         assert_eq!(undo.depth(), 1);
         let entry = undo.pop().unwrap();
         let _ = world.restore_from(&entry.snap);
         undo.recycle(entry.snap);
         assert_eq!(undo.pool_len(), 1);
-        undo.checkpoint("b", &world, 1.0);
+        undo.checkpoint("b", &world, 1.0, BTreeMap::new());
         assert_eq!(undo.pool_len(), 0);
         assert_eq!(undo.depth(), 1);
     }

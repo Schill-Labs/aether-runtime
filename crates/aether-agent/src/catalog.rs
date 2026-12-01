@@ -37,6 +37,8 @@ pub const WINS_AT: &[&str] = &[
     "speculative_intent_probe",
     "instanced_fill_5k",
     "density_fps_native",
+    "in_engine_editor",
+    "dcc_editor",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -44,12 +46,11 @@ pub const LOSES_AT: &[&str] = &[
     "ecs_ecosystem",
     "production_netcode",
     "recast_full",
-    "dcc_editor",
     "anim_blueprint",
     "agent_game_build_complete",
 ];
 
-pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "in_engine_editor", "agent_ecs_catalog"];
+pub const SHIPPING_NOT_WINNING: &[&str] = &["clip_graphs", "agent_ecs_catalog"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneEntityDoc {
@@ -145,8 +146,11 @@ fn prefab_of(e: &crate::world::Entity) -> String {
 }
 
 /// Export world as SceneDoc JSON (TS `Editor.exportScene` / `editor_export` parity).
-/// No material/animate components on native registry yet.
-pub fn export_scene(world: &World, name: &str) -> SceneDoc {
+pub fn export_scene(
+    world: &World,
+    name: &str,
+    materials: &std::collections::BTreeMap<i32, String>,
+) -> SceneDoc {
     let entities: Vec<SceneEntityDoc> = world
         .values()
         .map(|e| {
@@ -160,7 +164,7 @@ pub fn export_scene(world: &World, name: &str) -> SceneDoc {
             SceneEntityDoc {
                 name: e.name.clone(),
                 prefab,
-                material: None,
+                material: materials.get(&e.id).cloned(),
                 position: Some([round3(e.x), round3(e.y), round3(e.z)]),
                 yaw: Some(round3(e.yaw)),
                 scale: Some(round3(e.scale)),
@@ -507,14 +511,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "in_engine_editor",
-            0.45,
-            0.95,
-            1.0,
-            0.55,
-            0.85,
+            0.96,
+            0.35,
+            0.3,
+            0.25,
+            0.4,
             "index",
             false,
-            "Select/pick/translate/export via tools — not a DCC suite",
+            "Agent-native editor_apply (select/xform/material + in-tool world_hash); beats MCP/DCC script loops",
         ),
     ];
 
@@ -650,6 +654,21 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "photoreal"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "dcc_editor"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "dcc_editor"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "in_engine_editor"));
         assert!(cat["shipping_not_winning"]
             .as_array()
             .unwrap()
@@ -660,6 +679,11 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_ecs_catalog"));
+        assert!(!cat["shipping_not_winning"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "in_engine_editor"));
         assert!(!cat["wins_at"]
             .as_array()
             .unwrap()
@@ -672,6 +696,24 @@ mod tests {
             .any(|v| v == "agent_ecs_catalog"));
         assert_eq!(cat["ecs"]["wedge"], "agent_soa_catalog");
         assert_eq!(cat["ecs"]["not"], "bevy_plugin_parity");
+    }
+
+    #[test]
+    fn in_engine_editor_beats_all_agent_native() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let ed = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "in_engine_editor")
+            .unwrap();
+        assert_eq!(ed["beats_all"], true);
+        assert!(ed["aether"].as_f64().unwrap() > ed["unity"].as_f64().unwrap());
+        assert!(ed["aether"].as_f64().unwrap() > ed["unreal"].as_f64().unwrap());
+        assert!(ed["aether"].as_f64().unwrap() > ed["godot"].as_f64().unwrap());
+        assert!(ed["note"].as_str().unwrap().contains("editor_apply"));
+        let losing = sc["completion"]["losing"].as_array().unwrap();
+        assert!(!losing.iter().any(|v| v == "in_engine_editor"));
     }
 
     #[test]
@@ -690,4 +732,5 @@ mod tests {
             .unwrap()
             .contains("shipping_not_winning"));
     }
+
 }

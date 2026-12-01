@@ -120,11 +120,18 @@ export function planGoal(goal: string): Plan {
     steps.push({ tool: 'rebuild_nav', args: {} })
     steps.push({ tool: 'pathfind', args: { fx: 0, fz: 10, tx: 0, tz: -8 } })
     rationale.push('Rebuild nav then pathfind; prefers navmesh when available.')
-  } else if (/editor|select|export scene|gizmo/.test(g)) {
+  } else if (/editor|select|export scene|gizmo|editor material|editor_apply/.test(g)) {
+    steps.push({ tool: 'undo_checkpoint', args: { label: 'editor_loop' } })
     steps.push({ tool: 'editor_enable', args: { enabled: true } })
     steps.push({ tool: 'query', args: { tag: 'prop', limit: 8 } })
+    steps.push({ tool: 'world_hash', args: {} })
     steps.push({ tool: 'editor_export', args: { name: 'agent_export' } })
-    rationale.push('Enable editor, list props, export SceneDoc for hot reload.')
+    rationale.push(
+      'Agent editor: checkpoint → enable → query → editor_apply (bind id) → export; apply returns world_hash in one RTT.',
+    )
+    efficiency_notes.push(
+      'Prefer editor_apply({id, dx, material, export}) over multi-tool MCP/DCC script loops.',
+    )
   } else if (/replica|multiplayer|network|delta/.test(g)) {
     steps.push({ tool: 'publish_replica', args: { radius: 40 } })
     steps.push({ tool: 'lockstep_tick', args: { actions: { kind: 'heartbeat' } } })

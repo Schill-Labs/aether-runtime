@@ -8,6 +8,7 @@ use crate::world::{Entity, World};
 use crate::PlanStep;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// Rough LLM token estimate without tiktoken: ceil(json_chars / 4).
 pub fn estimate_tokens(v: &Value) -> u32 {
@@ -33,13 +34,14 @@ fn dist2(e: &Entity, world: &World) -> f32 {
 /// Shape aligns with `observe({digest:true})`: short keys + packed rows + coupled `h`.
 pub fn budget_observe(
     world: &World,
+    materials: &BTreeMap<i32, String>,
     elapsed: f32,
     fps: f32,
     budget_tokens: u32,
     tag: Option<&str>,
 ) -> Value {
     let budget = budget_tokens.max(32);
-    let (hash, _) = world_hash(world);
+    let (hash, _) = world_hash(world, materials);
 
     let mut ents: Vec<&Entity> = if let Some(t) = tag {
         world.tagged(t).collect()
@@ -185,12 +187,13 @@ mod tests {
                 1.0,
             );
         }
-        let tight = budget_observe(&w, 0.0, 60.0, 128, None);
+        let mats = BTreeMap::new();
+        let tight = budget_observe(&w, &mats, 0.0, 60.0, 128, None);
         let tokens = tight["tokens_est"].as_u64().unwrap();
         assert!(tokens <= 128, "tokens={tokens}");
         assert!(tight["pruned"].as_u64().unwrap() > 0);
 
-        let loose = budget_observe(&w, 0.0, 60.0, 8_000, None);
+        let loose = budget_observe(&w, &mats, 0.0, 60.0, 8_000, None);
         assert_eq!(loose["kept"].as_u64().unwrap(), 200);
         assert_eq!(loose["pruned"].as_u64().unwrap(), 0);
         assert!(loose["tokens_est"].as_u64().unwrap() <= 8_000);

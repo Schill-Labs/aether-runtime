@@ -57,7 +57,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 **Sim/Nav:** `enable_physics` `impulse` `sound` `pathfind` `path_follow` `attach_patrol` `flow_build` `flow_follow` `build_navmesh` `navmesh_path` `rebuild_nav` `lockstep_tick`  
 **Net:** `publish_replica` `net_predict` `net_interp_push` `net_interp_sample`  
 **Audio:** `sound` `play_at` `set_bus_gain`  
-**Editor:** `editor_enable` `editor_select` `editor_pick` `editor_translate` `editor_rotate` `editor_scale` `editor_export`  
+**Editor:** `editor_enable` `editor_select` `editor_pick` `editor_translate` `editor_rotate` `editor_scale` `editor_material` `editor_export` (mutate returns `world_hash`; not a DCC suite)  
 **Persist:** `save_world` `load_world` `undo_checkpoint` `undo` `undo_status`
 
 **Scenes:** builtin `atrium` `neon_yard` `ember_field` `storm_bridge` `crystal_garden` + hot JSON under `/scenes/` (`arena`, `vault`)

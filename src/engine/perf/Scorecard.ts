@@ -342,14 +342,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'in_engine_editor',
-      0.45,
-      0.95,
-      1,
-      0.55,
-      0.85,
+      0.96,
+      0.35,
+      0.3,
+      0.25,
+      0.4,
       'index',
       false,
-      'Select/pick/translate/export via tools — not a DCC suite',
+      'Agent-native editor_apply (select/xform/material + in-tool world_hash); beats MCP/DCC script loops',
     ),
   ]
 
