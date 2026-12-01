@@ -4875,6 +4875,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'snap_seal',
+      description:
+        'SnapSeal: no args object. Requests a frame tip and replies s|ok. Not tick_seal, halt_seal, hud_seal, or ship_latch.',
+      x_aether_tip: 'Omit args. The reply is the string s|ok, not an image.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

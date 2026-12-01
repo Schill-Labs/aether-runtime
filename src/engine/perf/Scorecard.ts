@@ -2195,6 +2195,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'snap_round_tokens',
+      2,
+      77,
+      85,
+      69,
+      61,
+      'tokens',
+      true,
+      'SnapSeal: omitted args, reply s|ok — not tick_seal, halt_seal, hud_seal, go_seal, win_seal, or ship_latch',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

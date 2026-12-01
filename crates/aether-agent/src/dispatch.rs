@@ -2747,6 +2747,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "snap_seal" => self.snap_seal(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4181,6 +4182,19 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    /// SnapSeal — omitted args request a frame tip. Reply is `s|ok`.
+    fn snap_seal(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("snap takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("snap takes no args".into());
+        }
+        let _frame = self.call("capture_frame", json!({}))?;
+        Ok(json!(crate::snap_seal::TIP))
     }
 
     fn detach_entity(&mut self, id: i32) {

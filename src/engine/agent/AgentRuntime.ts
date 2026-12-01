@@ -3879,6 +3879,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'snap_seal': {
+        if (args.i != null) throw new Error('snap takes no args')
+        this.dispatch('capture_frame', {})
+        return 's|ok'
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
