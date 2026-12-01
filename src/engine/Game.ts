@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_push_latch', // PushLatch — not physics-interact panels
         'agent_flash_latch', // FlashLatch — not light panels
         'agent_carry_latch', // CarryLatch — not pickup panels
         'agent_wallrun_latch', // WallrunLatch — not parkour panels
