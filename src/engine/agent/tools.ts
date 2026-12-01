@@ -6774,6 +6774,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'fast_on',
+      description: 'FastOn: no args. Runs the sim at double speed and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
