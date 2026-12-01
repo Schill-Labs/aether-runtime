@@ -1186,6 +1186,26 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mark_latch',
+      description:
+        'MarkLatch: one-shot reach-point win. Drops a mark at x,z. sim_step sets playable.won when the player is within r. NOT a goal prefab + trigger + objective HUD.',
+      x_aether_tip: 'One call: id + x + z + r (r is 1..16).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z', 'r'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'integer', minimum: -64, maximum: 64 },
+          z: { type: 'integer', minimum: -64, maximum: 64 },
+          r: { type: 'integer', minimum: 1, maximum: 16 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

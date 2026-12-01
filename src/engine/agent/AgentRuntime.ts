@@ -1059,8 +1059,60 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+        const mark = (this as unknown as { _mark?: { x: number; z: number; r: number; won: boolean } })._mark
+        const player = this.host.world.tagged('player')[0]
+        if (mark && !mark.won && player) {
+          const dx = player.object.position.x - mark.x
+          const dz = player.object.position.z - mark.z
+          if (dx * dx + dz * dz <= mark.r * mark.r) {
+            mark.won = true
+            this.host.blackboard.set('playable.won', true)
+          }
+        }
+        return step
+      }
+      case 'mark_latch': {
+        const id = String(args.id ?? '').trim()
+        const x = num(args.x)
+        const z = num(args.z)
+        const r = num(args.r)
+        if (!id) throw new Error('id required')
+        if (x == null || z == null || x < -64 || x > 64 || z < -64 || z > 64) {
+          throw new Error('x and z must be -64..=64')
+        }
+        if (r == null || r < 1 || r > 16) throw new Error('r must be 1..=16')
+        const xi = Math.trunc(x)
+        const zi = Math.trunc(z)
+        const ri = Math.floor(r)
+        this.dispatch('spawn', { kind: 'orb', tag: 'mark', x: xi, y: 0, z: zi, spin: false })
+        ;(this as unknown as { _mark?: { x: number; z: number; r: number; won: boolean } })._mark = {
+          x: xi,
+          z: zi,
+          r: ri,
+          won: false,
+        }
+        const payload = `mark|${id}|${xi}|${zi}|${ri}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          mark_hash: h.toString(16).padStart(8, '0'),
+          id,
+          x: xi,
+          z: zi,
+          r: ri,
+          technique: 'mark_latch',
+          not: 'goal_prefab_trigger_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, x: xi, z: zi, r: ri }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
