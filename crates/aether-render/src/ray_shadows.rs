@@ -7,7 +7,7 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
 ";
 
 pub(crate) const TRACED_SUN_VISIBILITY: &str = "
-@group(2) @binding(0) var occluders: acceleration_structure;
+@group(3) @binding(0) var occluders: acceleration_structure;
 
 fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     var ray: ray_query;

@@ -1,6 +1,6 @@
 use crate::{
-    Camera, ClearColor, IndexedMesh, Light, MeshInstance, OpaqueBaseColor, PbrTextureSet,
-    RenderError, Renderer, TemporalFrame, TemporalInstance,
+    Camera, ClearColor, HdrEnvironment, IndexedMesh, Light, MeshInstance, OpaqueBaseColor,
+    PbrTextureSet, RenderError, Renderer, TemporalFrame, TemporalInstance,
 };
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
@@ -147,6 +147,21 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn set_clear(&mut self, clear: ClearColor) {
         self.renderer.set_clear(clear);
+    }
+
+    pub fn set_hdr_environment(
+        &mut self,
+        map: Option<HdrEnvironment<'_>>,
+    ) -> Result<(), RenderError> {
+        self.renderer.set_hdr_environment(map)
+    }
+
+    pub fn set_environment_yaw(&mut self, degrees: f32) -> Result<(), RenderError> {
+        self.renderer.set_environment_yaw(degrees)
+    }
+
+    pub fn set_ibl_intensity(&mut self, intensity: f32) {
+        self.renderer.set_ibl_intensity(intensity);
     }
 
     pub fn set_ssr(&mut self, enabled: bool) {

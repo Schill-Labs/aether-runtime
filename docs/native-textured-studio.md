@@ -13,8 +13,9 @@ base-color and emissive maps, plus linear metallic-roughness data. It multiplies
 the green roughness and blue metallic channels by the authored factors. The
 emissive sample multiplies the linear emissive factor before tone mapping.
 Absent maps multiply by one, and repeated uses of the same source and transfer
-function reuse a single upload. The browser studio additionally uses a normal
-map, HDRI, and baked ground visibility.
+function reuse a single upload. The
+[native studio preview](native-studio-preview.md) also loads the authored HDR.
+The browser studio additionally uses a normal map and baked ground visibility.
 
 The transfer functions and channel assignments follow the
 [glTF 2.0 material specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials).

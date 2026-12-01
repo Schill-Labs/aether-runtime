@@ -19,6 +19,7 @@ mod density;
     )
 ))]
 mod dx12_upscale;
+mod environment;
 mod gpu_timing;
 #[cfg(all(windows, feature = "intel-xess"))]
 pub mod intel_xess;
@@ -40,6 +41,7 @@ pub use density::{
     default_instance_count, DensityMeasure, DensityScene, DENSITY_DECENT_MARGIN_FPS,
     PULSE_LATCH_DRAIN,
 };
+pub use environment::HdrEnvironment;
 pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
 
@@ -56,6 +58,7 @@ pub use texture::{OpaqueBaseColor, PbrTextureSet, RgbaMap};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 
 use bytemuck::{cast_slice, Pod};
+use environment::EnvironmentGpu;
 use pbr::{
     ground_plane, instance_layout, unit_cube, vertex_layout, DrawVertex, FrameUniforms, InstanceGpu,
     PBR_WGSL,
@@ -171,6 +174,7 @@ struct PbrGpu {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     material: MaterialGpu,
+    environment: EnvironmentGpu,
     uniform_buf: wgpu::Buffer,
     vertex_buf: wgpu::Buffer,
     vertex_count: u32,
@@ -490,7 +494,8 @@ impl Renderer {
         });
 
         let material = MaterialGpu::new(&device, &queue);
-        let mut bindings = vec![Some(&bind_layout), Some(&material.layout)];
+        let environment = EnvironmentGpu::new(&device);
+        let mut bindings = vec![Some(&bind_layout), Some(&material.layout), Some(&environment.layout)];
         if let Some(ray_shadows) = &ray_shadows {
             bindings.push(Some(&ray_shadows.layout));
         }
@@ -758,6 +763,7 @@ impl Renderer {
                     pipeline,
                     bind_group,
                     material,
+                    environment,
                     uniform_buf,
                     vertex_buf,
                     vertex_count,
@@ -1091,6 +1097,18 @@ impl Renderer {
         self.bounce_enabled = enabled;
     }
 
+    /// Install a linear HDR panorama or restore analytic environment lighting.
+    pub fn set_hdr_environment(&mut self, map: Option<HdrEnvironment<'_>>) -> Result<(), RenderError> {
+        let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
+        gpu.pbr.environment.set_map(&gpu.device, &gpu.queue, map)
+    }
+
+    /// Rotate the bound HDR panorama about world +Y without rebuilding its cubemaps.
+    pub fn set_environment_yaw(&mut self, degrees: f32) -> Result<(), RenderError> {
+        let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
+        gpu.pbr.environment.set_yaw(degrees)
+    }
+
     pub fn set_ibl_intensity(&mut self, intensity: f32) {
         self.ibl_intensity = intensity.max(0.0);
     }
@@ -1225,6 +1243,7 @@ impl Renderer {
             ],
             ibl_sky: [0.35, 0.55, 0.95, self.ibl_intensity],
             ibl_ground: [0.18, 0.14, 0.10, 0.0],
+            environment: gpu.pbr.environment.uniforms(),
             previous_view_proj: previous.to_cols_array_2d(),
             viewport_jitter: [self.width as f32, self.height as f32, jitter[0], jitter[1]],
         };
@@ -1343,8 +1362,9 @@ impl Renderer {
             pass.set_pipeline(&gpu.pbr.pipeline);
             pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
             if let Some(shadows) = &gpu.pbr.ray_shadows {
-                pass.set_bind_group(2, &shadows.bind_group, &[]);
+                pass.set_bind_group(3, &shadows.bind_group, &[]);
             }
+            pass.set_bind_group(2, &gpu.pbr.environment.group, &[]);
             pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
             if gpu.pbr.indexed.is_none() {
                 // Ground plane first (MirrorDepth receiver)

@@ -1,9 +1,10 @@
 //! Authored Lantern scene shared by the native preview and capture probe.
 use aether_render::{
-    Camera, ClearColor, IndexedMesh, MeshInstance, OpaqueBaseColor, PbrTextureSet, RgbaMap,
-    TemporalInstance, Vertex,
+    Camera, ClearColor, HdrEnvironment, IndexedMesh, MeshInstance, OpaqueBaseColor, PbrTextureSet,
+    RgbaMap, TemporalInstance, Vertex,
 };
 use glam::{Mat4, Vec3};
+use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
 use serde_json::{json, Value};
 use std::{
     collections::{hash_map::Entry, HashMap},
@@ -15,6 +16,7 @@ use std::{
 
 const MANIFEST: &str = "scenes/photoreal_studio.json";
 const LANTERN_URL: &str = "/scenes/photoreal-studio/Lantern.glb";
+const STUDIO_HDR_URL: &str = "/scenes/photoreal-studio/studio_small_08_2k.hdr";
 pub const STUDIO_EXTENT: [u32; 2] = [1280, 720];
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -23,6 +25,9 @@ pub struct StudioScene {
     pub instance: TemporalInstance,
     pub camera: Camera,
     pub clear: ClearColor,
+    pub environment_intensity: f32,
+    panorama_extent: [u32; 2],
+    panorama: Vec<[f32; 3]>,
     primitive_count: usize,
     texcoords: Vec<[f32; 2]>,
     images: HashMap<usize, (Vec<u8>, [u32; 2])>,
@@ -42,6 +47,16 @@ impl StudioScene {
         let path = asset_root.join(MANIFEST);
         let manifest: Value = serde_json::from_slice(&read_asset(&path)?)?;
         let studio = &manifest["studio"];
+        let environment = &studio["environment"];
+        if environment["hdri"] != STUDIO_HDR_URL {
+            return Err("the studio manifest must point to the bundled HDR panorama".into());
+        }
+        let environment_intensity: f32 = serde_json::from_value(environment["intensity"].clone())?;
+        if !environment_intensity.is_finite() || environment_intensity < 0.0 {
+            return Err("invalid studio environment intensity".into());
+        }
+        let (panorama_extent, panorama) =
+            decode_panorama(&asset_root.join(STUDIO_HDR_URL.trim_start_matches('/')))?;
         if studio["model"]["url"] != LANTERN_URL {
             return Err("the studio manifest must point to the bundled Lantern GLB".into());
         }
@@ -219,11 +234,23 @@ impl StudioScene {
                     .as_str()
                     .ok_or("missing studio background")?,
             )?,
+            environment_intensity,
+            panorama_extent,
+            panorama,
             primitive_count,
             texcoords,
             images,
             texture_ids,
         })
+    }
+
+    pub fn hdr_environment(&self) -> HdrEnvironment<'_> {
+        let [width, height] = self.panorama_extent;
+        HdrEnvironment {
+            width,
+            height,
+            rgb: &self.panorama,
+        }
     }
 
     pub fn base_color(&self) -> OpaqueBaseColor<'_> {
@@ -267,6 +294,8 @@ impl StudioScene {
             "metallic_roughness_slot_count": usize::from(self.texture_ids[1].is_some()),
             "emissive_slot_count": usize::from(self.texture_ids[2].is_some()),
             "decoded_images": self.images.len(),
+            "environment": { "radiance_source": STUDIO_HDR_URL, "extent": self.panorama_extent,
+                "intensity": self.environment_intensity },
             "srgb_texture_size": [self.base_color().width, self.base_color().height],
             "vertices": self.geometry.vertices.len(),
             "triangles": self.geometry.indices.len() / 3,
@@ -280,6 +309,23 @@ impl StudioScene {
 
 fn read_asset(path: &Path) -> std::io::Result<Vec<u8>> {
     fs::read(path).map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+}
+
+fn decode_panorama(path: &Path) -> Result<([u32; 2], Vec<[f32; 3]>)> {
+    let decoder = HdrDecoder::new(Cursor::new(read_asset(path)?))?;
+    let (width, height) = decoder.dimensions();
+    if height == 0
+        || height > 2048
+        || width != 2 * height
+        || decoder.color_type() != ColorType::Rgb32F
+    {
+        return Err(
+            "Studio requires a 2:1 linear Radiance RGB panorama up to 4096 pixels wide".into(),
+        );
+    }
+    let mut rgb = vec![[0.0; 3]; width as usize * height as usize];
+    decoder.read_image(bytemuck::cast_slice_mut(&mut rgb))?;
+    Ok(([width, height], rgb))
 }
 
 fn decode_texture(texture: gltf::Texture<'_>, blob: &[u8]) -> Result<(Vec<u8>, [u32; 2])> {
@@ -346,6 +392,9 @@ mod tests {
         assert_eq!(scene.geometry.vertices.len(), scene.texcoords.len());
         assert!(scene.texcoords.windows(2).any(|uv| uv[0] != uv[1]));
         assert_eq!(scene.images.len(), 3);
+        assert_eq!(scene.panorama_extent, [2048, 1024]);
+        assert_eq!(scene.environment_intensity, 1.0);
+        assert!(scene.panorama.iter().flatten().any(|value| *value > 1.0));
         let maps = scene.material_textures();
         let base = maps.base_color.unwrap();
         assert_eq!([base.width, base.height], [2048, 2048]);

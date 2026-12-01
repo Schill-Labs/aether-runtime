@@ -19,7 +19,9 @@ Use a Windows display session and a Direct3D 12-capable GPU.
 Close the preview window to exit.
 
 This preview draws the Lantern GLB with opaque base color, metallic-roughness,
-and emissive maps using the authored camera and native analytical lighting.
+and emissive maps using the authored camera and HDR environment lighting.
+The Studio Small 08 panorama is by Sergej Majboroda, via Poly Haven, CC0-1.0.
+See assets/scenes/photoreal-studio/ASSETS.md for the source and license.
 
 Microsoft's Lantern is from Khronos Group glTF Sample Assets.
 The asset is CC0-1.0. See assets/scenes/photoreal-studio/Lantern-LICENSE.md.
@@ -39,6 +41,8 @@ def main():
         "scenes/photoreal_studio.json",
         "scenes/photoreal-studio/Lantern.glb",
         "scenes/photoreal-studio/Lantern-LICENSE.md",
+        "scenes/photoreal-studio/studio_small_08_2k.hdr",
+        "scenes/photoreal-studio/ASSETS.md",
     ):
         files[f"assets/{scene_file}"] = ROOT / "public" / scene_file
     for path in files.values():

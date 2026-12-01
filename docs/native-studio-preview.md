@@ -15,9 +15,10 @@ The presentation is 1280 x 720. It uses the browser fixture's 40-degree vertical
 field of view, eye, target, and model transform. The importer applies the glTF
 node hierarchy to the body, chain, and lamp. All three authored primitives use
 the same material and occupy one indexed draw. Three shared GPU textures supply
-base color, metallic-roughness, and emissive data. The preview uses analytical
-lighting. The browser scene additionally uses a normal map, HDRI, and ground
-visibility.
+base color, metallic-roughness, and emissive data. The authored Radiance HDR
+lights the model with cosine-weighted diffuse irradiance and GGX-prefiltered
+reflections. Fresnel weights the reflected light before tone mapping. The
+browser scene also uses a normal map and baked ground visibility.
 
 ## Portable package
 
@@ -31,7 +32,7 @@ python scripts/package-native-studio.py target/studio-portable/release/examples/
 Extract `AetherStudio-Windows-x64.zip`. Double-click
 `Launch Aether Studio.cmd` for the Lantern scene or `Play Orb Rush.cmd`
 for the DX12 game. The archive includes the Windows x64 executable, manifest,
-Lantern GLB, and attribution. Orb Rush uses WASD to move.
+Lantern GLB, the HDR panorama, and attribution. Orb Rush uses WASD to move.
 
 The same executable can open the
 [Vulkan ray-shadow game](native-ray-shadows.md) using CLI flags.
@@ -67,3 +68,34 @@ MikeTest. SHA-256
 The static CRT build's import table contains Windows system DLLs. Its live
 module lists record Windows and installed GPU-driver DLLs. The launch and
 dependency receipts are under `evidence/aether-native-studio-materials-package`.
+
+## Native HDR environment verification
+
+```powershell
+cargo run --release --locked -p aether-host --example dx12_present -- --studio --environment-yaw-deg 60
+cargo run --release --locked -p aether-host --example textured_studio -- vulkan evidence/hdr/vulkan --hdr
+cargo run --release --locked -p aether-host --example textured_studio -- dx12 evidence/hdr/dx12 --hdr
+```
+
+The renderer loads the 2048 x 1024 Radiance panorama in linear light. It
+builds a 32-pixel diffuse cube and a reflection cube with eight mips starting at
+128 pixels per face. Rotation and intensity change shader sampling without
+rebaking the cubes. Studio uses the manifest intensity and a solid backdrop.
+
+Both RTX 5060 Ti backends passed independent +Z, yaw +90°, north, and south
+color controls. They reproduced known 2.0 linear radiance, uniform diffuse and
+rough-reflection energy, and half intensity within three 8-bit codes. At
+1280 x 720, +60° changed 58,602 Vulkan pixels and 58,584 DX12 pixels by at
+least three codes. Zero intensity changed 61,773 and 61,775 respectively.
+The native DX12 window also presented 180 frames with the authored map and
++60° in its receipt.
+
+| API | Analytic median GPU frame | HDR median GPU frame | Analytic P95 | HDR P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Vulkan | 0.0271 ms | 0.0271 ms | 0.0362 ms | 0.0360 ms |
+| Direct3D 12 | 0.0241 ms | 0.0248 ms | 0.0251 ms | 0.0257 ms |
+
+These timestamps cover the fixed Studio draw and post pass. Each case has three
+120-frame runs after 30 warm-up frames. Panorama import and GPU convolution
+occur before timing. MikeTest retains both backends' reports and PNGs under
+`evidence/aether-native-hdr-ibl`.

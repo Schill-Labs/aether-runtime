@@ -153,6 +153,8 @@ pub struct FrameUniforms {
     pub ibl_sky: [f32; 4],
     /// xyz = ground / horizon color, w = unused
     pub ibl_ground: [f32; 4],
+    /// xy = panorama yaw cosine/sine, z = max reflection LOD, w = HDR enabled.
+    pub environment: [f32; 4],
     pub previous_view_proj: [[f32; 4]; 4],
     /// xy = render extent, zw = current jitter in render pixels.
     pub viewport_jitter: [f32; 4],
@@ -335,6 +337,7 @@ struct FrameUniforms {
     light_color: vec4<f32>,
     ibl_sky: vec4<f32>,
     ibl_ground: vec4<f32>,
+    environment: vec4<f32>,
     previous_view_proj: mat4x4<f32>,
     viewport_jitter: vec4<f32>,
 };
@@ -344,6 +347,9 @@ struct FrameUniforms {
 @group(1) @binding(1) var material_sampler: sampler;
 @group(1) @binding(2) var metallic_roughness_map: texture_2d<f32>;
 @group(1) @binding(3) var emissive_map: texture_2d<f32>;
+@group(2) @binding(0) var environment_diffuse: texture_cube<f32>;
+@group(2) @binding(1) var environment_reflection: texture_cube<f32>;
+@group(2) @binding(2) var environment_sampler: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -447,7 +453,22 @@ fn F_Schlick_roughness(cos_theta: f32, f0: vec3<f32>, roughness: f32) -> vec3<f3
 }
 
 /// EnvRadiance — analytical hemisphere irradiance + GGX specular env (no cubemap upload).
+fn panorama_direction(dir: vec3f) -> vec3f {
+    let c = frame.environment.x;
+    let s = frame.environment.y;
+    return vec3f(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
+}
+
 fn env_radiance(n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32) -> vec3<f32> {
+    if frame.environment.w != 0.0 {
+        let irradiance = textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(n), 0.0).rgb;
+        let direction = panorama_direction(reflect(-v, n));
+        let specular = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
+        let f0 = mix(vec3f(0.04), albedo, metallic);
+        let fresnel = F_Schlick(max(dot(n, v), 0.0), f0);
+        let diffuse = (vec3f(1.0) - fresnel) * (1.0 - metallic) * albedo * irradiance;
+        return (diffuse + fresnel * specular) * frame.ibl_sky.w;
+    }
     let up = frame.ibl_sky.xyz;
     let down = frame.ibl_ground.xyz;
     let hemi = mix(down, up, n.y * 0.5 + 0.5);

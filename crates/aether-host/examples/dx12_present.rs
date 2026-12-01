@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod win {
     use super::game::{Scene, MOVEMENT_KEYS};
     use aether_host::studio::{StudioScene, STUDIO_EXTENT};
-    use aether_render::SurfaceRenderer;
+    use aether_render::{Light, SurfaceRenderer};
     #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
     use aether_render::{RenderError, Renderer};
     use serde_json::json;
@@ -98,6 +98,7 @@ mod win {
     struct Options {
         studio: bool,
         studio_assets: Option<PathBuf>,
+        environment_yaw: Option<f32>,
         frames: Option<u32>,
         provider: Option<(Provider, PathBuf)>,
         framegen: Option<PathBuf>,
@@ -146,14 +147,25 @@ mod win {
                     Some("--ray-shadows") if !options.ray_shadows => options.ray_shadows = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--studio") if !options.studio => options.studio = true,
+                    Some("--environment-yaw-deg") if options.environment_yaw.is_none() => {
+                        let degrees = args.next().and_then(|v| v.into_string().ok())
+                            .ok_or("--environment-yaw-deg requires a rotation")?.parse::<f32>()?;
+                        if !degrees.is_finite() {
+                            return Err("--environment-yaw-deg must be finite".into());
+                        }
+                        options.environment_yaw = Some(degrees);
+                    }
                     Some("--studio-assets") if options.studio_assets.is_none() => {
                         options.studio_assets = Some(args.next().ok_or("--studio-assets requires a directory")?.into());
                     }
                     Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
                         options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
                     }
-                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR]] [--ray-shadows [--sun-radius-deg DEGREES]] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
+                    _ => return Err("usage: dx12_present [--orb-rush | --studio [--studio-assets DIR] [--environment-yaw-deg DEGREES]] [--ray-shadows [--sun-radius-deg DEGREES]] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
                 }
+            }
+            if options.environment_yaw.is_some() && !options.studio {
+                return Err("--environment-yaw-deg requires --studio".into());
             }
             if options.studio_assets.is_some() && !options.studio {
                 return Err("--studio-assets requires --studio".into());
@@ -351,6 +363,10 @@ mod win {
                 &[Some(studio.material_textures())],
             )?;
             renderer.set_clear(studio.clear);
+            renderer.set_light(Light { intensity: 0.0, ..Light::default() });
+            renderer.set_hdr_environment(Some(studio.hdr_environment()))?;
+            renderer.set_environment_yaw(options.environment_yaw.unwrap_or(0.0))?;
+            renderer.set_ibl_intensity(studio.environment_intensity);
             renderer.set_ssr(false);
             renderer.set_bounce_field(false);
         } else if let Some(geometry) = scene.geometry() {
@@ -362,6 +378,7 @@ mod win {
         if options.studio {
             if let Some(geometry) = &mut geometry {
                 geometry["unique_gpu_textures"] = json!(renderer.indexed_texture_count());
+                geometry["environment"]["yaw_degrees"] = json!(options.environment_yaw.unwrap_or(0.0));
             }
         }
         let adapter = renderer.adapter_info();

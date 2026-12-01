@@ -15,6 +15,7 @@ intel-xess = ["dep:cc", "dep:windows-core"]
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
 glam.workspace = true
+half = "2"
 pollster.workspace = true
 rayon.workspace = true
 wgpu.workspace = true

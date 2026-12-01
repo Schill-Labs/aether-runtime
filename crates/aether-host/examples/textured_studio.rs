@@ -1,4 +1,7 @@
 //! Offscreen validation of the shared studio's opaque Lantern material maps.
+#[path = "textured_studio/hdr.rs"]
+mod hdr;
+
 use aether_host::studio::{StudioScene, STUDIO_EXTENT};
 use aether_render::{IndexedMesh, OpaqueBaseColor, PbrTextureSet, Renderer, RgbaMap};
 use serde_json::json;
@@ -37,7 +40,7 @@ async fn capture(renderer: &mut Renderer) -> Result<Vec<u8>> {
     Ok(rgba)
 }
 
-async fn run(backend: wgpu::Backends, output: &Path) -> Result<()> {
+async fn run(backend: wgpu::Backends, output: &Path, hdr: bool) -> Result<()> {
     let fixture = StudioScene::load(&StudioScene::default_asset_root()?)?;
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = backend;
@@ -60,6 +63,9 @@ async fn run(backend: wgpu::Backends, output: &Path) -> Result<()> {
     renderer.set_clear(fixture.clear);
     renderer.set_ssr(false);
     renderer.set_bounce_field(false);
+    if hdr {
+        return hdr::run(&mut renderer, &fixture, &info, output).await;
+    }
     let geometry = &fixture.geometry;
     let mut legacy = IndexedMesh {
         vertices: geometry.vertices.clone(),
@@ -280,13 +286,18 @@ async fn run(backend: wgpu::Backends, output: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [backend, output] = args.as_slice() else {
-        return Err("usage: textured_studio <vulkan|dx12> <output directory>".into());
+    let [backend, output, flags @ ..] = args.as_slice() else {
+        return Err("usage: textured_studio <vulkan|dx12> <output directory> [--hdr]".into());
+    };
+    let hdr = match flags {
+        [] => false,
+        [flag] if flag == "--hdr" => true,
+        _ => return Err("expected optional --hdr".into()),
     };
     let backend = match backend.to_str() {
         Some("vulkan") => wgpu::Backends::VULKAN,
         Some("dx12") => wgpu::Backends::DX12,
         _ => return Err("backend must be vulkan or dx12".into()),
     };
-    pollster::block_on(run(backend, Path::new(output)))
+    pollster::block_on(run(backend, Path::new(output), hdr))
 }
