@@ -54,6 +54,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod swap_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -402,6 +403,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -511,6 +513,30 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn swap_latch_exchanges_places() {
+        let mut rt = ToolRuntime::new();
+        let decoy = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "decoy", "x": 8.0, "z": 1.0}))
+            .unwrap();
+        let player = rt
+            .call("spawn", json!({"kind": "orb", "tag": "player", "x": 0.0, "z": 3.0}))
+            .unwrap();
+        let out = rt.call("swap_latch", json!({"id": "s1", "tag": "decoy"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 7);
+        assert_eq!(out["decoy_id"], decoy["id"]);
+        let seen_d = rt.call("inspect_entity", json!({"id": decoy["id"]})).unwrap();
+        let seen_p = rt.call("inspect_entity", json!({"id": player["id"]})).unwrap();
+        assert_eq!(seen_d["position"]["x"].as_f64(), Some(0.0));
+        assert_eq!(seen_d["position"]["z"].as_f64(), Some(3.0));
+        assert_eq!(seen_p["position"]["x"].as_f64(), Some(8.0));
+        assert_eq!(seen_p["position"]["z"].as_f64(), Some(1.0));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_swap_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

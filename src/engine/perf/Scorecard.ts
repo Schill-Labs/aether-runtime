@@ -1415,6 +1415,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'agent_swap_latch',
+      7,
+      62,
+      65,
+      43,
+      38,
+      'tokens',
+      true,
+      'SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

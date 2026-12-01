@@ -180,6 +180,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only — SwapLatch: exchange the player and a tagged decoy
+    "agent_swap_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1834,6 +1836,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::swap_latch::literature_token_baselines();
+            let aether = crate::swap_latch::schema_tokens();
+            axis(
+                "agent_swap_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "SwapLatch: exchange the player and a tagged decoy, measured schema tokens — NOT a decoy prefab + swap script",
             )
         },
     ];
@@ -4688,5 +4705,23 @@ mod tests {
         assert_eq!(s["beats_all"], false);
         assert!(WINS_AT.contains(&"agent_pulse_latch"));
         assert!(LOSES_AT.is_empty());
+    }
+
+    #[test]
+    fn swap_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_swap_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_swap_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_swap_latch").unwrap();
+        assert!(wins.iter().position(|v| v == "ship_playable").unwrap() < i);
+        assert_eq!(i, wins.len() - 1);
     }
 }

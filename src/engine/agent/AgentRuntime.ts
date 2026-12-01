@@ -1064,6 +1064,33 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'swap_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const decoy = this.host.world.tagged(tag)[0]
+        const player = this.host.world.tagged('player')[0]
+        if (!decoy) throw new Error('decoy missing')
+        if (!player || decoy.id === player.id) throw new Error(player ? 'tag required' : 'player missing')
+        const dx = decoy.object.position.x
+        const dz = decoy.object.position.z
+        decoy.object.position.x = player.object.position.x
+        decoy.object.position.z = player.object.position.z
+        player.object.position.x = dx
+        player.object.position.z = dz
+        return {
+          ok: true,
+          id,
+          tag,
+          decoy_id: decoy.id,
+          technique: 'swap_latch',
+          not: 'decoy_prefab_swap_script',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
