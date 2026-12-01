@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_content_weave', // ContentWeave — not per-panel GenOps
         'agent_assist_apply', // AssistApply — not Hub/Gauntlet
         'agent_slice_gate',
         'agent_studio_latch', // StudioLatch — not Editor/DCC boards
