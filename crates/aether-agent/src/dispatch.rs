@@ -66,6 +66,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::load_latch::LoadLatch;
 use crate::wave_latch::WaveLatch;
 use crate::boost_latch::BoostLatch;
 use crate::combo_latch::ComboLatch;
@@ -272,6 +273,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    load_latch: LoadLatch,
     farm_latch: FarmLatch,
     gate_latch: GateLatch,
     wave_latch: WaveLatch,
@@ -424,6 +426,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            load_latch: LoadLatch::default(),
             farm_latch: FarmLatch::default(),
             gate_latch: GateLatch::default(),
             wave_latch: WaveLatch::default(),
@@ -886,6 +889,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.load_latch.clear();
                     self.farm_latch.clear();
                     self.gate_latch.clear();
                     self.wave_latch.clear();
@@ -1185,6 +1189,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.load_latch.clear();
                 self.farm_latch.clear();
                 self.gate_latch.clear();
                 self.wave_latch.clear();
@@ -2487,6 +2492,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "load_latch" => self.load_latch_call(args),
             "farm_latch" => self.farm_latch_call(args),
             "gate_latch" => self.gate_latch_call(args),
             "wave_latch" => self.wave_latch_call(args),
@@ -5308,6 +5314,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// LoadLatch — agent loading screen seal. Not UE Loading / Unity splash panels.
+    fn load_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let tips = args
+            .get("tips")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let style = args
+            .get("style")
+            .and_then(|v| v.as_str())
+            .unwrap_or("minimal");
+        self.load_latch.seal(id, tips, style)
     }
 
     /// FarmLatch — agent gather/farm node seal. Not harvest/gather panels.

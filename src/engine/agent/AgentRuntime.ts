@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'load_latch': {
+        // LoadLatch — NOT UE Loading Screen / Unity splash panels.
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const tips = String(args.tips ?? '').trim()
+        const style = String(args.style ?? 'minimal').trim().toLowerCase()
+        if (!['bar', 'spinner', 'cinematic', 'minimal'].includes(style)) {
+          throw new Error('style must be bar|spinner|cinematic|minimal')
+        }
+        const payload = `load|${id}|${tips}|${style}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const load_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _loadHash?: string })._loadHash = load_hash
+        return {
+          ok: true,
+          load_hash,
+          id,
+          style,
+          technique: 'load_latch',
+          not: 'ue_loading_unity_splash_panels',
+          one_shot: true,
+        }
+      }
       case 'gate_latch': {
         // GateLatch — NOT UE Gate / Unity checkpoint panels.
         const id = String(args.id ?? '').trim()
