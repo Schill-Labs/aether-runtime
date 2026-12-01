@@ -8663,6 +8663,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
+      case 'jog_off': {
+        if (args.i != null) throw new Error('jog off takes no args')
+        this.dispatch('sprint_latch', { id: 'player', gait: 'walk', stamina_key: 'stat.stamina' })
+        this.dispatch('bb_set', { key: 'session.gait', value: 'walk' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

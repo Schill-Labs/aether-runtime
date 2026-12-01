@@ -365,7 +365,8 @@
     "reach_latch",
     "switch_latch",
     "hold_latch",
-    "swap_latch"
+    "swap_latch",
+    "jog_off"
   ],
-  "tool_count": 352
+  "tool_count": 353
 }
