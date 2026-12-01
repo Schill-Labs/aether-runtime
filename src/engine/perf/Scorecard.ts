@@ -4483,6 +4483,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'VoLatch: one-shot recorded clip + timed visemes, measured schema tokens — NOT MetaHuman/Wave lip panels',
     ),
+    axis('throw_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'ThrowOn: omitted args seal a lob and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

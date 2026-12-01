@@ -9969,6 +9969,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, clip, ms, visemes }).length / 4),
         }
       }
+      case 'throw_on': {
+        if (args.i != null) throw new Error('throw on takes no args')
+        this.dispatch('throw_latch', { id: 'player', item_key: 'item.rock', arc: 'lob' })
+        this.dispatch('bb_set', { key: 'session.throw', value: 'lob' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
