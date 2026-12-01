@@ -824,8 +824,13 @@ pub struct SceneDoc {
 fn scenes_map() -> &'static BTreeMap<String, SceneDoc> {
     static SCENES: OnceLock<BTreeMap<String, SceneDoc>> = OnceLock::new();
     SCENES.get_or_init(|| {
-        serde_json::from_str(include_str!("../data/scenes.json"))
-            .expect("embedded scenes.json")
+        let mut scenes: BTreeMap<String, SceneDoc> =
+            serde_json::from_str(include_str!("../data/scenes.json")).expect("embedded scenes.json");
+        let orb_rush: SceneDoc =
+            serde_json::from_str(include_str!("../../../public/scenes/agent_demo.json"))
+                .expect("bundled Orb Rush scene");
+        scenes.insert(orb_rush.name.clone(), orb_rush);
+        scenes
     })
 }
 

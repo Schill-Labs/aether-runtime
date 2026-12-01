@@ -388,7 +388,7 @@ mod world;
 
 pub use assets::{AssetStore, AudioBus, ClipBlend, ClipEdge, ClipGraph, ClipNode};
 pub use catalog::{
-    agent_scorecard, export_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
+    agent_scorecard, export_scene, get_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
 };
 pub use ecs_catalog::{
     bind_last, default_ecs_maturity, ecs_catalog, ecs_catalog_summary, ecs_maturity_index,

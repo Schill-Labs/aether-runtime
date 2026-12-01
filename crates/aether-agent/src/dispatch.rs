@@ -1171,6 +1171,12 @@ impl ToolRuntime {
     }
 
     /// Dispatch one tool. Returns JSON-shaped result matching TS AgentRuntime.
+    /// Material assigned to a live world entity.
+    pub fn entity_material(&self, id: i32) -> Option<&str> {
+        self.world.get(id)?;
+        self.assets.materials.get(&id).map(String::as_str)
+    }
+
     pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         self.call_depth += 1;
         let t0 = Instant::now();

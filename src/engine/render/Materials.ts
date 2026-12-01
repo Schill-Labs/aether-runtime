@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import materialDefinitions from './materials.json'
 
 export type MaterialDef = {
   color: string
@@ -15,74 +16,7 @@ export type MaterialDef = {
   thickness?: number
 }
 
-export const MATERIALS: Record<string, MaterialDef> = {
-  metal_dark: {
-    color: '#1c2430',
-    emissive: '#000000',
-    emissiveIntensity: 0,
-    metalness: 0.92,
-    roughness: 0.22,
-    opacity: 1,
-    envMapIntensity: 1.15,
-  },
-  gold_emit: {
-    color: '#f4c95f',
-    emissive: '#f4c95f',
-    emissiveIntensity: 1.35,
-    metalness: 0.65,
-    roughness: 0.16,
-    opacity: 1,
-    clearcoat: 0.4,
-    clearcoatRoughness: 0.18,
-    envMapIntensity: 1.3,
-  },
-  teal_glass: {
-    color: '#3de0c5',
-    emissive: '#1a8a7a',
-    emissiveIntensity: 0.25,
-    metalness: 0.05,
-    roughness: 0.04,
-    opacity: 1,
-    transmission: 0.85,
-    ior: 1.45,
-    thickness: 0.6,
-    envMapIntensity: 1.4,
-  },
-  ember: {
-    color: '#ff6b4a',
-    emissive: '#ff6b4a',
-    emissiveIntensity: 1.15,
-    metalness: 0.35,
-    roughness: 0.32,
-    opacity: 1,
-    envMapIntensity: 0.9,
-  },
-  ice: {
-    color: '#9ec9ff',
-    emissive: '#cfefff',
-    emissiveIntensity: 0.2,
-    metalness: 0.05,
-    roughness: 0.06,
-    opacity: 1,
-    transmission: 0.7,
-    ior: 1.31,
-    thickness: 0.8,
-    clearcoat: 1,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.5,
-  },
-  ceramic: {
-    color: '#e8e0d4',
-    emissive: '#000000',
-    emissiveIntensity: 0,
-    metalness: 0.05,
-    roughness: 0.45,
-    opacity: 1,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.25,
-    envMapIntensity: 0.85,
-  },
-}
+export const MATERIALS: Record<string, MaterialDef> = materialDefinitions
 
 const cache = new Map<string, THREE.MeshPhysicalMaterial>()
 
