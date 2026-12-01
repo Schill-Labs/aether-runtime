@@ -382,6 +382,7 @@ const result = {
     agent_hold_latch: 'wins_at',
     agent_switch_latch: 'wins_at',
     agent_key_latch: 'wins_at',
+    agent_vo_latch: 'wins_at',
     agent_play_loop: 'wins_at',
     agent_build_round: 'wins_at',
     agent_ship_act: 'wins_at',

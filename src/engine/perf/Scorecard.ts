@@ -4131,6 +4131,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RampLatch: slope from xz up to x+2, measured schema tokens — NOT a ramp prefab + slope + nav',
     ),
+    axis(
+      'agent_vo_latch',
+      15,
+      64,
+      69,
+      43,
+      51,
+      'tokens',
+      true,
+      'VoLatch: one-shot recorded clip + timed visemes, measured schema tokens — NOT MetaHuman/Wave lip panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

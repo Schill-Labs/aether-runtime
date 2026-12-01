@@ -3564,6 +3564,13 @@ impl ToolRuntime {
                 let gate = args.get("gate").and_then(|v| v.as_str()).unwrap_or("");
                 crate::key_latch::open(&mut self.world, id, gate)
             }
+            "vo_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let clip = args.get("clip").and_then(|v| v.as_str()).unwrap_or("");
+                let ms = args.get("ms").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                let visemes = args.get("visemes").and_then(|v| v.as_str()).unwrap_or("");
+                crate::vo_latch::seal(id, clip, ms, visemes)
+            }
             "play_loop" => self.play_loop_call(args),
             "build_round" => self.build_round_call(args),
             "ship_act" => self.ship_act_call(args),

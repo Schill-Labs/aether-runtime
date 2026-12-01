@@ -89,6 +89,7 @@ mod mine_latch;
 mod hook_latch;
 mod grow_latch;
 mod stamina_latch;
+mod vo_latch;
 mod swap_latch;
 mod hold_latch;
 mod switch_latch;
@@ -831,6 +832,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "hook_latch", // HookLatch: pull the player to one xz point
     "grow_latch", // GrowLatch: crop scales to 2 and marks ripe
     "stamina_latch", // StaminaLatch: move-key spends a meter; empty pawn stays put
+    "vo_latch", // VoLatch: recorded clip + timed visemes (not MetaHuman/Wave lip panels)
     "swap_latch", // SwapLatch: exchange player and a tagged decoy (not prefab/script)
     "hold_latch", // HoldLatch: stay inside a radius to win (not zone prefab/HUD)
     "switch_latch", // SwitchLatch: toggle a tagged prop (not lamp prefab/HUD)
@@ -8239,6 +8241,27 @@ mod tests {
         assert!(xz(&again) > far + 2.0, "resumed {}", xz(&again));
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_stamina_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn vo_latch_seals_clip() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "vo_latch",
+                json!({"id": "v1", "clip": "dawn", "ms": 800, "visemes": "AA:0,PP:400"}),
+            )
+            .unwrap();
+        assert_eq!(out["visemes"], 2);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 15);
+        assert_eq!(out["not"], "metahuman_wave_lipsync");
+        assert!(rt
+            .call("vo_latch", json!({"id": "v1", "clip": "dawn", "ms": 800, "visemes": "NOPE:0,PP:1"}))
+            .is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_vo_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

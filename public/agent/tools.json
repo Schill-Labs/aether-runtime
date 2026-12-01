@@ -12888,5 +12888,24 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "vo_latch",
+      "description": "VoLatch: one-shot seal a recorded VO clip to timed visemes (AA:0,PP:400). NOT MetaHuman Audio2Face, Sequencer, or Waveform lip panels.",
+      "x_aether_tip": "id + clip id + ms + viseme marks. LineLatch still binds text; this seals the take.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clip", "ms", "visemes"],
+        "properties": {
+          "id": {"type": "string"},
+          "clip": {"type": "string", "description": "Recorded clip id (ascii, no path)"},
+          "ms": {"type": "integer", "minimum": 40, "maximum": 60000},
+          "visemes": {"type": "string", "description": "CODE:ms pairs, strictly increasing, last < ms"}
+        }
+      }
+    }
   }
 ]
