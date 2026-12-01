@@ -53,6 +53,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod shield_latch;
 mod plant_latch;
 mod burst_latch;
 mod dive_latch;
@@ -242,6 +243,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use shield_latch::ShieldLatch;
 pub use plant_latch::PlantLatch;
 pub use burst_latch::BurstLatch;
 pub use dive_latch::DiveLatch;
@@ -582,6 +584,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "shield_latch", // ShieldLatch: ballistic shield seal (not block panels)
     "plant_latch", // PlantLatch: plant/deploy seal (not deploy panels)
     "spot_latch", // SpotLatch: spot/callout seal (not ping panels)
     "burst_latch",  // BurstLatch burst-fire seal — not firemode panels
@@ -3720,6 +3723,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn shield_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "shield_latch",
+                json!({ "id": "yard_shield", "raise": "up", "angle": "front" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "shield_latch");
+        assert_eq!(out["not"], "ue_shield_unity_block_panels");
+        assert_eq!(out["raise"], "up");
+        assert!(out["shield_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_shield_latch"));
     }
 
     #[test]

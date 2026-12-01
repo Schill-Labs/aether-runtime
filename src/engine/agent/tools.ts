@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'shield_latch',
+      description:
+        'ShieldLatch: ballistic shield recipe → shield_hash. NOT UE Shield / Unity block panels — id+raise+angle seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'raise', 'angle'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Shield context id',
+          },
+          raise: {
+            type: 'string',
+            enum: ['up', 'half', 'down'],
+            description: 'Shield raise height',
+          },
+          angle: {
+            type: 'string',
+            enum: ['front', 'left', 'right'],
+            description: 'Shield facing angle',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'spot_latch',
       description:
         'SpotLatch: spot/callout seal → spot_hash. NOT UE Spot / Unity ping panels — agent spot without ping UI.',

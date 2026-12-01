@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'shield_latch': {
+        // ShieldLatch — NOT UE Shield / Unity block panels.
+        const id = String(args.id ?? '').trim()
+        const raise = String(args.raise ?? '').trim().toLowerCase()
+        const angle = String(args.angle ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['up', 'half', 'down'].includes(raise)) {
+          throw new Error('raise must be up|half|down')
+        }
+        if (!['front', 'left', 'right'].includes(angle)) {
+          throw new Error('angle must be front|left|right')
+        }
+        const payload = `shield|${id}|${raise}|${angle}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const shield_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _shieldHash?: string })._shieldHash = shield_hash
+        return {
+          ok: true,
+          shield_hash,
+          id,
+          raise,
+          angle,
+          technique: 'shield_latch',
+          not: 'ue_shield_unity_block_panels',
+          one_shot: true,
+        }
+      }
       case 'spot_latch': {
         // SpotLatch — NOT UE Spot / Unity ping panels.
         const id = String(args.id ?? '').trim()

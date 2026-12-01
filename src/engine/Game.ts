@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_shield_latch', // ShieldLatch — not block panels
         'agent_plant_latch', // PlantLatch — not deploy panels
         'agent_spot_latch', // SpotLatch — not ping panels
         'agent_burst_latch', // BurstLatch — not firemode panels
