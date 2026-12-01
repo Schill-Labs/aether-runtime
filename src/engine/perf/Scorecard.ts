@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — CutLatch. Not Sequencer / Timeline director panels.
+    axis(
+      'agent_cut_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'CutLatch: cutscene id+beats+cam_hash → cut_hash — NOT Sequencer / Timeline director panels',
+    ),
     // Append-only — InvLatch. Not UE/Unity inventory panels. closes-parity + beats_all.
     axis(
       'agent_inv_latch',
