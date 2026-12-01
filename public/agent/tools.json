@@ -13476,5 +13476,146 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "bathtub_latch",
+      "description": "BathtubLatch: place rims at y=0.625 spanning 1.5 and a drain at the midpoint y=0.125, and set playable.bathed. NOT a tub prefab + drain + fill.",
+      "x_aether_tip": "One call: id + x + z. x must sit in -64..62.5 so the far rim stays in range.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "zbrush_connect",
+      "description": "ZbrushConnect: ZBrush\u2192glTF seal/export/invoke/verify feeding GltfLatch. NOT ZBrush DCC sync panels. Sibling of BlenderConnect/MayaConnect. op=seal|export|invoke|verify.",
+      "x_aether_tip": "Prefer zbrush_export one-shot. Or op=invoke with source=stub://hero or file://hero.ztl.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "seal",
+              "export",
+              "invoke",
+              "verify"
+            ],
+            "default": "seal"
+          },
+          "id": {
+            "type": "string",
+            "description": "Binding id (seal)"
+          },
+          "source": {
+            "type": "string",
+            "description": "ztl|obj|stub|pack (seal) or stub:// / pack:// / file://.ztl|.obj (export/invoke)"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "export",
+              "import",
+              "roundtrip"
+            ],
+            "default": "export"
+          },
+          "latch": {
+            "type": "boolean",
+            "default": true
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "spawn": {
+            "type": "boolean",
+            "default": true
+          },
+          "mesh_hash": {
+            "type": "string",
+            "description": "Expected mesh_hash (verify)"
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "zbrush_export",
+      "description": "One-shot ZbrushConnect: stub/ztl/obj \u2192 glTF \u2192 GltfLatch + mesh/world hash verify. Beats ZBrush\u2192Unity FBX / ZBrush\u2192UE Interchange panels.",
+      "x_aether_tip": "source=stub://hero or file://hero.ztl. Defaults latch+verify. Fixture proves seal without ZBrush install.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "latch": {
+            "type": "boolean",
+            "default": true
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "spawn": {
+            "type": "boolean",
+            "default": true
+          },
+          "x": {
+            "type": "number",
+            "default": 0
+          },
+          "y": {
+            "type": "number",
+            "default": 0
+          },
+          "z": {
+            "type": "number",
+            "default": 0
+          }
+        }
+      }
+    }
   }
 ]

@@ -407,7 +407,10 @@
     "sink_latch",
     "fridge_latch",
     "oven_latch",
-    "toilet_latch"
+    "toilet_latch",
+    "bathtub_latch",
+    "zbrush_connect",
+    "zbrush_export"
   ],
-  "tool_count": 394
+  "tool_count": 397
 }
