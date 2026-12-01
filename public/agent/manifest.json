@@ -416,7 +416,8 @@
     "dryer_latch",
     "dresser_latch",
     "rug_latch",
-    "nightstand_latch"
+    "nightstand_latch",
+    "aim_win"
   ],
-  "tool_count": 403
+  "tool_count": 404
 }

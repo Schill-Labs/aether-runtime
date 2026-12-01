@@ -711,6 +711,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_rug_latch",
     // Append-only — NightstandLatch: top and one drawer
     "agent_nightstand_latch",
+    // Append-only — aim_win: heading in degrees. plan_play stays the tip.
+    "agent_aim_win",
     "agent_plan_play",
 ];
 
@@ -5784,6 +5786,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "NightstandLatch: top at y=0.625 and one drawer at y=0.375 — NOT a stand prefab + drawer + lamp",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::aim_win::aim_literature();
+            axis(
+                "aim_win_tokens",
+                crate::aim_win::aim_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "aim_win schema {g:win} plus {a,w} receipt vs Godot/Unity/Unreal/Bevy rotation rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

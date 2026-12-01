@@ -1078,6 +1078,7 @@ export class Game {
         'agent_dresser_latch',
         'agent_rug_latch',
         'agent_nightstand_latch',
+        'agent_aim_win',
       ],
       loses_at: [],
       shipping_not_winning: [],

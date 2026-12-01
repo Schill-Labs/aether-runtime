@@ -4439,6 +4439,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'NightstandLatch: top at y=0.625 and one drawer at y=0.375 — NOT a stand prefab + drawer + lamp',
     ),
+    axis(
+      'aim_win_tokens',
+      7,
+      19,
+      22,
+      17,
+      19,
+      'tokens',
+      true,
+      'aim_win schema {g:win} plus {a,w} receipt vs rotation rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
