@@ -79,7 +79,7 @@ impl<'window> SurfaceRenderer<'window> {
             surface,
             adapter: adapter.get_info(),
         };
-        presentation.configure();
+        presentation.configure()?;
         Ok(presentation)
     }
 
@@ -219,7 +219,7 @@ impl<'window> SurfaceRenderer<'window> {
             Acquire::Timeout | Acquire::Occluded => return Ok(false),
             Acquire::Outdated => {
                 self.reset_temporal_history();
-                self.configure();
+                self.configure()?;
                 return Ok(false);
             }
             Acquire::Lost => return Err(RenderError::Surface("window surface lost")),
@@ -237,7 +237,7 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.gpu.as_ref().unwrap().queue.present(frame);
         if reconfigure {
             self.reset_temporal_history();
-            self.configure();
+            self.configure()?;
         }
         Ok(true)
     }
@@ -255,9 +255,14 @@ impl<'window> SurfaceRenderer<'window> {
         Ok(())
     }
 
-    fn configure(&self) {
-        self.surface
-            .configure(&self.renderer.gpu.as_ref().unwrap().device, &self.config);
+    fn configure(&self) -> Result<(), RenderError> {
+        let (device, _) = self.device_queue();
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        self.surface.configure(device, &self.config);
+        if let Some(error) = pollster::block_on(errors.pop()) {
+            return Err(RenderError::SurfaceConfiguration(error.to_string()));
+        }
+        Ok(())
     }
 }
 

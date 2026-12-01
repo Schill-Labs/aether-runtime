@@ -99,6 +99,7 @@ pub enum RenderError {
     RequestDevice(String),
     MapAsync(String),
     Surface(&'static str),
+    SurfaceConfiguration(String),
     Temporal(String),
 }
 
@@ -109,6 +110,7 @@ impl std::fmt::Display for RenderError {
             Self::RequestDevice(e) => write!(f, "request_device: {e}"),
             Self::MapAsync(e) => write!(f, "map_async: {e}"),
             Self::Surface(e) => write!(f, "surface: {e}"),
+            Self::SurfaceConfiguration(e) => write!(f, "configure surface: {e}"),
             Self::Temporal(e) => write!(f, "temporal: {e}"),
         }
     }

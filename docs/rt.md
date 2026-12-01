@@ -28,7 +28,7 @@ The same release binary ran with matching scene and sample counts on both machin
 | MikePC, Radeon RX 7900 XTX | 0.170–0.183 ms | Hardware ray query |
 | MikeTest, GeForce RTX 5060 Ti, driver 596.49 | 0.109–0.115 ms | Hardware ray query |
 
-The timings include each host's submission and readback. Both machines used the compute fallback when pinned to DX12 through the current wgpu backend. These are small Aether fixture measurements. The scorecard's cross-engine comparison remains pending. [Rendering benchmarks](rendering-benchmarks.md)
+The timings include each host's submission and readback. Both machines used the compute fallback when pinned to DX12 through the current wgpu backend. MikeTest ran the headless workload through SSH. Its SSH session rejected Win32 swapchain configuration, which returns a handled renderer error. These are small Aether fixture measurements. The scorecard's cross-engine comparison remains pending. [Rendering benchmarks](rendering-benchmarks.md)
 
 ```powershell
 $env:WGPU_BACKEND = 'vulkan'
