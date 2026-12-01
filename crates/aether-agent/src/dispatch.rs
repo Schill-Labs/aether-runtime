@@ -4686,8 +4686,6 @@ impl ToolRuntime {
         )
     }
 
-}
-
     /// BounceField++ — agent GI probe bake + gi_hash seal. NOT Lumen.
     fn bounce_bake(&mut self, args: Value) -> Result<Value, String> {
         let probes = parse_probes(&args)?;
