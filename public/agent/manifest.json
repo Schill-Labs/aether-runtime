@@ -398,7 +398,8 @@
     "shelf_latch",
     "sign_latch",
     "table_latch",
-    "chair_latch"
+    "chair_latch",
+    "bed_latch"
   ],
-  "tool_count": 385
+  "tool_count": 386
 }

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod bed_latch;
 mod chair_latch;
 mod table_latch;
 mod sign_latch;
@@ -822,6 +823,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bed_latch", // BedLatch: head y=0.5, foot y=0.25 two units on
     "chair_latch", // ChairLatch: seat at xz, back half a unit behind
     "table_latch", // TableLatch: 1x1 top at y=0.75
     "sign_latch", // SignLatch: post y=0 and board y=2
@@ -8956,6 +8958,26 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_chair_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn bed_latch_places_mattress() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("bed_latch", json!({"id": "d", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let head = rt.call("inspect_entity", json!({"id": out["head"]})).unwrap();
+        let foot = rt.call("inspect_entity", json!({"id": out["foot"]})).unwrap();
+        assert_eq!(head["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(head["position"]["y"].as_f64(), Some(0.5));
+        assert_eq!(foot["position"]["x"].as_f64(), Some(4.0));
+        assert_eq!(foot["position"]["y"].as_f64(), Some(0.25));
+        assert!(head["tags"].as_array().unwrap().iter().any(|t| t == "bed"));
+        let bb = rt.call("bb_get", json!({"key": "playable.bedded"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_bed_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
