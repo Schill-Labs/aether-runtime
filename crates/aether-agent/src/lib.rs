@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod pierce_latch;
 mod crouch_latch;
 mod grapple_latch;
 mod interact_latch;
@@ -189,6 +190,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use pierce_latch::PierceLatch;
 pub use crouch_latch::CrouchLatch;
 pub use grapple_latch::GrappleLatch;
 pub use interact_latch::InteractLatch;
@@ -494,6 +496,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "pierce_latch", // PierceLatch: pierce ammo seal (not penetration panels)
     "crouch_latch", // CrouchLatch crouch/prone seal — not stance panels
     "grapple_latch", // GrappleLatch: grapple/hook seal (not grapple/hook panels)
     "interact_latch", // InteractLatch: use/interact seal (not use panels)
@@ -2926,6 +2929,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn pierce_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "pierce_latch",
+                json!({ "id": "yard_ap", "ammo_key": "ammo.rifle", "grade": "ap" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "pierce_latch");
+        assert_eq!(out["not"], "ue_pierce_unity_penetration_panels");
+        assert_eq!(out["grade"], "ap");
+        assert!(out["pierce_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_pierce_latch"));
     }
 
     #[test]
