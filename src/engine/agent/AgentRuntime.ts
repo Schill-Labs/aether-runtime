@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'interact_latch': {
+        // InteractLatch — NOT UE Interact / Unity Use panels.
+        const id = String(args.id ?? '').trim()
+        const target_key = String(args.target_key ?? '').trim()
+        const verb = String(args.verb ?? '').trim().toLowerCase()
+        if (!id || !target_key) throw new Error('id and target_key required')
+        if (!['use', 'open', 'talk', 'pickup', 'hack'].includes(verb)) {
+          throw new Error('verb must be use|open|talk|pickup|hack')
+        }
+        const payload = `interact|${id}|${target_key}|${verb}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const interact_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _interactHash?: string })._interactHash = interact_hash
+        return {
+          ok: true,
+          interact_hash,
+          id,
+          target_key,
+          verb,
+          technique: 'interact_latch',
+          not: 'ue_interact_unity_use_panels',
+          one_shot: true,
+        }
+      }
       case 'throw_latch': {
         // ThrowLatch — NOT UE Throw / Unity projectile panels.
         const id = String(args.id ?? '').trim()

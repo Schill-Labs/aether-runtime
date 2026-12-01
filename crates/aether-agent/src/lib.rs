@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod interact_latch;
 mod throw_latch;
 mod melee_latch;
 mod vault_latch;
@@ -186,6 +187,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use interact_latch::InteractLatch;
 pub use throw_latch::ThrowLatch;
 pub use melee_latch::MeleeLatch;
 pub use vault_latch::VaultLatch;
@@ -488,6 +490,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "interact_latch", // InteractLatch: use/interact seal (not use panels)
     "throw_latch", // ThrowLatch: throw/lob seal (not projectile panels)
     "melee_latch", // MeleeLatch: melee strike seal (not melee/attack panels)
     "vault_latch", // VaultLatch vault-over seal — not vault/obstacle panels
@@ -2892,6 +2895,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn interact_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "interact_latch",
+                json!({ "id": "yard_door", "target_key": "prop.door", "verb": "open" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "interact_latch");
+        assert_eq!(out["not"], "ue_interact_unity_use_panels");
+        assert_eq!(out["verb"], "open");
+        assert!(out["interact_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_interact_latch"));
     }
 
     #[test]
