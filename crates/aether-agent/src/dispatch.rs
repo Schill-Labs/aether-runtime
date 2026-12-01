@@ -59,6 +59,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
 use crate::root_seal::RootSeal;
 use crate::scripts::ScriptSystem;
@@ -179,6 +180,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    host_seal: HostSeal,
     height: HeightIntent,
     root_seal: RootSeal,
     bounce: BounceField,
@@ -256,6 +258,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            host_seal: HostSeal::default(),
             height: HeightIntent::default(),
             root_seal: RootSeal::default(),
             bounce: BounceField::default(),
@@ -643,6 +646,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.host_seal.clear();
                     self.shade.clear();
                     self.height.clear();
                     self.root_seal.clear();
@@ -866,6 +870,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.host_seal.clear();
                 self.shade.clear();
                 self.height.clear();
                 self.root_seal.clear();
@@ -2110,6 +2115,7 @@ self.wire_latch.clear();
             "skeleton_bind" => self.skeleton_bind(args),
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
+            "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
             "lockstep_tick" => {
                 let actions = args
@@ -3371,6 +3377,17 @@ self.wire_latch.clear();
         }))
     }
 
+    fn host_seal_tool(&mut self, args: Value) -> Result<Value, String> {
+        let tick_hz = args
+            .get("tick_hz")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(60) as u32;
+        let max_entities = args
+            .get("max_entities")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(10_000) as u32;
+        self.host_seal.seal(tick_hz, max_entities)
+    }
     fn root_seal(&mut self, args: Value) -> Result<Value, String> {
         let id = args
             .get("id")

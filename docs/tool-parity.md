@@ -53,6 +53,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | pack_seal | done | **invention** PackLatch++ — multi-engine batch latch+bind + pack/world_hash |
 | gen_op / gen_seal | done | **invention** generator opcodes (mesh/material/sfx/vfx/hud) + seal |
+| host_seal | done | **invention** HostSeal — headless ToolRuntime host digest (not UE dedicated) |
 | sound_op / sound_seal | done | **invention** SoundLatch — spatial cues + mixer buses + world_hash |
 | hud_op / hud_seal | done | **invention** HudCompose — HUD/widgets + world_hash |
 | height_stamp | done | **invention** HeightIntent — sparse heightfield stamp+seal (not Landscape/Terrain) |

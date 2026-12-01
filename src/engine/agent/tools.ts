@@ -37,6 +37,29 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'host_seal',
+      description:
+        'HostSeal: seal a headless ToolRuntime host profile (tick_hz + max_entities) → host_hash. Not UE dedicated-server panels.',
+      x_aether_tip:
+        'One-shot headless host digest for soak/cold_start — not dedicated-server UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          tick_hz: { type: 'integer', minimum: 1, maximum: 240, default: 60 },
+          max_entities: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000000,
+            default: 10000,
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'compose',
       description:
         'Natural-language world authoring. Spawns prefabs and/or changes mood from a prompt (offline intent parser). TIP: prefer load_scene / boot_playable when a packaged scene fits.',
