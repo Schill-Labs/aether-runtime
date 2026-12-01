@@ -6350,6 +6350,43 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'coverfire_latch': {
+        // CoverfireLatch — NOT UE/Unity cover-fire panels.
+        const id = String(args.id ?? '').trim()
+        const pattern = String(args.pattern ?? '')
+          .trim()
+          .toLowerCase()
+        const intensity = String(args.intensity ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['sweep', 'pin', 'arc'].includes(pattern)) {
+          throw new Error('pattern must be sweep|pin|arc')
+        }
+        if (!['light', 'medium', 'heavy'].includes(intensity)) {
+          throw new Error('intensity must be light|medium|heavy')
+        }
+        const payload = `coverfire|${id}|${pattern}|${intensity}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const coverfire_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _coverfireHash?: string })._coverfireHash = coverfire_hash
+        return {
+          ok: true,
+          coverfire_hash,
+          id,
+          pattern,
+          intensity,
+          technique: 'coverfire_latch',
+          not: 'ue_unity_cover_fire_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

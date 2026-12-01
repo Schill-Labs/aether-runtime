@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod coverfire_latch;
 mod breachseal_latch;
 mod zbrush_connect;
 mod cloak_latch;
@@ -249,6 +250,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use coverfire_latch::CoverfireLatch;
 pub use breachseal_latch::BreachsealLatch;
 pub use zbrush_connect::{ZbrushConnect, FIXTURE_GLTF_URL as ZBRUSH_FIXTURE_GLTF_URL};
 pub use cloak_latch::CloakLatch;
@@ -664,6 +666,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "coverfire_latch", // CoverfireLatch: covering-fire seal (not cover-fire panels)
     "breachseal_latch", // BreachsealLatch: post-breach seal-off (not breach-seal panels)
     "zbrush_connect", // ZbrushConnect: seal|export|invoke|verify (not ZBrush DCC panels)
     "zbrush_export",  // one-shot stub/ztl/goz → glTF → GltfLatch + hash verify
@@ -6569,6 +6572,35 @@ mod tests {
             .any(|v| v == "agent_breachseal_latch"));
     }
 
+    #[test]
+    fn coverfire_latch_coverfire_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "coverfire_latch",
+                json!({
+                    "id": "lane_a",
+                    "pattern": "sweep",
+                    "intensity": "heavy"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "coverfire_latch");
+        assert_eq!(out["not"], "ue_unity_cover_fire_panels");
+        assert!(out["coverfire_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_coverfire_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
 }
 
 #[cfg(test)]
