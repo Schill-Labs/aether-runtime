@@ -294,25 +294,47 @@ export const AGENT_TOOLS = [
     function: {
       name: 'ecs_catalog',
       description:
-        'Agent SoA component schemas + skill snippets (compose faster than Bevy plugin hunting). Not Bevy parity — shipping_not_winning. Prefer compact=true.',
+        'Agent SoA component schemas + skill recipes + plugin packs. Prefer compact=true; then ecs_compose.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           section: {
             type: 'string',
-            enum: ['all', 'components', 'skills', 'c', 's'],
+            enum: ['all', 'components', 'skills', 'packs', 'c', 's', 'p'],
             default: 'all',
-            description: 'components | skills | all (c/s aliases)',
+            description: 'components | skills | packs | all (c/s/p aliases)',
           },
           id: {
             type: 'string',
-            description: 'Optional component or skill id (e.g. rigidbody, knockable)',
+            description: 'Optional component, skill, or pack id (e.g. rigidbody, knockable, stage_kit)',
           },
           compact: {
             type: 'boolean',
             default: true,
             description: 'Short keys (f/t/b/k) to save tokens',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ecs_compose',
+      description:
+        'Apply an ECS skill or plugin pack with $last binding. Agent-first compose — faster than Bevy plugin hunting.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          skill: {
+            type: 'string',
+            description: 'Skill id from ecs_catalog (e.g. knockable, verify_mutate)',
+          },
+          pack: {
+            type: 'string',
+            description: 'Pack id from ecs_catalog (e.g. physics_toys, stage_kit); expands skills in order',
           },
         },
       },

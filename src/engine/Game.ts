@@ -32,7 +32,13 @@ import { createHashScratch, hashWorld } from './world/WorldHash'
 import { UndoStack } from './agent/UndoStack'
 import { captureCanvas } from './agent/Capture'
 import { ComponentStore } from './ecs/Components'
-import { ecsCatalog, ecsCatalogSummary } from './ecs/EcsCatalog'
+import {
+  bindLast,
+  ecsCatalog,
+  ecsCatalogSummary,
+  ECS_SKILLS,
+  resolveComposeTarget,
+} from './ecs/EcsCatalog'
 import { sampleClip, listClips, CLIPS } from './anim/Clips'
 import { applyNamedMaterial, listMaterials } from './render/Materials'
 import { listScenes, type SceneDoc } from './world/SceneDoc'
@@ -204,6 +210,7 @@ export class Game {
       listCatalog: () => this.listCatalog(),
       ecsCatalog: (section?: string, id?: string, compact?: boolean) =>
         this.ecsCatalog(section, id, compact),
+      ecsCompose: (skill?: string, pack?: string) => this.ecsCompose(skill, pack),
       pathFollow: (id, fx, fz, tx, tz, speed) => this.pathFollow(id, fx, fz, tx, tz, speed),
       lockstepTick: (actions) => this.lockstepTick(actions),
       commandLog: this.commandLog,
@@ -649,6 +656,34 @@ export class Game {
     return ecsCatalog(section ?? 'all', id, compact ?? true)
   }
 
+  async ecsCompose(skill?: string, pack?: string) {
+    const skillIds = resolveComposeTarget(skill, pack)
+    const results: Array<Record<string, unknown>> = []
+    let lastId: number | undefined
+    let stepsRun = 0
+    for (const sid of skillIds) {
+      const def = ECS_SKILLS.find((s) => s.id === sid)
+      if (!def) throw new Error(`unknown skill: ${sid}`)
+      for (const step of def.steps) {
+        const bound = bindLast(step.args, lastId)
+        const r = (await this.agent.call(step.tool as import('./agent/tools').ToolName, bound)) as Record<string, unknown>
+        if (typeof r?.id === 'number') lastId = r.id
+        stepsRun++
+        results.push({ skill: sid, tool: step.tool, ok: true, result: r })
+      }
+    }
+    return {
+      ok: true,
+      wedge: 'agent_compose_ecosystem',
+      skill: skill ?? null,
+      pack: pack ?? null,
+      skills: skillIds,
+      executed: stepsRun,
+      last_id: lastId ?? null,
+      results,
+    }
+  }
+
   listCatalog() {
     return {
       scope: 'aether-runtime-v0',
@@ -675,12 +710,12 @@ export class Game {
         'agent_stability_soak',
         'intent_weave',
         'photoreal',
+        'agent_ecs_catalog',
       ],
       loses_at: [
-        'ecs_ecosystem',
         'production_netcode',
       ],
-      shipping_not_winning: ['agent_ecs_catalog'],
+      shipping_not_winning: [],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),

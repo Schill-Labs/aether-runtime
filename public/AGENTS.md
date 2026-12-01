@@ -25,7 +25,7 @@ await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
 
 1. Wait for `aether:ready`
 2. `list_catalog` — scenes, materials, clips, wins_at/loses_at, `ecs` summary
-2b. `ecs_catalog` — SoA component schemas + skill snippets (not Bevy parity; shipping_not_winning)
+2b. `ecs_catalog` / `ecs_compose` — SoA schemas + skills + packs (agent-compose win; not Bevy parity)
 3. `run_plan` or `load_scene` + `observe`
 4. Never scrape DOM; never invent tools
 

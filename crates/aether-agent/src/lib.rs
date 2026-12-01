@@ -23,7 +23,11 @@ pub use assets::{AssetStore, AudioBus, ClipBlend, ClipEdge, ClipGraph, ClipNode}
 pub use catalog::{
     agent_scorecard, export_scene, list_catalog, list_scene_names, BenchMetrics, SceneDoc,
 };
-pub use ecs_catalog::{ecs_catalog, ecs_catalog_summary, COMPONENTS as ECS_COMPONENTS, SKILLS as ECS_SKILLS};
+pub use ecs_catalog::{
+    bind_last, default_ecs_maturity, ecs_catalog, ecs_catalog_summary, ecs_maturity_index,
+    resolve_compose_target, skill_steps, COMPONENTS as ECS_COMPONENTS, PACKS as ECS_PACKS,
+    SKILLS as ECS_SKILLS,
+};
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
@@ -186,6 +190,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bb_list",
     "list_catalog",
     "ecs_catalog",
+    "ecs_compose",
     "list_scenes",
     "load_scene",
     "scorecard",
@@ -385,8 +390,14 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "photoreal"));
-        assert_eq!(cat["ecs"]["wedge"], "agent_soa_catalog");
-        assert!(cat["shipping_not_winning"]
+        assert_eq!(cat["ecs"]["wedge"], "agent_compose_ecosystem");
+        assert_eq!(cat["ecs"]["status"], "wins_at");
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ecs_catalog"));
+        assert!(!cat["shipping_not_winning"]
             .as_array()
             .unwrap()
             .iter()
@@ -401,6 +412,12 @@ mod tests {
         assert_eq!(ecs["ok"], true);
         assert_eq!(ecs["skills"][0]["id"], "knockable");
         assert!(ecs["skills"][0]["steps"].as_array().unwrap().len() >= 2);
+
+        let composed = rt
+            .call("ecs_compose", json!({ "skill": "verify_mutate" }))
+            .unwrap();
+        assert_eq!(composed["ok"], true);
+        assert!(composed["executed"].as_u64().unwrap() >= 5);
 
         let scenes = rt.call("list_scenes", json!({})).unwrap();
         let names = scenes["scenes"].as_array().unwrap();

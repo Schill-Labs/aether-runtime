@@ -16,6 +16,7 @@ jobs:
           node-version: '22'
       - run: npm run bench:agent
       - run: npm run bench:verify
+      - run: npm run bench:ecs-compose
 
   native-tool-runtime:
     runs-on: ubuntu-latest
@@ -28,3 +29,4 @@ jobs:
       - run: cargo bench-stability
       - run: cargo test -p aether-agent --lib
       - run: cargo test -p aether-agent --lib stability
+      - run: cargo run -p aether-agent --example ecs_compose_bench --release
