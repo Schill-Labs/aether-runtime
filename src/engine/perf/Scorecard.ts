@@ -3140,6 +3140,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'SmokeLatch: smoke seal→smoke_hash — NOT smoke panels (closes-parity + beats_all)',
     ),
+    axis('light_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'LightCard: lux|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
