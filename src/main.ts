@@ -5,6 +5,10 @@ import { AGENT_TOOLS, type AgentResult } from './engine/agent/tools'
 const canvas = document.querySelector<HTMLCanvasElement>('#viewport')
 if (!canvas) throw new Error('Missing #viewport canvas')
 
+function isPreviewScene(scene: string | null | undefined): scene is 'photoreal_studio' | 'sponza' {
+  return scene === 'photoreal_studio' || scene === 'sponza'
+}
+
 const graphicsRecovery = document.getElementById('graphics-recovery')!
 const graphicsStatus = document.getElementById('graphics-recovery-status')!
 const graphicsRetry = document.getElementById('graphics-retry')!
@@ -29,11 +33,12 @@ canvas.addEventListener('webglcontextrestored', () => {
 })
 canvas.addEventListener('webglcontextcreationerror', () => showGraphicsRecovery(true))
 graphicsRetry.addEventListener('click', () => {
-  if (window.aether?.sceneName === 'photoreal_studio') {
+  const scene = window.aether?.sceneName
+  if (isPreviewScene(scene)) {
     const url = new URL(location.href)
     url.searchParams.delete('first')
     url.searchParams.delete('boot')
-    url.searchParams.set('scene', 'photoreal_studio')
+    url.searchParams.set('scene', scene)
     location.replace(url)
   } else {
     location.reload()
@@ -41,22 +46,21 @@ graphicsRetry.addEventListener('click', () => {
 })
 
 const bootParams = new URLSearchParams(location.search)
-const studioRequested = bootParams.get('scene') === 'photoreal_studio'
-  && !bootParams.has('first') && !bootParams.has('boot')
-const packagedGoal = !studioRequested && !bootParams.has('first') && !bootParams.has('boot')
-  ? document.documentElement.dataset.aetherDefaultGoal
-  : undefined
-const game = new Game(canvas, document.getElementById('touch-controls'), !packagedGoal && !studioRequested)
+const sceneParam = bootParams.get('scene')
+const defaultBoot = !bootParams.has('first') && !bootParams.has('boot')
+const previewScene = defaultBoot && isPreviewScene(sceneParam) ? sceneParam : null
+const packagedGoal = defaultBoot && !previewScene ? document.documentElement.dataset.aetherDefaultGoal : undefined
+const game = new Game(canvas, document.getElementById('touch-controls'), !packagedGoal && !previewScene)
 if (game.renderer.contextLost) onGraphicsLost()
 if (!packagedGoal) game.start()
 
-async function openStudio() {
-  const result = await game.agent.call('load_scene', { name: 'photoreal_studio' })
-  if (!result.ok && studioRequested) await game.loadScene('atrium')
+async function openPreview(name: string, fallback = false) {
+  const result = await game.agent.call('load_scene', { name })
+  if (!result.ok && fallback) await game.loadScene('atrium')
   canvas?.focus()
 }
-document.getElementById('open-studio')?.addEventListener('click', () => void openStudio())
-if (studioRequested) void openStudio()
+document.getElementById('open-studio')?.addEventListener('click', () => void openPreview('photoreal_studio'))
+if (previewScene) void openPreview(previewScene, true)
 
 const form = document.querySelector<HTMLFormElement>('#ai-form')
 const input = document.querySelector<HTMLInputElement>('#prompt')

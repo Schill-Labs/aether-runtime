@@ -122,6 +122,7 @@ export class Game {
   readonly field: InstancedField
   private readonly canvas: HTMLCanvasElement
   private activeScene = 'sandbox'
+  private stageFixturesVisible = true
   private sceneLoadGeneration = 0
   private restoreStudio?: () => void
   private readonly baseY = new Map<number, number>()
@@ -1291,19 +1292,20 @@ export class Game {
     const doc = await loadSceneDoc(name)
     if (!doc || generation !== this.sceneLoadGeneration) return { loaded: false }
     const studio = doc.studio
+    const modelDoc = studio?.model ?? doc.model
     let model: Awaited<ReturnType<typeof loadGltf>> | undefined
     let hdr: THREE.DataTexture | undefined
     let aoMap: THREE.DataTexture | undefined
-    if (studio) {
-      const occlusion = studio.environment.ground.occlusion
+    if (modelDoc) {
+      const occlusion = studio?.environment.ground.occlusion
       const [asset, lighting, ground] = await Promise.allSettled([
-        loadGltf(studio.model.url),
-        new HDRLoader().loadAsync(studio.environment.hdri),
+        loadGltf(modelDoc.url),
+        studio ? new HDRLoader().loadAsync(studio.environment.hdri) : Promise.resolve(undefined),
         occlusion ? loadGroundEnvironmentOcclusion(occlusion) : Promise.resolve(undefined),
       ])
       if (generation !== this.sceneLoadGeneration || asset.status === 'rejected'
         || lighting.status === 'rejected' || ground.status === 'rejected') {
-        if (lighting.status === 'fulfilled') lighting.value.dispose()
+        if (lighting.status === 'fulfilled') lighting.value?.dispose()
         if (ground.status === 'fulfilled') ground.value?.dispose()
         const failure = [asset, lighting, ground].find(result => result.status === 'rejected')
         if (failure && generation === this.sceneLoadGeneration) throw failure.reason
@@ -1315,12 +1317,12 @@ export class Game {
     }
     this.applySceneDoc(doc)
     let entities = doc.entities.length
-    if (studio && model && hdr) {
-      this.mountGltf(studio.model.url, ...studio.model.translation, studio.model.scale, model)
-      this.applyStudio(studio, hdr, aoMap)
+    if (modelDoc && model) {
+      this.mountGltf(modelDoc.url, ...modelDoc.translation, modelDoc.scale, model)
       this.rebuildNav()
       this.board.set('entity_count', ++entities)
     }
+    if (studio && hdr) this.applyStudio(studio, hdr, aoMap)
     this.activeScene = name
     this.audio.play('chime')
     this.toast(`Scene → ${name}`)
@@ -1647,9 +1649,17 @@ export class Game {
     })
   }
 
+  private setStageFixtures(visible: boolean): void {
+    this.stageFixturesVisible = visible
+    this.ground.visible = visible
+    this.grid.visible = visible
+    this.particles.points.visible = visible && this.budget.settings.particles
+  }
+
   private resetWorld(): void {
     this.sceneLoadGeneration++
     this.clearStudio()
+    this.setStageFixtures(true)
     this.world.clear(() => true)
     this.physics.clear()
     this.components.clear()
@@ -1676,6 +1686,7 @@ export class Game {
 
     const mood = MOODS[doc.mood]
     if (mood) this.applyMood(mood)
+    if (doc.stageFixtures === false) this.setStageFixtures(false)
     if (doc.camera) {
       this.fly.position.set(doc.camera.x, doc.camera.y, doc.camera.z)
       this.fly.yaw = doc.camera.yaw
@@ -2192,6 +2203,7 @@ export class Game {
     ;(this.ground.material as THREE.MeshStandardMaterial).color.set(mood.ground)
     this.scene.remove(this.grid)
     this.grid = createGrid(mood.accent)
+    this.grid.visible = this.stageFixturesVisible
     this.scene.add(this.grid)
     this.particles.setColor(mood.accent)
     this.field.setAccent(mood.accent)
@@ -2211,7 +2223,7 @@ export class Game {
     if (this.restoreStudio) return
     const q = this.budget.settings
     this.renderer.applyQuality(q)
-    this.particles.points.visible = q.particles
+    this.particles.points.visible = this.stageFixturesVisible && q.particles
     this.field.mesh.castShadow = q.shadows
     this.field.mesh.receiveShadow = q.shadows
   }

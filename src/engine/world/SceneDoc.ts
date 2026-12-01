@@ -14,8 +14,10 @@ export type SceneEntityDoc = {
   tags?: string[]
 }
 
+type SceneModelDoc = { url: string; translation: [number, number, number]; scale: number }
+
 type StudioDoc = {
-  model: { url: string; translation: [number, number, number]; scale: number }
+  model: SceneModelDoc
   camera: { eye: [number, number, number]; target: [number, number, number]; fov: number }
   environment: {
     hdri: string
@@ -38,6 +40,8 @@ export type SceneDoc = {
   camera?: { x: number; y: number; z: number; yaw: number; pitch: number }
   entities: SceneEntityDoc[]
   instances?: { count: number; radius?: number }
+  model?: SceneModelDoc
+  stageFixtures?: boolean
   studio?: StudioDoc
 }
 
