@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod repair_latch;
 mod wall_latch;
 mod sleep_latch;
 mod water_latch;
@@ -803,6 +804,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "repair_latch", // RepairLatch: restore a tagged prop to full scale
     "wall_latch", // WallLatch: place a wall at xz (build_latch stays the place seal)
     "sleep_latch", // SleepLatch: rest n seconds, then playable.rested
     "water_latch", // WaterLatch: fill from the first water
@@ -8528,6 +8530,26 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_wall_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn repair_latch_restores_scale() {
+        let mut rt = ToolRuntime::new();
+        let wall = rt
+            .call("spawn", json!({"kind": "monolith", "tag": "wall", "scale": 0.4}))
+            .unwrap();
+        let out = rt.call("repair_latch", json!({"id": "r", "tag": "wall"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["target_id"], wall["id"]);
+        let seen = rt.call("inspect_entity", json!({"id": wall["id"]})).unwrap();
+        assert_eq!(seen["scale"].as_f64(), Some(1.0));
+        assert!(seen["tags"].as_array().unwrap().iter().any(|t| t == "repaired"));
+        let bb = rt.call("bb_get", json!({"key": "playable.repaired"})).unwrap();
+        assert_eq!(bb["value"], "wall");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_repair_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 

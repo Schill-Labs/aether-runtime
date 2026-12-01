@@ -4054,6 +4054,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'WallLatch: place a wall at xz, measured schema tokens — NOT a wall prefab + snap + nav block',
     ),
+    axis(
+      'agent_repair_latch',
+      6,
+      62,
+      67,
+      43,
+      40,
+      'tokens',
+      true,
+      'RepairLatch: restore a tagged prop to full scale, measured schema tokens — NOT a repair script + mesh + cost',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

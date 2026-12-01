@@ -9137,6 +9137,28 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'repair_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const target = this.host.world.tagged(tag)[0]
+        if (!target) throw new Error('target missing')
+        target.object.scale.set(1, 1, 1)
+        target.tags.add('repaired')
+        return {
+          ok: true,
+          id,
+          tag,
+          target_id: target.id,
+          scale: 1,
+          technique: 'repair_latch',
+          not: 'repair_script_mesh_cost',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
