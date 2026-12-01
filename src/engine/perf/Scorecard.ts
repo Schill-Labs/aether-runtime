@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — HintLatch. Not tutorial/onboarding panels (dual-tag).
+    axis(
+      'agent_hint_latch',
+      1.06,
+      0.30,
+      0.34,
+      0.14,
+      0.20,
+      'index',
+      false,
+      'HintLatch: tutorial/hint seal→hint_hash — NOT UE Tutorial / Unity Onboarding panels (dual-tag; AAA easy)',
+    ),
     // Append-only — PhotoLatch. Not Photo Mode panels. closes-parity + beats_all.
     axis(
       'agent_photo_latch',

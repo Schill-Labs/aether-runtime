@@ -62,6 +62,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::hint_latch::HintLatch;
 use crate::ping_latch::PingLatch;
 use crate::map_latch::MapLatch;
 use crate::dialog_latch::DialogLatch;
@@ -262,6 +263,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    hint: HintLatch,
     photo_latch: PhotoLatch,
     ping_latch: PingLatch,
     party_latch: PartyLatch,
@@ -405,6 +407,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            hint: HintLatch::default(),
             photo_latch: PhotoLatch::default(),
             ping_latch: PingLatch::default(),
             party_latch: PartyLatch::default(),
@@ -858,6 +861,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.hint.clear();
                     self.photo_latch.clear();
                     self.ping_latch.clear();
                     self.party_latch.clear();
@@ -1148,6 +1152,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.hint.clear();
                 self.photo_latch.clear();
                 self.ping_latch.clear();
                 self.party_latch.clear();
@@ -2442,6 +2447,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "hint_latch" => self.hint_latch(args),
             "photo_latch" => self.photo_latch_call(args),
             "ping_latch" => self.ping_latch_call(args),
             "party_latch" => self.party_latch_call(args),
@@ -5254,6 +5260,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HintLatch — tutorial/hint seal. Not UE Tutorial / Unity Onboarding panels.
+    fn hint_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let text_key = args
+            .get("text_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "text_key required".to_string())?;
+        let trigger = args
+            .get("trigger")
+            .and_then(|v| v.as_str())
+            .unwrap_or("manual");
+        self.hint.seal(id, text_key, trigger)
     }
 
     /// PhotoLatch — agent photo-mode capture seal. Not Photo Mode/screenshot panels.
