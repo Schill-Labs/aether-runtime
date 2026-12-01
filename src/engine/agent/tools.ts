@@ -7028,6 +7028,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'doorwedge_latch',
+      description:
+        'DoorwedgeLatch: door-wedge seal (id+side+hold → doorwedge_hash). NOT UE/Unity door panels.',
+      x_aether_tip:
+        'One-shot doorwedge_hash seal — beats UE/Unity door panels (agent_doorwedge_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'hold'],
+        properties: {
+          id: { type: 'string', description: 'Doorwedge action id' },
+          side: {
+            type: 'string',
+            enum: ['hinge', 'latch', 'both'],
+            description: 'Side hinge|latch|both',
+          },
+          hold: {
+            type: 'string',
+            enum: ['soft', 'hard', 'kick'],
+            description: 'Hold soft|hard|kick',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -310,7 +310,8 @@
     "breachhold_latch",
     "overwatchfire_latch",
     "stackup_latch",
-    "slice_latch"
+    "slice_latch",
+    "doorwedge_latch"
   ],
-  "tool_count": 297
+  "tool_count": 298
 }

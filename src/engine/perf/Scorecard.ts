@@ -3272,6 +3272,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'SliceLatch: pie-slice peek seal→slice_hash — NOT UE/Unity slice panels (agent angle+pace seal)',
     ),
+    // Append-only AAA easy — DoorwedgeLatch. Not door panels.
+    axis(
+      'agent_doorwedge_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'DoorwedgeLatch: id+side+hold → doorwedge_hash — NOT UE/Unity door panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

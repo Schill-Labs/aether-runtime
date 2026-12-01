@@ -971,6 +971,7 @@ export class Game {
         'agent_flare_latch', // FlareLatch — not flare panels
         'agent_stackup_latch', // StackupLatch — not stack panels
         'agent_slice_latch', // SliceLatch — not slice panels
+        'agent_doorwedge_latch', // DoorwedgeLatch — not door panels
       ],
       loses_at: [],
       shipping_not_winning: [],
