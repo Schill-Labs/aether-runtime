@@ -19,6 +19,7 @@ mod cluster_latch;
 mod verse_latch;
 mod spark_path;
 mod gltf_latch;
+mod cull_compose;
 mod gen_ops;
 mod joint_latch;
 mod sound_latch;
@@ -60,6 +61,7 @@ pub use cluster_latch::ClusterLatch;
 pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
+pub use cull_compose::CullCompose;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use wire_latch::WireLatch;
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
@@ -357,6 +359,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "script_edit",
     "script_run",
     "script_list",
+    "cull_compose", // CullCompose: LOD bands + cull distance (not Nanite / LOD Group)
 ];
 
 #[cfg(test)]

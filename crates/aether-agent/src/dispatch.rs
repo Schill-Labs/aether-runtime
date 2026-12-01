@@ -43,6 +43,7 @@ use crate::gltf_latch::GltfLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::shade_seal::{shade_seal_index, ShadeSeal};
+use crate::cull_compose::CullCompose;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -178,6 +179,7 @@ pub struct ToolRuntime {
     cluster_latch: ClusterLatch,
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
+    cull_compose: CullCompose,
     gens: GenStore,
     height: HeightIntent,
     root_seal: RootSeal,
@@ -255,6 +257,7 @@ impl ToolRuntime {
             cluster_latch: ClusterLatch::default(),
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
+            cull_compose: CullCompose::default(),
             gens: GenStore::default(),
             height: HeightIntent::default(),
             root_seal: RootSeal::default(),
@@ -642,6 +645,7 @@ impl ToolRuntime {
                     self.cluster_latch.clear();
         self.verse_latch.clear();
                     self.gltf_latch.clear();
+                    self.cull_compose.clear();
                     self.gens.clear();
                     self.shade.clear();
                     self.height.clear();
@@ -865,6 +869,7 @@ self.wire_latch.clear();
 
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
+                self.cull_compose.clear();
                 self.gens.clear();
                 self.shade.clear();
                 self.height.clear();
@@ -2821,6 +2826,21 @@ self.wire_latch.clear();
                     .unwrap_or(kind)
                     .to_string();
                 self.game_port_call(&kind, args)
+            }
+            "cull_compose" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let lods = args
+                    .get("lods")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "lods required".to_string())?;
+                let cull_m = args
+                    .get("cull_m")
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| "cull_m required".to_string())? as f32;
+                self.cull_compose.seal(id, lods, cull_m)
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }
