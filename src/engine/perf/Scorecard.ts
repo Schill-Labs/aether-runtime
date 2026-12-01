@@ -819,6 +819,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RuneLatch: in-process JSON op scripts + world_hash verify — not a GDScript/C#/Bevy VM',
     ),
+    // Append-only — JetwayLatch. 10 = measured canonical schema tokens; others literature/est.
+    axis(
+      'agent_jetway_latch',
+      10,
+      94,
+      111,
+      76,
+      59,
+      'tokens',
+      true,
+      'JetwayLatch: one-shot bridge seal→hash, measured schema tokens (1 step) — NOT UE/Unity spline panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

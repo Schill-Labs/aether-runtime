@@ -21,6 +21,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod jetway_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -58,6 +59,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use jetway_latch::JetwayLatch;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -261,6 +263,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "jetway_latch", // JetwayLatch: one-shot jet-bridge seal (not spline panels)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -915,6 +918,34 @@ mod tests {
         let listed = rt.call("script_list", json!({})).unwrap();
         assert_eq!(listed["invention"], "RuneLatch");
         assert!(!listed["scripts"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn jetway_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "jetway_latch",
+                json!({
+                    "id": "j1",
+                    "span": "flex",
+                    "lip": "docked"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "jetway_latch");
+        assert_eq!(out["not"], "ue_unity_spline_panels");
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 10);
+        assert_eq!(out["jetway_hash"].as_str().unwrap().len(), 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_jetway_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
 
