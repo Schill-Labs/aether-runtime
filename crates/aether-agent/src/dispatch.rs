@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::respawn_latch::RespawnLatch;
 use crate::cull_compose::CullCompose;
 use crate::frame_seal::FrameSeal;
 use crate::path_latch::PathLatch;
@@ -430,6 +431,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    respawn: RespawnLatch,
     cull_compose: CullCompose,
     frame_seal: FrameSeal,
     path_latch: PathLatch,
@@ -749,6 +751,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            respawn: RespawnLatch::default(),
             cull_compose: CullCompose::default(),
             frame_seal: FrameSeal::default(),
             path_latch: PathLatch::default(),
@@ -1393,6 +1396,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.respawn.clear();
                     self.cull_compose.clear();
                     self.frame_seal.clear();
                     self.path_latch.clear();
@@ -1705,6 +1709,9 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.respawn.tick(&mut self.world) {
+                    self.blackboard.insert("playable.lost".into(), json!(true));
+                }
                 if self.timer.tick(secs) {
                     self.blackboard.insert("playable.timeup".into(), json!(true));
                 }
@@ -1870,6 +1877,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.respawn.clear();
                     self.cull_compose.clear();
                     self.frame_seal.clear();
                     self.path_latch.clear();
@@ -3341,6 +3349,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "respawn_latch" => self.respawn_latch_call(args),
             "cull_compose" => {
                 let id = args
                     .get("id")
@@ -11742,6 +11751,12 @@ impl ToolRuntime {
         Ok(out)
     }
 
+
+    fn respawn_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let lives = args.get("lives").and_then(|v| v.as_u64()).ok_or_else(|| "lives required".to_string())? as u32;
+        self.respawn.seal(&mut self.world, id, lives)
+    }
 }
 
 struct FoundPath {

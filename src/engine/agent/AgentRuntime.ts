@@ -8353,6 +8353,48 @@ export class AgentRuntime {
           playable: true,
         }
       }
+      case 'sim_step': {
+        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+        const life = (this as unknown as { _respawn?: { lives: number; lost: boolean } })._respawn
+        if (life && !life.lost && this.host.world.tagged('player').length === 0) {
+          if (life.lives > 0) {
+            life.lives -= 1
+            this.dispatch('spawn', { kind: 'orb', tag: 'player', x: 0, y: 0, z: 0, spin: false })
+          } else {
+            life.lost = true
+            this.host.blackboard.set('playable.lost', true)
+          }
+        }
+        return step
+      }
+      case 'respawn_latch': {
+        const id = String(args.id ?? '').trim()
+        const lives = num(args.lives)
+        if (!id) throw new Error('id required')
+        if (lives == null || lives < 1 || lives > 9) throw new Error('lives must be 1..=9')
+        const n = Math.floor(lives)
+        const spawned = this.host.world.tagged('player').length === 0
+        if (spawned) this.dispatch('spawn', { kind: 'orb', tag: 'player', x: 0, y: 0, z: 0, spin: false })
+        ;(this as unknown as { _respawn?: { lives: number; lost: boolean } })._respawn = { lives: n, lost: false }
+        const payload = `respawn|${id}|${n}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          respawn_hash: h.toString(16).padStart(8, '0'),
+          id,
+          lives: n,
+          spawned,
+          technique: 'respawn_latch',
+          not: 'spawn_point_lives_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, lives: n }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

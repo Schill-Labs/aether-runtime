@@ -352,7 +352,8 @@
     "timer_latch",
     "publish_latch",
     "fold_schema",
-    "loop_latch"
+    "loop_latch",
+    "respawn_latch"
   ],
-  "tool_count": 339
+  "tool_count": 340
 }

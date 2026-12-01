@@ -587,6 +587,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_frame_seal",
     // Append-only: CullCompose LOD bands + cull distance (not Nanite / LOD Group)
     "agent_cull_compose",
+    // Append-only — RespawnLatch: lives + return to origin
+    "agent_respawn_latch",
     "agent_plan_play",
 ];
 
@@ -4723,6 +4725,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "CullCompose: 1 call seals LOD bands + cull_m. schema_tokens measured. Competitor steps are literature LOD/cull editor claims — not Nanite.",
         ),
+        {
+            let (u, ue, b, g) = crate::respawn_latch::literature_token_baselines();
+            let aether = crate::respawn_latch::schema_tokens();
+            axis(
+                "agent_respawn_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "RespawnLatch: one-shot lives + spawn, measured schema tokens — NOT spawn-point/lives UI",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -16388,5 +16405,25 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_cull_compose"));
+    }
+
+    #[test]
+    fn respawn_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "agent_respawn_latch").expect("missing axis");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [axis["unity"].as_f64().unwrap(), axis["unreal"].as_f64().unwrap(), axis["bevy"].as_f64().unwrap(), axis["godot"].as_f64().unwrap()].into_iter().fold(f64::MAX, f64::min);
+        assert!(best / aether >= 2.0, "{best}/{aether}");
+        assert!(!sc["completion"]["losing"].as_array().unwrap().iter().any(|v| v == "agent_respawn_latch" || v == "agent_game_build"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_respawn_latch").unwrap();
+        assert!(wins.iter().position(|v| v == "agent_shade_seal").unwrap() < i);
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < plan);
+        assert_eq!(plan + 1, wins.len());
     }
 }

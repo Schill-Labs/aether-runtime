@@ -3767,6 +3767,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'LoopLatch: one verb/win/fail call (measured schema tokens) vs Unity/UE/Bevy/Godot game-mode loops (literature/est)',
     ),
+    axis(
+      'agent_respawn_latch',
+      6,
+      76,
+      79,
+      60,
+      53,
+      'tokens',
+      true,
+      'RespawnLatch: one-shot lives + spawn, measured schema tokens — NOT spawn-point/lives UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod respawn_latch;
 mod cull_compose;
 mod frame_seal;
 mod path_latch;
@@ -311,6 +312,7 @@ pub use attic_latch::AtticLatch;
 pub use courtyard_latch::CourtyardLatch;
 pub use alley_latch::AlleyLatch;
 pub use exfil_latch::ExfilLatch;
+pub use respawn_latch::RespawnLatch;
 pub use cull_compose::CullCompose;
 pub use frame_seal::FrameSeal;
 pub use path_latch::PathLatch;
@@ -772,6 +774,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "respawn_latch", // RespawnLatch: lives + return to spawn (not spawn-point UI)
     "cull_compose", // CullCompose: LOD bands + cull distance (not Nanite / LOD Group)
     "frame_seal", // FrameSeal: one-shot frame-gen recipe (not DLSS/FSR/XeSS)
     "path_latch", // PathLatch: one-shot path-trace recipe (not Lumen / UE path tracer)
@@ -7882,6 +7885,23 @@ mod tests {
         assert!(rt
             .call("loop_latch", json!({ "v": "fly", "w": "orb", "f": "void" }))
             .is_err());
+    }
+
+    #[test]
+    fn respawn_latch_then_out_of_lives() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("respawn_latch", json!({"id": "r1", "lives": 1})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["spawned"], true);
+        rt.call("despawn", json!({"tag": "player"})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        rt.call("despawn", json!({"tag": "player"})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let lost = rt.call("bb_get", json!({"key": "playable.lost"})).unwrap();
+        assert_eq!(lost["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_respawn_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
 }
