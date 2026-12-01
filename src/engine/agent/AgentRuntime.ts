@@ -9909,6 +9909,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'parry_on': {
+        if (args.i != null) throw new Error('parry on takes no args')
+        this.dispatch('parry_latch', { id: 'player', window_ms: 200, result: 'parry' })
+        this.dispatch('bb_set', { key: 'session.parry', value: 'parry' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
