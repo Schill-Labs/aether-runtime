@@ -50,6 +50,10 @@ try {
       await page.goto(entry === 'button' ? url : url + '?scene=' + name)
       await page.waitForFunction(() => Boolean(window.aether))
       if (entry === 'button') {
+        await page.waitForFunction(() => aether.renderer.renderer.getContext().isContextLost()
+          || (aether.activeScene === 'atrium' && aether.time.elapsed > 0 && aether.renderer.drawCalls > 0))
+        assert.equal(await page.evaluate(() => aether.renderer.renderer.getContext().isContextLost()), false,
+          'Graphics context was lost before any studio interaction')
         const result = await page.evaluate(() => aether.call('list_scenes'))
         assert(result.ok && result.data.scenes.includes(name), 'Scene missing from agent catalog')
         await page.getByRole('button', { name: 'Photoreal studio' }).click()
@@ -75,7 +79,7 @@ try {
         const debug = gl.getExtension('WEBGL_debug_renderer_info')
         return {
           gpu: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
-          canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+          canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight], context_lost: gl.isContextLost(),
           eye: camera.position.toArray(), yaw: aether.fly.yaw, pitch: aether.fly.pitch,
           fov: camera.fov, near: camera.near, far: camera.far,
           exposure: renderer.toneMappingExposure, environment_intensity: aether.scene.environmentIntensity,
@@ -89,6 +93,7 @@ try {
           meshes,
         }
       })
+      assert(!metadata.context_lost, 'Studio graphics context was lost after ' + entry + ' entry')
       assert.deepEqual(metadata.canvas, [viewport.width, viewport.height])
       assert.deepEqual(metadata.eye, scene.studio.camera.eye)
       assert.equal(metadata.fov, scene.studio.camera.fov)
