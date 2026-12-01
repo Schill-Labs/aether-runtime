@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mount_latch': {
+        // MountLatch — NOT UE Mount / Unity ride panels.
+        const id = String(args.id ?? '').trim()
+        const mount_key = String(args.mount_key ?? '').trim()
+        const gait = String(args.gait ?? 'walk').trim().toLowerCase()
+        if (!id || !mount_key) throw new Error('id and mount_key required')
+        if (!['walk', 'trot', 'gallop', 'fly', 'swim'].includes(gait)) {
+          throw new Error('gait must be walk|trot|gallop|fly|swim')
+        }
+        const payload = `mount|${id}|${mount_key}|${gait}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mount_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _mountHash?: string })._mountHash = mount_hash
+        return {
+          ok: true,
+          mount_hash,
+          id,
+          mount_key,
+          gait,
+          technique: 'mount_latch',
+          not: 'ue_mount_unity_ride_panels',
+          one_shot: true,
+        }
+      }
       case 'camp_latch': {
         // CampLatch — NOT UE Camp / Unity rest panels.
         const id = String(args.id ?? '').trim()

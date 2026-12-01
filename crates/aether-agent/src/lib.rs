@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod mount_latch;
 mod dock_latch;
 mod boost_latch;
 mod hint_latch;
@@ -140,6 +141,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use mount_latch::MountLatch;
 pub use dock_latch::DockLatch;
 pub use boost_latch::BoostLatch;
 pub use hint_latch::HintLatch;
@@ -442,6 +444,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mount_latch", // MountLatch: ride/mount seal (not mount/ride panels)
     "camp_latch", // CampLatch: rest site seal (not camp/rest panels)
     "slot_latch", // SlotLatch: equipment slot seal (not equip panels)
     "toast_latch", // ToastLatch: toast seal (not notification/toast panels)
@@ -2344,6 +2347,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_dock_latch"));
+    }
+
+    #[test]
+    fn mount_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "mount_latch",
+                json!({ "id": "neon_bike", "mount_key": "mount.hover", "gait": "gallop" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "mount_latch");
+        assert_eq!(out["not"], "ue_mount_unity_ride_panels");
+        assert!(out["mount_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_mount_latch"));
     }
 
     #[test]

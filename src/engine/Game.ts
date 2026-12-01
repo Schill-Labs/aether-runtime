@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_mount_latch', // MountLatch — not mount/ride panels
         'agent_camp_latch', // CampLatch — not camp/rest panels
         'agent_slot_latch', // SlotLatch — not equipment/equip panels
         'agent_toast_latch', // ToastLatch — not notification/toast panels

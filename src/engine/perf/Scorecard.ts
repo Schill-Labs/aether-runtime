@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — MountLatch. Not mount/ride panels (dual-tag).
+    axis(
+      'agent_mount_latch',
+      1.06,
+      0.30,
+      0.34,
+      0.14,
+      0.20,
+      'index',
+      false,
+      'MountLatch: ride/mount seal→mount_hash — NOT UE Mount / Unity ride panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — CampLatch. Not camp/rest panels.
     axis(
       'agent_camp_latch',
