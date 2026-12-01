@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'radar_latch',
+      description:
+        'RadarLatch: proximity radar recipe → radar_hash. NOT UE/Unity radar widgets — id+radius+filters seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'radius'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Radar id',
+          },
+          radius: {
+            type: 'number',
+            minimum: 1,
+            maximum: 1000,
+            description: 'Proximity radius (1..=1000)',
+          },
+          filters: {
+            type: 'string',
+            description: 'Comma-separated tag filters (optional)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'trail_latch',
       description:
         'TrailLatch: trail/breadcrumb seal (id+points+fade → trail_hash). NOT UE Trail / Unity trail renderer panels.',

@@ -1451,6 +1451,33 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'radar_latch': {
+        // RadarLatch — NOT UE Radar / Unity radar widgets.
+        const id = String(args.id ?? '').trim()
+        const radius = Number(args.radius)
+        const filters = String(args.filters ?? '').trim()
+        if (!id) throw new Error('id required')
+        if (!Number.isFinite(radius) || radius < 1 || radius > 1000) {
+          throw new Error('radius must be 1..=1000')
+        }
+        const payload = `radar|${id}|${radius.toFixed(4)}|${filters}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const radar_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _radarHash?: string })._radarHash = radar_hash
+        return {
+          ok: true,
+          radar_hash,
+          id,
+          radius,
+          technique: 'radar_latch',
+          not: 'ue_unity_radar_widgets',
+          one_shot: true,
+        }
+      }
       case 'trail_latch': {
         // TrailLatch — NOT UE Trail / Unity trail renderer panels.
         const id = String(args.id ?? '').trim()

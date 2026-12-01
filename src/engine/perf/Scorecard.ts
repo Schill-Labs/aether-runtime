@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — RadarLatch. Not radar widgets.
+    axis(
+      'agent_radar_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'RadarLatch: proximity recipe→radar_hash — NOT UE Radar / Unity radar widgets',
+    ),
     // Append-only AAA easy — TrailLatch. Not trail renderer panels.
     axis(
       'agent_trail_latch',

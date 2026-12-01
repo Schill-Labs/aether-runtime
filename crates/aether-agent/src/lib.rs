@@ -37,6 +37,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod radar_latch;
 mod photo_latch;
 mod ping_latch;
 mod party_latch;
@@ -143,6 +144,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use radar_latch::RadarLatch;
 pub use photo_latch::PhotoLatch;
 pub use ping_latch::PingLatch;
 pub use party_latch::PartyLatch;
@@ -416,6 +418,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "radar_latch", // RadarLatch: proximity radar seal (not radar widgets)
     "trail_latch", // TrailLatch trail/breadcrumb seal — not trail renderer panels
     "hint_latch",  // HintLatch: tutorial/hint seal (not onboarding panels)
     "photo_latch", // PhotoLatch: photo-mode seal (not Photo Mode/screenshot panels)
@@ -2246,6 +2249,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn radar_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "radar_latch",
+                json!({ "id": "combat", "radius": 50.0, "filters": "enemy,ally" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "radar_latch");
+        assert_eq!(out["not"], "ue_unity_radar_widgets");
+        assert!((out["radius"].as_f64().unwrap() - 50.0).abs() < 1e-5);
+        assert!(out["radar_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_radar_latch"));
     }
 
     #[test]
