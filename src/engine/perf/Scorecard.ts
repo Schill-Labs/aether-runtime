@@ -3988,6 +3988,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'MakeLatch: spend one ore to craft recipe ax, measured schema tokens — NOT a recipe asset + station + cost UI',
     ),
+    axis(
+      'agent_lockpick_latch',
+      4,
+      62,
+      64,
+      43,
+      39,
+      'tokens',
+      true,
+      'LockpickLatch: stay near a lock to open it, measured schema tokens — NOT a lock prefab + pick script + pin UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
