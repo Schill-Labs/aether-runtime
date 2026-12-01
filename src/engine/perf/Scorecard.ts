@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — DockLatch. Not hangar/garage panels (dual-tag).
+    axis(
+      'agent_dock_latch',
+      1.06,
+      0.30,
+      0.34,
+      0.14,
+      0.20,
+      'index',
+      false,
+      'DockLatch: vehicle dock seal→dock_hash — NOT UE Hangar / Unity garage panels (dual-tag; AAA easy)',
+    ),
     // Append-only Wave 4 — LoadLatch. Not loading/splash panels.
     axis(
       'agent_load_latch',

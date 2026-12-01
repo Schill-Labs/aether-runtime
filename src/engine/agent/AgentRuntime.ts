@@ -1451,6 +1451,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'dock_latch': {
+        // DockLatch — NOT UE Hangar / Unity garage panels.
+        const id = String(args.id ?? '').trim()
+        const vehicle = String(args.vehicle ?? '').trim()
+        const berth = String(args.berth ?? '').trim()
+        if (!id || !vehicle || !berth) throw new Error('id, vehicle, and berth required')
+        const payload = `dock|${id}|${vehicle}|${berth}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const dock_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _dockHash?: string })._dockHash = dock_hash
+        return {
+          ok: true,
+          dock_hash,
+          id,
+          vehicle,
+          berth,
+          technique: 'dock_latch',
+          not: 'ue_hangar_unity_garage_panels',
+          one_shot: true,
+        }
+      }
       case 'load_latch': {
         // LoadLatch — NOT UE Loading Screen / Unity splash panels.
         const id = String(args.id ?? '').trim()
