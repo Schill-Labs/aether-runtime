@@ -6943,6 +6943,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'overwatchfire_latch',
+      description:
+        'OverwatchfireLatch: overwatch-fire seal → overwatchfire_hash. NOT UE/Unity overwatch-fire panels — agent id+arc+discipline seal.',
+      x_aether_tip:
+        'One-shot overwatch fire — id + arc + discipline; verify overwatchfire_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'arc', 'discipline'],
+        properties: {
+          id: { type: 'string', description: 'Overwatchfire id (e.g. ow1)' },
+          arc: {
+            type: 'string',
+            enum: ['narrow', 'sector', 'full'],
+            description: 'Watch arc',
+          },
+          discipline: {
+            type: 'string',
+            enum: ['hold', 'engage', 'free'],
+            description: 'Fire discipline',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

@@ -6533,6 +6533,44 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'overwatchfire_latch': {
+        // OverwatchfireLatch — NOT UE/Unity overwatch-fire panels.
+        const id = String(args.id ?? '').trim()
+        const arc = String(args.arc ?? '')
+          .trim()
+          .toLowerCase()
+        const discipline = String(args.discipline ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['narrow', 'sector', 'full'].includes(arc)) {
+          throw new Error('arc must be narrow|sector|full')
+        }
+        if (!['hold', 'engage', 'free'].includes(discipline)) {
+          throw new Error('discipline must be hold|engage|free')
+        }
+        const payload = `overwatchfire|${id}|${arc}|${discipline}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const overwatchfire_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _overwatchfireHash?: string })._overwatchfireHash =
+          overwatchfire_hash
+        return {
+          ok: true,
+          overwatchfire_hash,
+          id,
+          arc,
+          discipline,
+          technique: 'overwatchfire_latch',
+          not: 'ue_unity_overwatch_fire_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
