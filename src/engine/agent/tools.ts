@@ -7416,6 +7416,38 @@ export const AGENT_TOOLS = [
       },
     },
   },
+    {
+    type: 'function' as const,
+    function: {
+      name: 'pie_latch',
+      description:
+        'PieLatch: pieing seal → pie_hash. NOT UE/Unity CQB panels — agent pie without CQB UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Pie context id (e.g. p1)',
+          },
+          arc: {
+            type: 'string',
+            enum: ['narrow', 'wide', 'full'],
+            default: 'narrow',
+            description: 'Pie arc',
+          },
+          pace: {
+            type: 'string',
+            enum: ['slow', 'flow', 'dynamic'],
+            default: 'flow',
+            description: 'Seal pace',
+          },
+        },
+      },
+    },
+  },
+{
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

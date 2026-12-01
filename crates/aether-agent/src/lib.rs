@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod pie_latch;
 mod fatalfunnel_latch;
 mod strongwall_latch;
 mod deliberate_latch;
@@ -270,6 +271,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use pie_latch::PieLatch;
 pub use fatalfunnel_latch::FatalfunnelLatch;
 pub use strongwall_latch::StrongwallLatch;
 pub use deliberate_latch::DeliberateLatch;
@@ -706,6 +708,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "pie_latch", // PieLatch: pieing seal (not CQB panels)
     "fatalfunnel_latch", // FatalfunnelLatch: fatal-funnel seal (not CQB panels)
     "strongwall_latch",  // StrongwallLatch strong-wall seal — not CQB panels
     "deliberate_latch", // DeliberateLatch: deliberate-clear seal (not CQB panels)
@@ -7141,6 +7144,26 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_fatalfunnel_latch"));
+    }
+    #[test]
+    fn pie_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "pie_latch",
+                json!({ "id": "p1", "arc": "narrow", "pace": "slow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "pie_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["pie_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_pie_latch"));
     }
 }
 

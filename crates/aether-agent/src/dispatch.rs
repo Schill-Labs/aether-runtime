@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::pie_latch::PieLatch;
 use crate::fatalfunnel_latch::FatalfunnelLatch;
 use crate::strongwall_latch::StrongwallLatch;
 use crate::deliberate_latch::DeliberateLatch;
@@ -391,6 +392,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    pie: PieLatch,
     fatalfunnel: FatalfunnelLatch,
     strongwall_latch: StrongwallLatch,
     deliberate_latch: DeliberateLatch,
@@ -678,6 +680,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            pie: PieLatch::default(),
             fatalfunnel: FatalfunnelLatch::default(),
             strongwall_latch: StrongwallLatch::default(),
             deliberate_latch: DeliberateLatch::default(),
@@ -1297,6 +1300,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.pie.clear();
                     self.fatalfunnel.clear();
                     self.strongwall_latch.clear();
                     self.deliberate_latch.clear();
@@ -1733,6 +1737,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.pie.clear();
                     self.fatalfunnel.clear();
                     self.strongwall_latch.clear();
                     self.deliberate_latch.clear();
@@ -3167,6 +3172,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "pie_latch" => self.pie_latch(args),
             "fatalfunnel_latch" => self.fatalfunnel_latch(args),
             "strongwall_latch" => self.strongwall_latch_call(args),
             "deliberate_latch" => self.deliberate_latch_call(args),
@@ -10643,6 +10649,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.fatalfunnel.seal(id, depth, pace)
+    }
+
+    /// PieLatch — pieing seal. Not UE/Unity CQB panels.
+    fn pie_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let arc = args
+            .get("arc")
+            .and_then(|v| v.as_str())
+            .unwrap_or("narrow");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.pie.seal(id, arc, pace)
     }
 
 }

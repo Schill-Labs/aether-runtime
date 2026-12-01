@@ -7116,6 +7116,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'pie_latch': {
+        // PieLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const arc = String(args.arc ?? 'narrow').trim().toLowerCase()
+        const pace = String(args.pace ?? 'flow').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['narrow', 'wide', 'full'].includes(arc)) {
+          throw new Error('arc must be narrow|wide|full')
+        }
+        if (!['slow', 'flow', 'dynamic'].includes(pace)) {
+          throw new Error('pace must be slow|flow|dynamic')
+        }
+        const payload = `pie|${id}|${arc}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const pie_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _pieHash?: string })._pieHash = pie_hash
+        return {
+          ok: true,
+          pie_hash,
+          id,
+          arc,
+          pace,
+          technique: 'pie_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

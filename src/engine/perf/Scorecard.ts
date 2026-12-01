@@ -3411,6 +3411,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'FatalfunnelLatch: fatal-funnel seal→fatalfunnel_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis(
+      'agent_pie_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'PieLatch: pieing seal→pie_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

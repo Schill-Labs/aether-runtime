@@ -321,7 +321,8 @@
     "roomdominate_latch",
     "deliberate_latch",
     "strongwall_latch",
-    "fatalfunnel_latch"
+    "fatalfunnel_latch",
+    "pie_latch"
   ],
-  "tool_count": 308
+  "tool_count": 309
 }

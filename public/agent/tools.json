@@ -10896,5 +10896,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pie_latch",
+      "description": "PieLatch: pieing seal \u2192 pie_hash. NOT UE/Unity CQB panels \u2014 agent pie without CQB UI.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pie context id (e.g. p1)"
+          },
+          "arc": {
+            "type": "string",
+            "enum": [
+              "narrow",
+              "wide",
+              "full"
+            ],
+            "default": "narrow",
+            "description": "Pie arc"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "flow",
+              "dynamic"
+            ],
+            "default": "flow",
+            "description": "Seal pace"
+          }
+        }
+      }
+    }
   }
 ]
