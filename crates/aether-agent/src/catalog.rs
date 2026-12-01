@@ -717,6 +717,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_curtain_latch",
     // Append-only — PaintingLatch: a hung canvas
     "agent_painting_latch",
+    // Append-only — LebenCard: leben|n tip; plan_play stays the tip
+    "agent_leben_card",
     "agent_plan_play",
 ];
 
@@ -5836,6 +5838,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 true,
                 "PaintingLatch: 0.5×0.5 canvas with its bottom edge at y=1.5 — NOT a painting prefab + canvas + hang",
             )
+        },
+        {
+            let (u, ue, b, g) = crate::leben_card::literature_round_baselines();
+            axis("leben_card_round_tokens", crate::leben_card::round_tokens(), u, ue, b, g, "tokens", true, "LebenCard: leben|n tip, at most five tokens")
         },
     ];
 
@@ -18809,3 +18815,21 @@ mod tests {
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
 }
+
+    #[test]
+    fn leben_card_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "leben_card_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 3.0);
+        assert!(axis["aether"].as_f64().unwrap() <= 5.0);
+        assert_eq!(axis["godot"], 61.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let jet = wins.iter().position(|v| v == "agent_painting_latch").unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let i = wins.iter().position(|v| v == "agent_leben_card").unwrap();
+        assert!(jet < i && i < plan);
+        assert_eq!(plan + 1, wins.len());
+    }
