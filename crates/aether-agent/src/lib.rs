@@ -43,6 +43,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod heal_latch;
 mod reload_latch;
 mod lock_latch;
 mod dash_latch;
@@ -179,6 +180,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use heal_latch::HealLatch;
 pub use reload_latch::ReloadLatch;
 pub use lock_latch::LockLatch;
 pub use dash_latch::DashLatch;
@@ -476,6 +478,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "heal_latch", // HealLatch: heal/revive seal (not health panels)
     "reload_latch", // ReloadLatch: reload/ammo seal (not reload/ammo panels)
     "lock_latch", // LockLatch target-lock seal — not lock-on panels
     "aim_latch",   // AimLatch: aim/ADS seal (not aim panels)
@@ -1142,6 +1145,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn heal_latch_heal_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "heal_latch",
+                json!({
+                    "id": "yard_med",
+                    "target_key": "player.self",
+                    "kind": "potion"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "heal_latch");
+        assert_eq!(out["not"], "ue_heal_unity_health_panels");
+        assert!(out["heal_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_heal_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn reload_latch_seal() {
         let mut rt = ToolRuntime::new();

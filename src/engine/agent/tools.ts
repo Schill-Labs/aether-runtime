@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'heal_latch',
+      description:
+        'HealLatch: heal/revive seal → heal_hash. NOT UE Heal / Unity health panels — agent id+target_key+kind seal.',
+      x_aether_tip:
+        'One-shot heal — id + target_key + kind; verify heal_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'target_key', 'kind'],
+        properties: {
+          id: { type: 'string', description: 'Heal id (e.g. yard_med)' },
+          target_key: {
+            type: 'string',
+            description: 'Target key (e.g. player.self)',
+          },
+          kind: {
+            type: 'string',
+            enum: ['potion', 'band', 'revive', 'aura'],
+            description: 'Heal kind',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'lock_latch',
       description:
         'LockLatch: target-lock seal (id+target_key+strength → lock_hash). NOT UE Lock-On / Unity soft-lock panels.',
