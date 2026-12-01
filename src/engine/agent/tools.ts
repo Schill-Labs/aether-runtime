@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'camp_latch',
+      description:
+        'CampLatch: rest/camp site seal → camp_hash. NOT UE Camp / Unity rest panels — agent id+services+safe seal.',
+      x_aether_tip:
+        'One-shot camp — id + services CSV (e.g. save,craft) + safe bool; verify camp_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'Camp / rest site id' },
+          services: {
+            type: 'string',
+            description: 'Services CSV e.g. save,craft',
+            default: '',
+          },
+          safe: {
+            type: 'boolean',
+            default: true,
+            description: 'Whether the site is a safe rest zone',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'toast_latch',
       description:
         'ToastLatch: toast recipe → toast_hash. NOT UE Notification / Unity toast panels — id+severity+text_key seal.',

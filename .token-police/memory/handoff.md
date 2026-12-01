@@ -114,6 +114,11 @@
 - Append-only wins_at/scorecard agent_load_latch; tip beats_all; left Combo #142 / Ping #137 alone
 - Branch cursor/load-latch-938d; store docs/load-latch.md
 
+## 2026-12-01 (CampLatch)
+- Invented CampLatch: camp_latch id+services+safe → camp_hash (NOT camp/rest panels)
+- Append-only wins_at/scorecard agent_camp_latch; tip beats_all; left Load #148 / Combo #142 alone
+- Branch cursor/camp-latch-938d; store docs/camp-latch.md
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

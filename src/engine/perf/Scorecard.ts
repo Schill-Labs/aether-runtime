@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — CampLatch. Not camp/rest panels.
+    axis(
+      'agent_camp_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'CampLatch: rest site seal→camp_hash — NOT UE Camp / Unity rest panels (agent services+safe seal)',
+    ),
     // Append-only — SlotLatch. Not equipment panels. closes-parity + beats_all.
     axis(
       'agent_slot_latch',

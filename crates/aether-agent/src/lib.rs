@@ -39,6 +39,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod camp_latch;
 mod slot_latch;
 mod toast_latch;
 mod rank_latch;
@@ -157,6 +158,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use camp_latch::CampLatch;
 pub use slot_latch::SlotLatch;
 pub use toast_latch::ToastLatch;
 pub use rank_latch::RankLatch;
@@ -440,6 +442,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "camp_latch", // CampLatch: rest site seal (not camp/rest panels)
     "slot_latch", // SlotLatch: equipment slot seal (not equip panels)
     "toast_latch", // ToastLatch: toast seal (not notification/toast panels)
     "rank_latch", // RankLatch XP/rank seal — not progression panels
@@ -1088,6 +1091,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn camp_latch_rest_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "camp_latch",
+                json!({ "id": "yard_rest", "services": "save,craft", "safe": true }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "camp_latch");
+        assert_eq!(out["not"], "ue_camp_unity_rest_panels");
+        assert!(out["camp_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_camp_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn slot_latch_seal() {
         let mut rt = ToolRuntime::new();
