@@ -217,6 +217,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod hud_on;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -824,6 +825,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "hud_on", // HudOn: omitted args show the health HUD
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -941,6 +943,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn hud_on_shows_health() {
+        let mut rt = ToolRuntime::new();
+        rt.call("hud_op", json!({ "widget": "health", "visible": false })).unwrap();
+        let hidden = rt.call("hud_seal", json!({})).unwrap()["seal"]["hud_hash"].clone();
+        assert_eq!(rt.call("hud_on", serde_json::Value::Null).unwrap(), true);
+        let shown = rt.call("hud_seal", json!({})).unwrap();
+        assert_ne!(shown["seal"]["hud_hash"], hidden);
+        assert!(shown["widgets"].as_u64().unwrap() >= 1);
+        let live = rt.call("hud_op", json!({ "widget": "health" })).unwrap();
+        assert_eq!(live["visible"], true);
+        assert!(rt.call("hud_on", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_hud_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

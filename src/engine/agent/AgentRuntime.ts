@@ -6028,6 +6028,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'hud_on': {
+        if (args.i != null) throw new Error('hud on takes no args')
+        this.dispatch('hud_op', { widget: 'health', visible: true })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
