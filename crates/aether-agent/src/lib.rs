@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod narrowhall_latch;
 mod quickpeek_latch;
 mod crossdeck_latch;
 mod obj_connect;
@@ -283,6 +284,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use narrowhall_latch::NarrowhallLatch;
 pub use quickpeek_latch::QuickpeekLatch;
 pub use crossdeck_latch::CrossdeckLatch;
 pub use obj_connect::{ObjConnect, FIXTURE_GLTF_URL as OBJ_FIXTURE_GLTF_URL};
@@ -732,6 +734,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "narrowhall_latch", // NarrowhallLatch: narrow-hall seal (not CQB panels)
     "quickpeek_latch", // QuickpeekLatch: quick-peek seal (not CQB panels)
     "crossdeck_latch", // CrossdeckLatch: cross-deck seal (not UE/Unity CQB panels)
     "obj_connect", // ObjConnect: seal|export|invoke|verify (not Unity/UE OBJ docks)
@@ -7504,6 +7507,26 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_ease"));
+    }
+    #[test]
+    fn narrowhall_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "narrowhall_latch",
+                json!({ "id": "h1", "width": "tight", "pace": "crawl" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "narrowhall_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["narrowhall_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_narrowhall_latch"));
     }
 }
 

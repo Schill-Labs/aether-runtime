@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
 use crate::crossdeck_latch::CrossdeckLatch;
 use crate::obj_connect::{ObjConnect, OPS as OBJ_OPS};
@@ -404,6 +405,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
     crossdeck: CrossdeckLatch,
     obj_connect: ObjConnect,
@@ -704,6 +706,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
             crossdeck: CrossdeckLatch::default(),
             obj_connect: ObjConnect::default(),
@@ -1336,6 +1339,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.narrowhall.clear();
                     self.quickpeek_latch.clear();
                     self.crossdeck.clear();
                     self.obj_connect.clear();
@@ -1785,6 +1789,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.narrowhall.clear();
                     self.quickpeek_latch.clear();
                     self.crossdeck.clear();
                     self.obj_connect.clear();
@@ -3232,6 +3237,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
             "crossdeck_latch" => self.crossdeck_latch(args),
             "obj_connect" => self.obj_connect_tool(args),
@@ -11357,6 +11363,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "duration required".to_string())?;
         self.quickpeek_latch.seal(id, side, duration)
+    }
+
+    /// NarrowhallLatch — narrow-hall seal. Not UE/Unity CQB panels.
+    fn narrowhall_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let width = args
+            .get("width")
+            .and_then(|v| v.as_str())
+            .unwrap_or("tight");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("crawl");
+        self.narrowhall.seal(id, width, pace)
     }
 
 }

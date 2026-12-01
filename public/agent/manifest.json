@@ -331,7 +331,8 @@
     "cornerclear_latch",
     "highlow_latch",
     "crossdeck_latch",
-    "quickpeek_latch"
+    "quickpeek_latch",
+    "narrowhall_latch"
   ],
-  "tool_count": 318
+  "tool_count": 319
 }

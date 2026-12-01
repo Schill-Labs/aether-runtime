@@ -7785,6 +7785,38 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'narrowhall_latch': {
+        // NarrowhallLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const width = String(args.width ?? 'tight').trim().toLowerCase()
+        const pace = String(args.pace ?? 'crawl').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['tight', 'single', 'double'].includes(width)) {
+          throw new Error('width must be tight|single|double')
+        }
+        if (!['crawl', 'walk', 'bound'].includes(pace)) {
+          throw new Error('pace must be crawl|walk|bound')
+        }
+        const payload = `narrowhall|${id}|${width}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const narrowhall_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _narrowhallHash?: string })._narrowhallHash =
+          narrowhall_hash
+        return {
+          ok: true,
+          narrowhall_hash,
+          id,
+          width,
+          pace,
+          technique: 'narrowhall_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
