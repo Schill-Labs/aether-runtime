@@ -985,6 +985,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ShadeSeal: contact AO recipe + shade_hash — NOT GTAO/VSM (no screen-space AO / variance shadow map claim)',
     ),
+    axis(
+      'agent_arena_latch',
+      6,
+      60,
+      68,
+      44,
+      41,
+      'tokens',
+      true,
+      'ArenaLatch: one-shot out-of-bounds fail, measured schema tokens — NOT bounds volume/kill HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

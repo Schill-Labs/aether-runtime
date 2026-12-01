@@ -1059,8 +1059,45 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+        const arena = (this as unknown as { _arena?: { radius: number; lost: boolean } })._arena
+        const player = this.host.world.tagged('player')[0]
+        if (arena && !arena.lost && player) {
+          const x = player.object.position.x
+          const z = player.object.position.z
+          if (x * x + z * z > arena.radius * arena.radius) {
+            arena.lost = true
+            this.host.blackboard.set('playable.lost', true)
+          }
+        }
+        return step
+      }
+      case 'arena_latch': {
+        const id = String(args.id ?? '').trim()
+        const radius = num(args.radius)
+        if (!id) throw new Error('id required')
+        if (radius == null || radius < 4 || radius > 64) throw new Error('radius must be 4..=64')
+        const r = Math.floor(radius)
+        ;(this as unknown as { _arena?: { radius: number; lost: boolean } })._arena = { radius: r, lost: false }
+        const payload = `arena|${id}|${r}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          arena_hash: h.toString(16).padStart(8, '0'),
+          id,
+          radius: r,
+          technique: 'arena_latch',
+          not: 'bounds_volume_kill_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, radius: r }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(
