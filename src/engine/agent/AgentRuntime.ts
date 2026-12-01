@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'dash_latch': {
+        // DashLatch — NOT UE Dash / Unity dodge panels.
+        const id = String(args.id ?? '').trim()
+        const direction = String(args.direction ?? '').trim().toLowerCase()
+        const i_frames_ms = Number(args.i_frames_ms)
+        if (!id) throw new Error('id required')
+        if (!['forward', 'back', 'left', 'right', 'up'].includes(direction)) {
+          throw new Error('direction must be forward|back|left|right|up')
+        }
+        if (!Number.isInteger(i_frames_ms) || i_frames_ms < 0 || i_frames_ms > 1000) {
+          throw new Error('i_frames_ms must be 0..=1000')
+        }
+        const payload = `dash|${id}|${direction}|${i_frames_ms}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const dash_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _dashHash?: string })._dashHash = dash_hash
+        return {
+          ok: true,
+          dash_hash,
+          id,
+          direction,
+          i_frames_ms,
+          technique: 'dash_latch',
+          not: 'ue_dash_unity_dodge_panels',
+          one_shot: true,
+        }
+      }
       case 'trophy_latch': {
         // TrophyLatch — NOT UE Achievements / Unity trophy panels.
         const id = String(args.id ?? '').trim()

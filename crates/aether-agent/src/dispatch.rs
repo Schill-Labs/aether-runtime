@@ -44,6 +44,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::dash_latch::DashLatch;
 use crate::climb_latch::ClimbLatch;
 use crate::stealth_latch::StealthLatch;
 use crate::toast_latch::ToastLatch;
@@ -291,6 +292,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    dash_latch: DashLatch,
     glide_latch: GlideLatch,
     trophy_latch: TrophyLatch,
     spectate_latch: SpectateLatch,
@@ -462,6 +464,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            dash_latch: DashLatch::default(),
             glide_latch: GlideLatch::default(),
             trophy_latch: TrophyLatch::default(),
             spectate_latch: SpectateLatch::default(),
@@ -943,6 +946,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.dash_latch.clear();
                     self.glide_latch.clear();
                     self.trophy_latch.clear();
                     self.spectate_latch.clear();
@@ -1261,6 +1265,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.dash_latch.clear();
                 self.glide_latch.clear();
                 self.trophy_latch.clear();
                 self.spectate_latch.clear();
@@ -2582,6 +2587,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "dash_latch" => self.dash_latch_call(args),
             "glide_latch" => self.glide_latch_call(args),
             "trophy_latch" => self.trophy_latch_call(args),
             "spectate_latch" => self.spectate_latch_call(args),
@@ -5422,6 +5428,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// DashLatch — agent dash/dodge seal. Not dash/dodge panels.
+    fn dash_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let direction = args
+            .get("direction")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "direction required".to_string())?;
+        let i_frames_ms = args
+            .get("i_frames_ms")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "i_frames_ms required".to_string())? as u32;
+        self.dash_latch.seal(id, direction, i_frames_ms)
     }
 
     /// GlideLatch — agent glide/soar seal. Not glide/flight panels.
