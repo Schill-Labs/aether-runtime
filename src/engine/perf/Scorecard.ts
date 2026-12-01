@@ -3800,6 +3800,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CheckpointLatch: one-shot place the player, measured schema tokens — NOT checkpoint prefab/trigger/restore',
     ),
+    axis('spray_card_round_tokens', 3, 77, 85, 69, 61, 'tokens', true, 'SprayCard: spray|n tip, at most five tokens'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
