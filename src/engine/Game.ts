@@ -998,6 +998,7 @@ export class Game {
         'agent_gltf_latch',
         'agent_obj_connect', // ObjConnect — not Unity/UE OBJ import docks
         'agent_crossdeck_latch', // CrossdeckLatch — not UE/Unity CQB panels
+        'agent_quickpeek_latch', // QuickpeekLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

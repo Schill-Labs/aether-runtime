@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::quickpeek_latch::QuickpeekLatch;
 use crate::crossdeck_latch::CrossdeckLatch;
 use crate::obj_connect::{ObjConnect, OPS as OBJ_OPS};
 use crate::highlow_latch::HighlowLatch;
@@ -403,6 +404,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    quickpeek_latch: QuickpeekLatch,
     crossdeck: CrossdeckLatch,
     obj_connect: ObjConnect,
     highlow: HighlowLatch,
@@ -702,6 +704,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            quickpeek_latch: QuickpeekLatch::default(),
             crossdeck: CrossdeckLatch::default(),
             obj_connect: ObjConnect::default(),
             highlow: HighlowLatch::default(),
@@ -1333,6 +1336,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.quickpeek_latch.clear();
                     self.crossdeck.clear();
                     self.obj_connect.clear();
                     self.highlow.clear();
@@ -1781,6 +1785,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.quickpeek_latch.clear();
                     self.crossdeck.clear();
                     self.obj_connect.clear();
                     self.highlow.clear();
@@ -3227,6 +3232,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "quickpeek_latch" => self.quickpeek_latch_call(args),
             "crossdeck_latch" => self.crossdeck_latch(args),
             "obj_connect" => self.obj_connect_tool(args),
             "obj_export" => self.obj_export_oneshot(args),
@@ -11334,6 +11340,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.crossdeck.seal(id, span, pace)
+    }
+
+    /// QuickpeekLatch — agent quick-peek seal. Not UE/Unity CQB panels.
+    fn quickpeek_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let side = args
+            .get("side")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "side required".to_string())?;
+        let duration = args
+            .get("duration")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "duration required".to_string())?;
+        self.quickpeek_latch.seal(id, side, duration)
     }
 
 }

@@ -431,3 +431,10 @@
 
 ## ObjConnect (invent)
 - branch cursor/obj-connect-6527 base GltfLatch #61; obj_export/obj_connect → GltfLatch; agent_obj_connect; not Unity/UE docks; no merge
+
+
+## 2026-12-01 (QuickpeekLatch Wave 4)
+- Invented QuickpeekLatch: quickpeek_latch seals id + side + duration → FNV quickpeek_hash
+- Append-only wins_at/scorecard axis agent_quickpeek_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity CQB panels; left Limitedpen #284 alone
+- Branch cursor/quickpeek-latch-938d

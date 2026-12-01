@@ -3549,6 +3549,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'CrossdeckLatch: cross-deck seal→crossdeck_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    // Append-only Wave 4 — QuickpeekLatch. Not CQB panels.
+    axis(
+      'agent_quickpeek_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'QuickpeekLatch: quick-peek seal→quickpeek_hash — NOT UE/Unity CQB panels (agent side+duration seal)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -330,7 +330,8 @@
     "serpentine_latch",
     "cornerclear_latch",
     "highlow_latch",
-    "crossdeck_latch"
+    "crossdeck_latch",
+    "quickpeek_latch"
   ],
-  "tool_count": 317
+  "tool_count": 318
 }

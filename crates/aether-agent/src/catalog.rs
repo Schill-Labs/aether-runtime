@@ -542,6 +542,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_obj_connect",
     // Append-only — CrossdeckLatch (not UE/Unity CQB panels)
     "agent_crossdeck_latch",
+    // Append-only Wave 4 — QuickpeekLatch (not UE/Unity CQB panels)
+    "agent_quickpeek_latch",
     "agent_substance_connect",
     "agent_plan_play",
 ];
@@ -4379,6 +4381,18 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "CrossdeckLatch: cross-deck seal→crossdeck_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
+        ),
+        // Append-only Wave 4 — QuickpeekLatch (CQB panel literature/est).
+        axis(
+            "agent_quickpeek_latch",
+            1.05,
+            0.38,
+            0.42,
+            0.22,
+            0.28,
+            "index",
+            false,
+            "QuickpeekLatch: quick-peek seal→quickpeek_hash — NOT UE/Unity CQB panels (agent side+duration seal)",
         ),
     ];
 
@@ -15331,4 +15345,54 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn quickpeek_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_quickpeek_latch")
+            .expect("missing axis agent_quickpeek_latch");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("cqb"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_quickpeek_latch"));
+        for tip in ["agent_game_build", "steps_to_playable"] {
+            let a = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(a["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_quickpeek_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
 }

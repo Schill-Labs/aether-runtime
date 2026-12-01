@@ -7748,6 +7748,43 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'quickpeek_latch': {
+        // QuickpeekLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const side = String(args.side ?? '')
+          .trim()
+          .toLowerCase()
+        const duration = String(args.duration ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['left', 'right', 'up'].includes(side)) {
+          throw new Error('side must be left|right|up')
+        }
+        if (!['flash', 'short', 'hold'].includes(duration)) {
+          throw new Error('duration must be flash|short|hold')
+        }
+        const payload = `quickpeek|${id}|${side}|${duration}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const quickpeek_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _quickpeekHash?: string })._quickpeekHash = quickpeek_hash
+        return {
+          ok: true,
+          quickpeek_hash,
+          id,
+          side,
+          duration,
+          technique: 'quickpeek_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

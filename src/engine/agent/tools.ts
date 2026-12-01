@@ -7880,6 +7880,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'quickpeek_latch',
+      description:
+        'QuickpeekLatch: quick-peek seal → quickpeek_hash. NOT UE/Unity CQB panels — agent id+side+duration seal.',
+      x_aether_tip:
+        'One-shot quick peek — id + side + duration; verify quickpeek_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'side', 'duration'],
+        properties: {
+          id: { type: 'string', description: 'Quickpeek id (e.g. q1)' },
+          side: {
+            type: 'string',
+            enum: ['left', 'right', 'up'],
+            description: 'Peek side',
+          },
+          duration: {
+            type: 'string',
+            enum: ['flash', 'short', 'hold'],
+            description: 'Peek duration',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
