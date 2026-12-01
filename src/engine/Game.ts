@@ -757,6 +757,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_slice_gate',
         'agent_studio_latch', // StudioLatch — not Editor/DCC boards
         'agent_genre_pack', // GenrePack — not Hub templates; AAA must be easy
         'agent_assist_latch', // AssistLatch — not Hub/wizard checklists

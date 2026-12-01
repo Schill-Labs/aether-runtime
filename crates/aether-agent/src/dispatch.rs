@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::slice_gate::SliceGate;
 use crate::music_latch::MusicLatch;
 use crate::bus_latch::BusLatch;
 use crate::trace_digest::TraceDigest;
@@ -214,6 +215,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    slice_gate: SliceGate,
     studio: StudioLatch,
     genre: GenrePack,
     fracture: FractureLatch,
@@ -320,6 +322,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            slice_gate: SliceGate::default(),
             studio: StudioLatch::default(),
             genre: GenrePack::default(),
             fracture: FractureLatch::default(),
@@ -736,6 +739,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.slice_gate.clear();
                     self.studio.clear();
                     self.genre.clear();
                     self.fracture.clear();
@@ -988,6 +992,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.slice_gate.clear();
                 self.studio.clear();
                 self.genre.clear();
                 self.fracture.clear();
@@ -2252,6 +2257,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "slice_gate" => self.slice_gate(args),
             "studio_latch" => self.studio_latch(args),
             "genre_pack" => self.genre_pack(args),
             "assist_latch" => self.assist_latch(args),
@@ -4981,6 +4987,26 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    fn slice_gate(&mut self, args: Value) -> Result<Value, String> {
+        let title = args
+            .get("title")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "title required".to_string())?;
+        let goal_ok = args
+            .get("goal_ok")
+            .and_then(|v| v.as_bool())
+            .ok_or_else(|| "goal_ok required".to_string())?;
+        let critic_ok = args
+            .get("critic_ok")
+            .and_then(|v| v.as_bool())
+            .ok_or_else(|| "critic_ok required".to_string())?;
+        let digest_budget = args
+            .get("digest_budget")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "digest_budget required".to_string())? as u32;
+        self.slice_gate.accept(title, goal_ok, critic_ok, digest_budget)
     }
 
     /// StudioLatch — AAA content director. Not Editor/DCC production boards.
