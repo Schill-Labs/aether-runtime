@@ -4681,6 +4681,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour',
     ),
+    axis(
+      'grade_win_tokens',
+      9,
+      20,
+      21,
+      19,
+      20,
+      'tokens',
+      true,
+      'grade_win schema {g:win} plus {q,w} receipt vs quality rows. Loop ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -755,6 +755,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_pan_latch",
     // Append-only — PotLatch: base, rim, lug
     "agent_pot_latch",
+    // Append-only — grade_win: render quality at the win. plan_play stays the tip.
+    "agent_grade_win",
     // Append-only — PitcherLatch: body, spout, and handle. plan_play stays last.
     "agent_pitcher_latch",
     "agent_plan_play",
@@ -6176,6 +6178,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "PitcherLatch: body at y=0.375, spout ahead at y=0.5, handle behind — NOT a pitcher prefab + spout + pour",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::grade_win::grade_literature();
+            axis(
+                "grade_win_tokens",
+                crate::grade_win::grade_win_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "grade_win schema {g:win} plus {q,w} receipt vs Godot/Unity/Unreal/Bevy quality rows (same estimator). Loop ≤12. plan_play stays the WINS_AT tip",
             )
         },
     ];

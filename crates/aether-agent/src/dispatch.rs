@@ -3872,6 +3872,7 @@ impl ToolRuntime {
                 crate::key_latch::open(&mut self.world, id, gate)
             }
             "play_loop" => self.play_loop_call(args),
+            "grade_win" => self.grade_win_call(args),
             "build_round" => self.build_round_call(args),
             "ship_act" => self.ship_act_call(args),
             "plan_act" => self.plan_act_call(args),
@@ -12366,6 +12367,18 @@ impl ToolRuntime {
         let seen = self.call("observe", json!({ "digest": true, "limit": 1 }))?;
         let n = seen.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         Ok(crate::build_round::card(label, n))
+    }
+
+    /// Play to a win. Receipt is `{q,w}` with the quality preset.
+    fn grade_win_call(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("win");
+        let played = self.call("play_loop", json!({ "g": goal }))?;
+        let won = played.get("w").and_then(|v| v.as_i64()).unwrap_or(0);
+        Ok(json!({ "q": self.world.quality, "w": won }))
     }
 
     /// Evidence loop inside. Receipt is `{w}` only.
