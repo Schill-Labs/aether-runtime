@@ -152,7 +152,7 @@ pub struct FrameUniforms {
     pub light_color: [f32; 4],
     /// xyz = sky zenith color, w = ibl intensity
     pub ibl_sky: [f32; 4],
-    /// xyz = ground / horizon color, w = unused
+    /// xyz = ground / horizon color, w = ray-traced HDR diffuse visibility
     pub ibl_ground: [f32; 4],
     /// xy = panorama yaw cosine/sine, z = max reflection LOD, w = HDR enabled.
     pub environment: [f32; 4],
@@ -471,7 +471,7 @@ fn panorama_direction(dir: vec3f) -> vec3f {
     return vec3f(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
 }
 
-fn env_radiance(n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32) -> vec3<f32> {
+fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32) -> vec3<f32> {
     if frame.environment.w != 0.0 {
         let irradiance = textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(n), 0.0).rgb;
         let direction = panorama_direction(reflect(-v, n));
@@ -479,7 +479,8 @@ fn env_radiance(n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, ro
         let f0 = mix(vec3f(0.04), albedo, metallic);
         let fresnel = F_Schlick(max(dot(n, v), 0.0), f0);
         let diffuse = (vec3f(1.0) - fresnel) * (1.0 - metallic) * albedo * irradiance;
-        return (diffuse + fresnel * specular) * frame.ibl_sky.w;
+        let sky = skylight_visibility(position, geometric, n);
+        return (diffuse * sky + fresnel * specular) * frame.ibl_sky.w;
     }
     let up = frame.ibl_sky.xyz;
     let down = frame.ibl_ground.xyz;
@@ -545,8 +546,11 @@ fn shade(in: VsOut) -> TemporalOut {
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
     let diffuse = kd * albedo / PI;
     let radiance = frame.light_color.xyz * frame.light_dir.w;
-    let direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l);
-    let ibl = env_radiance(n, v, albedo, metallic, roughness);
+    var direct = vec3f(0.0);
+    if frame.light_dir.w != 0.0 && NoL > 0.0 {
+        direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l);
+    }
+    let ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness);
     let emission = in.emission * textureSample(emissive_map, material_sampler, in.uv).rgb;
     let color = direct + ibl + emission;
     let mapped = color / (color + vec3<f32>(1.0));

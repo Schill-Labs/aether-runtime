@@ -4,6 +4,10 @@ pub(crate) const SUN_VISIBILITY: &str = "
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
     return 1.0;
 }
+fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f) -> vec3f {
+    return vec3f(1.0);
+}
+
 ";
 
 pub(crate) const TRACED_SUN_VISIBILITY: &str = "
@@ -39,6 +43,33 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
     }
     return visible / 16.0;
 }
+// Estimate incident sky visibility relative to the unoccluded irradiance cube.
+// A cosine-distributed hemisphere puts more rays near the diffuse lobe.
+fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f) -> vec3f {
+    if frame.ibl_ground.w == 0.0 {
+        return vec3f(1.0);
+    }
+    let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(normal.y) > 0.9);
+    let tangent = normalize(cross(axis, normal));
+    let bitangent = cross(normal, tangent);
+    let origin = position + 0.01 * geometric;
+    var unoccluded = vec3f(0.0);
+    var visible = vec3f(0.0);
+    for (var i = 0u; i < 32u; i++) {
+        let radial_sq = (f32(i) + 0.5) / 32.0;
+        let phi = f32(i) * 2.39996323;
+        let direction = sqrt(1.0 - radial_sq) * normal
+            + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
+        let lookup = panorama_direction(direction);
+        let sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, 0.0).rgb;
+        unoccluded += sample;
+        if dot(direction, geometric) > 0.0 {
+            visible += sample * trace_visibility(origin, direction);
+        }
+    }
+    return clamp((visible + vec3f(1.0e-6)) / (unoccluded + vec3f(1.0e-6)), vec3f(0.0), vec3f(1.0));
+}
+
 ";
 
 pub(crate) struct RayShadows {
