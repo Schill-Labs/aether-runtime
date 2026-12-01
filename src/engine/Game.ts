@@ -992,6 +992,7 @@ export class Game {
         'agent_usd_connect', // UsdConnect — not Unity/UE USD import docks
         'agent_bounding_latch', // BoundingLatch — not CQB panels
         'agent_serpentine_latch', // SerpentineLatch — not UE/Unity CQB panels
+        'agent_cornerclear_latch', // CornerclearLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

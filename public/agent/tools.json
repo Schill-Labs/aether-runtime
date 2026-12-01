@@ -11250,5 +11250,44 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "cornerclear_latch",
+      "description": "CornerclearLatch: corner-clear seal \u2192 cornerclear_hash. NOT UE/Unity CQB panels \u2014 agent corner clear without CQB UI.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Cornerclear context id (e.g. c1)"
+          },
+          "hand": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ],
+            "default": "left",
+            "description": "Corner hand"
+          },
+          "depth": {
+            "type": "string",
+            "enum": [
+              "shallow",
+              "deep",
+              "blind"
+            ],
+            "default": "shallow",
+            "description": "Clear depth"
+          }
+        }
+      }
+    }
   }
 ]

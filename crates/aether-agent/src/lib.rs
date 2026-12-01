@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod cornerclear_latch;
 mod serpentine_latch;
 mod bounding_latch;
 mod usd_connect;
@@ -277,6 +278,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use cornerclear_latch::CornerclearLatch;
 pub use serpentine_latch::SerpentineLatch;
 pub use bounding_latch::BoundingLatch;
 pub use usd_connect::{UsdConnect, FIXTURE_GLTF_URL as USD_FIXTURE_GLTF_URL};
@@ -720,6 +722,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cornerclear_latch", // CornerclearLatch: corner-clear seal (not CQB panels)
     "serpentine_latch", // SerpentineLatch: serpentine path seal (not UE/Unity CQB panels)
     "bounding_latch",  // BoundingLatch bounding-overwatch seal — not CQB panels
     "usd_connect", // UsdConnect: seal|export|invoke|verify (not Unity/UE USD docks)
@@ -7320,6 +7323,26 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_serpentine_latch"));
+    }
+    #[test]
+    fn cornerclear_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "cornerclear_latch",
+                json!({ "id": "c1", "hand": "left", "depth": "shallow" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "cornerclear_latch");
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert!(out["cornerclear_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cornerclear_latch"));
     }
 }
 

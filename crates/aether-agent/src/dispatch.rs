@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::cornerclear_latch::CornerclearLatch;
 use crate::serpentine_latch::SerpentineLatch;
 use crate::bounding_latch::BoundingLatch;
 use crate::usd_connect::{UsdConnect, OPS as USD_OPS};
@@ -398,6 +399,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    cornerclear: CornerclearLatch,
     serpentine: SerpentineLatch,
     bounding_latch: BoundingLatch,
     usd_connect: UsdConnect,
@@ -692,6 +694,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            cornerclear: CornerclearLatch::default(),
             serpentine: SerpentineLatch::default(),
             bounding_latch: BoundingLatch::default(),
             usd_connect: UsdConnect::default(),
@@ -1318,6 +1321,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.cornerclear.clear();
                     self.serpentine.clear();
                     self.bounding_latch.clear();
                     self.usd_connect.clear();
@@ -1761,6 +1765,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.cornerclear.clear();
                     self.serpentine.clear();
                     self.bounding_latch.clear();
                     self.usd_connect.clear();
@@ -3202,6 +3207,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "cornerclear_latch" => self.cornerclear_latch(args),
             "serpentine_latch" => self.serpentine_latch(args),
             "bounding_latch" => self.bounding_latch_call(args),
             "usd_connect" => self.usd_connect_tool(args),
@@ -10942,6 +10948,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.serpentine.seal(id, turns, pace)
+    }
+
+    /// CornerclearLatch — corner-clear seal. Not UE/Unity CQB panels.
+    fn cornerclear_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let hand = args
+            .get("hand")
+            .and_then(|v| v.as_str())
+            .unwrap_or("left");
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_str())
+            .unwrap_or("shallow");
+        self.cornerclear.seal(id, hand, depth)
     }
 
 }

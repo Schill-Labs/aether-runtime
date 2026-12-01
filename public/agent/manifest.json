@@ -327,7 +327,8 @@
     "centerfed_latch",
     "squeeze_latch",
     "bounding_latch",
-    "serpentine_latch"
+    "serpentine_latch",
+    "cornerclear_latch"
   ],
-  "tool_count": 314
+  "tool_count": 315
 }
