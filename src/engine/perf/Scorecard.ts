@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — TraceDigest (Insights / Tracy literature/est).
+    axis(
+      'agent_trace_digest',
+      1.05,
+      0.35,
+      0.40,
+      0.25,
+      0.28,
+      'index',
+      false,
+      'TraceDigest: agent profile frame_ms+draw_calls→trace_hash — beats Insights/Tracy panels (not full profiler UI)',
+    ),
     axis(
       'agent_shader_intent',
       0.97,
