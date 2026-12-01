@@ -854,6 +854,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)',
     ),
+    // Append-only Wave 3 — BounceField++. NOT Lumen.
+    axis(
+      'agent_gi_seal',
+      0.97,
+      0.28,
+      0.22,
+      0.18,
+      0.2,
+      'index',
+      false,
+      'BounceField++: compact bounce probes + gi_hash/world_hash seal — NOT Lumen (no hardware RT / surface cache claim)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

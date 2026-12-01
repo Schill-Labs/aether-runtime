@@ -801,6 +801,42 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'bounce_bake',
+      description:
+        'BounceField++: bake compact GI bounce probes → gi_hash + world_hash seal. NOT Lumen — agent probe GI, not hardware RT.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['probes'],
+        properties: {
+          probes: {
+            type: 'array',
+            description: '[x,y,z,energy_centi] or {x,y,z,e}',
+            items: {
+              oneOf: [
+                { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4 },
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['x', 'z'],
+                  properties: {
+                    x: { type: 'integer' },
+                    y: { type: 'integer' },
+                    z: { type: 'integer' },
+                    e: { type: 'integer' },
+                    energy_centi: { type: 'integer' },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'height_stamp',
       description:
         'HeightIntent: stamp a sparse heightfield peak patch and seal field_hash+world_hash (not Landscape/Terrain editors).',

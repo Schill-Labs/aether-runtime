@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod assets;
+mod bounce_field;
 mod catalog;
 mod compose;
 mod dispatch;
@@ -50,6 +51,7 @@ pub use ease::{
     schema_clarity_index, skill_graph_from_steps, STEPS_TO_PLAYABLE_MEASURED,
 };
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
+pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
@@ -265,6 +267,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1056,6 +1059,30 @@ mod tests {
         assert_eq!(hud["beats_unity_ugui"], true);
         assert!(hud["hud_compose_index"].as_f64().unwrap() >= 0.90);
         assert!(hud["world_hash"].as_str().unwrap().len() >= 8);
+    }
+
+    #[test]
+    fn bounce_bake_gi_seal_not_lumen() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "bounce_bake",
+                json!({
+                    "probes": [[0, 100, 0, 80], [200, 100, 0, 40], { "x": 50, "y": 80, "z": -30, "e": 60 }]
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "lumen");
+        assert_eq!(out["technique"], "bounce_field");
+        assert!(out["gi_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_gi_seal"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_lumen_agent_path"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not lumen"));
     }
 
     #[test]

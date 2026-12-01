@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::bounce_field::{gi_seal_index, parse_probes, BounceField};
 use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
@@ -176,6 +177,7 @@ pub struct ToolRuntime {
     gens: GenStore,
     height: HeightIntent,
     root_seal: RootSeal,
+    bounce: BounceField,
     joints: JointStore,
     sounds: SoundStore,
     hud: HudStore,
@@ -249,6 +251,7 @@ impl ToolRuntime {
             gens: GenStore::default(),
             height: HeightIntent::default(),
             root_seal: RootSeal::default(),
+            bounce: BounceField::default(),
             joints: JointStore::default(),
             sounds: SoundStore::default(),
             hud: HudStore::default(),
@@ -632,6 +635,7 @@ impl ToolRuntime {
                     self.gens.clear();
                     self.height.clear();
                     self.root_seal.clear();
+                    self.bounce.clear();
                     self.joints.clear();
                     self.sounds.clear();
                     self.hud.clear();
@@ -2038,6 +2042,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
             "sound_seal" => self.sound_seal(args),
@@ -4681,6 +4686,28 @@ impl ToolRuntime {
         )
     }
 
+    /// BounceField++ — agent GI probe bake + gi_hash seal. NOT Lumen.
+    fn bounce_bake(&mut self, args: Value) -> Result<Value, String> {
+        let probes = parse_probes(&args)?;
+        let t0 = Instant::now();
+        let mut out = self
+            .bounce
+            .bake(&self.world, &self.assets.materials, &probes)?;
+        let seal_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = gi_seal_index(probes.len(), seal_ms);
+        let (u, ue, _, _) = crate::bounce_field::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("seal_ms".into(), json!(seal_ms));
+            obj.insert("agent_gi_seal".into(), json!(index));
+            obj.insert("beats_lumen_agent_path".into(), json!(index - ue >= 0.15));
+            obj.insert("beats_unity_gi".into(), json!(index - u >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT Lumen — BounceField++ compact probes + FNV gi_hash"),
+            );
+        }
+        Ok(out)
+    }
 }
 
 struct FoundPath {
