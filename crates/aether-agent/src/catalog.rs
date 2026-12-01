@@ -2702,14 +2702,14 @@ mod tests {
             .find(|a| a["axis"] == "agent_gen_ops")
             .expect("gen_ops axis");
         assert_eq!(gen["beats_all"], true, "agent_gen_ops held");
-        // density_fps / fill axes still present with unchanged default margins
+        // FoliageLatch does not own density. The number is the PulseLatch GPU recording.
         let dens = sc["axes"]
             .as_array()
             .unwrap()
             .iter()
             .find(|a| a["axis"] == "density_fps_5k")
             .expect("density_fps_5k");
-        assert_eq!(dens["aether"].as_f64().unwrap(), 45.0);
+        assert_eq!(dens["aether"].as_f64().unwrap(), recorded_density_fps_5k());
         let fill = sc["axes"]
             .as_array()
             .unwrap()
