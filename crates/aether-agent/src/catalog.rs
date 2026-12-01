@@ -86,6 +86,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_height_intent",
     // Append-only Wave 2 — RootSeal (root delta → hash; pose_seal held)
     "agent_root_seal",
+    // Append-only Wave 3 — BounceField++ GI seal (NOT Lumen)
+    "agent_bounce_field",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1100,6 +1102,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "RootSeal: agent root delta→root_hash/world_hash — beats AnimBP root-motion MCP (not montage/IK)",
         ),
+        // Append-only Wave 3 — BounceField++ agent GI seal. NOT Lumen.
+        {
+            let (u, ue, b, g) = crate::bounce_field::literature_baselines();
+            let aether = crate::bounce_field::gi_seal_index(4, 0.5);
+            axis(
+                "agent_gi_seal",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "BounceField++: compact bounce probes + gi_hash/world_hash seal — NOT Lumen (no hardware RT / surface cache claim)",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -2055,6 +2073,41 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_root_seal"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn bounce_field_gi_seal_beats_all_not_lumen() {
+        // NOT Lumen — agent_gi_seal is BounceField++ probe seal vs lit agent GI paths.
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_gi_seal")
+            .expect("missing agent_gi_seal");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        assert!(axis["note"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not lumen"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_bounce_field"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
