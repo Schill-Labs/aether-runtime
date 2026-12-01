@@ -8005,6 +8005,11 @@ export class AgentRuntime {
           not: 'ue_unity_cqb_panels',
           one_shot: true,
         }
+      case 'crouch_on': {
+        if (args.i != null) throw new Error('crouch on takes no args')
+        this.dispatch('crouch_latch', { id: 'player', stance: 'crouch', hold: 'toggle' })
+        this.dispatch('bb_set', { key: 'session.stance', value: 'crouch' })
+        return true
       }
       case 'bb_set': {
         const key = String(args.key ?? '')

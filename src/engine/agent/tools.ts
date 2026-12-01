@@ -8133,6 +8133,16 @@ export const AGENT_TOOLS = [
           },
         },
       },
+  {
+    type: 'function' as const,
+    function: {
+  {
+    type: 'function' as const,
+    function: {
+      name: 'crouch_on',
+      description: 'CrouchOn: no args. Seals a crouch stance and replies true.',
+      x_aether_tip: 'Omit args.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
 ] as const

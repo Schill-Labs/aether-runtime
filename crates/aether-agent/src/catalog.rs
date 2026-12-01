@@ -562,6 +562,7 @@ pub const WINS_AT: &[&str] = &[
     // Append-only — AlleyLatch (not UE/Unity CQB panels)
     "agent_alley_latch",
     "agent_plan_play",
+    "agent_crouch_on",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -4506,6 +4507,10 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "AlleyLatch: alley seal→alley_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
+        {
+            let (u, ue, b, g) = crate::crouch_on::literature_round_baselines();
+            axis("crouch_on_round_tokens", crate::crouch_on::round_tokens(), u, ue, b, g, "tokens", true, "CrouchOn: omitted args seal a crouch stance and reply true")
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -13951,7 +13956,6 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
     }
 
     #[test]
@@ -15706,5 +15710,18 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing tip {name}"));
             assert_eq!(kept["beats_all"], true, "{name}");
         }
+    fn crouch_on_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "crouch_on_round_tokens").unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["aether"], 1.0);
+        assert_eq!(axis["godot"], 61.0);
+        assert!(axis["unreal"].as_f64().unwrap() >= 80.0);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_crouch_on").unwrap();
+        assert!(wins.iter().position(|v| v == "agent_plan_play").unwrap() < i);
+        assert_eq!(i, wins.len() - 1);
     }
 }
