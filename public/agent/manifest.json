@@ -431,7 +431,8 @@
     "window_latch",
     "towel_latch",
     "basket_latch",
-    "candle_latch"
+    "candle_latch",
+    "book_latch"
   ],
-  "tool_count": 418
+  "tool_count": 419
 }

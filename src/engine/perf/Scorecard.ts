@@ -4593,6 +4593,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CandleLatch: stick at y=0 and a flame at y=0.375 — NOT a candle prefab + flame + wax',
     ),
+    axis(
+      'agent_book_latch',
+      6,
+      63,
+      65,
+      43,
+      40,
+      'tokens',
+      true,
+      'BookLatch: closed book at y=1 spanning 0.25 — NOT a book prefab + pages + read',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

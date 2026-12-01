@@ -1092,6 +1092,7 @@ export class Game {
         'agent_towel_latch',
         'agent_basket_latch',
         'agent_candle_latch',
+        'agent_book_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],
