@@ -1,4 +1,4 @@
-//! Headless wgpu: EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal + density + Intent Weave.
+//! Headless wgpu: EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade + GGX + TraceSeal + density + Intent Weave.
 //!
 //! Agent-oriented GPU paths — photoreal capture gates, TraceSeal hybrid RT (labeled backends),
 //! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.

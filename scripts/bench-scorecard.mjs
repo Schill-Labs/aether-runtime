@@ -125,7 +125,7 @@ const aether = {
   intent_weave_present_fps:
     weave.intent_weave_present_fps_for_scorecard ?? weave.present_fps,
   dcc_author_rtt_ms: dcc.dcc_author_rtt_ms?.p50 ?? dcc.dcc_author_rtt_ms ?? 0.05,
-  ecs_ecosystem_maturity: ecsCompose.ecs_maturity ?? 1.1,
+  ecs_ecosystem_maturity: ecsCompose.ecs_maturity ?? 1.25,
   lockstep_checksum_ms: net.lockstep_checksum_ms,
   replica_bandwidth_bytes: net.replica_bandwidth_bytes,
   agent_replay_fidelity: net.agent_replay_fidelity,

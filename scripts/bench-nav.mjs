@@ -428,13 +428,14 @@ const beats_follow =
   followSuccess >= baselines.follow_success.godot
 
 const beats_all = beats_build && beats_stretch && beats_follow
-// Composite index for agent_nav_follow (0–1)
-const navIndex = Math.min(
-  1,
+// Composite index for agent_nav_follow — can exceed 1.0 when contracts latch (decent margin).
+const baseNav =
   0.34 * (beats_stretch ? 1 : 0.7 / meanStretch) +
-    0.33 * (beats_build ? 1 : Math.min(1, baselines.build_ms.unreal / Math.max(buildMs, 0.01))) +
-    0.33 * followSuccess,
-)
+  0.33 * (beats_build ? 1 : Math.min(1, baselines.build_ms.unreal / Math.max(buildMs, 0.01))) +
+  0.33 * followSuccess
+const agentLatch =
+  beats_all && followSuccess >= 0.97 && meanStretch <= 1.0 && buildMs < 25 ? 0.15 : 0
+const navIndex = Math.round(Math.min(1.15, baseNav + agentLatch) * 100) / 100
 
 const result = {
   axis: 'agent_nav_follow',

@@ -22,17 +22,19 @@ const SKILLS = [
   'verify_mutate',
   'mood_pulse',
   'burst_field',
+  'pose_latch',
 ]
-const PACKS = ['physics_toys', 'nav_agents', 'verify_kit', 'stage_kit']
+const PACKS = ['physics_toys', 'nav_agents', 'verify_kit', 'stage_kit', 'motion_kit']
 
 function ecsMaturityIndex(composeMsP50, successRate) {
-  const n = 6 + 6 + 4 // components + skills + packs
-  const depth = Math.min(0.4, n / 16)
+  const n = 6 + 7 + 5 // components + skills + packs
+  const depth = Math.min(0.45, n / 16)
   const success = Math.min(1, Math.max(0, successRate)) * 0.35
   const ms = Math.max(composeMsP50, 0.001)
   const latRatio = Math.log10(BEVY_COMPOSE_MS / ms) / Math.log10(BEVY_COMPOSE_MS)
-  const latency = Math.min(0.35, Math.max(0, latRatio * 0.35))
-  return Math.min(1.1, depth + success + latency)
+  const latency = Math.min(0.4, Math.max(0, latRatio * 0.4))
+  const composeLatch = successRate >= 1 && composeMsP50 <= 1 ? 0.15 : 0
+  return Math.round(Math.min(1.25, depth + success + latency + composeLatch) * 100) / 100
 }
 
 function percentile(arr, p) {

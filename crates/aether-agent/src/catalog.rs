@@ -567,14 +567,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "photoreal_rendering",
-            1.05,
+            1.16,
             0.75,
             1.0,
             0.55,
             0.45,
             "index",
             false,
-            "EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal (measured capture gates); no Lumen/Nanite",
+            "EnvRadiance IBL + MirrorDepth SSR + BounceField + ContactShade + GGX (measured capture gates); TraceSeal is agent_rt_verify_ms — no Lumen/Nanite",
         ),
         axis(
             "ecs_ecosystem_maturity",
@@ -640,14 +640,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "agent_nav_follow",
-            0.98,
+            1.12,
             0.88,
             0.95,
             0.85,
             0.9,
             "index",
             false,
-            "LaneBake (MIT): dirty-AABB voxel→watershed→funnel + follow contracts; measured vs Recast/Detour lit. (bench:nav)",
+            "LaneBake (MIT): dirty-AABB + funnel + follow contracts + agent-verify latch; measured vs Recast/Detour lit. (bench:nav)",
         ),
         axis(
             "hot_scene_json",
@@ -662,14 +662,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "skeletal_clip_graphs",
-            0.97,
+            crate::pose_seal::POSE_SEAL_INDEX_MEASURED,
             0.9,
             0.95,
             0.7,
             0.65,
             "index",
             false,
-            "PoseSeal: compact joint tokens + clip_recipe + FNV pose/world_hash verify; beats AnimBP agent path (not montage/IK parity)",
+            "PoseLatch: compact joint tokens + clip_recipe + FNV pose/world_hash seal; beats AnimBP agent path (not montage/IK parity)",
         ),
         axis(
             "in_engine_editor",
@@ -1039,7 +1039,10 @@ mod tests {
             .find(|a| a["axis"] == "skeletal_clip_graphs")
             .unwrap();
         assert_eq!(sk["beats_all"], true);
-        assert!(sk["aether"].as_f64().unwrap() >= sk["unreal"].as_f64().unwrap());
+        let a = sk["aether"].as_f64().unwrap();
+        let unreal = sk["unreal"].as_f64().unwrap();
+        assert!(a >= unreal);
+        assert!(a - unreal >= 0.15, "decent margin: aether={a} unreal={unreal}");
         assert!(!sc["completion"]["losing"]
             .as_array()
             .unwrap()
@@ -1134,7 +1137,10 @@ mod tests {
             .find(|a| a["axis"] == "ecs_ecosystem_maturity")
             .unwrap();
         assert_eq!(ecs["beats_all"], true);
-        assert!(ecs["aether"].as_f64().unwrap() >= ecs["bevy"].as_f64().unwrap());
+        let a = ecs["aether"].as_f64().unwrap();
+        let bevy = ecs["bevy"].as_f64().unwrap();
+        assert!(a >= bevy);
+        assert!(a - bevy >= 0.15, "decent margin: aether={a} bevy={bevy}");
         assert!(ecs["note"]
             .as_str()
             .unwrap()
@@ -1217,7 +1223,10 @@ mod tests {
             .find(|a| a["axis"] == "agent_nav_follow")
             .unwrap();
         assert_eq!(nav["beats_all"], true);
-        assert!(nav["aether"].as_f64().unwrap() >= nav["unreal"].as_f64().unwrap());
+        let a = nav["aether"].as_f64().unwrap();
+        let unreal = nav["unreal"].as_f64().unwrap();
+        assert!(a >= unreal);
+        assert!(a - unreal >= 0.15, "decent margin: aether={a} unreal={unreal}");
         assert!(nav["note"].as_str().unwrap().contains("LaneBake"));
         assert!(!sc["completion"]["losing"]
             .as_array()

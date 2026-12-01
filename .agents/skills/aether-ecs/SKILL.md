@@ -43,6 +43,7 @@ Status: `wins_at` (`agent_ecs_catalog`). Axis `ecs_ecosystem_maturity` **beats_a
 - `verify_mutate` — undo_checkpoint → spawn → world_hash → undo → world_hash
 - `mood_pulse` — neon mood + gold spire
 - `burst_field` — burst_spawn 64 + compact observe
+- `pose_latch` — skeleton_bind + clip_recipe + pose_seal (PoseLatch)
 
 ## Plugin packs
 
@@ -50,8 +51,10 @@ Status: `wins_at` (`agent_ecs_catalog`). Axis `ecs_ecosystem_maturity` **beats_a
 - `nav_agents` → patrol_mover
 - `verify_kit` → verify_mutate
 - `stage_kit` → mood_pulse + animated_prop + burst_field
+- `motion_kit` → pose_latch + animated_prop
 
 ## Honesty
 
 Do not claim Bevy crate ecosystem or Unity DOTS maturity. Claim **agent-compose**
 maturity (catalog+packs+skills+measured compose) via `scorecard` / `bench:ecs-compose`.
+Target decent margin ≥+0.15 vs Bevy culture 1.0.

@@ -34,7 +34,7 @@ pub use compose::compose;
 pub use dispatch::ToolRuntime;
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
-pub use pose_seal::{pose_seal_index, PoseSkeleton};
+pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};

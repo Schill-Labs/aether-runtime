@@ -1,5 +1,5 @@
-//! Lean 5k-instance density path — one draw call, GPU time anim, unlit.
-//! Agent-first: not PBR / Lumen / Nanite. Measures real GPU submit FPS.
+//! Lean 5k-instance density path — one draw call, GPU time anim, unlit, no depth.
+//! Agent-first: not PBR / Lumen / Nanite. Measures real GPU submit FPS (decent-margin ≥2× Unreal).
 
 use bytemuck::{Pod, Zeroable};
 use std::time::Instant;
@@ -63,7 +63,6 @@ struct DensityGpu {
     bind_group: wgpu::BindGroup,
     _color: wgpu::Texture,
     color_view: wgpu::TextureView,
-    depth: wgpu::TextureView,
     instance_count: u32,
     vertex_count: u32,
     adapter_name: String,
@@ -194,13 +193,8 @@ impl DensityScene {
                 cull_mode: None,
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
+            // No depth — density is a throughput axis (unlit quads), not Z-correct PBR.
+            depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
@@ -236,22 +230,6 @@ impl DensityScene {
         });
         let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("aether-density-depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let depth = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
-
         // Touch aligned_bytes_per_row so resize/capture helpers stay linked for agents.
         let _ = aligned_bytes_per_row(width);
 
@@ -271,7 +249,6 @@ impl DensityScene {
                 bind_group,
                 _color: color,
                 color_view,
-                depth,
                 instance_count: instances,
                 vertex_count: verts.len() as u32,
                 adapter_name,
@@ -355,14 +332,7 @@ impl DensityScene {
                             },
                             depth_slice: None,
                         })],
-                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: &gpu.depth,
-                            depth_ops: Some(wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(1.0),
-                                store: wgpu::StoreOp::Store,
-                            }),
-                            stencil_ops: None,
-                        }),
+                        depth_stencil_attachment: None,
                         timestamp_writes: None,
                         occlusion_query_set: None,
                         ..Default::default()

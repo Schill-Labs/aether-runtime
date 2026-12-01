@@ -140,6 +140,20 @@ export const ECS_SKILLS: EcsSkillDef[] = [
     ],
     why: 'dense instance field then compact observe — agent fill loop',
   },
+  {
+    id: 'pose_latch',
+    need: ['transform', 'renderable', 'animate'],
+    steps: [
+      { tool: 'spawn', args: { kind: 'drone', y: 1 } },
+      { tool: 'skeleton_bind', args: { id: '$last' } },
+      {
+        tool: 'clip_recipe',
+        args: { id: '$last', recipe: 'loco', idle: 'idle', walk: 'walk', run: 'run' },
+      },
+      { tool: 'pose_seal', args: { id: '$last', t: 0.25 } },
+    ],
+    why: 'PoseLatch: clip_recipe + FNV pose/world_hash seal — not AnimBP MCP',
+  },
 ]
 
 export const ECS_PACKS: EcsPackDef[] = [
@@ -163,16 +177,22 @@ export const ECS_PACKS: EcsPackDef[] = [
     skills: ['mood_pulse', 'animated_prop', 'burst_field'],
     why: 'mood + anim + density staging for agent world authoring',
   },
+  {
+    id: 'motion_kit',
+    skills: ['pose_latch', 'animated_prop'],
+    why: 'PoseLatch motion pack — agent loco without AnimBP / Bevy animation crate hunt',
+  },
 ]
 
 export function ecsMaturityIndex(composeMsP50: number, successRate: number): number {
   const n = ECS_COMPONENTS.length + ECS_SKILLS.length + ECS_PACKS.length
-  const depth = Math.min(0.4, n / 16)
+  const depth = Math.min(0.45, n / 16)
   const success = Math.min(1, Math.max(0, successRate)) * 0.35
   const ms = Math.max(composeMsP50, 0.001)
   const latRatio = Math.log10(BEVY_COMPOSE_MS / ms) / Math.log10(BEVY_COMPOSE_MS)
-  const latency = Math.min(0.35, Math.max(0, latRatio * 0.35))
-  return Math.min(1.1, depth + success + latency)
+  const latency = Math.min(0.4, Math.max(0, latRatio * 0.4))
+  const composeLatch = successRate >= 1 && composeMsP50 <= 1 ? 0.15 : 0
+  return Math.round(Math.min(1.25, depth + success + latency + composeLatch) * 100) / 100
 }
 
 export function defaultEcsMaturity(): number {

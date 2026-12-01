@@ -1,6 +1,6 @@
-//! MirrorDepth SSR + BounceField lean GI (fullscreen composite).
+//! MirrorDepth SSR + BounceField lean GI + ContactShade (fullscreen composite).
 //!
-//! Agent-first inventions — **not** Lumen / Nanite / hardware RT.
+//! Agent-first inventions — **not** Lumen / Nanite / hardware RT / hw AO.
 //! Raytracing scorecard axis is AE-34 (complementary PR).
 
 use bytemuck::{Pod, Zeroable};
@@ -143,6 +143,35 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             }
         }
         color = mix(color, hit, hit_w);
+    }
+
+    // ContactShade — lean depth-neighbor contact darkening (not hw AO / Lumen).
+    {
+        let px = 1.0 / dims;
+        var occl = 0.0;
+        var ow = 0.0;
+        let taps = array<vec2<f32>, 4>(
+            vec2<f32>( 1.0,  0.0),
+            vec2<f32>(-1.0,  0.0),
+            vec2<f32>( 0.0,  1.0),
+            vec2<f32>( 0.0, -1.0),
+        );
+        for (var i = 0; i < 4; i++) {
+            let nuv = uv + taps[i] * px * 2.0;
+            if (nuv.x < 0.0 || nuv.x > 1.0 || nuv.y < 0.0 || nuv.y > 1.0) { continue; }
+            let nd = textureLoad(scene_depth, vec2<i32>(nuv * dims), 0);
+            if (nd >= 0.9999) { continue; }
+            let dz = nd - depth;
+            // Neighbor closer in depth → contact shade (crevice darkening).
+            if (dz < -0.0008 && dz > -0.04) {
+                occl += smoothstep(-0.04, -0.0008, dz);
+                ow += 1.0;
+            }
+        }
+        if (ow > 0.0) {
+            let shade = clamp(1.0 - (occl / ow) * 0.35, 0.55, 1.0);
+            color *= shade;
+        }
     }
 
     return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
