@@ -7,4 +7,5 @@ rustflags = ["-C", "target-cpu=native"]
 # CI-friendly agent-loop benches (JSON + exit code)
 bench-agent = ["bench", "-p", "aether-agent", "--bench", "tool_dispatch"]
 bench-stability = ["bench", "-p", "aether-agent", "--bench", "stability_soak"]
+bench-dcc = ["bench", "-p", "aether-agent", "--bench", "dcc_author"]
 bench-soa = ["bench", "-p", "aether-core", "--bench", "soa_step"]

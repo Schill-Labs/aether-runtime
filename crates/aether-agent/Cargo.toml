@@ -24,3 +24,7 @@ harness = false
 [[bench]]
 name = "stability_soak"
 harness = false
+
+[[bench]]
+name = "dcc_author"
+harness = false

@@ -118,6 +118,8 @@ export class Game {
     deterministicSim: 1.0,
     intentWeaveAddLatencyMs: 3.7,
     intentWeavePresentFps: 270,
+    // editor_apply one-RTT; cargo bench dcc_author / benchmark overwrites.
+    dccAuthorRttMs: 0.05,
   }
   private weave = { enabled: true, latchHz: 30, presentHz: 120 }
 
@@ -999,6 +1001,7 @@ export class Game {
       deterministicSim: this.lastBench.deterministicSim,
       intentWeaveAddLatencyMs: this.lastBench.intentWeaveAddLatencyMs,
       intentWeavePresentFps: this.lastBench.intentWeavePresentFps,
+      dccAuthorRttMs: this.lastBench.dccAuthorRttMs,
     })
   }
 

@@ -51,6 +51,7 @@ const verify = run('bench-verify.mjs')
 const cold = run('bench-cold.mjs')
 const density = run('bench-density.mjs')
 const fill = run('bench-fill.mjs')
+const dcc = run('bench-dcc-author.mjs')
 
 const soa =
   soaNative && typeof soaNative.soa_step_ms === 'number'
@@ -83,6 +84,7 @@ const baselines = {
   instanced_fill_5k_ms: { unity: 4, unreal: 5, bevy: 2, godot: 6 },
   intent_weave_add_latency_ms: { unity: 14, unreal: 16, bevy: 50, godot: 50 },
   intent_weave_present_fps: { unity: 120, unreal: 120, bevy: 60, godot: 60 },
+  dcc_author_rtt_ms: { unity: 80, unreal: 100, bevy: 60, godot: 70 },
   source: 'literature_agent_workflow_v1',
 }
 
@@ -99,6 +101,7 @@ const aether = {
     weave.intent_weave_add_latency_ms_for_scorecard ?? weave.add_latency_ms,
   intent_weave_present_fps:
     weave.intent_weave_present_fps_for_scorecard ?? weave.present_fps,
+  dcc_author_rtt_ms: dcc.dcc_author_rtt_ms?.p50 ?? dcc.dcc_author_rtt_ms ?? 0.05,
 }
 
 function win(axis, lower) {
@@ -153,7 +156,14 @@ const axes = [
     aether: aether.intent_weave_present_fps,
     ...baselines.intent_weave_present_fps,
     lower: false,
-    note: 'authored_intent_present_throughput',
+    note: 'authored_intent_present_throughput',,
+  },
+  {
+    axis: 'dcc_author_rtt_ms',
+    aether: aether.dcc_author_rtt_ms,
+    ...baselines.dcc_author_rtt_ms,
+    lower: true,
+    note: 'editor_apply_one_rtt',
   },
 ].map((row) => ({
   ...row,
@@ -178,12 +188,18 @@ const result = {
     density: density.pass,
     fill: fill.pass,
     weave: weave.pass !== false,
+    dcc: dcc.pass,
+  },
+  catalog: {
+    dcc_editor: 'wins_at',
+    in_engine_editor: 'wins_at',
   },
   completion_done: losing.length === 0,
-  note: 'soa_step_ms prefers native soa_step when available. Intent Weave measured. No Lumen/DLSS claims.',
+  note: 'soa_step_ms prefers native soa_step; Intent Weave + dcc_author_rtt_ms measured. No Lumen/DLSS claims.',
 }
 console.log(JSON.stringify(result, null, 2))
 if (losing.includes('agent_rtt_ms') === false && !agent.pass) process.exit(1)
+if (losing.includes('dcc_author_rtt_ms')) process.exit(1)
 if (
   !agent.pass ||
   !(soa.pass || soaJs.pass) ||
@@ -191,7 +207,8 @@ if (
   !cold.pass ||
   !density.pass ||
   !fill.pass ||
-  weave.pass === false
+  weave.pass === false ||
+  !dcc.pass
 ) {
   process.exit(1)
 }

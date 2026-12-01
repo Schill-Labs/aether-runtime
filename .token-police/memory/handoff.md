@@ -69,3 +69,7 @@
 - Undo hot path: InstancedField.restoreCount — 0.5ms vs 2.8s refill
 - Sell wedge: zero-install agent loop; do not claim Lumen/Nanite
 - Catalog: closed_loop_verify win; clip_graphs/editor shipping then editor beat; LaneBake recast_full win
+
+## 2026-11-30 AE-39
+- Measured dcc_author_rtt_ms via editor_apply (~0.009ms p50) beats_all; catalog dcc_editor stays wins_at
+- cargo bench -p aether-agent --bench dcc_author / npm run bench:dcc

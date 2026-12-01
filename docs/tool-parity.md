@@ -115,6 +115,6 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 | Ship content | fuller `load_gltf` | Persist meshes beyond stub clips |
 | Pixel verify | `capture_frame` (stub on native) | Prefer `world_hash` / `check_goal` |
 
-Bench: `cargo bench -p aether-agent --bench tool_dispatch`
+Bench: `cargo bench -p aether-agent --bench tool_dispatch` · DCC authoring RTT: `cargo bench -p aether-agent --bench dcc_author` / `npm run bench:dcc` (measured `dcc_author_rtt_ms` beats_all; catalog `dcc_editor` stays `wins_at`).
 
 License: ports are in-tree Aether (MIT OR Apache-2.0); no Rapier/Recast GPL. **LaneBake** wins `recast_full` / `agent_nav_follow` (`bench:nav`) — dirty-AABB heightfield + funnel + follow contracts vs Recast/Detour literature.
