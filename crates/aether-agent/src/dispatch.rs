@@ -866,6 +866,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.shade.clear();
                 self.height.clear();
                 self.root_seal.clear();
                 self.joints.clear();
@@ -4745,7 +4746,6 @@ self.wire_latch.clear();
         }
         Ok(out)
     }
-}
 
     /// ShadeSeal — agent AO/contact recipe + hash. Not GTAO/VSM panels.
     fn shade_seal(&mut self, args: Value) -> Result<Value, String> {
