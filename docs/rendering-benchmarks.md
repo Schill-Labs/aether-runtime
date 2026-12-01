@@ -51,6 +51,12 @@ Native provider work starts with motion vectors for both the camera and moving o
 
 ## Comparison workloads
 
+### Hardware ray-traced sun shadows
+
+`cargo run --locked --release -p aether-host --example vulkan_ray_shadows -- OUTPUT_DIR` captures the same 640×360 Orb Rush scene with raster lighting and with a hardware visibility query per lit fragment. The PBR pass uses the authored mesh vertex and index buffers for its bottom-level acceleration structures. The top-level structure follows the live object transforms. This path traces opaque directional shadows. [Khronos ray-query shadow method](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html)
+
+MikePC's RX 7900 XTX and MikeTest's RTX 5060 Ti each drew 12 mesh parts and 6,060 triangles. Compared with the unshadowed capture, 584 pixels at the start and 547 pixels at the goal darkened by at least two weighted RGB levels. The fixed-camera shadow masks differed at 143 pixels after gameplay. In a second check, moving the sphere across a diffuse floor switched the red channel at the two predicted ground positions from `[134, 175]` to `[175, 134]` on both cards. The test records the counts and writes the four game captures as tightly packed RGBA8.
+
 - Use identical redistributable assets, lighting, material parameters, camera paths, scene events, render and output resolution, hardware, driver, and power mode. Record shader/pipeline compilation, asset load, time to first playable draw, steady frame timings, resident memory, and package size separately.
 - Cover interiors with indirect light, reflective materials, high geometry and light counts, fine animated detail, foliage, particles, transparent objects and rapid disocclusion. Render aligned converged reference frames and compare still and motion sequences. Review ghosting, shimmer, detail loss, and material/color changes in addition to reference-based metrics.
 - For AI authoring, use the same model and budget for the same import, scene build, play, bug repair, and export tasks. Record success, attended time, tool calls, tokens, cost, and restoration after failure. Measure local model inference and gameplay AI separately using fixed model inputs or fixed simulation traces. Keep these runs distinct from the in-process tool latency samples.

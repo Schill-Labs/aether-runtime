@@ -1,0 +1,157 @@
+use crate::{rt::instance_affine, IndexedGeometry, MeshInstance, Vertex};
+
+pub(crate) const SUN_VISIBILITY: &str = "
+fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
+    return 1.0;
+}
+";
+
+pub(crate) const TRACED_SUN_VISIBILITY: &str = "
+@group(1) @binding(0) var occluders: acceleration_structure;
+
+fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
+    if dot(normal, light) <= 0.0 {
+        return 0.0;
+    }
+    var ray: ray_query;
+    rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, position + 0.01 * normal, light));
+    rayQueryProceed(&ray);
+    return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+";
+
+pub(crate) struct RayShadows {
+    pub layout: wgpu::BindGroupLayout,
+    pub bind_group: wgpu::BindGroup,
+    tlas: wgpu::Tlas,
+    meshes: Vec<wgpu::Blas>,
+    transforms: Vec<[f32; 12]>,
+}
+
+impl RayShadows {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aether-ray-shadow-bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+                count: None,
+            }],
+        });
+        let tlas = create_tlas(device, 1);
+        let bind_group = bind_tlas(device, &layout, &tlas);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.build_acceleration_structures([], [&tlas]);
+        queue.submit([encoder.finish()]);
+        Self {
+            layout,
+            bind_group,
+            tlas,
+            meshes: Vec::new(),
+            transforms: Vec::new(),
+        }
+    }
+
+    pub fn replace(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        geometry: Option<&IndexedGeometry>,
+    ) {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        self.meshes.clear();
+        let count = geometry.map_or(0, |geometry| geometry.draws.len() as u32);
+        self.tlas = create_tlas(device, count.max(1));
+        self.bind_group = bind_tlas(device, &self.layout, &self.tlas);
+        self.transforms.clear();
+
+        if let Some(geometry) = geometry {
+            for draw in &geometry.draws {
+                let size = wgpu::BlasTriangleGeometrySizeDescriptor {
+                    vertex_format: wgpu::VertexFormat::Float32x3,
+                    vertex_count: draw.vertices.len() as u32,
+                    index_format: Some(wgpu::IndexFormat::Uint32),
+                    index_count: Some(draw.indices.len() as u32),
+                    flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+                };
+                let blas = device.create_blas(
+                    &wgpu::CreateBlasDescriptor {
+                        label: Some("aether-ray-shadow-mesh"),
+                        flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                        update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                    },
+                    wgpu::BlasGeometrySizeDescriptors::Triangles {
+                        descriptors: vec![size.clone()],
+                    },
+                );
+                encoder.build_acceleration_structures(
+                    [&wgpu::BlasBuildEntry {
+                        blas: &blas,
+                        geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
+                            wgpu::BlasTriangleGeometry {
+                                size: &size,
+                                vertex_buffer: &geometry.vertices,
+                                first_vertex: draw.vertices.start,
+                                vertex_stride: std::mem::size_of::<Vertex>() as u64,
+                                index_buffer: Some(&geometry.indices),
+                                first_index: Some(draw.indices.start),
+                                transform_buffer: None,
+                                transform_buffer_offset: None,
+                            },
+                        ]),
+                    }],
+                    [],
+                );
+                self.meshes.push(blas);
+            }
+        }
+        encoder.build_acceleration_structures([], [&self.tlas]);
+        queue.submit([encoder.finish()]);
+    }
+
+    pub fn prepare(&mut self, encoder: &mut wgpu::CommandEncoder, instances: &[MeshInstance]) {
+        let transforms = instances
+            .iter()
+            .take(self.meshes.len())
+            .map(instance_affine);
+        if transforms.clone().eq(self.transforms.iter().copied()) {
+            return;
+        }
+        self.transforms.clear();
+        self.transforms.extend(transforms);
+        for (index, blas) in self.meshes.iter().enumerate() {
+            self.tlas[index] = self
+                .transforms
+                .get(index)
+                .map(|&transform| wgpu::TlasInstance::new(blas, transform, index as u32, 0xff));
+        }
+        encoder.build_acceleration_structures([], [&self.tlas]);
+    }
+}
+
+fn create_tlas(device: &wgpu::Device, max_instances: u32) -> wgpu::Tlas {
+    device.create_tlas(&wgpu::CreateTlasDescriptor {
+        label: Some("aether-ray-shadow-scene"),
+        flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+        update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+        max_instances,
+    })
+}
+
+fn bind_tlas(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    tlas: &wgpu::Tlas,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-ray-shadow-bg"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: tlas.as_binding(),
+        }],
+    })
+}

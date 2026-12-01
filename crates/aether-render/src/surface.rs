@@ -18,9 +18,25 @@ impl<'window> SurfaceRenderer<'window> {
         width: u32,
         height: u32,
     ) -> Result<Self, RenderError> {
-        Self::open_inner(instance, surface, [width, height], false, |_, _, output| {
-            Ok((output, ()))
-        })
+        Self::open_pbr(instance, surface, width, height, false).await
+    }
+
+    /// Present the PBR scene with optional hardware ray-traced sun shadows on indexed meshes.
+    pub async fn open_pbr(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+        ray_traced_shadows: bool,
+    ) -> Result<Self, RenderError> {
+        Self::open_inner(
+            instance,
+            surface,
+            [width, height],
+            false,
+            ray_traced_shadows,
+            |_, _, output| Ok((output, ())),
+        )
         .await
         .map(|(renderer, ())| renderer)
     }
@@ -52,7 +68,7 @@ impl<'window> SurfaceRenderer<'window> {
         output: [u32; 2],
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
-        Self::open_inner(instance, surface, output, true, setup).await
+        Self::open_inner(instance, surface, output, true, false, setup).await
     }
 
     async fn open_inner<T>(
@@ -60,6 +76,7 @@ impl<'window> SurfaceRenderer<'window> {
         surface: wgpu::Surface<'window>,
         [width, height]: [u32; 2],
         temporal: bool,
+        ray_traced_shadows: bool,
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue, [u32; 2]) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
         let (width, height) = (width.max(1), height.max(1));
@@ -82,7 +99,7 @@ impl<'window> SurfaceRenderer<'window> {
             .find(wgpu::TextureFormat::is_srgb)
             .ok_or(RenderError::Surface("no sRGB surface format"))?;
         config.present_mode = wgpu::PresentMode::Fifo;
-        let (device, queue) = Renderer::request_device(&adapter).await?;
+        let (device, queue) = Renderer::request_device(&adapter, ray_traced_shadows).await?;
         let (extent, consumer) = setup(&device, &queue, [width, height])?;
         if extent.contains(&0) {
             return Err(RenderError::Temporal(

@@ -4,14 +4,19 @@
 //! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.
 //! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
-#[cfg(all(windows, feature = "amd-fsr"))]
-pub mod amd_fsr;
 #[cfg(all(windows, feature = "amd-fsr-framegen"))]
 pub mod amd_framegen;
+#[cfg(all(windows, feature = "amd-fsr"))]
+pub mod amd_fsr;
 mod density;
 #[cfg(all(
     windows,
-    any(feature = "amd-fsr", feature = "amd-fsr-framegen", feature = "nvidia-dlss", feature = "intel-xess")
+    any(
+        feature = "amd-fsr",
+        feature = "amd-fsr-framegen",
+        feature = "nvidia-dlss",
+        feature = "intel-xess"
+    )
 ))]
 mod dx12_upscale;
 #[cfg(all(windows, feature = "intel-xess"))]
@@ -22,6 +27,7 @@ pub mod nvidia_dlss;
 mod pbr;
 mod post;
 mod quality;
+mod ray_shadows;
 mod rt;
 mod rt_engine;
 mod surface;
@@ -50,6 +56,7 @@ use pbr::{
     ground_plane, instance_layout, unit_cube, vertex_layout, FrameUniforms, InstanceGpu, PBR_WGSL,
 };
 use post::{PostUniformsV2, POST_WGSL_V2};
+use ray_shadows::{RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
 use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
 use wgpu::util::DeviceExt;
 
@@ -139,7 +146,13 @@ pub struct IndexedMesh {
 struct IndexedGeometry {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    draws: Vec<(std::ops::Range<u32>, [f32; 3])>,
+    draws: Vec<IndexedDraw>,
+}
+
+struct IndexedDraw {
+    vertices: std::ops::Range<u32>,
+    indices: std::ops::Range<u32>,
+    emission: [f32; 3],
 }
 
 struct PbrGpu {
@@ -154,6 +167,7 @@ struct PbrGpu {
     instance_buf: wgpu::Buffer,
     instance_capacity: u32,
     indexed: Option<IndexedGeometry>,
+    ray_shadows: Option<RayShadows>,
     depth_tex: wgpu::Texture,
     depth_view: wgpu::TextureView,
     _scene_color: wgpu::Texture,
@@ -269,22 +283,62 @@ impl Renderer {
         output_format: wgpu::TextureFormat,
         temporal: bool,
     ) -> Result<Self, RenderError> {
-        let (device, queue) = Self::request_device(adapter).await?;
+        let (device, queue) = Self::request_device(adapter, false).await?;
         Self::on_device(width, height, device, queue, output_format, temporal)
+    }
+
+    /// Open on an explicit adapter. Ray-traced shadows require native ray queries and indexed meshes.
+    pub async fn open_offscreen_on_adapter(
+        width: u32,
+        height: u32,
+        adapter: &wgpu::Adapter,
+        ray_traced_shadows: bool,
+    ) -> Result<Self, RenderError> {
+        let (device, queue) = Self::request_device(adapter, ray_traced_shadows).await?;
+        Self::on_device(
+            width,
+            height,
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            false,
+        )
     }
 
     async fn request_device(
         adapter: &wgpu::Adapter,
+        ray_traced_shadows: bool,
     ) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
+        let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let (features, limits, experimental_features) = if ray_traced_shadows {
+            if !adapter
+                .features()
+                .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+            {
+                return Err(RenderError::RequestDevice(
+                    "adapter does not support hardware ray queries".into(),
+                ));
+            }
+            (
+                wgpu::Features::EXPERIMENTAL_RAY_QUERY,
+                limits.using_minimum_supported_acceleration_structure_values(),
+                unsafe { wgpu::ExperimentalFeatures::enabled() },
+            )
+        } else {
+            (
+                wgpu::Features::empty(),
+                limits,
+                wgpu::ExperimentalFeatures::default(),
+            )
+        };
         adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("aether-render"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_defaults()
-                    .using_resolution(adapter.limits()),
+                required_features: features,
+                required_limits: limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
-                experimental_features: wgpu::ExperimentalFeatures::default(),
+                experimental_features,
             })
             .await
             .map_err(|e| RenderError::RequestDevice(e.to_string()))
@@ -370,9 +424,18 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
+        let ray_shadows = device
+            .features()
+            .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+            .then(|| RayShadows::new(&device, &queue));
+        let source = if ray_shadows.is_some() {
+            format!("enable wgpu_ray_query;\n{PBR_WGSL}{TRACED_SUN_VISIBILITY}")
+        } else {
+            format!("{PBR_WGSL}{SUN_VISIBILITY}")
+        };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aether-pbr-ibl"),
-            source: wgpu::ShaderSource::Wgsl(PBR_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
 
         let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -405,9 +468,13 @@ impl Renderer {
             }],
         });
 
+        let mut bindings = vec![Some(&bind_layout)];
+        if let Some(ray_shadows) = &ray_shadows {
+            bindings.push(Some(&ray_shadows.layout));
+        }
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aether-pbr-pl"),
-            bind_group_layouts: &[Some(&bind_layout)],
+            bind_group_layouts: &bindings,
             immediate_size: 0,
         });
 
@@ -676,6 +743,7 @@ impl Renderer {
                     instance_buf,
                     instance_capacity,
                     indexed: None,
+                    ray_shadows,
                     depth_tex,
                     depth_view,
                     _scene_color: scene_color,
@@ -700,7 +768,7 @@ impl Renderer {
         adapter: &wgpu::Adapter,
         setup: impl FnOnce(&wgpu::Device, &wgpu::Queue) -> Result<([u32; 2], T), RenderError>,
     ) -> Result<(Self, T), RenderError> {
-        let (device, queue) = Self::request_device(adapter).await?;
+        let (device, queue) = Self::request_device(adapter, false).await?;
         let (extent, consumer) = setup(&device, &queue)?;
         if extent.contains(&0) {
             return Err(RenderError::Temporal(
@@ -832,6 +900,9 @@ impl Renderer {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         if meshes.is_empty() {
             gpu.pbr.indexed = None;
+            if let Some(shadows) = &mut gpu.pbr.ray_shadows {
+                shadows.replace(&gpu.device, &gpu.queue, None);
+            }
             return Ok(());
         }
         if meshes.len() > MAX_INSTANCES as usize {
@@ -841,7 +912,21 @@ impl Renderer {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         let mut draws = Vec::with_capacity(meshes.len());
-        let limit = gpu.device.limits().max_buffer_size;
+        let limits = gpu.device.limits();
+        let blas_usage = if gpu.pbr.ray_shadows.is_some() {
+            if meshes.len() as u32 > limits.max_tlas_instance_count
+                || meshes
+                    .iter()
+                    .any(|m| m.indices.len() / 3 > limits.max_blas_primitive_count as usize)
+            {
+                return Err(RenderError::Geometry(
+                    "indexed geometry exceeds ray-tracing limits",
+                ));
+            }
+            wgpu::BufferUsages::BLAS_INPUT
+        } else {
+            wgpu::BufferUsages::empty()
+        };
         for mesh in meshes {
             if mesh.indices.is_empty()
                 || mesh.indices.len() % 3 != 0
@@ -854,20 +939,22 @@ impl Renderer {
             }
             let vertices_end = vertices.len() as u64 + mesh.vertices.len() as u64;
             let indices_end = indices.len() as u64 + mesh.indices.len() as u64;
-            if vertices_end * std::mem::size_of::<Vertex>() as u64 > limit
-                || indices_end * std::mem::size_of::<u32>() as u64 > limit
-                || vertices_end > u32::MAX as u64
+            if vertices_end * std::mem::size_of::<Vertex>() as u64 > limits.max_buffer_size
+                || indices_end * std::mem::size_of::<u32>() as u64 > limits.max_buffer_size
+                || vertices_end > i32::MAX as u64
                 || indices_end > u32::MAX as u64
             {
                 return Err(RenderError::Geometry(
                     "indexed geometry exceeds buffer limits",
                 ));
             }
-            let offset = vertices.len() as u32;
-            let start = indices.len() as u32;
-            indices.extend(mesh.indices.iter().map(|i| offset + i));
+            draws.push(IndexedDraw {
+                vertices: vertices.len() as u32..vertices_end as u32,
+                indices: indices.len() as u32..indices_end as u32,
+                emission: mesh.emission,
+            });
+            indices.extend_from_slice(&mesh.indices);
             vertices.extend_from_slice(&mesh.vertices);
-            draws.push((start..indices.len() as u32, mesh.emission));
         }
         gpu.pbr.indexed = Some(IndexedGeometry {
             vertices: gpu
@@ -875,17 +962,20 @@ impl Renderer {
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("aether-scene-vertices"),
                     contents: cast_slice(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
+                    usage: wgpu::BufferUsages::VERTEX | blas_usage,
                 }),
             indices: gpu
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("aether-scene-indices"),
                     contents: cast_slice(&indices),
-                    usage: wgpu::BufferUsages::INDEX,
+                    usage: wgpu::BufferUsages::INDEX | blas_usage,
                 }),
             draws,
         });
+        if let Some(shadows) = &mut gpu.pbr.ray_shadows {
+            shadows.replace(&gpu.device, &gpu.queue, gpu.pbr.indexed.as_ref());
+        }
         Ok(())
     }
 
@@ -949,7 +1039,7 @@ impl Renderer {
             n = n.min(meshes.draws.len() as u32);
             meshes.draws[..n as usize]
                 .iter()
-                .map(|(range, _)| (range.end - range.start) / 3)
+                .map(|draw| draw.indices.len() as u32 / 3)
                 .sum()
         } else {
             n * 12 + 2
@@ -1067,8 +1157,8 @@ impl Renderer {
 
         let mut gpu_inst: Vec<InstanceGpu> = self.instances.iter().map(InstanceGpu::from).collect();
         if let Some(indexed) = &gpu.pbr.indexed {
-            for (instance, (_, emission)) in gpu_inst.iter_mut().zip(&indexed.draws) {
-                instance.roughness_pad[1..].copy_from_slice(emission);
+            for (instance, draw) in gpu_inst.iter_mut().zip(&indexed.draws) {
+                instance.roughness_pad[1..].copy_from_slice(&draw.emission);
             }
         }
         if count > 0 {
@@ -1084,6 +1174,9 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("aether-frame"),
             });
+        if let Some(shadows) = &mut gpu.pbr.ray_shadows {
+            shadows.prepare(&mut encoder, &self.instances);
+        }
 
         // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth
         {
@@ -1142,6 +1235,9 @@ impl Renderer {
             });
             pass.set_pipeline(&gpu.pbr.pipeline);
             pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
+            if let Some(shadows) = &gpu.pbr.ray_shadows {
+                pass.set_bind_group(1, &shadows.bind_group, &[]);
+            }
             if gpu.pbr.indexed.is_none() {
                 // Ground plane first (MirrorDepth receiver)
                 pass.set_vertex_buffer(0, gpu.pbr.ground_buf.slice(..));
@@ -1159,8 +1255,12 @@ impl Renderer {
                 if let Some(indexed) = &gpu.pbr.indexed {
                     pass.set_vertex_buffer(0, indexed.vertices.slice(..));
                     pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    for (i, (range, _)) in (0..count).zip(&indexed.draws) {
-                        pass.draw_indexed(range.clone(), 0, i..i + 1);
+                    for (i, draw) in (0..count).zip(&indexed.draws) {
+                        pass.draw_indexed(
+                            draw.indices.clone(),
+                            draw.vertices.start as i32,
+                            i..i + 1,
+                        );
                     }
                 } else {
                     pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));

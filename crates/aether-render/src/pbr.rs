@@ -471,7 +471,7 @@ fn shade(in: VsOut) -> TemporalOut {
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
     let diffuse = kd * albedo / PI;
     let radiance = frame.light_color.xyz * frame.light_dir.w;
-    let direct = (diffuse + spec) * radiance * NoL;
+    let direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, n, l);
     let ibl = env_radiance(n, v, albedo, metallic, roughness);
     let color = direct + ibl + in.emission;
     let mapped = color / (color + vec3<f32>(1.0));
