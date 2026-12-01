@@ -686,6 +686,28 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cluster_latch',
+      description:
+        'ClusterLatch: dense mesh cluster bind+hash + world_hash (NOT Nanite). Agent LOD/cluster recipes for density verify.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: { type: 'string', description: 'Cluster / LOD recipe id' },
+          triangles: {
+            type: 'integer',
+            minimum: 0,
+            default: 1000,
+            description: 'Triangle estimate for the cluster',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'pack_latch',
       description:
         'PackLatch one-shot: import+bind in one RTT (adoption bar vs Unity/Unreal AssetDB+MCP). Prefer over multi-tool import loops.',

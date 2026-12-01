@@ -40,6 +40,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::cluster_latch::ClusterLatch;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -172,6 +173,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    cluster_latch: ClusterLatch,
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
@@ -246,6 +248,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            cluster_latch: ClusterLatch::default(),
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
@@ -630,6 +633,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.cluster_latch.clear();
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
@@ -850,7 +854,8 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
-        self.verse_latch.clear();
+
+                self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
                 self.height.clear();
@@ -1876,6 +1881,18 @@ impl ToolRuntime {
                     .import(source, format, engine, content, license_ack)
             }
             "list_imported" => Ok(self.pack_latch.list()),
+            "cluster_latch" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let triangles = args
+                    .get("triangles")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1000) as u32;
+                self.cluster_latch
+                    .latch(&self.world, &self.assets.materials, id, triangles)
+            }
             
             
             "spark_path" => {

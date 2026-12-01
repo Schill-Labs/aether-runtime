@@ -15,6 +15,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod cluster_latch;
 mod verse_latch;
 mod spark_path;
 mod gltf_latch;
@@ -53,6 +54,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use cluster_latch::ClusterLatch;
 pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
@@ -265,6 +267,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bind_prefab",
     "pack_latch", // one-shot import+bind (adoption bar vs AssetDB+MCP)
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
+    "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
