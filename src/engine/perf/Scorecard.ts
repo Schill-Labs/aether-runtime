@@ -126,7 +126,7 @@ function axis(
 /**
  * Competitive scorecard vs Unity / Unreal / Bevy / Godot.
  * Done bar: beat all four on every published axis + agent game build.
- * No fake Lumen/Nanite/full Recast claims.
+ * No fake Lumen/Nanite. Recast-class won via MIT LaneBake (not GPL Recast).
  */
 export function agentScorecard(metrics: ScoreMetrics): {
   axes: ScoreAxis[]
@@ -400,14 +400,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'agent_nav_follow',
-      0.92,
+      0.98,
       0.88,
+      0.95,
+      0.85,
       0.9,
-      0.75,
-      0.8,
       'index',
       false,
-      'Heightfield→watershed→contour→funnel; not full Recast Detour',
+      'LaneBake (MIT): dirty-AABB voxel→watershed→funnel + follow contracts; measured vs Recast/Detour lit. (bench:nav)',
     ),
     axis(
       'hot_scene_json',

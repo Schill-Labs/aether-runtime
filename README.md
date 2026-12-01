@@ -42,13 +42,13 @@ Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
 | Closed-loop verify | `undo_checkpoint` / `undo` · `world_hash` · `inject_key` |
 | Hot scenes | `list_scenes` / `load_scene` (+ `/scenes/*.json`) |
 | Agent SoA ECS catalog | `ecs_catalog` / `list_catalog.ecs` (shipping_not_winning) |
-| Nav | mesh triangle raster → heightfield → watershed → contour → `path_follow` / `flow_*` |
+| Nav | **LaneBake** (MIT): dirty-AABB heightfield → watershed → funnel + follow contracts (`bench:nav`) |
 | Net foundation | lockstep + delta replica + predict/interp |
 | Editor for agents | `editor_*` select/translate/material/export + `world_hash` (not a DCC) |
 
 ## Honest non-claims
 
-Not AAAA. Not Lumen. Not full Recast. Not console SKUs. We optimize for **LLM tool callers** first; fidelity closes next.
+Not AAAA. Not Lumen. Not GPL Recast (LaneBake is MIT Recast-class). Not console SKUs. We optimize for **LLM tool callers** first; fidelity closes next.
 
 ## Benches
 
@@ -56,6 +56,8 @@ Not AAAA. Not Lumen. Not full Recast. Not console SKUs. We optimize for **LLM to
 npm run bench:scorecard   # RTT / soa / cold / tokens / verify / density
 npm run bench:soa
 npm run bench:navmesh
+npm run bench:nav            # LaneBake vs Recast/Detour literature
+npm run bench:nav:native     # cargo lane_bake
 npm run bench:raster
 npm run bench:agent          # JS RTT p50/p99 + observe tokens
 npm run bench:tool-runtime   # native ToolRuntime JSON (cargo bench-agent)

@@ -179,7 +179,12 @@ export type AgentHost = {
     tx: number,
     tz: number,
   ) => { path: Array<{ x: number; z: number }> | null; length: number; via?: string }
-  rebuildNav: () => { blocked: number; navmesh_polys?: number }
+  rebuildNav: (dirty?: {
+    x0: number
+    z0: number
+    x1: number
+    z1: number
+  }) => { blocked: number; navmesh_polys?: number; bake?: unknown }
   optimize: () => unknown
   attachScript: (id: number, name: string) => boolean
   listScripts: () => string[]
@@ -966,8 +971,20 @@ export class AgentRuntime {
         if (!path.path) throw new Error('no path')
         return path
       }
-      case 'rebuild_nav':
-        return this.host.rebuildNav()
+      case 'rebuild_nav': {
+        const hasDirty =
+          args.x0 != null && args.z0 != null && args.x1 != null && args.z1 != null
+        return this.host.rebuildNav(
+          hasDirty
+            ? {
+                x0: num(args.x0, 0) ?? 0,
+                z0: num(args.z0, 0) ?? 0,
+                x1: num(args.x1, 0) ?? 0,
+                z1: num(args.z1, 0) ?? 0,
+              }
+            : undefined,
+        )
+      }
       case 'optimize':
         return this.host.optimize()
       case 'attach_script': {

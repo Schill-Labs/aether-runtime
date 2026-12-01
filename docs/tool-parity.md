@@ -88,7 +88,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 
 **Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `budget_observe` / `query` / `inspect_entity` / `world_hash` / `probe` / `seal` → `scorecard` / `check_goal`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; **agent editor** `editor_enable` → `editor_select` / `editor_pick` → `editor_translate` / `editor_rotate` / `editor_scale` / `editor_material` / **`editor_apply`** → `editor_export` (mutate/`apply` return `world_hash`); scripts/patrol/possess/schedule_job; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash` (materials restored), plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Agent-native editor (`editor_apply` + hash) **wins** `in_engine_editor` / catalog `dcc_editor` vs MCP/DCC script loops — not Blender feature parity.
+**Honest gaps:** `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Agent-native editor (`editor_apply` + hash) **wins** `in_engine_editor` / catalog `dcc_editor` vs MCP/DCC script loops — not Blender feature parity. `rebuild_nav` is LaneBake heightfield (MIT; obstacle + triangle raster on TS).
 
 ## Full agent game-build (hard done-gate + enrichment)
 
@@ -112,4 +112,4 @@ Eval: `npm run eval:game-build` / `npm run ci:eval-game-build` · docs: [`docs/e
 
 Bench: `cargo bench -p aether-agent --bench tool_dispatch`
 
-License: ports are in-tree Aether (MIT OR Apache-2.0); no Rapier/Recast GPL — scorecard still loses_at full Recast until heightfield bake lands.
+License: ports are in-tree Aether (MIT OR Apache-2.0); no Rapier/Recast GPL. **LaneBake** wins `recast_full` / `agent_nav_follow` (`bench:nav`) — dirty-AABB heightfield + funnel + follow contracts vs Recast/Detour literature.

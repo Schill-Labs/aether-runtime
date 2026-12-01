@@ -11,7 +11,10 @@ pub mod nav;
 
 use glam::Vec3;
 
-pub use nav::{FlowField, GridNav, NavMesh, NavPoint, PathFollower};
+pub use nav::{
+    lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, FlowField, GridNav,
+    LaneBakeOpts, LaneBakeResult, NavMesh, NavPoint, PathFollower,
+};
 
 pub const MAX_BODIES: usize = 4096;
 pub const MAX_INSTANCES: usize = 20_000;

@@ -49,6 +49,6 @@ Agent-first baselines (`literature_agent_workflow_v1`): Unity 0.48 · Unreal 0.3
 
 ## Competitive note
 
-Aether wins the **agent-native** wedge (zero-install, in-engine schemas, closed-loop `world_hash`, invented `check_goal`, native path/physics tools). No Lumen / Nanite / full Recast claims.
+Aether wins the **agent-native** wedge (zero-install, in-engine schemas, closed-loop `world_hash`, invented `check_goal`, native path/physics tools). No Lumen / Nanite. Recast-class via MIT LaneBake (`bench:nav`) — not GPL Recast.
 
 See also: [`docs/tool-parity.md`](../tool-parity.md) · [`COMPETITIVE.md`](../../COMPETITIVE.md).
