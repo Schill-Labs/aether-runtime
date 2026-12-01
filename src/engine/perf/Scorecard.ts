@@ -4615,6 +4615,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CupLatch: bowl at y=0.125 and a handle a quarter unit aside at y=0.25 — NOT a cup prefab + handle + fill',
     ),
+    axis('shop_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'ShopOn: omitted args seal a gold shop and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

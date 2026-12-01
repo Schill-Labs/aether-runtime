@@ -10209,6 +10209,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'shop_on': {
+        if (args.i != null) throw new Error('shop on takes no args')
+        this.dispatch('shop_latch', { id: 'player', stock_key: 'item.potion', currency: 'gold' })
+        this.dispatch('bb_set', { key: 'session.shop', value: 'gold' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
