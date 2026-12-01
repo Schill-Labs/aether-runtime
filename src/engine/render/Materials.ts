@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import materialDefinitions from './materials.json'
+import materialDefinitions from './materials.json' with { type: 'json' }
 
 export type MaterialDef = {
   color: string
