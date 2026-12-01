@@ -1451,6 +1451,30 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'wave_latch': {
+        // WaveLatch — NOT UE Wave Spawner / Unity wave panels.
+        const id = String(args.id ?? '').trim()
+        const spawns = String(args.spawns ?? '').trim()
+        const index = Math.max(0, Math.min(65535, Number(args.index ?? 0) | 0))
+        if (!id || !spawns) throw new Error('id and spawns required')
+        const payload = `wave|${id}|${spawns}|${index}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const wave_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _waveHash?: string })._waveHash = wave_hash
+        return {
+          ok: true,
+          wave_hash,
+          id,
+          index,
+          technique: 'wave_latch',
+          not: 'ue_wave_spawner_unity_wave_panels',
+          one_shot: true,
+        }
+      }
       case 'boost_latch': {
         // BoostLatch — NOT UE GameplayEffect / Unity buff panels.
         const id = String(args.id ?? '').trim()

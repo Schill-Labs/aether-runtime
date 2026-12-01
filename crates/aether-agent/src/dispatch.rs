@@ -64,6 +64,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::wave_latch::WaveLatch;
 use crate::boost_latch::BoostLatch;
 use crate::combo_latch::ComboLatch;
 use crate::hint_latch::HintLatch;
@@ -269,6 +270,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    wave_latch: WaveLatch,
     boost: BoostLatch,
     stash_latch: StashLatch,
     combo_latch: ComboLatch,
@@ -418,6 +420,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            wave_latch: WaveLatch::default(),
             boost: BoostLatch::default(),
             stash_latch: StashLatch::default(),
             combo_latch: ComboLatch::default(),
@@ -877,6 +880,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.wave_latch.clear();
                     self.boost.clear();
                     self.stash_latch.clear();
                     self.combo_latch.clear();
@@ -1173,6 +1177,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.wave_latch.clear();
                 self.boost.clear();
                 self.stash_latch.clear();
                 self.combo_latch.clear();
@@ -2472,6 +2477,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "wave_latch" => self.wave_latch_call(args),
             "boost_latch" => self.boost_latch(args),
             "stash_latch" => self.stash_latch_call(args),
             "combo_latch" => self.combo_latch_call(args),
@@ -5290,6 +5296,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// WaveLatch — agent encounter wave seal. Not wave spawner panels.
+    fn wave_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let spawns = args
+            .get("spawns")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "spawns required".to_string())?;
+        let index = args
+            .get("index")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u16;
+        self.wave_latch.seal(id, spawns, index)
     }
 
     /// BoostLatch — buff/boost seal. Not UE GameplayEffect / Unity buff panels.

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_wave_latch', // WaveLatch — not wave spawner panels
         'agent_boost_latch', // BoostLatch — not GameplayEffect/buff panels
         'agent_stash_latch', // StashLatch — not stash/bank panels
         'agent_combo_latch', // ComboLatch — not Combo Graph panels

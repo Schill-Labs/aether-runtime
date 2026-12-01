@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'wave_latch',
+      description:
+        'WaveLatch: encounter wave seal (id+spawns+index → wave_hash). NOT UE Wave Spawner / Unity wave panels.',
+      x_aether_tip:
+        'One-shot wave_hash seal — beats UE Wave Spawner / Unity wave panels (agent_wave_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'spawns'],
+        properties: {
+          id: { type: 'string', description: 'Wave id' },
+          spawns: {
+            type: 'string',
+            description: 'Comma-separated spawn recipe CSV (e.g. grunt:4,elite:1)',
+          },
+          index: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 65535,
+            default: 0,
+            description: 'Wave index 0..=65535',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'boost_latch',
       description:
         'BoostLatch: temporary buff/boost seal → boost_hash. NOT UE GameplayEffect / Unity buff panels — agent buffs without GameplayEffect UI.',
