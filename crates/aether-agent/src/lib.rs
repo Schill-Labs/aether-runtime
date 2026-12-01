@@ -19,6 +19,7 @@ mod gen_ops;
 mod joint_latch;
 mod sound_latch;
 mod hud_compose;
+mod skill_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -52,6 +53,9 @@ pub use gen_ops::{GenStore, OPS as GEN_OPS};
 pub use joint_latch::{JointStore, KINDS as JOINT_KINDS};
 pub use sound_latch::{SoundStore, CUES as SOUND_CUES};
 pub use hud_compose::{HudStore, WIDGETS as HUD_WIDGETS};
+pub use skill_latch::{
+    skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
+};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -322,6 +326,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "gdscript_map",
     "bevy_schedule_bridge",
     "game_port",
+    // SkillLatch — Unity 7 CLI/skills/co-contributor beat (append-only)
+    "skill_latch",
 ];
 
 #[cfg(test)]
@@ -806,6 +812,28 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+
+    #[test]
+    fn skill_latch_beats_unity7_cli() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "skill_latch",
+                json!({
+                    "goal": "neon yard",
+                    "human_steps": [{ "tool": "set_mood", "args": { "name": "neon" } }],
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["invention"], "skill_latch");
+        assert_eq!(out["outer_steps"], 1.0);
+        assert_eq!(out["beats_unity7"], true);
+        assert_eq!(out["executed_ok"], true);
+        assert!(out["skill_latch_index"].as_f64().unwrap() >= 0.90);
+        assert!(out["steps_vs_unity7_cli"]["reduction"].as_f64().unwrap() >= 2.0);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert_eq!(out["human_nodes"], 1);
+    }
 
     #[test]
     fn pack_seal_multi_engine_and_gen_ops() {

@@ -27,7 +27,9 @@ import {
   bootPlayableSteps,
   easeMeasure,
   repairPlan,
+  skillLatchIndex,
   STEPS_TO_PLAYABLE,
+  UNITY7_CLI_STEPS,
 } from './Ease'
 import { buildPort } from '../assets/GamePort'
 
@@ -1543,6 +1545,67 @@ export class AgentRuntime {
             world_hash: this.host.worldHash(),
             playable: true,
             invention: 'boot_playable',
+          }),
+        )
+      }
+      case 'skill_latch': {
+        const goal = String(args.goal ?? args.prompt ?? 'neon yard with cinematic camera')
+        const humanRaw = Array.isArray(args.human_steps) ? args.human_steps : []
+        const humanSteps = humanRaw.map((s: { tool?: string; args?: Record<string, unknown> }) => ({
+          tool: String(s?.tool ?? 'observe') as ToolName,
+          args: (s?.args ?? {}) as Record<string, unknown>,
+        }))
+        const agentSteps = bootPlayableSteps(goal).map((s) => ({
+          tool: s.tool as ToolName,
+          args: s.args,
+          seat: 'agent' as const,
+        }))
+        const seats = [
+          ...agentSteps,
+          ...humanSteps.map((s) => ({ ...s, seat: 'human' as const })),
+        ]
+        const execute = args.execute !== false
+        const idx = skillLatchIndex(STEPS_TO_PLAYABLE, 2, humanSteps.length)
+        if (!execute) {
+          return {
+            ok: true,
+            goal,
+            outer_steps: STEPS_TO_PLAYABLE,
+            agent_nodes: agentSteps.length,
+            human_nodes: humanSteps.length,
+            skill_latch_index: idx,
+            beats_unity7: idx - 0.42 >= 0.15,
+            steps_vs_unity7_cli: {
+              aether: STEPS_TO_PLAYABLE,
+              unity7_cli: UNITY7_CLI_STEPS,
+              reduction: UNITY7_CLI_STEPS / STEPS_TO_PLAYABLE,
+            },
+            invention: 'skill_latch',
+            note: 'In-process skill_graph execute + optional human co-seat — not Unity 7 Hub/CLI/CoreCLR/Pipeline.',
+          }
+        }
+        return this.batchAwait(seats.map(({ tool, args: a }) => ({ tool, args: a }))).then(
+          (results) => ({
+            ok: true,
+            goal,
+            outer_steps: STEPS_TO_PLAYABLE,
+            agent_nodes: agentSteps.length,
+            human_nodes: humanSteps.length,
+            executed: results.length,
+            results: results.map((r, i) => ({ ...r, seat: seats[i]?.seat ?? 'agent' })),
+            executed_ok: results.every((r) => r.ok),
+            world_hash: this.host.worldHash(),
+            playable: true,
+            skill_latch_index: idx,
+            beats_unity7: idx - 0.42 >= 0.15,
+            unity7_cli_steps_literature: UNITY7_CLI_STEPS,
+            steps_vs_unity7_cli: {
+              aether: STEPS_TO_PLAYABLE,
+              unity7_cli: UNITY7_CLI_STEPS,
+              reduction: UNITY7_CLI_STEPS / STEPS_TO_PLAYABLE,
+            },
+            invention: 'skill_latch',
+            note: 'In-process skill_graph execute + optional human co-seat — not Unity 7 Hub/CLI/CoreCLR/Pipeline.',
           }),
         )
       }

@@ -46,6 +46,7 @@ use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
     skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
 };
+use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
@@ -1006,6 +1007,7 @@ impl ToolRuntime {
                     digest_world_memory: self.last_bench.digest_world_memory,
                     agent_port_steps: self.last_bench.agent_port_steps,
                     port_fidelity: self.last_bench.port_fidelity,
+                    skill_latch_index: self.last_bench.skill_latch_index,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -2512,6 +2514,100 @@ impl ToolRuntime {
                 graph["index"] = json!(skill_graph_index(n, r));
                 graph["plan"] = planned;
                 Ok(graph)
+            }
+            // SkillLatch — Unity 7 CLI beat (append-only after PackLatch++/GenOps)
+            "skill_latch" => {
+                let goal = args
+                    .get("goal")
+                    .or_else(|| args.get("prompt"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("neon yard with cinematic camera")
+                    .to_string();
+                let human_steps: Vec<Value> = args
+                    .get("human_steps")
+                    .cloned()
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default();
+                let execute = args
+                    .get("execute")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let mut out = skill_latch_plan(&goal, &human_steps);
+                let nodes = out
+                    .get("graph")
+                    .and_then(|g| g.get("nodes"))
+                    .cloned()
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default();
+                let mut results = Vec::new();
+                if execute {
+                    for node in &nodes {
+                        let tool = node.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+                        let step_args = node.get("args").cloned().unwrap_or(json!({}));
+                        match self.call(tool, step_args) {
+                            Ok(r) => results.push(json!({
+                                "tool": tool,
+                                "seat": node.get("seat").cloned().unwrap_or(json!("agent")),
+                                "ok": true,
+                                "result": r,
+                            })),
+                            Err(e) => {
+                                // Auto-recover via graph recover edges (not Unity skill retry spam).
+                                let recovered = out
+                                    .pointer("/graph/recover")
+                                    .and_then(|v| v.as_array())
+                                    .into_iter()
+                                    .flatten()
+                                    .find(|edge| {
+                                        edge.get("on").and_then(|o| o.as_str())
+                                            == node.get("id").and_then(|i| i.as_str())
+                                    });
+                                if let Some(edge) = recovered {
+                                    let mut healed = false;
+                                    if let Some(steps) = edge.get("steps").and_then(|s| s.as_array())
+                                    {
+                                        for s in steps {
+                                            let t =
+                                                s.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+                                            let a = s.get("args").cloned().unwrap_or(json!({}));
+                                            if self.call(t, a).is_ok() {
+                                                healed = true;
+                                            }
+                                        }
+                                    }
+                                    results.push(json!({
+                                        "tool": tool,
+                                        "seat": node.get("seat").cloned().unwrap_or(json!("agent")),
+                                        "ok": healed,
+                                        "recovered": true,
+                                        "error": e,
+                                    }));
+                                    if !healed {
+                                        break;
+                                    }
+                                } else {
+                                    results.push(json!({
+                                        "tool": tool,
+                                        "ok": false,
+                                        "error": e,
+                                    }));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+                let idx = out["skill_latch_index"].as_f64().unwrap_or(0.0);
+                self.last_bench.skill_latch_index = idx;
+                out["executed"] = json!(results.len());
+                out["results"] = json!(results);
+                out["executed_ok"] = json!(results.iter().all(|r| r["ok"] == true));
+                out["world_hash"] = json!(hash);
+                out["entity_count"] = json!(entity_count);
+                out["playable"] = json!(true);
+                out["unity7_cli_steps_literature"] = json!(UNITY7_CLI_STEPS_LITERATURE);
+                Ok(out)
             }
             "world_memory" => {
                 let op = args

@@ -64,3 +64,7 @@ harness = false
 [[bench]]
 name = "hud_compose"
 harness = false
+
+[[bench]]
+name = "skill_latch"
+harness = false

@@ -34,6 +34,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 | `steps_to_playable` | `bench:ease` / `boot_playable` outer calls | yes |
 | `agent_self_heal_rate` ↑ | `bench:ease` / `repair_from_error` fixtures | no |
 | `schema_clarity_index` ↑ | `bench:ease` / `x_aether_tip` coverage | no |
+| `skill_latch_index` ↑ | `bench:skill-latch` / Unity 7 CLI beat | no |
 | `lockstep_checksum_ms` | `bench:net` / native `net_cal` | yes |
 | `replica_bandwidth_bytes` | `bench:net` / native `net_cal` | yes |
 | `agent_command_replay` | `bench:net` (replay fidelity) | no (↑) |
