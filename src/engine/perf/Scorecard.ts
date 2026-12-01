@@ -3812,6 +3812,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'see_act schema {a:go} plus {w,h} reply vs one 8-entity editor dump plus later act calls',
     ),
+    axis(
+      'agent_towel_latch',
+      6,
+      61,
+      64,
+      43,
+      39,
+      'tokens',
+      true,
+      'TowelLatch: rod at y=1.5 spanning 0.5 and a hem at y=0.75 — NOT a towel prefab + hem + dry',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
