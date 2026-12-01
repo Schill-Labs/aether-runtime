@@ -17,11 +17,11 @@ The user requires strict **1:1 comparisons**. Match the observed geometry and ma
 
 ## Checkpoint branches
 
-| Branch | Resume point |
+| Branch | Status / Resume point |
 | --- | --- |
-| `codex/unreal-sponza-traversal` | Sponza import and camera tooling plus the strict comparison gate. The gate's six regression tests passed. The full matched capture still needs both live adapters and equivalent rendering. |
-| `codex/native-temporal-aa` | Native TAA shader and resolve draft. Wire the pass into renderer and window paths, then test moving geometry, depth rejection, and camera cuts. |
-| `codex/native-ray-skylight` | Ray-query diffuse skylight shader draft. Finish runtime configuration and test moving blockers. The shader estimates visibility for a diffuse sky contribution. |
+| `codex/native-ray-skylight` | **Integrated** into `codex/browser-boot`. Dynamic 32-ray diffuse skylight visibility on HDR cubemaps and analytic skies (`set_ray_traced_skylight`), verified on RTX 5060 Ti Vulkan (`textured_studio --skylight`, moving-blocker shadow swap `[351, 546]` <-> `[546, 351]`, 720p PBR median `1.739 ms`, evidence in `evidence/aether-integrated-99eb3e6/skylight`) and windowed Vulkan Studio (`dx12_present --studio --ray-shadows --taa`). |
+| `codex/native-temporal-aa` | **Integrated** into `codex/browser-boot`. Halton-jittered depth-rejected TAA resolve (`TaaGpu`, `set_temporal_aa`, `open_offscreen_taa_on_adapter`, `SurfaceRenderer::open_pbr_taa`, `dx12_present --taa`), verified on RTX 5060 Ti Vulkan and DX12 (`textured_studio --taa`: static edge `0 -> 2,402` intermediate pixels, `0` trailing/disocclusion/camera-cut error, 720p TAA cost `0.038 ms` DX12 / `0.049 ms` Vulkan, evidence in `evidence/aether-integrated-99eb3e6/taa-{vulkan,dx12}`). |
+| `codex/unreal-sponza-traversal` | **Integrated** into `codex/browser-boot`. Strict 1:1 comparison preflight gate (`scripts/bench-render-match/preflight_test.py`, 6/6 passing) and Sponza import/camera tooling. Live capture adapters for strict matched Aether vs Unreal runs remain the next benchmark step. |
 | `codex/intel-xefg` | XeSS Frame Generation capability probe. The XeFG 1.3.1 runtime accepted the RTX 5060 Ti and reported one supported interpolation. Viewport integration and generated-frame verification remain pending. |
 
 These branches preserve the unfinished source so the next agent can inspect each patch against its parent. Rebase or merge selectively with `codex/browser-boot` as work is verified.
