@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_crouch_latch', // CrouchLatch — not crouch/stance panels
         'agent_grapple_latch', // GrappleLatch — not grapple/hook panels
         'agent_interact_latch', // InteractLatch — not interact/use panels
         'agent_throw_latch', // ThrowLatch — not throw/projectile panels
