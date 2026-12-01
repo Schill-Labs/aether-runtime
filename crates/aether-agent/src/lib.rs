@@ -286,6 +286,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod motion_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -572,6 +573,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use motion_seal::MotionSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -786,6 +788,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "build_round", // goal → compose → play → observe card
     "ship_act", // pack playable, reply is the observe card {s,n}
     "plan_act", // plan, run first act, reply is a compact tip
+    "motion_seal", // MotionSeal: velocity write + 4-tap reprojection (not a motion-blur panel)
     "checkpoint_latch", // CheckpointLatch: place the player (not prefab+trigger+restore)
     "arena_latch", // ArenaLatch: leave the radius and fail (not bounds volume/HUD)
     "respawn_latch", // RespawnLatch: lives + return to spawn (not spawn-point UI)

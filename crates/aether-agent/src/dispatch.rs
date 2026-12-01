@@ -656,6 +656,7 @@ pub struct ToolRuntime {
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     pulse: PulseLatch,
+    motion_seal: crate::motion_seal::MotionSeal,
     morph: MorphLatch,
     cook_seal: CookSeal,
     vfx: VfxLatch,
@@ -977,6 +978,7 @@ impl ToolRuntime {
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             pulse: PulseLatch::default(),
+            motion_seal: crate::motion_seal::MotionSeal::default(),
             morph: MorphLatch::default(),
             cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
@@ -1608,6 +1610,7 @@ impl ToolRuntime {
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.pulse.clear();
+                    self.motion_seal.clear();
                     self.morph.clear();
                     self.cook_seal.clear();
                     self.vfx.clear();
@@ -2091,6 +2094,7 @@ impl ToolRuntime {
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.pulse.clear();
+                self.motion_seal.clear();
                 self.morph.clear();
                 self.cook_seal.clear();
                 self.vfx.clear();
@@ -3362,6 +3366,10 @@ impl ToolRuntime {
             "ship_act" => self.ship_act_call(args),
             "plan_act" => self.plan_act_call(args),
             "see_act" => self.see_act_call(args),
+            "motion_seal" => {
+                let taps = args.get("taps").and_then(|v| v.as_u64()).unwrap_or(5) as u32;
+                self.motion_seal.seal(taps)
+            }
             "checkpoint_latch" => {
                 let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let x = args.get("x").and_then(|v| v.as_i64()).ok_or_else(|| "x required".to_string())? as i32;
