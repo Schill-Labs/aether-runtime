@@ -1,11 +1,14 @@
 //! Cross-platform native AI-driven engine session bridging `aether-agent` (`ToolRuntime`)
 //! directly to the native `aether-render` wgpu pipeline (Vulkan / DX12 / Metal).
 
+use crate::asset_import::{
+    import_asset, import_pack_directory, ChannelConvention, ImportOptions, ImportedScene,
+};
 use crate::studio::StudioScene;
 use aether_agent::{ToolRuntime, PROTOCOL};
 use aether_render::{
-    measure_capture_quality, Camera, Light, MeshInstance, RenderBackend, Renderer,
-    TemporalInstance,
+    measure_capture_quality, Camera, ClearColor, Light, MeshInstance, RenderBackend, Renderer,
+    TemporalInstance, ToneMap,
 };
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
@@ -56,6 +59,7 @@ pub struct NativeAgentSession {
     materials: BTreeMap<String, Material>,
     studio: Option<StudioScene>,
     studio_mode: bool,
+    imported_scene: Option<(ImportedScene, Vec<TemporalInstance>)>,
     camera_override: Option<Camera>,
     last_gpu_ms: Option<(f64, f64)>,
 }
@@ -110,6 +114,7 @@ impl NativeAgentSession {
             materials,
             studio: None,
             studio_mode: false,
+            imported_scene: None,
             camera_override: None,
             last_gpu_ms: None,
         })
@@ -134,7 +139,9 @@ impl NativeAgentSession {
                     "native_render_config",
                     "native_render_frame",
                     "native_capture_png",
-                    "native_profile_gpu"
+                    "native_profile_gpu",
+                    "native_import_asset",
+                    "native_import_pack"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -143,6 +150,17 @@ impl NativeAgentSession {
             "native_render_frame" => self.render_frame(&args),
             "native_capture_png" => self.capture_png(&args),
             "native_profile_gpu" => self.profile_gpu(&args),
+            "native_import_asset" => self.import_asset_cmd(&args),
+            "native_import_pack" => self.import_pack_cmd(&args),
+            "boot_playable" => {
+                if self.studio_mode || self.imported_scene.is_some() {
+                    self.imported_scene = None;
+                    self.studio_mode = false;
+                    self.camera_override = None;
+                    let _ = self.renderer.set_indexed_meshes(&[]);
+                }
+                self.runtime.call(tool, args)
+            }
             _ => self.runtime.call(tool, args),
         }
     }
@@ -172,7 +190,19 @@ impl NativeAgentSession {
             "taa": self.renderer.temporal_aa(),
             "ray_traced_skylight_samples": self.renderer.ray_traced_skylight_samples(),
             "ray_traced_reflection_samples": self.renderer.ray_traced_reflection_samples(),
+            "ray_traced_gi": self.renderer.ray_traced_gi(),
+            "tone_map": match self.renderer.tone_map() {
+                ToneMap::Reinhard => "reinhard",
+                ToneMap::AcesFilmic => "aces",
+            },
+            "exposure": self.renderer.exposure(),
             "studio_mode": self.studio_mode,
+            "imported_asset": self.imported_scene.as_ref().map(|(s, _)| json!({
+                "source_path": s.source_path,
+                "format": s.format,
+                "parts": s.parts.len(),
+                "triangles": s.total_triangles,
+            })),
             "world_scene": self.runtime.world.scene,
             "entity_count": self.runtime.world.size(),
             "world_hash": hash,
@@ -194,6 +224,22 @@ impl NativeAgentSession {
         if let Some(samples) = args["reflection_samples"].as_u64() {
             self.renderer
                 .set_ray_traced_reflections(samples as u32)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(gi) = args["rt_gi"].as_bool() {
+            let _ = self.renderer.set_ray_traced_gi(gi);
+        }
+        if let Some(mode) = args["tone_map"].as_str() {
+            let tone = match mode.to_ascii_lowercase().as_str() {
+                "aces" | "aces_filmic" | "filmic" => ToneMap::AcesFilmic,
+                "reinhard" => ToneMap::Reinhard,
+                other => return Err(format!("unknown tone_map '{other}' (use 'aces' or 'reinhard')")),
+            };
+            self.renderer.set_tone_map(tone);
+        }
+        if let Some(exposure) = args["exposure"].as_f64() {
+            self.renderer
+                .set_exposure(exposure as f32)
                 .map_err(|e| e.to_string())?;
         }
         if let Some(deg) = args["sun_angular_radius_deg"].as_f64() {
@@ -279,6 +325,7 @@ impl NativeAgentSession {
             self.renderer.set_ssr(false);
             self.renderer.set_bounce_field(false);
             self.renderer.reset_temporal_history();
+            self.imported_scene = None;
             self.studio_mode = true;
         } else if self.studio_mode {
             self.renderer
@@ -311,6 +358,19 @@ impl NativeAgentSession {
             }
             return Ok(());
         }
+        if let Some((scene, instances)) = &self.imported_scene {
+            let camera = self.camera_override.unwrap_or_else(|| scene.suggested_camera());
+            if self.renderer.temporal_aa() {
+                self.renderer
+                    .set_temporal_scene(camera, instances)
+                    .map_err(|e| e.to_string())?;
+            } else {
+                let meshes: Vec<_> = instances.iter().map(|i| i.mesh).collect();
+                self.renderer.set_camera(camera);
+                self.renderer.set_instances(&meshes);
+            }
+            return Ok(());
+        }
         let camera = self.camera_override.unwrap_or_else(|| self.world_camera());
         let instances = self.world_temporal_instances();
         if self.renderer.temporal_aa() {
@@ -331,6 +391,7 @@ impl NativeAgentSession {
         let mut stats = None;
         for _ in 0..frames {
             self.sync_scene()?;
+            self.renderer.frame();
             stats = Some(self.renderer.frame_stats());
         }
         let wall_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -431,6 +492,84 @@ impl NativeAgentSession {
             "taa": self.renderer.temporal_aa(),
             "skylight_samples": self.renderer.ray_traced_skylight_samples(),
             "reflection_samples": self.renderer.ray_traced_reflection_samples(),
+        }))
+    }
+
+    fn parse_import_options(args: &Value) -> ImportOptions {
+        ImportOptions {
+            convention: ChannelConvention::parse(
+                args["convention"]
+                    .as_str()
+                    .or_else(|| args["engine"].as_str()),
+            ),
+            flip_normal_y: args["flip_normal_y"].as_bool().unwrap_or(false),
+            normalize_extent: args["normalize_extent"].as_f64().map(|v| v as f32),
+            scale: args["scale"].as_f64().map_or(1.0, |v| v as f32),
+            max_texture_dim: args["max_texture_dim"].as_u64().map_or(2048, |v| v as u32),
+        }
+    }
+
+    fn apply_imported_scene(
+        &mut self,
+        scene: ImportedScene,
+        keep_camera: bool,
+    ) -> Result<Value, String> {
+        let (meshes, materials, instances) = scene.gpu_materials();
+        self.renderer
+            .set_indexed_materials(&meshes, &materials)
+            .map_err(|e| e.to_string())?;
+        self.renderer.set_clear(ClearColor {
+            r: 0.14,
+            g: 0.20,
+            b: 0.28,
+            a: 1.0,
+        });
+        self.renderer.set_light(Light {
+            direction: [0.35, -0.85, -0.35],
+            color: [1.0, 0.84, 0.62],
+            intensity: 4.5,
+        });
+        let _ = self.renderer.set_hdr_environment(None);
+        self.renderer.set_ibl_intensity(1.25);
+        self.renderer.set_tone_map(ToneMap::AcesFilmic);
+        let _ = self.renderer.set_exposure(1.0);
+        self.renderer.reset_temporal_history();
+        self.studio_mode = false;
+        let camera = scene.suggested_camera();
+        if !keep_camera {
+            self.camera_override = Some(camera);
+        }
+        let summary = scene.summary_json();
+        self.imported_scene = Some((scene, instances));
+        self.sync_scene()?;
+        Ok(json!({
+            "imported": summary,
+            "camera": { "eye": camera.eye, "target": camera.target, "fovy_deg": camera.fovy_deg },
+            "uploaded_maps": self.renderer.indexed_texture_count(),
+        }))
+    }
+
+    fn import_asset_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .ok_or("native_import_asset requires string 'path'")?;
+        let options = Self::parse_import_options(args);
+        let keep_camera = args["keep_camera"].as_bool().unwrap_or(false);
+        let scene = import_asset(Path::new(path), &options)?;
+        self.apply_imported_scene(scene, keep_camera)
+    }
+
+    fn import_pack_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .ok_or("native_import_pack requires string 'path'")?;
+        let options = Self::parse_import_options(args);
+        let keep_camera = args["keep_camera"].as_bool().unwrap_or(false);
+        let (report, scene) = import_pack_directory(Path::new(path), &options)?;
+        let gpu = self.apply_imported_scene(scene, keep_camera)?;
+        Ok(json!({
+            "pack": report,
+            "gpu": gpu,
         }))
     }
 
@@ -730,5 +869,66 @@ mod tests {
         session.call("undo", json!({})).unwrap();
         let restored = session.call("world_hash", json!({})).unwrap();
         assert_eq!(before["hash"], restored["hash"]);
+    }
+
+    #[test]
+    fn imports_lantern_and_sponza_262k_on_gpu() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 640,
+            height: 360,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: true,
+            taa: true,
+        })
+        .expect("open session");
+
+        let drm_err = session
+            .call("native_import_asset", json!({ "path": "paid_pack.uasset" }))
+            .unwrap_err();
+        assert!(drm_err.contains("refused"));
+
+        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let imported = session
+            .call(
+                "native_import_asset",
+                json!({ "path": lantern.display().to_string(), "normalize_extent": 4.0 }),
+            )
+            .unwrap();
+        assert_eq!(imported["imported"]["triangles"], 16182 / 3);
+        session
+            .call(
+                "native_render_config",
+                json!({ "rt_gi": true, "tone_map": "aces", "exposure": 1.1 }),
+            )
+            .unwrap();
+        let lantern_cap = session
+            .call("native_capture_png", json!({ "frames": 8 }))
+            .unwrap();
+        assert_eq!(lantern_cap["quality"]["gates_pass"], true);
+
+        let sponza = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../evidence/sponza-source/Sponza.gltf");
+        if sponza.exists() {
+            let sponza_res = session
+                .call(
+                    "native_import_asset",
+                    json!({
+                        "path": sponza.display().to_string(),
+                        "convention": "gltf",
+                        "max_texture_dim": 1024
+                    }),
+                )
+                .unwrap();
+            assert_eq!(sponza_res["imported"]["triangles"], 262267);
+            let frame = session
+                .call("native_render_frame", json!({ "frames": 4 }))
+                .unwrap();
+            assert_eq!(frame["triangles"], 262267);
+            let cap = session
+                .call("native_capture_png", json!({ "frames": 8 }))
+                .unwrap();
+            assert_eq!(cap["quality"]["gates_pass"], true);
+        }
     }
 }

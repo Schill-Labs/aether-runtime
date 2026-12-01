@@ -1,0 +1,1767 @@
+//! Real cross-engine asset importer for legal exports (glTF/GLB, OBJ/MTL, PNG, JPG, TGA, BMP, HDR)
+//! with Unity/Unreal PBR channel conversions, strict DRM refusal, and GPU upload adapters.
+
+use aether_render::{
+    Camera, IndexedMaterial, IndexedMesh, MeshInstance, PbrTextureSet, RgbaMap, TangentNormalMap,
+    TemporalInstance, Vertex, MAX_INSTANCES,
+};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const DRM_SUFFIXES: &[&str] = &[
+    ".uasset",
+    ".umap",
+    ".unitypackage",
+    ".assetbundle",
+    ".bundle",
+    ".pak",
+    ".ucas",
+    ".utoc",
+    ".dll",
+    ".exe",
+    ".so",
+    ".dylib",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelConvention {
+    Gltf,
+    Unity,
+    Unreal,
+    Blender,
+    Generic,
+}
+
+impl ChannelConvention {
+    pub fn parse(raw: Option<&str>) -> Self {
+        match raw.unwrap_or("gltf").trim().to_ascii_lowercase().as_str() {
+            "unity" | "unity3d" => Self::Unity,
+            "unreal" | "ue" | "ue4" | "ue5" => Self::Unreal,
+            "blender" => Self::Blender,
+            "generic" => Self::Generic,
+            _ => Self::Gltf,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gltf => "gltf",
+            Self::Unity => "unity",
+            Self::Unreal => "unreal",
+            Self::Blender => "blender",
+            Self::Generic => "generic",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ImportOptions {
+    pub convention: ChannelConvention,
+    pub flip_normal_y: bool,
+    pub normalize_extent: Option<f32>,
+    pub scale: f32,
+    pub max_texture_dim: u32,
+}
+
+impl Default for ImportOptions {
+    fn default() -> Self {
+        Self {
+            convention: ChannelConvention::Gltf,
+            flip_normal_y: false,
+            normalize_extent: None,
+            scale: 1.0,
+            max_texture_dim: 2048,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DecodedImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub struct ImportedPart {
+    pub name: String,
+    pub mesh: IndexedMesh,
+    pub texcoords: Vec<[f32; 2]>,
+    pub tangents: Vec<[f32; 4]>,
+    pub base_color: Option<usize>,
+    pub metallic_roughness: Option<usize>,
+    pub emissive: Option<usize>,
+    pub normal: Option<usize>,
+    pub normal_scale: f32,
+}
+
+#[derive(Clone)]
+pub struct ImportedScene {
+    pub source_path: String,
+    pub format: String,
+    pub convention: ChannelConvention,
+    pub images: Vec<DecodedImage>,
+    pub parts: Vec<ImportedPart>,
+    pub bounds_min: [f32; 3],
+    pub bounds_max: [f32; 3],
+    pub total_vertices: usize,
+    pub total_triangles: usize,
+    pub conversions_applied: Vec<String>,
+}
+
+impl std::fmt::Debug for ImportedScene {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportedScene")
+            .field("source_path", &self.source_path)
+            .field("format", &self.format)
+            .field("parts", &self.parts.len())
+            .field("triangles", &self.total_triangles)
+            .finish()
+    }
+}
+
+impl ImportedScene {
+    /// Suggest an automatic camera framing looking cleanly across the imported geometry.
+    pub fn suggested_camera(&self) -> Camera {
+        let min = Vec3::from_array(self.bounds_min);
+        let max = Vec3::from_array(self.bounds_max);
+        let center = (min + max) * 0.5;
+        let extent = (max - min).max(Vec3::splat(0.5));
+        let radius = extent.length() * 0.5;
+        // Interior architectural scenes (like Sponza) frame nicely inside the atrium;
+        // exterior props frame from an elevated 3/4 diagonal.
+        let is_interior = extent.x > 12.0 && extent.z > 8.0 && extent.y < extent.x;
+        let (eye, target) = if is_interior {
+            (
+                Vec3::new(min.x + extent.x * 0.16, min.y + extent.y * 0.22, center.z),
+                Vec3::new(max.x - extent.x * 0.18, min.y + extent.y * 0.30, center.z),
+            )
+        } else {
+            (
+                center + Vec3::new(radius * 1.45, radius * 0.65, radius * 1.65),
+                center,
+            )
+        };
+        Camera {
+            eye: eye.to_array(),
+            target: target.to_array(),
+            up: Vec3::Y.to_array(),
+            fovy_deg: 55.0,
+            znear: (radius * 0.005).max(0.05),
+            zfar: (radius * 24.0).max(400.0),
+        }
+    }
+
+    /// Borrow GPU upload slices (`IndexedMesh` + `IndexedMaterial`) matching `Renderer::set_indexed_materials`.
+    pub fn gpu_materials(&self) -> (Vec<IndexedMesh>, Vec<Option<IndexedMaterial<'_>>>, Vec<TemporalInstance>) {
+        let mut meshes = Vec::with_capacity(self.parts.len());
+        let mut materials = Vec::with_capacity(self.parts.len());
+        let mut instances = Vec::with_capacity(self.parts.len());
+        for (idx, part) in self.parts.iter().enumerate() {
+            meshes.push(part.mesh.clone());
+            let map = |slot: Option<usize>| {
+                slot.and_then(|id| self.images.get(id)).map(|img| RgbaMap {
+                    width: img.width,
+                    height: img.height,
+                    rgba: &img.rgba,
+                })
+            };
+            let tex = PbrTextureSet {
+                texcoords: &part.texcoords,
+                base_color: map(part.base_color),
+                metallic_roughness: map(part.metallic_roughness),
+                emissive: map(part.emissive),
+            };
+            let normal_map = map(part.normal).map(|img| TangentNormalMap {
+                map: img,
+                scale: part.normal_scale,
+                tangents: &part.tangents,
+            });
+            materials.push(Some(IndexedMaterial {
+                textures: tex,
+                normal_map,
+            }));
+            instances.push(TemporalInstance {
+                id: (idx + 1) as u64,
+                mesh: MeshInstance {
+                    position: [0.0, 0.0, 0.0],
+                    scale: 1.0,
+                    yaw: 0.0,
+                    albedo: [1.0, 1.0, 1.0],
+                    metallic: 0.0,
+                    roughness: 1.0,
+                },
+            });
+        }
+        (meshes, materials, instances)
+    }
+
+    pub fn summary_json(&self) -> Value {
+        json!({
+            "ok": true,
+            "source_path": self.source_path,
+            "format": self.format,
+            "convention": self.convention.as_str(),
+            "parts": self.parts.len(),
+            "images": self.images.len(),
+            "vertices": self.total_vertices,
+            "triangles": self.total_triangles,
+            "bounds_min": self.bounds_min,
+            "bounds_max": self.bounds_max,
+            "conversions_applied": self.conversions_applied,
+        })
+    }
+}
+
+/// Return an official-export refusal message if a path targets DRM/compiled engine binaries.
+pub fn check_drm_path(path: &Path) -> Result<(), String> {
+    let lower = path.to_string_lossy().to_ascii_lowercase();
+    for suffix in DRM_SUFFIXES {
+        if lower.ends_with(suffix) {
+            return Err(format!(
+                "refused encrypted/editor-native package '{}' ({suffix}); Aether never cracks or unpacks DRM bundles — export legally as glTF/GLB/OBJ/FBX + PNG/JPG/TGA/HDR from Unity/Unreal/Godot first",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Convert Unity `MetallicSmoothness` (`R=Metallic, A=Smoothness`) in-place to glTF (`G=Roughness, B=Metallic`).
+pub fn convert_unity_metallic_smoothness(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        let metallic = px[0];
+        let roughness = 255u8.saturating_sub(px[3]);
+        px[0] = 255;
+        px[1] = roughness;
+        px[2] = metallic;
+        px[3] = 255;
+    }
+}
+
+/// Flip normal-map green channel (`G = 255 - G`) to convert DirectX (`-Y`) tangent normals to OpenGL (`+Y`).
+pub fn flip_normal_green(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        px[1] = 255u8.saturating_sub(px[1]);
+    }
+}
+
+/// Apply engine-specific PBR channel conversions to indexed decoded images.
+fn apply_channel_conventions(
+    images: &mut [DecodedImage],
+    parts: &[ImportedPart],
+    options: &ImportOptions,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    let flip_normals = options.flip_normal_y || options.convention == ChannelConvention::Unreal;
+    if options.convention == ChannelConvention::Unity {
+        let mut touched = vec![false; images.len()];
+        for part in parts {
+            if let Some(id) = part.metallic_roughness {
+                if !touched[id] {
+                    touched[id] = true;
+                    convert_unity_metallic_smoothness(&mut images[id].rgba);
+                }
+            }
+        }
+        if touched.iter().any(|&v| v) {
+            notes.push("unity_metallic_smoothness_to_gltf_roughness_metallic".into());
+        }
+    }
+    if flip_normals {
+        let mut touched = vec![false; images.len()];
+        for part in parts {
+            if let Some(id) = part.normal {
+                if !touched[id] {
+                    touched[id] = true;
+                    flip_normal_green(&mut images[id].rgba);
+                }
+            }
+        }
+        if touched.iter().any(|&v| v) {
+            notes.push("directx_normal_y_flipped_to_opengl".into());
+        }
+    }
+    notes
+}
+
+pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    check_drm_path(path)?;
+    if !path.exists() {
+        return Err(format!("asset path does not exist: {}", path.display()));
+    }
+    if path.is_dir() {
+        return import_pack_directory(path, options).map(|(_, scene)| scene);
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "gltf" | "glb" => load_gltf_or_glb(path, options),
+        "obj" => load_obj_with_mtl(path, options),
+        _ => Err(format!(
+            "unsupported mesh extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj (or pass a pack directory)",
+            path.display()
+        )),
+    }
+}
+
+pub fn import_pack_directory(
+    root: &Path,
+    options: &ImportOptions,
+) -> Result<(Value, ImportedScene), String> {
+    if !root.is_dir() {
+        return Err(format!("pack directory not found: {}", root.display()));
+    }
+    let mut meshes = Vec::new();
+    let mut textures = Vec::new();
+    let mut drm_found = Vec::new();
+    collect_files_recursive(root, 0, &mut meshes, &mut textures, &mut drm_found)?;
+    if let Some(first_drm) = drm_found.first() {
+        check_drm_path(first_drm)?;
+    }
+
+    if let Some(primary) = choose_primary_mesh(&meshes) {
+        let scene = import_asset(&primary, options)?;
+        let report = json!({
+            "ok": true,
+            "pack_root": root.display().to_string(),
+            "convention": options.convention.as_str(),
+            "discovered_meshes": meshes.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "discovered_textures": textures.len(),
+            "primary_mesh": primary.display().to_string(),
+            "imported": scene.summary_json(),
+        });
+        return Ok((report, scene));
+    }
+
+    // Texture-only legal pack: synthesize a subdivided unit sphere UV showcase with discovered PBR maps.
+    if textures.is_empty() {
+        return Err(format!(
+            "no legal meshes (.gltf/.glb/.obj) or textures (.png/.jpg/.tga/.bmp/.hdr) found in {}",
+            root.display()
+        ));
+    }
+
+    let mut base_path = None;
+    let mut normal_path = None;
+    let mut mr_path = None;
+    let mut emissive_path = None;
+    for tex in &textures {
+        let stem = tex
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if base_path.is_none()
+            && (stem.contains("albedo") || stem.contains("basecolor") || stem.contains("base_color") || stem.contains("diffuse") || stem.ends_with("_bc") || stem.ends_with("_d"))
+        {
+            base_path = Some(tex.clone());
+        } else if normal_path.is_none()
+            && (stem.contains("normal") || stem.ends_with("_n") || stem.ends_with("_nrm"))
+        {
+            normal_path = Some(tex.clone());
+        } else if mr_path.is_none()
+            && (stem.contains("orm") || stem.contains("metallic") || stem.contains("roughness") || stem.contains("mrao") || stem.contains("arm"))
+        {
+            mr_path = Some(tex.clone());
+        } else if emissive_path.is_none() && stem.contains("emiss") {
+            emissive_path = Some(tex.clone());
+        }
+    }
+    if base_path.is_none() {
+        base_path = Some(textures[0].clone());
+    }
+
+    let mut to_decode = Vec::new();
+    let mut slot_map = [None, None, None, None];
+    for (slot_idx, candidate) in [base_path, mr_path, emissive_path, normal_path]
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(p) = candidate {
+            slot_map[slot_idx] = Some(to_decode.len());
+            to_decode.push(PendingImage::File(p));
+        }
+    }
+    let mut images = decode_images_batch(&to_decode, options.max_texture_dim)?;
+    let (mesh, texcoords, tangents) = build_uv_sphere(32, 16, 1.0);
+    let mut part = ImportedPart {
+        name: "pack_material_sphere".into(),
+        mesh,
+        texcoords,
+        tangents,
+        base_color: slot_map[0],
+        metallic_roughness: slot_map[1],
+        emissive: slot_map[2],
+        normal: slot_map[3],
+        normal_scale: 1.0,
+    };
+    let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
+    normalize_or_scale_parts(&mut [&mut part], options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&[part.clone()]);
+    let scene = ImportedScene {
+        source_path: root.display().to_string(),
+        format: "pbr_texture_pack".into(),
+        convention: options.convention,
+        images,
+        parts: vec![part],
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied,
+    };
+    let report = json!({
+        "ok": true,
+        "pack_root": root.display().to_string(),
+        "convention": options.convention.as_str(),
+        "discovered_meshes": [],
+        "discovered_textures": textures.len(),
+        "imported": scene.summary_json(),
+    });
+    Ok((report, scene))
+}
+
+fn choose_primary_mesh(meshes: &[PathBuf]) -> Option<PathBuf> {
+    let rank = |p: &Path| match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "glb" => 0,
+        "gltf" => 1,
+        "obj" => 2,
+        _ => 3,
+    };
+    let mut sorted = meshes.to_vec();
+    sorted.sort_by_key(|p| {
+        let len = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        (rank(p), std::cmp::Reverse(len))
+    });
+    sorted.into_iter().next()
+}
+
+fn collect_files_recursive(
+    dir: &Path,
+    depth: usize,
+    meshes: &mut Vec<PathBuf>,
+    textures: &mut Vec<PathBuf>,
+    drm_found: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    if depth > 6 {
+        return Ok(());
+    }
+    let entries = fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files_recursive(&path, depth + 1, meshes, textures, drm_found)?;
+            continue;
+        }
+        let lower = path.to_string_lossy().to_ascii_lowercase();
+        if DRM_SUFFIXES.iter().any(|s| lower.ends_with(s)) {
+            drm_found.push(path);
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        match ext.as_str() {
+            "gltf" | "glb" | "obj" => meshes.push(path),
+            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" => textures.push(path),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// glTF 2.0 / GLB Loader (multi-mesh, full node transform hierarchy, PBR maps)
+// ---------------------------------------------------------------------------
+
+fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let gltf = gltf::Gltf::from_slice(&raw).map_err(|e| format!("parse glTF {}: {e}", path.display()))?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+
+    // Load all buffers (GLB binary chunk, data URI, or external .bin file).
+    let mut buffers: Vec<Vec<u8>> = Vec::with_capacity(gltf.buffers().len());
+    for buffer in gltf.buffers() {
+        match buffer.source() {
+            gltf::buffer::Source::Bin => {
+                let blob = gltf
+                    .blob
+                    .as_ref()
+                    .ok_or_else(|| "GLB references missing BIN chunk".to_string())?;
+                buffers.push(blob.clone());
+            }
+            gltf::buffer::Source::Uri(uri) => {
+                if let Some(bytes) = decode_data_uri(uri)? {
+                    buffers.push(bytes);
+                } else {
+                    let buf_path = resolve_uri_path(base_dir, uri);
+                    check_drm_path(&buf_path)?;
+                    buffers.push(
+                        fs::read(&buf_path)
+                            .map_err(|e| format!("read glTF buffer {}: {e}", buf_path.display()))?,
+                    );
+                }
+            }
+        }
+    }
+
+    // Collect every unique glTF image source into one batch decoder list.
+    let mut pending_images: Vec<PendingImage> = Vec::with_capacity(gltf.images().len());
+    for img in gltf.images() {
+        match img.source() {
+            gltf::image::Source::View { view, mime_type } => {
+                let buf = buffers
+                    .get(view.buffer().index())
+                    .ok_or_else(|| "glTF image buffer out of bounds".to_string())?;
+                let end = view
+                    .offset()
+                    .checked_add(view.length())
+                    .ok_or_else(|| "glTF image view overflow".to_string())?;
+                let bytes = buf
+                    .get(view.offset()..end)
+                    .ok_or_else(|| "glTF image view out of bounds".to_string())?
+                    .to_vec();
+                pending_images.push(PendingImage::Bytes {
+                    bytes,
+                    mime_hint: mime_type.to_string(),
+                });
+            }
+            gltf::image::Source::Uri { uri, mime_type } => {
+                if let Some(bytes) = decode_data_uri(uri)? {
+                    pending_images.push(PendingImage::Bytes {
+                        bytes,
+                        mime_hint: mime_type.unwrap_or("").to_string(),
+                    });
+                } else {
+                    let img_path = resolve_uri_path(base_dir, uri);
+                    check_drm_path(&img_path)?;
+                    pending_images.push(PendingImage::File(img_path));
+                }
+            }
+        }
+    }
+    let mut images = decode_images_batch(&pending_images, options.max_texture_dim)?;
+
+    // Gather all (node_transform, mesh_index) instances across the default scene (or all meshes).
+    let mut mesh_instances: Vec<(Mat4, gltf::Mesh<'_>)> = Vec::new();
+    if let Some(scene) = gltf.default_scene().or_else(|| gltf.scenes().next()) {
+        for root in scene.nodes() {
+            collect_gltf_nodes(&root, Mat4::IDENTITY, &mut mesh_instances);
+        }
+    } else {
+        for mesh in gltf.meshes() {
+            mesh_instances.push((Mat4::IDENTITY, mesh));
+        }
+    }
+
+    let mut solid_cache: HashMap<[u8; 4], usize> = HashMap::new();
+    let mut intern_solid = |images: &mut Vec<DecodedImage>, rgba: [u8; 4]| -> usize {
+        if let Some(&id) = solid_cache.get(&rgba) {
+            return id;
+        }
+        let id = images.len();
+        images.push(DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: rgba.repeat(4),
+        });
+        solid_cache.insert(rgba, id);
+        id
+    };
+
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    for (node_idx, (world, mesh)) in mesh_instances.into_iter().enumerate() {
+        let normal_mat = Mat3::from_mat4(world).inverse().transpose();
+        for (prim_idx, primitive) in mesh.primitives().enumerate() {
+            if parts.len() >= MAX_INSTANCES as usize {
+                return Err(format!(
+                    "imported glTF exceeds MAX_INSTANCES ({MAX_INSTANCES}) primitives"
+                ));
+            }
+            let reader = primitive.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+            let Some(pos_iter) = reader.read_positions() else {
+                continue;
+            };
+            let raw_positions: Vec<[f32; 3]> = pos_iter.collect();
+            if raw_positions.is_empty() {
+                continue;
+            }
+            let raw_indices: Vec<u32> = match reader.read_indices() {
+                Some(idx) => idx.into_u32().collect(),
+                None => (0..raw_positions.len() as u32).collect(),
+            };
+            let mut indices = triangulate_mode(primitive.mode(), &raw_indices)?;
+            if indices.is_empty() {
+                continue;
+            }
+            if world.determinant() < 0.0 {
+                for tri in indices.chunks_exact_mut(3) {
+                    tri.swap(1, 2);
+                }
+            }
+
+            let positions: Vec<[f32; 3]> = raw_positions
+                .iter()
+                .map(|p| world.transform_point3(Vec3::from_array(*p)).to_array())
+                .collect();
+
+            let normals: Vec<[f32; 3]> = match reader.read_normals() {
+                Some(n_iter) => n_iter
+                    .map(|n| {
+                        let v = normal_mat * Vec3::from_array(n);
+                        v.try_normalize().unwrap_or(Vec3::Y).to_array()
+                    })
+                    .collect(),
+                None => compute_smooth_normals(&positions, &indices),
+            };
+
+            let texcoords: Vec<[f32; 2]> = match reader.read_tex_coords(0) {
+                Some(tc) => tc.into_f32().collect(),
+                None => vec![[0.0, 0.0]; positions.len()],
+            };
+
+            let material = primitive.material();
+            let pbr = material.pbr_metallic_roughness();
+            let base_tex = pbr.base_color_texture().map(|t| t.texture().source().index());
+            let mr_tex = pbr
+                .metallic_roughness_texture()
+                .map(|t| t.texture().source().index());
+            let emissive_tex = material.emissive_texture().map(|t| t.texture().source().index());
+            let normal_tex = material.normal_texture().map(|t| (t.texture().source().index(), t.scale()));
+
+            let base_color = Some(base_tex.unwrap_or_else(|| {
+                let f = pbr.base_color_factor();
+                intern_solid(&mut images, linear_rgba_to_srgb_bytes(f))
+            }));
+            let metallic_roughness = Some(mr_tex.unwrap_or_else(|| {
+                let rough = (pbr.roughness_factor().clamp(0.0, 1.0) * 255.0).round() as u8;
+                let metal = (pbr.metallic_factor().clamp(0.0, 1.0) * 255.0).round() as u8;
+                intern_solid(&mut images, [255, rough, metal, 255])
+            }));
+
+            let tangents = if normal_tex.is_some() {
+                match reader.read_tangents() {
+                    Some(t_iter) => sanitize_tangents(
+                        &normals,
+                        &t_iter
+                            .map(|t| {
+                                let transformed = (Mat3::from_mat4(world) * Vec3::new(t[0], t[1], t[2]))
+                                    .try_normalize()
+                                    .unwrap_or(Vec3::X);
+                                [transformed.x, transformed.y, transformed.z, if t[3] < 0.0 { -1.0 } else { 1.0 }]
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+                    None => compute_tangents(&positions, &normals, &texcoords, &indices),
+                }
+            } else {
+                Vec::new()
+            };
+
+            let vertices: Vec<Vertex> = positions
+                .into_iter()
+                .zip(normals)
+                .map(|(position, normal)| Vertex { position, normal })
+                .collect();
+
+            let name = format!("node{node_idx}_mesh{}_p{prim_idx}", mesh.index());
+
+            parts.push(ImportedPart {
+                name,
+                mesh: IndexedMesh {
+                    vertices,
+                    indices,
+                    emission: material.emissive_factor(),
+                },
+                texcoords,
+                tangents,
+                base_color,
+                metallic_roughness,
+                emissive: emissive_tex,
+                normal: normal_tex.map(|(id, _)| id),
+                normal_scale: normal_tex.map_or(1.0, |(_, scale)| scale),
+            });
+        }
+    }
+
+    if parts.is_empty() {
+        return Err(format!("no triangle meshes found in {}", path.display()));
+    }
+
+    let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("glb"))
+        {
+            "glb".into()
+        } else {
+            "gltf".into()
+        },
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied,
+    })
+}
+
+fn collect_gltf_nodes<'a>(
+    node: &gltf::Node<'a>,
+    parent: Mat4,
+    out: &mut Vec<(Mat4, gltf::Mesh<'a>)>,
+) {
+    let local = Mat4::from_cols_array_2d(&node.transform().matrix());
+    let world = parent * local;
+    if let Some(mesh) = node.mesh() {
+        out.push((world, mesh));
+    }
+    for child in node.children() {
+        collect_gltf_nodes(&child, world, out);
+    }
+}
+
+fn triangulate_mode(mode: gltf::mesh::Mode, indices: &[u32]) -> Result<Vec<u32>, String> {
+    match mode {
+        gltf::mesh::Mode::Triangles => {
+            let valid = (indices.len() / 3) * 3;
+            Ok(indices[..valid].to_vec())
+        }
+        gltf::mesh::Mode::TriangleStrip => {
+            let mut out = Vec::new();
+            for i in 0..indices.len().saturating_sub(2) {
+                let (a, b, c) = (indices[i], indices[i + 1], indices[i + 2]);
+                if i % 2 == 0 {
+                    out.extend_from_slice(&[a, b, c]);
+                } else {
+                    out.extend_from_slice(&[b, a, c]);
+                }
+            }
+            Ok(out)
+        }
+        gltf::mesh::Mode::TriangleFan => {
+            let mut out = Vec::new();
+            for i in 1..indices.len().saturating_sub(1) {
+                out.extend_from_slice(&[indices[0], indices[i], indices[i + 1]]);
+            }
+            Ok(out)
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Wavefront OBJ + MTL Loader
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default)]
+struct MtlMaterial {
+    kd: [f32; 3],
+    ke: [f32; 3],
+    roughness: f32,
+    metallic: f32,
+    map_kd: Option<PathBuf>,
+    map_mr: Option<PathBuf>,
+    map_emissive: Option<PathBuf>,
+    map_normal: Option<PathBuf>,
+}
+
+fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("read OBJ {}: {e}", path.display()))?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
+    let mut normals_raw: Vec<[f32; 3]> = Vec::new();
+    let mut materials: BTreeMap<String, MtlMaterial> = BTreeMap::new();
+    let mut current_mat = String::from("default");
+    let mut groups: BTreeMap<String, Vec<[(i32, i32, i32); 3]>> = BTreeMap::new();
+
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut tokens = line.split_whitespace();
+        let Some(cmd) = tokens.next() else { continue };
+        match cmd {
+            "mtllib" => {
+                let rel = tokens.collect::<Vec<_>>().join(" ");
+                let mtl_path = resolve_uri_path(base_dir, &rel);
+                if mtl_path.exists() {
+                    check_drm_path(&mtl_path)?;
+                    parse_mtl_into(&mtl_path, &mut materials)?;
+                }
+            }
+            "usemtl" => {
+                current_mat = tokens.next().unwrap_or("default").to_string();
+            }
+            "v" => {
+                let coords: Vec<f32> = tokens.filter_map(|t| t.parse().ok()).collect();
+                if coords.len() >= 3 {
+                    positions.push([coords[0], coords[1], coords[2]]);
+                }
+            }
+            "vt" => {
+                let coords: Vec<f32> = tokens.filter_map(|t| t.parse().ok()).collect();
+                if coords.len() >= 2 {
+                    uvs.push([coords[0], 1.0 - coords[1]]);
+                }
+            }
+            "vn" => {
+                let coords: Vec<f32> = tokens.filter_map(|t| t.parse().ok()).collect();
+                if coords.len() >= 3 {
+                    normals_raw.push([coords[0], coords[1], coords[2]]);
+                }
+            }
+            "f" => {
+                let face: Vec<(i32, i32, i32)> = tokens.map(parse_obj_vertex_tuple).collect();
+                if face.len() >= 3 {
+                    let tris = groups.entry(current_mat.clone()).or_default();
+                    for i in 1..(face.len() - 1) {
+                        tris.push([face[0], face[i], face[i + 1]]);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if groups.is_empty() || positions.is_empty() {
+        return Err(format!("OBJ {} contains no faces or vertices", path.display()));
+    }
+
+    // Collect image paths from referenced materials.
+    let mut path_to_id: HashMap<PathBuf, usize> = HashMap::new();
+    let mut pending: Vec<PendingImage> = Vec::new();
+    let mut intern_tex = |p: &Option<PathBuf>| -> Option<usize> {
+        let p = p.as_ref()?;
+        if !p.exists() {
+            return None;
+        }
+        if let Some(&id) = path_to_id.get(p) {
+            return Some(id);
+        }
+        let id = pending.len();
+        path_to_id.insert(p.clone(), id);
+        pending.push(PendingImage::File(p.clone()));
+        Some(id)
+    };
+
+    let mut mat_slots: HashMap<String, (MtlMaterial, [Option<usize>; 4])> = HashMap::new();
+    for mat_name in groups.keys() {
+        let mtl = materials.get(mat_name).cloned().unwrap_or(MtlMaterial {
+            kd: [0.8, 0.8, 0.8],
+            ke: [0.0, 0.0, 0.0],
+            roughness: 0.65,
+            metallic: 0.0,
+            ..Default::default()
+        });
+        let slots = [
+            intern_tex(&mtl.map_kd),
+            intern_tex(&mtl.map_mr),
+            intern_tex(&mtl.map_emissive),
+            intern_tex(&mtl.map_normal),
+        ];
+        mat_slots.insert(mat_name.clone(), (mtl, slots));
+    }
+
+    let mut images = decode_images_batch(&pending, options.max_texture_dim)?;
+    let mut parts = Vec::with_capacity(groups.len());
+
+    for (mat_name, tris) in groups {
+        let (mtl, slots) = &mat_slots[&mat_name];
+        let mut dedup: HashMap<(i32, i32, i32), u32> = HashMap::new();
+        let mut part_pos = Vec::new();
+        let mut part_uv = Vec::new();
+        let mut part_norm = Vec::new();
+        let mut indices = Vec::with_capacity(tris.len() * 3);
+        let mut missing_normals = false;
+
+        for tri in tris {
+            for v_key in tri {
+                let idx = if let Some(&existing) = dedup.get(&v_key) {
+                    existing
+                } else {
+                    let p_idx = resolve_obj_index(v_key.0, positions.len())
+                        .ok_or_else(|| "OBJ vertex index out of bounds".to_string())?;
+                    let uv = resolve_obj_index(v_key.1, uvs.len())
+                        .map_or([0.0, 0.0], |i| uvs[i]);
+                    let n = match resolve_obj_index(v_key.2, normals_raw.len()) {
+                        Some(i) => normals_raw[i],
+                        None => {
+                            missing_normals = true;
+                            [0.0, 1.0, 0.0]
+                        }
+                    };
+                    let new_idx = part_pos.len() as u32;
+                    dedup.insert(v_key, new_idx);
+                    part_pos.push(positions[p_idx]);
+                    part_uv.push(uv);
+                    part_norm.push(n);
+                    new_idx
+                };
+                indices.push(idx);
+            }
+        }
+
+        if missing_normals {
+            part_norm = compute_smooth_normals(&part_pos, &indices);
+        }
+        let base_color = Some(slots[0].unwrap_or_else(|| {
+            let id = images.len();
+            let srgb = linear_rgba_to_srgb_bytes([mtl.kd[0], mtl.kd[1], mtl.kd[2], 1.0]);
+            images.push(DecodedImage {
+                width: 2,
+                height: 2,
+                rgba: srgb.repeat(4),
+            });
+            id
+        }));
+        let metallic_roughness = Some(slots[1].unwrap_or_else(|| {
+            let id = images.len();
+            let rough = (mtl.roughness.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let metal = (mtl.metallic.clamp(0.0, 1.0) * 255.0).round() as u8;
+            images.push(DecodedImage {
+                width: 2,
+                height: 2,
+                rgba: [255, rough, metal, 255].repeat(4),
+            });
+            id
+        }));
+        let tangents = if slots[3].is_some() {
+            compute_tangents(&part_pos, &part_norm, &part_uv, &indices)
+        } else {
+            Vec::new()
+        };
+        let vertices = part_pos
+            .into_iter()
+            .zip(part_norm)
+            .map(|(position, normal)| Vertex { position, normal })
+            .collect();
+        parts.push(ImportedPart {
+            name: mat_name,
+            mesh: IndexedMesh {
+                vertices,
+                indices,
+                emission: mtl.ke,
+            },
+            texcoords: part_uv,
+            tangents,
+            base_color,
+            metallic_roughness,
+            emissive: slots[2],
+            normal: slots[3],
+            normal_scale: 1.0,
+        });
+    }
+
+    let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "obj".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied,
+    })
+}
+
+fn parse_mtl_into(path: &Path, out: &mut BTreeMap<String, MtlMaterial>) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("read MTL {}: {e}", path.display()))?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut active: Option<String> = None;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut tokens = line.split_whitespace();
+        let Some(cmd) = tokens.next() else { continue };
+        match cmd {
+            "newmtl" => {
+                if let Some(name) = tokens.next() {
+                    active = Some(name.to_string());
+                    out.entry(name.to_string()).or_insert_with(|| MtlMaterial {
+                        kd: [0.8, 0.8, 0.8],
+                        ke: [0.0, 0.0, 0.0],
+                        roughness: 0.6,
+                        metallic: 0.0,
+                        ..Default::default()
+                    });
+                }
+            }
+            "Kd" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    let vals: Vec<f32> = tokens.filter_map(|t| t.parse().ok()).collect();
+                    if vals.len() >= 3 {
+                        mat.kd = [vals[0], vals[1], vals[2]];
+                    }
+                }
+            }
+            "Ke" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    let vals: Vec<f32> = tokens.filter_map(|t| t.parse().ok()).collect();
+                    if vals.len() >= 3 {
+                        mat.ke = [vals[0], vals[1], vals[2]];
+                    }
+                }
+            }
+            "Pr" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    if let Some(v) = tokens.next().and_then(|t| t.parse::<f32>().ok()) {
+                        mat.roughness = v.clamp(0.04, 1.0);
+                    }
+                }
+            }
+            "Pm" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    if let Some(v) = tokens.next().and_then(|t| t.parse::<f32>().ok()) {
+                        mat.metallic = v.clamp(0.0, 1.0);
+                    }
+                }
+            }
+            "Ns" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    if let Some(ns) = tokens.next().and_then(|t| t.parse::<f32>().ok()) {
+                        mat.roughness = (2.0 / (ns + 2.0)).sqrt().clamp(0.05, 1.0);
+                    }
+                }
+            }
+            "map_Kd" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    let rel = tokens.collect::<Vec<_>>().join(" ");
+                    mat.map_kd = Some(resolve_uri_path(base_dir, &rel));
+                }
+            }
+            "map_Bump" | "bump" | "norm" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    let rel = tokens.collect::<Vec<_>>().join(" ");
+                    mat.map_normal = Some(resolve_uri_path(base_dir, &rel));
+                }
+            }
+            "map_Ke" => {
+                if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
+                    let rel = tokens.collect::<Vec<_>>().join(" ");
+                    mat.map_emissive = Some(resolve_uri_path(base_dir, &rel));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn parse_obj_vertex_tuple(token: &str) -> (i32, i32, i32) {
+    let mut parts = token.split('/');
+    let p = parts.next().and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let vt = parts.next().and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let vn = parts.next().and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    (p, vt, vn)
+}
+
+fn resolve_obj_index(idx: i32, len: usize) -> Option<usize> {
+    if idx > 0 {
+        let u = (idx - 1) as usize;
+        (u < len).then_some(u)
+    } else if idx < 0 {
+        let back = (-idx) as usize;
+        len.checked_sub(back)
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Image Decoding (PNG, HDR, TGA, BMP in Rust + batch Pillow for JPG/WebP)
+// ---------------------------------------------------------------------------
+
+enum PendingImage {
+    File(PathBuf),
+    Bytes { bytes: Vec<u8>, mime_hint: String },
+}
+
+fn decode_images_batch(pending: &[PendingImage], max_dim: u32) -> Result<Vec<DecodedImage>, String> {
+    let mut results: Vec<Option<DecodedImage>> = vec![None; pending.len()];
+    let mut pillow_jobs: Vec<(usize, PathBuf)> = Vec::new();
+    let mut temp_files: Vec<PathBuf> = Vec::new();
+
+    for (idx, item) in pending.iter().enumerate() {
+        match item {
+            PendingImage::File(path) => {
+                let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
+                if let Some(img) = try_decode_native(&bytes) {
+                    results[idx] = Some(maybe_downsample(img, max_dim));
+                } else {
+                    pillow_jobs.push((idx, path.clone()));
+                }
+            }
+            PendingImage::Bytes { bytes, mime_hint } => {
+                if let Some(img) = try_decode_native(bytes) {
+                    results[idx] = Some(maybe_downsample(img, max_dim));
+                } else {
+                    let ext = if mime_hint.contains("webp") { "webp" } else { "jpg" };
+                    let tmp = std::env::temp_dir().join(format!(
+                        "aether_img_{}_{idx}.{ext}",
+                        std::process::id()
+                    ));
+                    fs::write(&tmp, bytes).map_err(|e| format!("write temp image: {e}"))?;
+                    temp_files.push(tmp.clone());
+                    pillow_jobs.push((idx, tmp));
+                }
+            }
+        }
+    }
+
+    if !pillow_jobs.is_empty() {
+        let decoded = decode_with_pillow(&pillow_jobs, max_dim);
+        for tmp in temp_files {
+            let _ = fs::remove_file(tmp);
+        }
+        for (idx, img) in decoded? {
+            results[idx] = Some(img);
+        }
+    }
+
+    results
+        .into_iter()
+        .enumerate()
+        .map(|(i, opt)| opt.ok_or_else(|| format!("failed to decode image slot {i}")))
+        .collect()
+}
+
+fn try_decode_native(bytes: &[u8]) -> Option<DecodedImage> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return decode_png_bytes(bytes).ok();
+    }
+    if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
+        return decode_hdr_bytes(bytes).ok();
+    }
+    if bytes.starts_with(b"BM") && bytes.len() >= 54 {
+        return decode_bmp_bytes(bytes).ok();
+    }
+    // Check TGA heuristic only when not JPEG (`FF D8 FF`) or RIFF/WEBP.
+    if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) && !bytes.starts_with(b"RIFF") {
+        if let Ok(tga) = decode_tga_bytes(bytes) {
+            return Some(tga);
+        }
+    }
+    None
+}
+
+fn decode_png_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    buf.truncate(info.buffer_size());
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::Grayscale => buf.into_iter().flat_map(|g| [g, g, g, 255]).collect(),
+        other => return Err(format!("unsupported PNG color type: {other:?}")),
+    };
+    Ok(DecodedImage {
+        width: info.width,
+        height: info.height,
+        rgba,
+    })
+}
+
+fn decode_hdr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    let decoder = HdrDecoder::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    if decoder.color_type() != ColorType::Rgb32F {
+        return Err("expected Rgb32F HDR image".into());
+    }
+    let (width, height) = decoder.dimensions();
+    let mut raw = vec![0u8; decoder.total_bytes() as usize];
+    decoder.read_image(&mut raw).map_err(|e| e.to_string())?;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for chunk in raw.chunks_exact(12) {
+        let r = f32::from_le_bytes(chunk[0..4].try_into().unwrap());
+        let g = f32::from_le_bytes(chunk[4..8].try_into().unwrap());
+        let b = f32::from_le_bytes(chunk[8..12].try_into().unwrap());
+        let tone = |c: f32| {
+            let mapped = c.max(0.0) / (1.0 + c.max(0.0));
+            let srgb = if mapped <= 0.0031308 {
+                mapped * 12.92
+            } else {
+                1.055 * mapped.powf(1.0 / 2.4) - 0.055
+            };
+            (srgb.clamp(0.0, 1.0) * 255.0).round() as u8
+        };
+        rgba.extend_from_slice(&[tone(r), tone(g), tone(b), 255]);
+    }
+    Ok(DecodedImage { width, height, rgba })
+}
+
+pub fn decode_tga_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 18 {
+        return Err("TGA header too short".into());
+    }
+    let id_len = bytes[0] as usize;
+    let color_map_type = bytes[1];
+    let image_type = bytes[2];
+    if color_map_type != 0 || !matches!(image_type, 2 | 3 | 10 | 11) {
+        return Err("unsupported TGA image type".into());
+    }
+    let width = u16::from_le_bytes([bytes[12], bytes[13]]) as usize;
+    let height = u16::from_le_bytes([bytes[14], bytes[15]]) as usize;
+    let bpp = bytes[16] as usize;
+    let descriptor = bytes[17];
+    if width == 0 || height == 0 || width > 16384 || height > 16384 || !matches!(bpp, 8 | 24 | 32) {
+        return Err("invalid TGA dimensions or bit depth".into());
+    }
+    let bytes_per_px = bpp / 8;
+    let pixel_count = width * height;
+    let mut offset = 18 + id_len;
+    if offset >= bytes.len() {
+        return Err("truncated TGA pixel data".into());
+    }
+    let mut raw = Vec::with_capacity(pixel_count * bytes_per_px);
+    if image_type == 2 || image_type == 3 {
+        let needed = pixel_count * bytes_per_px;
+        let end = offset.checked_add(needed).ok_or("TGA overflow")?;
+        let slice = bytes.get(offset..end).ok_or("truncated uncompressed TGA")?;
+        raw.extend_from_slice(slice);
+    } else {
+        while raw.len() < pixel_count * bytes_per_px {
+            let header = *bytes.get(offset).ok_or("truncated RLE TGA packet")?;
+            offset += 1;
+            let count = (header & 0x7F) as usize + 1;
+            if header & 0x80 != 0 {
+                let end = offset + bytes_per_px;
+                let px = bytes.get(offset..end).ok_or("truncated RLE TGA pixel")?;
+                offset = end;
+                for _ in 0..count {
+                    raw.extend_from_slice(px);
+                }
+            } else {
+                let end = offset + count * bytes_per_px;
+                let slice = bytes.get(offset..end).ok_or("truncated raw TGA packet")?;
+                offset = end;
+                raw.extend_from_slice(slice);
+            }
+        }
+    }
+
+    let top_origin = (descriptor & 0x20) != 0;
+    let mut rgba = vec![255u8; pixel_count * 4];
+    for y in 0..height {
+        let src_y = if top_origin { y } else { height - 1 - y };
+        for x in 0..width {
+            let src = (src_y * width + x) * bytes_per_px;
+            let dst = (y * width + x) * 4;
+            match bytes_per_px {
+                1 => {
+                    let g = raw[src];
+                    rgba[dst..dst + 4].copy_from_slice(&[g, g, g, 255]);
+                }
+                3 => rgba[dst..dst + 4].copy_from_slice(&[raw[src + 2], raw[src + 1], raw[src], 255]),
+                4 => rgba[dst..dst + 4].copy_from_slice(&[raw[src + 2], raw[src + 1], raw[src], raw[src + 3]]),
+                _ => unreachable!(),
+            }
+        }
+    }
+    Ok(DecodedImage {
+        width: width as u32,
+        height: height as u32,
+        rgba,
+    })
+}
+
+pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 54 || &bytes[0..2] != b"BM" {
+        return Err("invalid BMP header".into());
+    }
+    let pixel_offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let width = i32::from_le_bytes(bytes[18..22].try_into().unwrap());
+    let height_raw = i32::from_le_bytes(bytes[22..26].try_into().unwrap());
+    let bpp = u16::from_le_bytes(bytes[28..30].try_into().unwrap()) as usize;
+    let compression = u32::from_le_bytes(bytes[30..34].try_into().unwrap());
+    if width <= 0 || height_raw == 0 || !matches!(bpp, 24 | 32) || (compression != 0 && compression != 3) {
+        return Err("unsupported BMP format (need uncompressed 24/32-bit)".into());
+    }
+    let w = width as usize;
+    let h = height_raw.unsigned_abs() as usize;
+    let top_down = height_raw < 0;
+    let stride = ((w * bpp + 31) / 32) * 4;
+    let bytes_per_px = bpp / 8;
+    let mut rgba = vec![255u8; w * h * 4];
+    for y in 0..h {
+        let src_y = if top_down { y } else { h - 1 - y };
+        let row_start = pixel_offset + src_y * stride;
+        for x in 0..w {
+            let s = row_start + x * bytes_per_px;
+            let px = bytes.get(s..s + bytes_per_px).ok_or("truncated BMP pixels")?;
+            let d = (y * w + x) * 4;
+            rgba[d] = px[2];
+            rgba[d + 1] = px[1];
+            rgba[d + 2] = px[0];
+            rgba[d + 3] = if bytes_per_px == 4 { px[3] } else { 255 };
+        }
+    }
+    Ok(DecodedImage {
+        width: w as u32,
+        height: h as u32,
+        rgba,
+    })
+}
+
+fn decode_with_pillow(
+    jobs: &[(usize, PathBuf)],
+    max_dim: u32,
+) -> Result<Vec<(usize, DecodedImage)>, String> {
+    let script = r#"
+import json, struct, sys
+from PIL import Image
+req = json.loads(sys.stdin.read())
+max_dim = int(req["max_dim"])
+out = sys.stdout.buffer
+for item in req["files"]:
+    im = Image.open(item["path"]).convert("RGBA")
+    if max_dim > 0 and max(im.width, im.height) > max_dim:
+        im.thumbnail((max_dim, max_dim), Image.Resampling.BILINEAR)
+    raw = im.tobytes()
+    out.write(struct.pack("<III", im.width, im.height, len(raw)))
+    out.write(raw)
+out.flush()
+"#;
+    let payload = json!({
+        "max_dim": max_dim,
+        "files": jobs.iter().map(|(_, p)| json!({ "path": p.display().to_string() })).collect::<Vec<_>>(),
+    })
+    .to_string();
+
+    let candidates: &[(&str, &[&str])] = if cfg!(windows) {
+        &[("py", &["-3", "-c", script]), ("python", &["-c", script]), ("python3", &["-c", script])]
+    } else {
+        &[("python3", &["-c", script]), ("python", &["-c", script])]
+    };
+
+    let mut last_err = String::new();
+    for (exe, args) in candidates {
+        let Ok(mut child) = Command::new(exe)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        else {
+            continue;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(payload.as_bytes());
+        }
+        let output = child.wait_with_output().map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            last_err = String::from_utf8_lossy(&output.stderr).into_owned();
+            continue;
+        }
+        let mut cursor = Cursor::new(output.stdout);
+        let mut decoded = Vec::with_capacity(jobs.len());
+        for &(slot, _) in jobs {
+            let mut hdr = [0u8; 12];
+            cursor
+                .read_exact(&mut hdr)
+                .map_err(|e| format!("short Pillow header for slot {slot}: {e}"))?;
+            let width = u32::from_le_bytes(hdr[0..4].try_into().unwrap());
+            let height = u32::from_le_bytes(hdr[4..8].try_into().unwrap());
+            let byte_len = u32::from_le_bytes(hdr[8..12].try_into().unwrap()) as usize;
+            let mut rgba = vec![0u8; byte_len];
+            cursor
+                .read_exact(&mut rgba)
+                .map_err(|e| format!("short Pillow pixels for slot {slot}: {e}"))?;
+            decoded.push((slot, DecodedImage { width, height, rgba }));
+        }
+        return Ok(decoded);
+    }
+    Err(format!(
+        "decoding compressed JPG/WebP texture requires Python + Pillow (`pip install pillow`): {last_err}"
+    ))
+}
+
+fn maybe_downsample(img: DecodedImage, max_dim: u32) -> DecodedImage {
+    if max_dim == 0 || img.width.max(img.height) <= max_dim {
+        return img;
+    }
+    let scale = max_dim as f32 / img.width.max(img.height) as f32;
+    let new_w = ((img.width as f32 * scale).round() as u32).max(1);
+    let new_h = ((img.height as f32 * scale).round() as u32).max(1);
+    let mut out = Vec::with_capacity((new_w * new_h * 4) as usize);
+    for y in 0..new_h {
+        let sy = ((y as f32 + 0.5) / new_h as f32 * img.height as f32).floor() as u32;
+        let sy = sy.min(img.height - 1);
+        for x in 0..new_w {
+            let sx = ((x as f32 + 0.5) / new_w as f32 * img.width as f32).floor() as u32;
+            let sx = sx.min(img.width - 1);
+            let idx = ((sy * img.width + sx) * 4) as usize;
+            out.extend_from_slice(&img.rgba[idx..idx + 4]);
+        }
+    }
+    DecodedImage {
+        width: new_w,
+        height: new_h,
+        rgba: out,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Geometry Helpers (Normals, Tangents, Bounds, Normalization, UV Sphere)
+// ---------------------------------------------------------------------------
+
+fn compute_smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
+    let mut accum = vec![Vec3::ZERO; positions.len()];
+    for tri in indices.chunks_exact(3) {
+        let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+        let p0 = Vec3::from_array(positions[i0]);
+        let p1 = Vec3::from_array(positions[i1]);
+        let p2 = Vec3::from_array(positions[i2]);
+        let n = (p1 - p0).cross(p2 - p0);
+        accum[i0] += n;
+        accum[i1] += n;
+        accum[i2] += n;
+    }
+    accum
+        .into_iter()
+        .map(|n| n.try_normalize().unwrap_or(Vec3::Y).to_array())
+        .collect()
+}
+
+fn compute_tangents(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+) -> Vec<[f32; 4]> {
+    let mut tan1 = vec![Vec3::ZERO; positions.len()];
+    let mut tan2 = vec![Vec3::ZERO; positions.len()];
+    for tri in indices.chunks_exact(3) {
+        let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+        let p0 = Vec3::from_array(positions[i0]);
+        let p1 = Vec3::from_array(positions[i1]);
+        let p2 = Vec3::from_array(positions[i2]);
+        let w0 = Vec2::from_array(uvs[i0]);
+        let w1 = Vec2::from_array(uvs[i1]);
+        let w2 = Vec2::from_array(uvs[i2]);
+        let e1 = p1 - p0;
+        let e2 = p2 - p0;
+        let d1 = w1 - w0;
+        let d2 = w2 - w0;
+        let det = d1.x * d2.y - d1.y * d2.x;
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let r = 1.0 / det;
+        let sdir = (e1 * d2.y - e2 * d1.y) * r;
+        let tdir = (e2 * d1.x - e1 * d2.x) * r;
+        tan1[i0] += sdir;
+        tan1[i1] += sdir;
+        tan1[i2] += sdir;
+        tan2[i0] += tdir;
+        tan2[i1] += tdir;
+        tan2[i2] += tdir;
+    }
+    normals
+        .iter()
+        .enumerate()
+        .map(|(i, n_arr)| {
+            let n = Vec3::from_array(*n_arr).try_normalize().unwrap_or(Vec3::Y);
+            let t = tan1[i];
+            let ortho = (t - n * n.dot(t)).try_normalize().unwrap_or_else(|| {
+                let axis = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Z };
+                n.cross(axis).normalize()
+            });
+            let sign = if n.cross(t).dot(tan2[i]) < 0.0 { -1.0 } else { 1.0 };
+            [ortho.x, ortho.y, ortho.z, sign]
+        })
+        .collect()
+}
+
+fn sanitize_tangents(normals: &[[f32; 3]], raw: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    normals
+        .iter()
+        .zip(raw)
+        .map(|(n_arr, t_arr)| {
+            let n = Vec3::from_array(*n_arr).try_normalize().unwrap_or(Vec3::Y);
+            let t = Vec3::new(t_arr[0], t_arr[1], t_arr[2]);
+            let ortho = (t - n * n.dot(t)).try_normalize().unwrap_or_else(|| {
+                let axis = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Z };
+                n.cross(axis).normalize()
+            });
+            let w = if t_arr[3] < 0.0 { -1.0 } else { 1.0 };
+            Vec4::new(ortho.x, ortho.y, ortho.z, w).to_array()
+        })
+        .collect()
+}
+
+fn compute_scene_stats(parts: &[ImportedPart]) -> ([f32; 3], [f32; 3], usize, usize) {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    let mut verts = 0usize;
+    let mut tris = 0usize;
+    for part in parts {
+        verts += part.mesh.vertices.len();
+        tris += part.mesh.indices.len() / 3;
+        for v in &part.mesh.vertices {
+            let p = Vec3::from_array(v.position);
+            min = min.min(p);
+            max = max.max(p);
+        }
+    }
+    if !min.is_finite() {
+        min = Vec3::ZERO;
+        max = Vec3::ZERO;
+    }
+    (min.to_array(), max.to_array(), verts, tris)
+}
+
+fn normalize_or_scale_parts(parts: &mut [&mut ImportedPart], options: &ImportOptions) {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for p in parts.iter() {
+        for v in &p.mesh.vertices {
+            let pt = Vec3::from_array(v.position);
+            min = min.min(pt);
+            max = max.max(pt);
+        }
+    }
+    if !min.is_finite() {
+        return;
+    }
+    let scale = if let Some(target_extent) = options.normalize_extent {
+        let extent = (max - min).max_element().max(1e-4);
+        (target_extent / extent) * options.scale
+    } else {
+        options.scale
+    };
+    let offset = if options.normalize_extent.is_some() {
+        Vec3::new(-(min.x + max.x) * 0.5, -min.y, -(min.z + max.z) * 0.5)
+    } else {
+        Vec3::ZERO
+    };
+    if (scale - 1.0).abs() < 1e-6 && offset == Vec3::ZERO {
+        return;
+    }
+    for part in parts.iter_mut() {
+        for v in &mut part.mesh.vertices {
+            let pt = (Vec3::from_array(v.position) + offset) * scale;
+            v.position = pt.to_array();
+        }
+    }
+}
+
+fn build_uv_sphere(seg_u: usize, seg_v: usize, radius: f32) -> (IndexedMesh, Vec<[f32; 2]>, Vec<[f32; 4]>) {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    for iy in 0..=seg_v {
+        let v = iy as f32 / seg_v as f32;
+        let phi = v * std::f32::consts::PI;
+        for ix in 0..=seg_u {
+            let u = ix as f32 / seg_u as f32;
+            let theta = u * std::f32::consts::TAU;
+            let n = Vec3::new(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin());
+            positions.push((n * radius + Vec3::new(0.0, radius, 0.0)).to_array());
+            normals.push(n.to_array());
+            uvs.push([u, v]);
+        }
+    }
+    for iy in 0..seg_v {
+        for ix in 0..seg_u {
+            let a = (iy * (seg_u + 1) + ix) as u32;
+            let b = a + (seg_u + 1) as u32;
+            indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    let tangents = compute_tangents(&positions, &normals, &uvs, &indices);
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    (
+        IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        uvs,
+        tangents,
+    )
+}
+
+fn linear_rgba_to_srgb_bytes(f: [f32; 4]) -> [u8; 4] {
+    let to_srgb = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let s = if c <= 0.0031308 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (s * 255.0).round() as u8
+    };
+    [to_srgb(f[0]), to_srgb(f[1]), to_srgb(f[2]), (f[3].clamp(0.0, 1.0) * 255.0).round() as u8]
+}
+
+fn resolve_uri_path(base_dir: &Path, uri: &str) -> PathBuf {
+    let decoded = uri.replace("%20", " ");
+    base_dir.join(decoded)
+}
+
+fn decode_data_uri(uri: &str) -> Result<Option<Vec<u8>>, String> {
+    let Some(rest) = uri.strip_prefix("data:") else {
+        return Ok(None);
+    };
+    let Some((meta, payload)) = rest.split_once(',') else {
+        return Err("malformed data: URI in glTF".into());
+    };
+    if !meta.contains(";base64") {
+        return Err("unsupported non-base64 data: URI in glTF".into());
+    }
+    decode_base64(payload).map(Some)
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut val = 0u32;
+    let mut bits = -8i32;
+    for &b in input.as_bytes() {
+        let d = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
+            _ => return Err("invalid base64 character in data URI".into()),
+        };
+        val = (val << 6) | d;
+        bits += 6;
+        if bits >= 0 {
+            out.push(((val >> bits) & 0xFF) as u8);
+            bits -= 8;
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_drm_formats_with_legal_export_guidance() {
+        for bad in ["pack.unitypackage", "Level.umap", "Hero.uasset", "Game.pak"] {
+            let err = import_asset(Path::new(bad), &ImportOptions::default()).unwrap_err();
+            assert!(err.contains("DRM") || err.contains("drm") || err.contains("refused"), "{err}");
+        }
+    }
+
+    #[test]
+    fn unity_metallic_smoothness_and_unreal_normal_flip_match_spec() {
+        let mut unity_mr = vec![200u8, 0, 0, 55, 255, 10, 10, 255];
+        convert_unity_metallic_smoothness(&mut unity_mr);
+        // R=255 (AO), G=255-55=200 (roughness), B=200 (metallic)
+        assert_eq!(&unity_mr[..4], &[255, 200, 200, 255]);
+        assert_eq!(&unity_mr[4..8], &[255, 0, 255, 255]);
+
+        let mut dx_norm = vec![128u8, 64, 255, 255];
+        flip_normal_green(&mut dx_norm);
+        assert_eq!(dx_norm, vec![128, 191, 255, 255]);
+    }
+
+    #[test]
+    fn decodes_tga_and_bmp_roundtrip() {
+        // Minimal 2x1 uncompressed 24-bit top-origin TGA (BGR: red, blue)
+        let mut tga = vec![0u8; 18];
+        tga[2] = 2;
+        tga[12..14].copy_from_slice(&2u16.to_le_bytes());
+        tga[14..16].copy_from_slice(&1u16.to_le_bytes());
+        tga[16] = 24;
+        tga[17] = 0x20; // top origin
+        tga.extend_from_slice(&[0, 0, 255, 255, 0, 0]);
+        let decoded = decode_tga_bytes(&tga).unwrap();
+        assert_eq!((decoded.width, decoded.height), (2, 1));
+        assert_eq!(decoded.rgba, vec![255, 0, 0, 255, 0, 0, 255, 255]);
+
+        // Minimal 2x1 24-bit top-down BMP
+        let mut bmp = vec![0u8; 54];
+        bmp[0..2].copy_from_slice(b"BM");
+        bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+        bmp[18..22].copy_from_slice(&2i32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&(-1i32).to_le_bytes());
+        bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+        // Row stride = ceil(2*24/32)*4 = 8 bytes (6 pixel bytes + 2 padding)
+        bmp.extend_from_slice(&[0, 255, 0, 255, 255, 0, 0, 0]);
+        let decoded_bmp = decode_bmp_bytes(&bmp).unwrap();
+        assert_eq!((decoded_bmp.width, decoded_bmp.height), (2, 1));
+        assert_eq!(decoded_bmp.rgba, vec![0, 255, 0, 255, 0, 255, 255, 255]);
+    }
+
+    #[test]
+    fn imports_lantern_glb_and_obj_with_auto_tangents() {
+        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let scene = import_asset(&lantern, &ImportOptions::default()).unwrap();
+        assert_eq!(scene.parts.len(), 3);
+        assert_eq!(scene.total_vertices, 4145);
+        assert_eq!(scene.total_triangles, 16182 / 3);
+        assert_eq!(scene.images.len(), 4);
+
+        let obj_dir = std::env::temp_dir().join(format!("aether_obj_test_{}", std::process::id()));
+        fs::create_dir_all(&obj_dir).unwrap();
+        fs::write(
+            obj_dir.join("crate.mtl"),
+            "newmtl Wood\nKd 0.8 0.4 0.2\nPr 0.5\n",
+        )
+        .unwrap();
+        fs::write(
+            obj_dir.join("crate.obj"),
+            "mtllib crate.mtl\nusemtl Wood\nv -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n",
+        )
+        .unwrap();
+        let obj_scene = import_asset(
+            &obj_dir.join("crate.obj"),
+            &ImportOptions {
+                convention: ChannelConvention::Unreal,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(obj_scene.total_triangles, 2);
+        let _ = fs::remove_dir_all(&obj_dir);
+    }
+}
