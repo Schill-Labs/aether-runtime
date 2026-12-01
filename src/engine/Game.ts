@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_trade_latch', // TradeLatch — not UE Economy / Unity IAP panels
         'agent_craft_latch', // CraftLatch — not UE/Unity crafting panels
         'agent_ai_latch', // AiLatch — not BT / NavMeshAgent panels
         'agent_loot_latch', // LootLatch — not UE/Unity loot panels

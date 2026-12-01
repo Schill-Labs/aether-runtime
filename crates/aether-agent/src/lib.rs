@@ -77,6 +77,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod trade_latch;
 mod cut_latch;
 mod market_latch;
 mod hud_bind;
@@ -160,6 +161,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use trade_latch::TradeLatch;
 pub use cut_latch::CutLatch;
 pub use market_latch::{market_latch_index, MarketLatch};
 pub use hud_bind::{hud_bind_index, HudBind};
@@ -384,6 +386,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "trade_latch", // TradeLatch economy/trade seal — not UE Economy / Unity IAP
     "craft_latch", // CraftLatch: crafting recipe seal (not UE/Unity crafting panels)
     "ai_latch",   // AiLatch: NPC habit seal (not BT / NavMeshAgent panels)
     "loot_latch", // LootLatch: drop table seal (not UE/Unity loot panels)
@@ -1959,6 +1962,29 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn trade_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "trade_latch",
+                json!({
+                    "buyer": "player",
+                    "seller": "vendor_a",
+                    "sku": "neon_key",
+                    "price": 50
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_economy_unity_iap_panels");
+        assert_eq!(out["technique"], "trade_latch");
+        assert!(out["trade_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_trade_latch"));
     }
 
     #[test]

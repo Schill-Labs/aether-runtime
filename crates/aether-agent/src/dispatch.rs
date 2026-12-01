@@ -106,6 +106,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::trade_latch::TradeLatch;
 use crate::cut_latch::CutLatch;
 use crate::market_latch::{market_latch_index, MarketLatch};
 use crate::hud_bind::{hud_bind_index, HudBind};
@@ -230,6 +231,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    trade_latch: TradeLatch,
     cut_latch: CutLatch,
     market: MarketLatch,
     hud_bind: HudBind,
@@ -359,6 +361,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            trade_latch: TradeLatch::default(),
             cut_latch: CutLatch::default(),
             market: MarketLatch::default(),
             hud_bind: HudBind::default(),
@@ -798,6 +801,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.trade_latch.clear();
                     self.cut_latch.clear();
                     self.market.clear();
                     self.hud_bind.clear();
@@ -1073,6 +1077,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.trade_latch.clear();
                 self.cut_latch.clear();
                 self.market.clear();
                 self.hud_bind.clear();
@@ -2372,6 +2377,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "trade_latch" => self.trade_latch_call(args),
             "craft_latch" => self.craft_latch_call(args),
             "ai_latch" => self.ai_latch_call(args),
             "loot_latch" => self.loot_latch_call(args),
@@ -5170,6 +5176,27 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// TradeLatch — agent economy/trade seal. Not UE Economy / Unity IAP panels.
+    fn trade_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let buyer = args
+            .get("buyer")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "buyer required".to_string())?;
+        let seller = args
+            .get("seller")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "seller required".to_string())?;
+        let sku = args
+            .get("sku")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "sku required".to_string())?;
+        let price = args
+            .get("price")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32;
+        self.trade_latch.seal(buyer, seller, sku, price)
     }
 
     /// CraftLatch — agent crafting recipe seal. Not UE/Unity crafting panels.
