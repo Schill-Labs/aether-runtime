@@ -38,6 +38,10 @@ name = "fsr_framegen_probe"
 required-features = ["amd-fsr-framegen"]
 
 [[example]]
+name = "fsr_framegen_quality"
+required-features = ["amd-fsr-framegen"]
+
+[[example]]
 name = "dlss_probe"
 required-features = ["nvidia-dlss"]
 
