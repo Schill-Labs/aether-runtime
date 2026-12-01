@@ -53,6 +53,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::holster_latch::HolsterLatch;
 use crate::blind_latch::BlindLatch;
 use crate::charge_latch::ChargeLatch;
 use crate::foot_latch::FootLatch;
@@ -336,6 +337,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    holster_latch: HolsterLatch,
     ragdoll_latch: RagdollLatch,
     rope_latch: RopeLatch,
     finisher_latch: FinisherLatch,
@@ -547,6 +549,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            holster_latch: HolsterLatch::default(),
             ragdoll_latch: RagdollLatch::default(),
             rope_latch: RopeLatch::default(),
             finisher_latch: FinisherLatch::default(),
@@ -1063,6 +1066,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.holster_latch.clear();
                     self.ragdoll_latch.clear();
                     self.rope_latch.clear();
                     self.blind.clear();
@@ -1421,6 +1425,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.holster_latch.clear();
                 self.ragdoll_latch.clear();
                 self.rope_latch.clear();
                 self.blind.clear();
@@ -2782,6 +2787,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "holster_latch" => self.holster_latch_call(args),
             "ragdoll_latch" => self.ragdoll_latch_call(args),
             "rope_latch" => self.rope_latch_call(args),
             "blind_latch" => self.blind_latch(args),
@@ -5662,6 +5668,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// HolsterLatch — agent holster/draw seal. Not equip panels.
+    fn holster_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let weapon_key = args
+            .get("weapon_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "weapon_key required".to_string())?;
+        let action = args
+            .get("action")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "action required".to_string())?;
+        self.holster_latch.seal(id, weapon_key, action)
     }
 
     /// RagdollLatch — agent ragdoll seal. Not UE Ragdoll / Unity puppet panels.

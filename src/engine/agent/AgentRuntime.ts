@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'holster_latch': {
+        // HolsterLatch — NOT UE Holster / Unity equip panels.
+        const id = String(args.id ?? '').trim()
+        const weapon_key = String(args.weapon_key ?? '').trim()
+        const action = String(args.action ?? '').trim().toLowerCase()
+        if (!id || !weapon_key) throw new Error('id and weapon_key required')
+        if (!['draw', 'holster', 'swap'].includes(action)) {
+          throw new Error('action must be draw|holster|swap')
+        }
+        const payload = `holster|${id}|${weapon_key}|${action}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const holster_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _holsterHash?: string })._holsterHash = holster_hash
+        return {
+          ok: true,
+          holster_hash,
+          id,
+          weapon_key,
+          action,
+          technique: 'holster_latch',
+          not: 'ue_holster_unity_equip_panels',
+          one_shot: true,
+        }
+      }
       case 'ragdoll_latch': {
         // RagdollLatch — NOT UE Ragdoll / Unity puppet panels.
         const id = String(args.id ?? '').trim()
