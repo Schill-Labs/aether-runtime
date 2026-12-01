@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (RagdollLatch Wave 4)
+- Invented RagdollLatch: ragdoll_latch seals id + mode + blend → FNV ragdoll_hash
+- Append-only wins_at/scorecard axis agent_ragdoll_latch; tip beats_all kept
+- Not UE Ragdoll / Unity puppet panels; left Finisher #203 alone
+- Branch cursor/ragdoll-latch-938d
+
 ## 2026-12-01 (FinisherLatch Wave 4)
 - Invented FinisherLatch: finisher_latch seals id + style + from → FNV finisher_hash
 - Append-only wins_at/scorecard axis agent_finisher_latch; tip beats_all kept

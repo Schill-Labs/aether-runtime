@@ -95,6 +95,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::ragdoll_latch::RagdollLatch;
 use crate::finisher_latch::FinisherLatch;
 use crate::pin_latch::PinLatch;
 use crate::whistle_latch::WhistleLatch;
@@ -335,6 +336,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    ragdoll_latch: RagdollLatch,
     rope_latch: RopeLatch,
     finisher_latch: FinisherLatch,
     charge_latch: ChargeLatch,
@@ -545,6 +547,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            ragdoll_latch: RagdollLatch::default(),
             rope_latch: RopeLatch::default(),
             finisher_latch: FinisherLatch::default(),
             charge_latch: ChargeLatch::default(),
@@ -1060,6 +1063,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.ragdoll_latch.clear();
                     self.rope_latch.clear();
                     self.blind.clear();
                     self.finisher_latch.clear();
@@ -1417,6 +1421,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.ragdoll_latch.clear();
                 self.rope_latch.clear();
                 self.blind.clear();
                 self.finisher_latch.clear();
@@ -2777,6 +2782,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "ragdoll_latch" => self.ragdoll_latch_call(args),
             "rope_latch" => self.rope_latch_call(args),
             "blind_latch" => self.blind_latch(args),
             "finisher_latch" => self.finisher_latch_call(args),
@@ -5656,6 +5662,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// RagdollLatch — agent ragdoll seal. Not UE Ragdoll / Unity puppet panels.
+    fn ragdoll_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        let blend = args
+            .get("blend")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "blend required".to_string())?;
+        self.ragdoll_latch.seal(id, mode, blend)
     }
 
     fn rope_latch_call(&mut self, args: Value) -> Result<Value, String> {

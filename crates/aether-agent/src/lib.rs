@@ -49,6 +49,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod ragdoll_latch;
 mod rope_latch;
 mod finisher_latch;
 mod charge_latch;
@@ -220,6 +221,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use ragdoll_latch::RagdollLatch;
 pub use rope_latch::RopeLatch;
 pub use finisher_latch::FinisherLatch;
 pub use charge_latch::ChargeLatch;
@@ -546,6 +548,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ragdoll_latch", // RagdollLatch: ragdoll seal (not puppet panels)
     "rope_latch", // RopeLatch: rope swing seal (not swing panels)
     "blind_latch", // BlindLatch: blindfire seal (not hipfire panels)
     "finisher_latch", // FinisherLatch: finisher seal (not execute panels)
@@ -1247,6 +1250,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn ragdoll_latch_ragdoll_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "ragdoll_latch",
+                json!({
+                    "id": "yard_rag",
+                    "mode": "full",
+                    "blend": "smooth"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "ragdoll_latch");
+        assert_eq!(out["not"], "ue_ragdoll_unity_puppet_panels");
+        assert!(out["ragdoll_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ragdoll_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn rope_latch_seal() {
         let mut rt = ToolRuntime::new();

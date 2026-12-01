@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — RagdollLatch. Not puppet panels.
+    axis(
+      'agent_ragdoll_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'RagdollLatch: ragdoll seal→ragdoll_hash — NOT UE Ragdoll / Unity puppet panels (agent mode+blend seal)',
+    ),
     // Append-only — RopeLatch. Not swing panels. closes-parity + beats_all.
     axis(
       'agent_rope_latch',
