@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — ZipLatch. Not cable/zipline panels.
+    axis(
+      'agent_zip_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'ZipLatch: zipline seal→zip_hash — NOT UE Zipline / Unity cable panels (agent line+speed seal)',
+    ),
     // Append-only — RollLatch. Not roll panels. closes-parity + beats_all.
     axis(
       'agent_roll_latch',

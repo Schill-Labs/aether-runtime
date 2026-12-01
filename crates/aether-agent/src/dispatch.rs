@@ -84,6 +84,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::zip_latch::ZipLatch;
 use crate::lean_latch::LeanLatch;
 use crate::scan_latch::ScanLatch;
 use crate::crouch_latch::CrouchLatch;
@@ -312,6 +313,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    zip_latch: ZipLatch,
     roll_latch: RollLatch,
     brace_latch: BraceLatch,
     lean_latch: LeanLatch,
@@ -503,6 +505,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            zip_latch: ZipLatch::default(),
             roll_latch: RollLatch::default(),
             brace_latch: BraceLatch::default(),
             lean_latch: LeanLatch::default(),
@@ -1003,6 +1006,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.zip_latch.clear();
                     self.roll_latch.clear();
                     self.brace_latch.clear();
                     self.hack.clear();
@@ -1341,6 +1345,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.zip_latch.clear();
                 self.roll_latch.clear();
                 self.brace_latch.clear();
                 self.hack.clear();
@@ -2682,6 +2687,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "zip_latch" => self.zip_latch_call(args),
             "roll_latch" => self.roll_latch_call(args),
             "brace_latch" => self.brace_latch_call(args),
             "hack_latch" => self.hack_latch(args),
@@ -5542,6 +5548,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ZipLatch — agent zipline seal. Not UE Zipline / Unity cable panels.
+    fn zip_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let line_key = args
+            .get("line_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "line_key required".to_string())?;
+        let speed = args
+            .get("speed")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "speed required".to_string())?;
+        self.zip_latch.seal(id, line_key, speed)
     }
 
     fn roll_latch_call(&mut self, args: Value) -> Result<Value, String> {

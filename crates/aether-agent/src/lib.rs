@@ -45,6 +45,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod zip_latch;
 mod roll_latch;
 mod brace_latch;
 mod lean_latch;
@@ -197,6 +198,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use zip_latch::ZipLatch;
 pub use roll_latch::RollLatch;
 pub use brace_latch::BraceLatch;
 pub use lean_latch::LeanLatch;
@@ -508,6 +510,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "zip_latch",  // ZipLatch: zipline seal (not cable panels)
     "roll_latch", // RollLatch: combat roll seal (not roll panels)
     "brace_latch", // BraceLatch: weapon brace seal (not stability panels)
     "hack_latch", // HackLatch: hack/breach seal (not minigame panels)
@@ -1190,6 +1193,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn zip_latch_zipline_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "zip_latch",
+                json!({
+                    "id": "yard_zip",
+                    "line_key": "line.a",
+                    "speed": "normal"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "zip_latch");
+        assert_eq!(out["not"], "ue_zipline_unity_cable_panels");
+        assert!(out["zip_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_zip_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn roll_latch_seal() {
         let mut rt = ToolRuntime::new();
