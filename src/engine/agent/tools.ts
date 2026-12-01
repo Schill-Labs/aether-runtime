@@ -37,6 +37,42 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'foliage_latch',
+      description:
+        'FoliageLatch: foliage scatter bind → foliage_hash. NOT UE Foliage / Terrain paint — agent recipe+hash seal, not paint tools.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'species'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Scatter patch id (e.g. grove)',
+          },
+          species: {
+            type: 'string',
+            description: 'Species key (e.g. pine)',
+          },
+          count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50000,
+            default: 128,
+            description: 'Instance count 1..50000',
+          },
+          seed: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'Scatter seed',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'morph_latch',
       description:
         'MorphLatch: morph/blendshape weight seal → morph_hash. NOT Mecanim BlendShapes — agent weight channels + hash, not Unity BlendShapes panels.',
