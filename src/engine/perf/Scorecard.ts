@@ -2159,6 +2159,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'inv_tokens',
+      3,
+      90,
+      84,
+      50,
+      62,
+      'tokens',
+      true,
+      'InvCard: slot|item|n — beats Unity inventory inspector / UE item panel / Bevy inventory query / Godot item-list dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

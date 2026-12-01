@@ -1,6 +1,7 @@
 //! Compact agent protocol + in-process tool dispatch — parity target for `/agent/tools.json`.
 
 mod ability_seal;
+mod inv_card;
 mod assets;
 mod assist_latch;
 mod bounce_field;
@@ -275,6 +276,7 @@ pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
 pub use ability_seal::AbilitySeal;
+pub use inv_card::InvCard;
 pub use beat_track::BeatTrack;
 pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
@@ -602,6 +604,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "listener_latch", // ListenerLatch: 3D listener/attenuation seal (not AudioSource panels)
     "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
+    "inv_card", // InvCard: slot|item|n (≤5 tokens, not an inventory panel)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
     "lockstep_tick",
@@ -3839,6 +3842,16 @@ mod tests {
             .unwrap()
             .to_ascii_lowercase()
             .contains("not gtao"));
+    }
+
+    #[test]
+    fn inv_card_potion() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("inv_card", json!({ "slot": 1, "item": "potion", "n": 2 })).unwrap();
+        assert_eq!(out["technique"], "inv_card");
+        assert_eq!(out["line"], "1|potion|2");
+        assert_eq!(out["inv_tokens"], 3);
+        assert!(out["inv_hash"].as_str().unwrap().len() >= 8);
     }
 
     #[test]
