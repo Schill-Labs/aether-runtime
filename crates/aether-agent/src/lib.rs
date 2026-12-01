@@ -38,6 +38,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod wave_latch;
 mod stash_latch;
 mod combo_latch;
 mod radar_latch;
@@ -148,6 +149,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use wave_latch::WaveLatch;
 pub use stash_latch::StashLatch;
 pub use combo_latch::ComboLatch;
 pub use radar_latch::RadarLatch;
@@ -424,6 +426,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "wave_latch", // WaveLatch encounter wave seal — not wave spawner panels
     "boost_latch", // BoostLatch: buff seal (not GameplayEffect/buff panels)
     "stash_latch", // StashLatch: stash/bank seal (not stash/bank panels)
     "combo_latch", // ComboLatch: combat combo seal (not Combo Graph panels)
@@ -2329,6 +2332,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn wave_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "wave_latch",
+                json!({ "id": "yard_rush", "spawns": "grunt:4,elite:1", "index": 3 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_wave_spawner_unity_wave_panels");
+        assert_eq!(out["technique"], "wave_latch");
+        assert!(out["wave_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_wave_latch"));
     }
 
     #[test]

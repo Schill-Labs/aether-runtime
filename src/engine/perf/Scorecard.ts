@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — WaveLatch. Not wave spawner panels.
+    axis(
+      'agent_wave_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'WaveLatch: id+spawns+index → wave_hash — NOT UE Wave Spawner / Unity wave panels',
+    ),
     // Append-only Wave 4 — BoostLatch. Not GameplayEffect/buff panels (dual-tag).
     axis(
       'agent_boost_latch',
