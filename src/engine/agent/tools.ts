@@ -993,6 +993,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'wave_latch',
+      description:
+        'WaveLatch: one-shot enemy waves. Spawns n foes per wave. sim_step advances when the wave is clear and sets playable.won after the last wave. NOT a spawner + table + director + HUD.',
+      x_aether_tip: 'One call: id + n + waves (each 1..8).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'n', 'waves'],
+        properties: {
+          id: { type: 'string' },
+          n: { type: 'integer', minimum: 1, maximum: 8 },
+          waves: { type: 'integer', minimum: 1, maximum: 8 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {

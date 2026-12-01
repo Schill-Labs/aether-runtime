@@ -1059,8 +1059,62 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+        const wave = (this as unknown as { _wave?: { n: number; left: number; won: boolean } })._wave
+        if (wave && !wave.won && this.host.world.tagged('foe').length === 0) {
+          if (wave.left > 0) {
+            for (let i = 0; i < wave.n; i++) {
+              const ang = (i / wave.n) * Math.PI * 2
+              this.dispatch('spawn', { kind: 'orb', tag: 'foe', x: Math.cos(ang) * 5, y: 0, z: Math.sin(ang) * 5, spin: false })
+            }
+            wave.left -= 1
+          } else {
+            wave.won = true
+            this.host.blackboard.set('playable.won', true)
+          }
+        }
+        return step
+      }
+      case 'wave_latch': {
+        const id = String(args.id ?? '').trim()
+        const n = num(args.n)
+        const waves = num(args.waves)
+        if (!id) throw new Error('id required')
+        if (n == null || waves == null || n < 1 || n > 8 || waves < 1 || waves > 8) {
+          throw new Error('n and waves must be 1..=8')
+        }
+        const count = Math.floor(n)
+        const total = Math.floor(waves)
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2
+          this.dispatch('spawn', { kind: 'orb', tag: 'foe', x: Math.cos(ang) * 5, y: 0, z: Math.sin(ang) * 5, spin: false })
+        }
+        ;(this as unknown as { _wave?: { n: number; left: number; won: boolean } })._wave = {
+          n: count,
+          left: total - 1,
+          won: false,
+        }
+        const payload = `wave|${id}|${count}|${total}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          wave_hash: h.toString(16).padStart(8, '0'),
+          id,
+          n: count,
+          waves: total,
+          spawned: count,
+          technique: 'wave_latch',
+          not: 'spawner_table_director_hud',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, n: count, waves: total }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

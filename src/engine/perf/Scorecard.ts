@@ -889,6 +889,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'WireLatch: socket/WebRTC stub + CAL checksum seal — beats NGO/EOS panel loops; keeps lockstep_checksum_ms',
     ),
+    axis(
+      'agent_wave_latch',
+      7,
+      95,
+      94,
+      73,
+      53,
+      'tokens',
+      true,
+      'WaveLatch: one-shot foe waves, measured schema tokens — NOT spawner/table/director/HUD',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

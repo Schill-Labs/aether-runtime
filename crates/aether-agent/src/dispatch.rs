@@ -40,6 +40,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::wave_latch::WaveLatch;
 use crate::cluster_latch::ClusterLatch;
 use crate::wire_latch::WireLatch;
 use crate::pack_latch::{
@@ -186,6 +187,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    wave: WaveLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -262,6 +264,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            wave: WaveLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -648,6 +651,7 @@ self.wire_latch.clear();
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.wave.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -726,6 +730,9 @@ self.wire_latch.clear();
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.wave.tick(&mut self.world) {
+                    self.blackboard.insert("playable.won".into(), json!(true));
+                }
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
                 let frames = ((secs * 60.0).round() as u32).max(1);
@@ -868,6 +875,7 @@ self.wire_latch.clear();
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                    self.wave.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2069,6 +2077,7 @@ self.wire_latch.clear();
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "wave_latch" => self.wave_latch_call(args),
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),
@@ -4739,6 +4748,13 @@ self.wire_latch.clear();
             );
         }
         Ok(out)
+    }
+
+    fn wave_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let n = args.get("n").and_then(|v| v.as_u64()).ok_or_else(|| "n required".to_string())? as u32;
+        let waves = args.get("waves").and_then(|v| v.as_u64()).ok_or_else(|| "waves required".to_string())? as u32;
+        self.wave.seal(&mut self.world, id, n, waves)
     }
 }
 

@@ -25,6 +25,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod wave_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -68,6 +69,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use wave_latch::WaveLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use root_seal::RootSeal;
@@ -278,6 +280,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "wave_latch", // WaveLatch: spawn waves, win when cleared (not spawner/table/HUD)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -381,6 +384,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn wave_latch_clear_sets_won() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("wave_latch", json!({"id": "w1", "n": 1, "waves": 1}))
+            .unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["spawned"], 1);
+        rt.call("despawn", json!({"tag": "foe"})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let won = rt.call("bb_get", json!({"key": "playable.won"})).unwrap();
+        assert_eq!(won["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_wave_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
