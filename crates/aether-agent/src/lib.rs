@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod desk_latch;
 mod bed_latch;
 mod chair_latch;
 mod table_latch;
@@ -823,6 +824,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "desk_latch", // DeskLatch: 2-unit surface at y=0.75
     "bed_latch", // BedLatch: head y=0.5, foot y=0.25 two units on
     "chair_latch", // ChairLatch: seat at xz, back half a unit behind
     "table_latch", // TableLatch: 1x1 top at y=0.75
@@ -8978,6 +8980,27 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_bed_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn desk_latch_places_surface() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("desk_latch", json!({"id": "k", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["span"].as_f64(), Some(2.0));
+        let a = rt.call("inspect_entity", json!({"id": out["end_a"]})).unwrap();
+        let b = rt.call("inspect_entity", json!({"id": out["end_b"]})).unwrap();
+        assert_eq!(a["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(a["position"]["y"].as_f64(), Some(0.75));
+        assert_eq!(b["position"]["x"].as_f64(), Some(4.0));
+        assert_eq!(b["position"]["y"].as_f64(), Some(0.75));
+        assert!(a["tags"].as_array().unwrap().iter().any(|t| t == "desk"));
+        let bb = rt.call("bb_get", json!({"key": "playable.desked"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_desk_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
