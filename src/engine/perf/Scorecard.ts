@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only SkillPack (Wave 2) — ease distribution vs Unity 7 CLI skills
+    axis(
+      'skill_pack_distribution',
+      1.0,
+      0.42,
+      0.28,
+      0.15,
+      0.3,
+      'index',
+      false,
+      'Official .agents/skills/aether SkillPack → first aether.call in 1 outer step — not Unity 7 Hub/CLI skill install',
+    ),
     // Append-only Wave 3 — AbilitySeal (not GameplayAbilities panels).
     axis(
       'agent_ability_seal',

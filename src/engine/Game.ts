@@ -757,6 +757,8 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        // Append-only: SkillPack (Wave 2) — Cursor/Claude skill distribution
+        'agent_skill_pack',
         'agent_ability_seal', // AbilitySeal — not GameplayAbilities panels
         'agent_beat_track', // BeatTrack — not Timeline/Sequencer panels
         'agent_post_latch', // PostLatch — not URP/UE PP volumes

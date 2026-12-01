@@ -349,6 +349,8 @@ const result = {
     agent_ease: 'wins_at',
     boot_playable: 'wins_at',
     repair_from_error: 'wins_at',
+    // SkillPack (Wave 2) — Cursor/Claude skill distribution
+    agent_skill_pack: 'wins_at',
     // Append-only after VerseLatch → SparkPath tip races (AE-68)
     agent_sound_latch: 'wins_at',
     agent_hud_compose: 'wins_at',
