@@ -695,6 +695,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_fridge_latch",
     // Append-only — OvenLatch: box and vent
     "agent_oven_latch",
+    // Recorded world-hash tip. Tip stays agent_plan_play.
+    "agent_hash_tip",
     "agent_plan_play",
 ];
 
@@ -5648,6 +5650,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "OvenLatch: box at y=0.5 and vent at y=1.5 — NOT an oven prefab + rack + heat",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::hash_tip::literature();
+            axis(
+                "hash_tip_tokens",
+                crate::hash_tip::hash_tip_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush world_hash as {h} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15096,6 +15112,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_hash_tip");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "hash_tip_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
