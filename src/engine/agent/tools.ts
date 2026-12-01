@@ -5124,6 +5124,15 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'reset_seal',
+      description: 'ResetSeal: no args object. Clears the scene and replies true.',
+      x_aether_tip: 'Omit args. Success is true and the scene is empty.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
