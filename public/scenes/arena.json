@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "name": "arena",
+  "mood": "neon",
+  "camera": {
+    "x": 0,
+    "y": 8,
+    "z": 18,
+    "yaw": 0,
+    "pitch": -0.35
+  },
+  "entities": [
+    {
+      "name": "center",
+      "prefab": "orb",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "material": "teal_glass",
+      "animate": {
+        "clip": "pulse"
+      }
+    },
+    {
+      "name": "n",
+      "prefab": "tower",
+      "position": [
+        0,
+        0,
+        -10
+      ],
+      "material": "metal_dark"
+    },
+    {
+      "name": "s",
+      "prefab": "tower",
+      "position": [
+        0,
+        0,
+        10
+      ],
+      "material": "metal_dark"
+    },
+    {
+      "name": "e",
+      "prefab": "spire",
+      "position": [
+        10,
+        0,
+        0
+      ],
+      "material": "ice"
+    },
+    {
+      "name": "w",
+      "prefab": "spire",
+      "position": [
+        -10,
+        0,
+        0
+      ],
+      "material": "ice"
+    },
+    {
+      "name": "gate",
+      "prefab": "arch",
+      "position": [
+        0,
+        0,
+        6
+      ],
+      "scale": 1.3,
+      "material": "gold_emit"
+    },
+    {
+      "name": "runner",
+      "prefab": "drone",
+      "position": [
+        -8,
+        2,
+        8
+      ],
+      "material": "teal_glass",
+      "physics": {
+        "radius": 0.45
+      }
+    }
+  ],
+  "instances": {
+    "count": 1200,
+    "radius": 22
+  }
+}

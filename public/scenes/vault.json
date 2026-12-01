@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "name": "vault",
+  "mood": "ember",
+  "camera": {
+    "x": 3,
+    "y": 5,
+    "z": 12,
+    "yaw": -0.2,
+    "pitch": -0.2
+  },
+  "entities": [
+    {
+      "name": "door",
+      "prefab": "arch",
+      "position": [
+        0,
+        0,
+        4
+      ],
+      "material": "ember"
+    },
+    {
+      "name": "core",
+      "prefab": "crystal",
+      "position": [
+        0,
+        0,
+        -2
+      ],
+      "material": "ember",
+      "animate": {
+        "clip": "pulse",
+        "speed": 1.4
+      }
+    },
+    {
+      "name": "a",
+      "prefab": "monolith",
+      "position": [
+        -4,
+        0,
+        -6
+      ],
+      "material": "metal_dark"
+    },
+    {
+      "name": "b",
+      "prefab": "monolith",
+      "position": [
+        4,
+        0,
+        -6
+      ],
+      "material": "metal_dark"
+    }
+  ]
+}
