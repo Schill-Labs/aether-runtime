@@ -9909,6 +9909,12 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'scan_on': {
+        if (args.i != null) throw new Error('scan on takes no args')
+        this.dispatch('scan_latch', { id: 'player', radius_key: 'rad.near', filter: 'enemy' })
+        this.dispatch('bb_set', { key: 'session.scan', value: 'enemy' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

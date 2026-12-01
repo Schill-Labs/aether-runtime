@@ -343,6 +343,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod scan_on;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -1146,6 +1147,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "scan_on",
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -1265,6 +1267,20 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn scan_on_seals() {
+        let mut rt = ToolRuntime::new();
+        assert_eq!(rt.call("scan_on", serde_json::Value::Null).unwrap(), true);
+        let after = rt.call("bb_get", json!({ "key": "session.scan" })).unwrap();
+        assert_eq!(after["value"], "enemy");
+        let seal = rt.call("scan_latch", json!({ "id": "player", "radius_key": "rad.near", "filter": "enemy" })).unwrap();
+        assert_eq!(seal["filter"], "enemy");
+        assert!(rt.call("scan_on", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_scan_on"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
