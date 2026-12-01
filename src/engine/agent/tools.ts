@@ -169,6 +169,20 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'plan_act',
+      description:
+        'Plan a goal, run the first act, return {a,ok} only (≤12 tokens). Not a multi-tool dump.',
+      x_aether_tip: 'g is the goal, e.g. "neon yard". The act result stays inside the call.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, e.g. neon yard' } },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'aim_latch',
       description:
         'AimLatch: aim/ADS seal → aim_hash. NOT UE Aim / Unity ADS panels — agent aim without aim/ADS UI.',

@@ -567,6 +567,15 @@ export class AgentRuntime {
           mood: this.host.moodName(),
           quality: this.host.quality(),
         }
+      case 'plan_act': {
+        const raw = String(args.g ?? args.goal ?? 'neon yard')
+        const goal = raw.replace(/^plan act\s*/, '').trim() || 'neon yard'
+        const planned = this.host.plan(goal)
+        const act = planned.steps.find((s) => s.tool !== 'observe' && s.tool !== 'plan_act')
+        if (!act) throw new Error('no act')
+        this.dispatch(act.tool, act.args ?? {})
+        return { a: act.tool, ok: 1 }
+      }
       case 'observe': {
         const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
         const tag = typeof args.tag === 'string' ? args.tag : undefined

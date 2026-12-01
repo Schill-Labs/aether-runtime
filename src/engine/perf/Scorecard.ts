@@ -2159,6 +2159,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'plan_act_tip_tokens',
+      7,
+      64,
+      80,
+      48,
+      48,
+      'tokens',
+      true,
+      'plan_act tip {a,ok} after the first act vs multi-tool result rows. Tip ≤12',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

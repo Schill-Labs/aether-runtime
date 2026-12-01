@@ -112,6 +112,7 @@ mod ship_playable;
 mod rune_latch;
 mod patrol;
 mod plan;
+mod plan_act;
 mod plan_play;
 mod play;
 mod pose_latch_plus;
@@ -673,6 +674,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    "plan_act", // plan, run first act, reply is a compact tip
 ];
 
 #[cfg(test)]
@@ -4542,6 +4544,25 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn plan_act_runs_first_act_and_tips() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "plan act neon yard" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "plan_act");
+
+        let tip = rt.call("plan_act", json!({ "g": "neon yard" })).unwrap();
+        assert_eq!(tip["a"], "load_scene");
+        assert_eq!(tip["ok"], 1);
+        assert_eq!(tip.as_object().unwrap().len(), 2);
+        assert!(estimate_tokens(&tip) <= 12);
+        assert_eq!(rt.world.scene, "neon_yard");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_plan_act"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

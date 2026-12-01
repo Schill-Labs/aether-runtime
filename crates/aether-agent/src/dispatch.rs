@@ -2182,6 +2182,7 @@ impl ToolRuntime {
                 Ok(plan_goal(&goal))
             }
             "plan_play" => self.plan_play_call(args),
+            "plan_act" => self.plan_act_call(args),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -7445,6 +7446,31 @@ impl ToolRuntime {
         let won = win["won"].as_bool().unwrap_or(false);
         let (hash, n) = world_hash(&self.world, &self.assets.materials);
         Ok(plan_play_reply(won, &hash, n))
+    }
+
+    /// Plan the goal, run the first non-observe step, return `{a,ok}` only.
+    fn plan_act_call(&mut self, args: Value) -> Result<Value, String> {
+        let raw = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("neon yard");
+        let goal = raw.trim().trim_start_matches("plan act").trim();
+        let goal = if goal.is_empty() { "neon yard" } else { goal };
+        let planned = plan_goal(goal);
+        let steps = planned
+            .get("steps")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let act = crate::plan_act::first_act(&steps).ok_or_else(|| "no act".to_string())?;
+        let tool = act
+            .get("tool")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "act missing tool".to_string())?;
+        let step_args = act.get("args").cloned().unwrap_or(json!({}));
+        self.call(tool, step_args)?;
+        Ok(crate::plan_act::tip(tool))
     }
 
     fn ensure_play_pair(&mut self) {
