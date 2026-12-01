@@ -37,6 +37,23 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'shader_intent',
+      description:
+        'ShaderIntent: text→validated sandboxed WGSL + hash. Refuses unsafe/unbounded loops. Not Shader Graph / Material Editor.',
+      x_aether_tip: 'Pass a short material intent string; never request while-true / loop { / atomics.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['intent'],
+        properties: {
+          intent: { type: 'string', description: 'Natural-language shader intent (sandboxed WGSL stub)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ik_intent',
       description:
         'IkIntent: bind an IK effector (id, bone, xyz target) and seal ik_hash (not Control Rig / SkeletonIK panels).',

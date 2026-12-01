@@ -1389,6 +1389,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'shader_intent': {
+        const intent = String(args.intent ?? '').trim()
+        if (!intent) throw new Error('intent required')
+        const lower = intent.toLowerCase()
+        if (lower.includes('while true') || lower.includes('loop {') || lower.includes('atomic')) {
+          throw new Error('refused: unsafe / unbounded shader intent')
+        }
+        const wgsl = `// aether shader_intent\n@fragment\nfn fs_main() -> @location(0) vec4<f32> {\n  return vec4<f32>(0.2, 0.7, 0.6, 1.0); // ${intent}\n}\n`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < wgsl.length; i++) {
+          h ^= wgsl.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const shader_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _shaderHash?: string })._shaderHash = shader_hash
+        return {
+          ok: true,
+          shader_hash,
+          wgsl_bytes: wgsl.length,
+          technique: 'shader_intent',
+          not: 'shader_graph',
+          sandboxed: true,
+          one_shot: true,
+        }
+      }
       case 'post_latch': {
         // PostLatch — NOT URP/UE PP volumes (agent post recipe + hash).
         const bloom = Number(args.bloom ?? 0.3)

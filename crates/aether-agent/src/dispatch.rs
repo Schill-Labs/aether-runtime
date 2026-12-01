@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::shader_intent::ShaderIntent;
 use crate::cue_seal::CueSeal;
 use crate::bounce_field::{gi_seal_index, parse_probes, BounceField};
 use crate::gen_ops::{
@@ -188,6 +189,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    shader_intent: ShaderIntent,
     ik: IkIntent,
     ability_seal: AbilitySeal,
     beat_track: BeatTrack,
@@ -273,6 +275,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            shader_intent: ShaderIntent::default(),
             ik: IkIntent::default(),
             ability_seal: AbilitySeal::default(),
             beat_track: BeatTrack::default(),
@@ -668,6 +671,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.shader_intent.clear();
                     self.ik.clear();
                     self.ability_seal.clear();
                     self.beat_track.clear();
@@ -899,6 +903,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.shader_intent.clear();
                 self.ik.clear();
                 self.ability_seal.clear();
                 self.beat_track.clear();
@@ -2110,6 +2115,13 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "shader_intent" => {
+                let intent = args
+                    .get("intent")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "intent required".to_string())?;
+                self.shader_intent.compile(intent)
+            }
             "ik_intent" => self.ik_intent(args),
             "beat_track" => self.beat_track_tool(args),
             "post_latch" => self.post_latch(args),
