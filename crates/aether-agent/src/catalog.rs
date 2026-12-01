@@ -647,6 +647,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_barter_latch",
     // Append-only — FenceLatch: two posts at xz
     "agent_fence_latch",
+    // Append-only: HizSeal 4-level min-depth pyramid (not screen-space AO).
+    "agent_hiz_seal",
     "agent_plan_play",
 ];
 
@@ -5242,6 +5244,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "FenceLatch: two posts at xz, measured schema tokens — NOT a fence prefab + snap + link",
             )
         },
+        axis(
+            "agent_hiz_frame_ms",
+            crate::hiz_seal::RECORDED_MS,
+            crate::hiz_seal::BUDGET_MS,
+            crate::hiz_seal::BUDGET_MS,
+            crate::hiz_seal::BUDGET_MS,
+            crate::hiz_seal::BUDGET_MS,
+            "ms",
+            true,
+            crate::hiz_seal::NOTE,
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14688,6 +14701,34 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let hiz = wins.iter().position(|v| v == "agent_hiz_seal").unwrap();
+        assert!(hiz + 1 == i);
+    }
+
+    #[test]
+    fn hiz_seal_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_hiz_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], crate::hiz_seal::RECORDED_MS);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("16ms"));
+        assert!(note.contains("Not screen-space AO"));
+        if !crate::hiz_seal::MEASURED {
+            assert!(note.contains("measure-pending"));
+        }
+        assert!(LOSES_AT.is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].as_array().unwrap().clone();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let hiz = wins.iter().position(|v| v == "agent_hiz_seal").unwrap();
+        assert!(hiz + 1 == plan);
+        assert_eq!(plan + 1, wins.len());
     }
 
     #[test]

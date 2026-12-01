@@ -308,6 +308,7 @@ mod ship_artifact;
 mod host_pack;
 mod ship_latch;
 mod soft_intent;
+mod hiz_seal;
 mod shade_seal;
 mod stability;
 mod undo;
@@ -596,6 +597,7 @@ pub use post_latch::{post_latch_index, PostLatch};
 pub use prefab_seal::PrefabSeal;
 pub use volume_intent::VolumeIntent;
 pub use host_seal::HostSeal;
+pub use hiz_seal::HizSeal;
 pub use shade_seal::{shade_seal_index, ShadeSeal};
 pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -813,6 +815,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sleep_latch", // SleepLatch: rest n seconds, then playable.rested
     "water_latch", // WaterLatch: fill from the first water
     "chop_latch", // ChopLatch: fell a tagged tree into a stump
+    "hiz_seal", // HizSeal: 4-level min-depth pyramid then half-res occlusion (not AO)
     "fish_latch", // FishLatch: stay by water to catch; leaving resets
     "lockpick_latch", // LockpickLatch: stay near a lock to open it
     "make_latch", // MakeLatch: spend one ore to craft recipe ax
