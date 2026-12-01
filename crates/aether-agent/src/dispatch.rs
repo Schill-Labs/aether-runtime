@@ -25,6 +25,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::deliberate_latch::DeliberateLatch;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -152,6 +153,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     gens: GenStore,
+    deliberate_latch: DeliberateLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -217,6 +219,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             gens: GenStore::default(),
+            deliberate_latch: DeliberateLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -592,6 +595,7 @@ impl ToolRuntime {
                 if all {
                     self.pack_latch.clear();
                     self.gens.clear();
+                    self.deliberate_latch.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -803,6 +807,7 @@ impl ToolRuntime {
                 self.assets.clear_all();
                 self.pack_latch.clear();
                 self.gens.clear();
+                self.deliberate_latch.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1889,6 +1894,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "deliberate_latch" => self.deliberate_latch_call(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -3924,6 +3930,23 @@ impl ToolRuntime {
             "not": ["spark_generators", "unreal_canvas", "unity_generators"],
             "baselines": gen_literature(),
         }))
+    }
+
+    /// DeliberateLatch — agent deliberate-clear seal. Not CQB panels.
+    fn deliberate_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let sector = args
+            .get("sector")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "sector required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.deliberate_latch.seal(id, sector, pace)
     }
 
 }
