@@ -1451,6 +1451,38 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'scan_latch': {
+        // ScanLatch — NOT UE Scan / Unity reveal panels.
+        const id = String(args.id ?? '').trim()
+        const radius_key = String(args.radius_key ?? '').trim()
+        const filter = String(args.filter ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !radius_key) {
+          throw new Error('id and radius_key required')
+        }
+        if (!['all', 'enemy', 'loot', 'quest'].includes(filter)) {
+          throw new Error('filter must be all|enemy|loot|quest')
+        }
+        const payload = `scan|${id}|${radius_key}|${filter}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const scan_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _scanHash?: string })._scanHash = scan_hash
+        return {
+          ok: true,
+          scan_hash,
+          id,
+          radius_key,
+          filter,
+          technique: 'scan_latch',
+          not: 'ue_scan_unity_reveal_panels',
+          one_shot: true,
+        }
+      }
       case 'pierce_latch': {
         // PierceLatch — NOT UE Pierce / Unity penetration panels.
         const id = String(args.id ?? '').trim()

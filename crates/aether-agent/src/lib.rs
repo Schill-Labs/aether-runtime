@@ -44,6 +44,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod scan_latch;
 mod pierce_latch;
 mod crouch_latch;
 mod grapple_latch;
@@ -190,6 +191,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use scan_latch::ScanLatch;
 pub use pierce_latch::PierceLatch;
 pub use crouch_latch::CrouchLatch;
 pub use grapple_latch::GrappleLatch;
@@ -496,6 +498,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "scan_latch", // ScanLatch: scan/reveal seal (not reveal panels)
     "pierce_latch", // PierceLatch: pierce ammo seal (not penetration panels)
     "crouch_latch", // CrouchLatch crouch/prone seal — not stance panels
     "grapple_latch", // GrappleLatch: grapple/hook seal (not grapple/hook panels)
@@ -1172,6 +1175,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn scan_latch_scan_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "scan_latch",
+                json!({
+                    "id": "yard_pulse",
+                    "radius_key": "rad.near",
+                    "filter": "enemy"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "scan_latch");
+        assert_eq!(out["not"], "ue_scan_unity_reveal_panels");
+        assert!(out["scan_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_scan_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn grapple_latch_seal() {
         let mut rt = ToolRuntime::new();
