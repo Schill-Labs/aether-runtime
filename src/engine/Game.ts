@@ -1022,6 +1022,7 @@ export class Game {
         'agent_checkpoint_latch',
         'agent_see_act',
         'agent_plan_act',
+        'agent_ship_act',
       ],
       loses_at: [],
       shipping_not_winning: [],

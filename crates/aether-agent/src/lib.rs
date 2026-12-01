@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod ship_act;
 mod plan_act;
 mod see_act;
 mod checkpoint_latch;
@@ -779,6 +780,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ship_act", // pack playable, reply is the observe card {s,n}
     "plan_act", // plan, run first act, reply is a compact tip
     "checkpoint_latch", // CheckpointLatch: place the player (not prefab+trigger+restore)
     "arena_latch", // ArenaLatch: leave the radius and fail (not bounds volume/HUD)
@@ -7989,6 +7991,29 @@ mod tests {
         assert_eq!(rt.world.scene, "neon_yard");
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_plan_act"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ship_act_card_is_scene_and_count() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "ship act" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "ship_act");
+
+        let card = rt.call("ship_act", json!({ "g": "aaa" })).unwrap();
+        assert_eq!(card.as_object().unwrap().len(), 2);
+        assert_eq!(card["s"], "demo");
+        assert!(card["n"].as_u64().unwrap() > 0);
+        assert!(estimate_tokens(&card) <= 10);
+        assert_eq!(rt.world.scene, "agent_demo");
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        assert!(estimate_tokens(&card) * 2 < estimate_tokens(&digest));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ship_act"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

@@ -597,6 +597,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_see_act",
     // Append-only — plan_act: plan + first act, compact tip
     "agent_plan_act",
+    // Append-only — ship_act: pack playable, first observe is a short card
+    "agent_ship_act",
     "agent_plan_play",
 ];
 
@@ -4818,6 +4820,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "plan_act tip {a,ok} after the first act vs Godot/Unity/Unreal/Bevy multi-tool result rows (same estimator). Tip ≤12",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::ship_act::dump_literature();
+            axis(
+                "ship_act_card_tokens",
+                crate::ship_act::card_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ship_act observe card {s,n} after packing a playable vs Godot/Unity/Unreal/Bevy pack+inspect dumps (same estimator). Card ≤10",
             )
         },
     ];
@@ -16599,4 +16615,29 @@ mod tests {
         assert!(i < play);
         assert_eq!(play + 1, wins.len());
     }
+    }
+
+    #[test]
+    fn ship_act_card_beats_godot_pack() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "ship_act_card_tokens")
+            .expect("missing ship_act_card_tokens");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        assert!(aether <= 10.0);
+        assert_eq!(aether, crate::ship_act::card_tokens());
+        assert!(axis["godot"].as_f64().unwrap() / aether >= 2.0);
+        assert!(LOSES_AT.is_empty());
+        assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
+        let wins = list_catalog(&["ping"])["wins_at"].clone();
+        let wins = wins.as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_ship_act").unwrap();
+        let play = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        assert!(i < play);
+        assert_eq!(play + 1, wins.len());
 }

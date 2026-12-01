@@ -12145,5 +12145,22 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ship_act",
+      "description": "Pack a playable and return the first observe as {s,n} only (\u226410 tokens).",
+      "x_aether_tip": "g is the goal.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "g": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 ]

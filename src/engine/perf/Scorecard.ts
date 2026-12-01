@@ -3823,6 +3823,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'plan_act tip {a,ok} after the first act vs multi-tool result rows. Tip ≤12',
     ),
+    axis(
+      'ship_act_card_tokens',
+      5,
+      72,
+      62,
+      34,
+      46,
+      'tokens',
+      true,
+      'ship_act observe card {s,n} after packing a playable vs pack+inspect dumps. Card ≤10',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

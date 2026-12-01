@@ -8399,6 +8399,20 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ship_act',
+      description:
+        'Pack a playable and return the first observe as {s,n} only (≤10 tokens). Not a pack+inspect dump.',
+      x_aether_tip: 'g is the goal, default aaa. The pack result stays inside the call.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { g: { type: 'string', description: 'Goal, default aaa' } },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

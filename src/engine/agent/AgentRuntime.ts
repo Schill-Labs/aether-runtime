@@ -8490,6 +8490,27 @@ export class AgentRuntime {
         this.dispatch(act.tool, act.args ?? {})
         return { a: act.tool, ok: 1 }
       }
+      case 'ship_act': {
+        const goal = String(args.g ?? args.goal ?? 'aaa')
+        const steps = shipPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          () => {
+            const scene = this.host.activeScene()
+            const s = scene.startsWith('neon')
+              ? 'neon'
+              : scene.startsWith('ember')
+                ? 'ember'
+                : scene.startsWith('agent') || scene === 'demo'
+                  ? 'demo'
+                  : scene.startsWith('vault')
+                    ? 'vault'
+                    : scene.startsWith('arena')
+                      ? 'arena'
+                      : 'demo'
+            return { s, n: this.host.world.size }
+          },
+        )
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
