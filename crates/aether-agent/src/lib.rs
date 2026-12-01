@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod key_latch;
 mod play_loop;
 mod build_round;
 mod ship_act;
@@ -782,6 +783,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
     "play_loop", // evidence loop inside; receipt is {w}
     "build_round", // goal → compose → play → observe card
     "ship_act", // pack playable, reply is the observe card {s,n}
@@ -8071,6 +8073,21 @@ mod tests {
             .any(|v| v == "agent_play_loop"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
+    #[test]
+    fn key_latch_opens_gate() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "door", "x": 2.0})).unwrap();
+        let out = rt.call("key_latch", json!({"id": "k1", "gate": "door"})).unwrap();
+        assert_eq!(out["opened"], 1);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 7);
+        assert_eq!(out["not"], "lock_prefab_key_item_script");
+        assert!(rt.call("key_latch", json!({"id": "k1", "gate": "door"})).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_key_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
 }
 
 #[cfg(test)]

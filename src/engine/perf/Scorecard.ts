@@ -3856,6 +3856,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'play_loop schema {g:win} plus {w} receipt vs play-session panels. Loop ≤12',
     ),
+    axis(
+      'agent_key_latch',
+      7,
+      62,
+      64,
+      43,
+      38,
+      'tokens',
+      true,
+      'KeyLatch: one-shot open a tagged gate, measured schema tokens — NOT lock prefab/key item/door script',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

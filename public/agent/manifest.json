@@ -360,7 +360,8 @@
     "plan_act",
     "ship_act",
     "build_round",
-    "play_loop"
+    "play_loop",
+    "key_latch"
   ],
-  "tool_count": 347
+  "tool_count": 348
 }
