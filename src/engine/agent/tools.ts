@@ -37,6 +37,37 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'boost_latch',
+      description:
+        'BoostLatch: temporary buff/boost seal → boost_hash. NOT UE GameplayEffect / Unity buff panels — agent buffs without GameplayEffect UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'effect'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Boost id (e.g. sprint)',
+          },
+          effect: {
+            type: 'string',
+            enum: ['speed', 'damage', 'shield', 'regen', 'stealth', 'jump'],
+            description: 'Boost effect kind',
+          },
+          duration_s: {
+            type: 'number',
+            minimum: 0.1,
+            maximum: 600,
+            default: 10,
+            description: 'Duration seconds 0.1..=600',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'combo_latch',
       description:
         'ComboLatch: combat combo seal → combo_hash. NOT UE Combo Graph / Unity combo panels — agent id+steps+window_ms seal.',

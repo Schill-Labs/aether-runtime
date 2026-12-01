@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod boost_latch;
 mod hint_latch;
 mod map_latch;
 mod crowd_latch;
@@ -130,6 +131,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use boost_latch::BoostLatch;
 pub use hint_latch::HintLatch;
 pub use map_latch::MapLatch;
 pub use crowd_latch::CrowdLatch;
@@ -422,6 +424,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "boost_latch", // BoostLatch: buff seal (not GameplayEffect/buff panels)
     "stash_latch", // StashLatch: stash/bank seal (not stash/bank panels)
     "combo_latch", // ComboLatch: combat combo seal (not Combo Graph panels)
     "radar_latch", // RadarLatch: proximity radar seal (not radar widgets)
@@ -2172,6 +2175,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_hint_latch"));
+    }
+
+    #[test]
+    fn boost_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "boost_latch",
+                json!({ "id": "sprint", "effect": "speed", "duration_s": 12.0 }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "boost_latch");
+        assert_eq!(out["not"], "ue_gameplay_effect_unity_buff_panels");
+        assert!(out["boost_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_boost_latch"));
     }
 
     #[test]
