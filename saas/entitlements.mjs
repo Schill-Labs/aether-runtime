@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const STORE_PATH = process.env.AETHER_ENTITLEMENTS_PATH || join(ROOT, '.data', 'entitlements.json')
 
-/** @typedef {{ customerId: string, subscriptionId?: string, status: 'active'|'past_due'|'canceled'|'trialing', plan?: string, email?: string, apiKeyHash: string, apiKeyPrefix: string, createdAt: string, updatedAt: string }} Entitlement */
+/** @typedef {{ customerId: string, subscriptionId?: string, status: 'active'|'past_due'|'canceled'|'trialing', plan?: string, email?: string, apiKeyHash: string, apiKeyPrefix: string, workspaceId?: string, workspaceName?: string, createdAt: string, updatedAt: string }} Entitlement */
 
 /** @type {{ byCustomer: Record<string, Entitlement>, byKeyHash: Record<string, string> }} */
 let db = { byCustomer: {}, byKeyHash: {} }
@@ -83,6 +83,39 @@ export async function lookupByApiKey(raw) {
 /** Active (or trialing) subscription grants runtime access. past_due is soft-deny at MVP. */
 export function isEntitled(ent) {
   return !!ent && (ent.status === 'active' || ent.status === 'trialing')
+}
+
+/**
+ * First-session: attach a named workspace to an entitled customer (idempotent).
+ * @param {string} customerId
+ * @param {{ name?: string }} [opts]
+ */
+export async function ensureWorkspace(customerId, opts = {}) {
+  await loadEntitlements()
+  const ent = db.byCustomer[customerId]
+  if (!ent) {
+    const err = new Error('no_entitlement')
+    err.code = 'no_entitlement'
+    throw err
+  }
+  if (!isEntitled(ent)) {
+    const err = new Error('not_entitled')
+    err.code = 'not_entitled'
+    throw err
+  }
+  const name = typeof opts.name === 'string' ? opts.name.trim().slice(0, 64) : ''
+  const now = new Date().toISOString()
+  if (!ent.workspaceId) {
+    ent.workspaceId = `ws_${randomBytes(8).toString('base64url')}`
+    ent.workspaceName = name || 'default'
+    ent.updatedAt = now
+    await persist()
+  } else if (name && name !== ent.workspaceName) {
+    ent.workspaceName = name
+    ent.updatedAt = now
+    await persist()
+  }
+  return ent
 }
 
 export async function resetStoreForTests() {

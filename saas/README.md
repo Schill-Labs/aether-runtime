@@ -12,7 +12,9 @@ npm run dev           # Vite runtime on :3847 (workspace /app proxies here)
 npm run test:saas     # entitlement + webhook self-check
 ```
 
-Open `/` → **Start subscription** (mock provisions key) → `/workspace` → runtime at `/app/`.
+Open `/` → **Start subscription** (mock provisions key) → `/success` → `/onboarding` (name workspace + boot snippet) → **First playable** (`/app/?first=1`) or `/workspace`.
+
+Returning users: `/workspace` with Bearer / cookie key.
 
 ## Secrets (Cursor bind / env)
 
@@ -36,5 +38,15 @@ Optional: `PORT`, `AETHER_RUNTIME_ORIGIN` (default `http://127.0.0.1:3847`), `AE
 ## Gate
 
 - `Authorization: Bearer <api_key>` or cookie `aether_key`
-- Protected: `/api/entitlement`, `/agent/*`, `/app/*` (proxy to Vite)
+- Protected: `/api/entitlement`, `/api/onboarding`, `/agent/*`, `/app/*` (proxy to Vite)
 - Keys hashed at rest in `saas/.data/entitlements.json`
+
+## First-session onboarding (AE-61)
+
+After Checkout, `/onboarding` (entitled):
+
+1. `POST /api/onboarding` `{ name }` → `ensureWorkspace` (extends entitlement; does not remint keys)
+2. Response includes `bootSnippet` (`boot_playable` / `run_plan`), `toolsUrl` (`/agent/tools.json`), `firstPlayableUrl`
+3. Runtime honors `/app/?first=1&goal=…` → one-shot `boot_playable`
+
+Helpers: `saas/onboarding.mjs`. Entitlement primitives stay in `saas/entitlements.mjs` (gate-owned).

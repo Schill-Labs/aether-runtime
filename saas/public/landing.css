@@ -206,6 +206,73 @@ a {
   color: var(--brand);
 }
 
+/* First-session onboarding (AE-61) */
+.onboard {
+  align-content: center;
+}
+
+.onboard-panel {
+  max-width: 38rem;
+  width: 100%;
+}
+
+.create-form label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.create-form input[type='text'] {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ready .tight {
+  margin-bottom: 0.35rem;
+  font-size: 0.95rem;
+}
+
+.key-box,
+.snippet {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.85rem;
+  word-break: break-all;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.35);
+  margin: 0 0 1rem;
+}
+
+.snippet {
+  white-space: pre-wrap;
+  overflow-x: auto;
+  color: var(--brand);
+  word-break: normal;
+  line-height: 1.45;
+}
+
+.meta {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.note a {
+  color: var(--brand);
+}
+
+.note a:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 640px) {
   .hero {
     align-content: end;

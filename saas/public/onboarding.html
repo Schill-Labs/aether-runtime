@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aether — First session</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Syne:wght@600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <main class="hero onboard" id="stage">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="onboard-panel">
+        <h1 class="brand" style="font-size: clamp(2.75rem, 11vw, 4.5rem)">Aether<span>.</span></h1>
+        <p class="headline" id="headline">Name your workspace.</p>
+        <p class="lede" id="lede">
+          One composition for agents: workspace → key → <code>aether.call</code> boot.
+        </p>
+
+        <form id="create" class="create-form" autocomplete="off">
+          <label for="name">Workspace name</label>
+          <input
+            id="name"
+            name="name"
+            type="text"
+            maxlength="64"
+            placeholder="neon-lab"
+            required
+          />
+          <div class="cta-row">
+            <button type="submit" class="btn btn-primary" id="go">Create workspace</button>
+            <a class="btn btn-ghost" href="/workspace">I already have a key</a>
+          </div>
+        </form>
+
+        <section id="ready" class="ready" hidden>
+          <p class="meta" id="meta"></p>
+          <p class="lede tight">Bearer key (from subscription — shown once on success):</p>
+          <div class="key-box" id="key"></div>
+          <p class="lede tight">Agent boot snippet</p>
+          <pre class="snippet" id="snippet" tabindex="0"></pre>
+          <p class="note">
+            Schemas:
+            <a id="tools" href="/agent/tools.json"><code>/agent/tools.json</code></a>
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" id="play" href="/app/?first=1">First playable</a>
+            <a class="btn btn-ghost" href="/workspace">Open workspace</a>
+            <button type="button" class="btn btn-ghost" id="copy">Copy snippet</button>
+          </div>
+        </section>
+
+        <p class="note" id="status" hidden></p>
+      </div>
+    </main>
+    <script type="module">
+      const status = document.getElementById('status')
+      const form = document.getElementById('create')
+      const ready = document.getElementById('ready')
+      const headline = document.getElementById('headline')
+      const lede = document.getElementById('lede')
+      const keyEl = document.getElementById('key')
+      const snippet = document.getElementById('snippet')
+      const meta = document.getElementById('meta')
+      const play = document.getElementById('play')
+      const tools = document.getElementById('tools')
+
+      const cookieMatch = /(?:^|;\s*)aether_key=([^;]+)/.exec(document.cookie)
+      const apiKey = cookieMatch ? decodeURIComponent(cookieMatch[1]) : ''
+
+      function show(msg, state) {
+        status.hidden = false
+        status.textContent = msg
+        status.dataset.state = state || ''
+      }
+
+      function authHeaders() {
+        if (!apiKey) return {}
+        return { Authorization: `Bearer ${apiKey}` }
+      }
+
+      function reveal(data) {
+        form.hidden = true
+        ready.hidden = false
+        headline.textContent = 'You are live.'
+        lede.textContent = `${data.workspaceName} · ${data.protocol}`
+        meta.textContent = `${data.plan || 'plan'} · ${data.apiKeyPrefix}… · ${data.workspaceId}`
+        keyEl.textContent = apiKey || `${data.apiKeyPrefix}… (set cookie from /success)`
+        snippet.textContent = data.bootSnippet
+        play.href = data.firstPlayableUrl || '/app/?first=1'
+        tools.href = data.toolsUrl || '/agent/tools.json'
+      }
+
+      if (!apiKey) {
+        show('No API key cookie — finish Checkout at / or paste a key on /workspace.', 'error')
+        form.querySelector('button').disabled = true
+      } else {
+        // Resume if workspace already created
+        fetch('/api/entitlement', { headers: authHeaders() })
+          .then(async (res) => {
+            const data = await res.json()
+            if (!res.ok) throw new Error(data.message || data.error)
+            if (data.workspaceId) {
+              const onboard = await fetch('/api/onboarding', { headers: authHeaders() })
+              const body = await onboard.json()
+              if (onboard.ok) reveal(body)
+            }
+          })
+          .catch((err) => show(String(err.message || err), 'error'))
+      }
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault()
+        const name = document.getElementById('name').value.trim()
+        if (!name) return
+        show('Creating workspace…')
+        try {
+          const res = await fetch('/api/onboarding', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ name }),
+          })
+          const data = await res.json()
+          if (!res.ok) throw new Error(data.message || data.error)
+          reveal(data)
+          show('Workspace ready — run the boot snippet or First playable.', 'ok')
+        } catch (err) {
+          show(String(err.message || err), 'error')
+        }
+      })
+
+      document.getElementById('copy').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(snippet.textContent)
+          show('Snippet copied.', 'ok')
+        } catch {
+          show('Select the snippet and copy manually.', 'error')
+        }
+      })
+    </script>
+  </body>
+</html>

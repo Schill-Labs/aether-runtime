@@ -117,6 +117,49 @@ try {
   assert.ok(html.includes('Aether'))
   assert.ok(html.includes('Start subscription'))
 
+  // --- AE-61: re-subscribe (fresh key) then first-session onboarding ---
+  const checkout2 = await fetch(`${BASE}/api/checkout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal(checkout2.status, 200)
+  const co2 = await checkout2.json()
+  const key2 = new URL(co2.url).searchParams.get('key')
+  assert.ok(key2?.startsWith('aeth_'))
+
+  const deniedOnboard = await fetch(`${BASE}/api/onboarding`, { method: 'POST' })
+  assert.equal(deniedOnboard.status, 401)
+
+  const onboard = await fetch(`${BASE}/api/onboarding`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key2}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'neon-lab' }),
+  })
+  assert.equal(onboard.status, 200)
+  const ob = await onboard.json()
+  assert.equal(ob.workspaceName, 'neon-lab')
+  assert.ok(ob.workspaceId?.startsWith('ws_'))
+  assert.ok(ob.bootSnippet.includes('boot_playable'))
+  assert.ok(ob.bootSnippet.includes('run_plan'))
+  assert.equal(ob.toolsUrl, '/agent/tools.json')
+  assert.ok(ob.firstPlayableUrl.includes('first=1'))
+
+  // Idempotent: same workspace id
+  const onboard2 = await fetch(`${BASE}/api/onboarding`, {
+    headers: { Authorization: `Bearer ${key2}` },
+  })
+  assert.equal(onboard2.status, 200)
+  const ob2 = await onboard2.json()
+  assert.equal(ob2.workspaceId, ob.workspaceId)
+
+  const onboardPage = await fetch(`${BASE}/onboarding`)
+  assert.equal(onboardPage.status, 200)
+  assert.ok((await onboardPage.text()).includes('Name your workspace'))
+
   console.log('saas self-check: ok')
   kill()
   process.exit(0)
