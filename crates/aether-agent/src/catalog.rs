@@ -651,6 +651,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_bridge_latch",
     // Append-only — DoorLatch: place an openable gate (gate_latch stays the progress seal)
     "agent_door_latch",
+    // Append-only: GrainSeal full-res one-tap film grain (not a grain panel). Measure pending.
+    "agent_grain_seal",
     "agent_plan_play",
 ];
 
@@ -5276,6 +5278,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "DoorLatch: place an openable gate, same xz opens it — NOT a gate prefab + hinge + open script. gate_latch stays the progress seal",
             )
         },
+        axis(
+            "agent_grain_frame_ms",
+            crate::grain_seal::RECORDED_MS,
+            crate::grain_seal::BUDGET_MS,
+            crate::grain_seal::BUDGET_MS,
+            crate::grain_seal::BUDGET_MS,
+            crate::grain_seal::BUDGET_MS,
+            "ms",
+            true,
+            "GrainSeal: one-tap film grain at 1280x720. Ceiling 1.70ms is measure-pending (no adapter sample). Baselines are 16ms frame budgets, not competitor GPU benches. Not a grain panel.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -14722,6 +14735,26 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        let grain = wins.iter().position(|v| v == "agent_grain_seal").unwrap();
+        assert!(grain + 1 == i);
+    }
+
+    #[test]
+    fn grain_seal_pending_ceiling_beats_frame_budget() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_grain_frame_ms")
+            .unwrap();
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["aether"], 1.70);
+        let note = axis["note"].as_str().unwrap();
+        assert!(note.contains("measure-pending"));
+        assert!(!note.contains("7900"));
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
