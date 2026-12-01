@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'overwatch_latch',
+      description:
+        'OverwatchLatch: overwatch hold seal → overwatch_hash. NOT UE/Unity overwatch panels — agent id+arc+trigger seal.',
+      x_aether_tip:
+        'One-shot overwatch — id + arc + trigger; verify overwatch_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'arc', 'trigger'],
+        properties: {
+          id: { type: 'string', description: 'Overwatch id (e.g. hall_ow)' },
+          arc: {
+            type: 'string',
+            enum: ['narrow', 'wide', 'door'],
+            description: 'Watch arc',
+          },
+          trigger: {
+            type: 'string',
+            enum: ['sight', 'sound', 'timer'],
+            description: 'Fire trigger',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'flank_latch',
       description:
         'FlankLatch: flank-route seal (id+side+pace → flank_hash). NOT UE/Unity flank AI panels.',
