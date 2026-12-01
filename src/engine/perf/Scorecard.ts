@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — HolsterLatch. Not equip panels.
+    axis(
+      'agent_holster_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'HolsterLatch: holster/draw recipe→holster_hash — NOT UE Holster / Unity equip panels',
+    ),
     // Append-only Wave 4 — RagdollLatch. Not puppet panels.
     axis(
       'agent_ragdoll_latch',

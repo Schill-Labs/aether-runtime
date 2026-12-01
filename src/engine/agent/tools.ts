@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'holster_latch',
+      description:
+        'HolsterLatch: holster/draw recipe → holster_hash. NOT UE Holster / Unity equip panels — id+weapon_key+action seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'weapon_key', 'action'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Holster context id',
+          },
+          weapon_key: {
+            type: 'string',
+            description: 'Weapon key to draw/holster/swap',
+          },
+          action: {
+            type: 'string',
+            enum: ['draw', 'holster', 'swap'],
+            description: 'Holster action',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ragdoll_latch',
       description:
         'RagdollLatch: ragdoll seal → ragdoll_hash. NOT UE Ragdoll / Unity puppet panels — agent id+mode+blend seal.',
