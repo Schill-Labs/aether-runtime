@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'medevac_latch',
+      description:
+        'MedevacLatch: casualty extract seal (id+carry+priority → medevac_hash). NOT UE/Unity medevac panels.',
+      x_aether_tip:
+        'One-shot medevac_hash seal — beats UE/Unity medevac panels (agent_medevac_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'carry', 'priority'],
+        properties: {
+          id: { type: 'string', description: 'Medevac action id' },
+          carry: {
+            type: 'string',
+            enum: ['drag', 'litter', 'buddy'],
+            description: 'Carry drag|litter|buddy',
+          },
+          priority: {
+            type: 'string',
+            enum: ['routine', 'urgent', 'critical'],
+            description: 'Priority routine|urgent|critical',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'suppress_latch',
       description:
         'SuppressLatch: area-suppress recipe → suppress_hash. NOT UE/Unity suppress panels — id+volume+duration seal.',

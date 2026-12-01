@@ -1568,6 +1568,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'medevac_latch': {
+        // MedevacLatch — NOT UE/Unity medevac panels.
+        const id = String(args.id ?? '').trim()
+        const carry = String(args.carry ?? '')
+          .trim()
+          .toLowerCase()
+        const priority = String(args.priority ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['drag', 'litter', 'buddy'].includes(carry)) {
+          throw new Error('carry must be drag|litter|buddy')
+        }
+        if (!['routine', 'urgent', 'critical'].includes(priority)) {
+          throw new Error('priority must be routine|urgent|critical')
+        }
+        const payload = `medevac|${id}|${carry}|${priority}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const medevac_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _medevacHash?: string })._medevacHash = medevac_hash
+        return {
+          ok: true,
+          medevac_hash,
+          id,
+          carry,
+          priority,
+          technique: 'medevac_latch',
+          not: 'ue_unity_medevac_panels',
+          one_shot: true,
+        }
+      }
       case 'suppress_latch': {
         // SuppressLatch — NOT UE/Unity suppress panels.
         const id = String(args.id ?? '').trim()
