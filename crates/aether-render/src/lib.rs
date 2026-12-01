@@ -1,10 +1,13 @@
-//! Headless wgpu: clear/readback + lean PBR mesh instancing.
+//! Headless wgpu: clear/readback + lean PBR mesh instancing + density FPS.
 //!
-//! First real agent-oriented GPU path — Cook–Torrance GGX metallic-roughness +
-//! GPU instances. **Not** IBL / SSR / Lumen / Nanite. Stub fallback when no adapter.
-//! MSRV: rustc ≥1.87 (`docs/msrv.md`).
+//! Agent-oriented GPU paths — Cook–Torrance GGX MR + GPU instances, plus a
+//! separate 5k unlit density bench. **Not** IBL / SSR / Lumen / Nanite.
+//! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
+mod density;
 mod pbr;
+
+pub use density::{default_instance_count, DensityMeasure, DensityScene};
 
 pub use pbr::{neon_grid, Camera, Light, MeshInstance, MAX_INSTANCES};
 
@@ -602,7 +605,7 @@ fn bytes_of<T: Pod>(t: &T) -> &[u8] {
     cast_slice(std::slice::from_ref(t))
 }
 
-fn aligned_bytes_per_row(width: u32) -> u32 {
+pub(crate) fn aligned_bytes_per_row(width: u32) -> u32 {
     let unpadded = width * 4;
     let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     (unpadded + align - 1) / align * align

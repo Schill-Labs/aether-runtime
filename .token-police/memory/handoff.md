@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-25 density_fps_5k)
+- wgpu DensityScene: 5k unlit instanced quads, GPU time anim, one draw @ 1280x720
+- lavapipe ~206–213 FPS ≥ Unreal 120; bench:density + scorecard force_lose only if !gpu_measured
+- Catalog density_fps_native → wins_at; not Lumen/Nanite
+
 ## 2026-12-01 (AE-27 instanced_fill_5k)
 - InstanceSoa lean fill: native ~0.06ms/5k; JS bench:fill ~0.35ms; beats Bevy 2ms lit.
 - Wired into bench:scorecard; native instance_fill + tool_dispatch burst_5k
