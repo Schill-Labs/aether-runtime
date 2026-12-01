@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'carry_latch',
+      description:
+        'CarryLatch: carry/pickup seal → carry_hash. NOT UE Carry / Unity pickup panels — agent carry without pickup UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'item_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Carry context id (e.g. yard_box)',
+          },
+          item_key: {
+            type: 'string',
+            description: 'Item resource key (e.g. prop.crate)',
+          },
+          grip: {
+            type: 'string',
+            enum: ['one_hand', 'two_hand', 'shoulder'],
+            default: 'one_hand',
+            description: 'Carry grip',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'wallrun_latch',
       description:
         'WallrunLatch: wall-run seal (id+wall_key+side → wallrun_hash). NOT UE WallRun / Unity parkour panels.',

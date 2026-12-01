@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'carry_latch': {
+        // CarryLatch — NOT UE Carry / Unity pickup panels.
+        const id = String(args.id ?? '').trim()
+        const item_key = String(args.item_key ?? '').trim()
+        const grip = String(args.grip ?? 'one_hand').trim().toLowerCase()
+        if (!id || !item_key) throw new Error('id and item_key required')
+        if (!['one_hand', 'two_hand', 'shoulder'].includes(grip)) {
+          throw new Error('grip must be one_hand|two_hand|shoulder')
+        }
+        const payload = `carry|${id}|${item_key}|${grip}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const carry_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _carryHash?: string })._carryHash = carry_hash
+        return {
+          ok: true,
+          carry_hash,
+          id,
+          item_key,
+          grip,
+          technique: 'carry_latch',
+          not: 'ue_carry_unity_pickup_panels',
+          one_shot: true,
+        }
+      }
       case 'wallrun_latch': {
         // WallrunLatch — NOT UE WallRun / Unity parkour panels.
         const id = String(args.id ?? '').trim()

@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_carry_latch', // CarryLatch — not pickup panels
         'agent_wallrun_latch', // WallrunLatch — not parkour panels
         'agent_zip_latch', // ZipLatch — not cable/zipline panels
         'agent_roll_latch', // RollLatch — not roll panels

@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod carry_latch;
 mod hack_latch;
 mod sprint_latch;
 mod aim_latch;
@@ -175,6 +176,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use carry_latch::CarryLatch;
 pub use hack_latch::HackLatch;
 pub use sprint_latch::SprintLatch;
 pub use aim_latch::AimLatch;
@@ -512,6 +514,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "carry_latch", // CarryLatch: carry/pickup seal (not pickup panels)
     "wallrun_latch", // WallrunLatch wall-run seal — not parkour panels
     "zip_latch",  // ZipLatch: zipline seal (not cable panels)
     "roll_latch", // RollLatch: combat roll seal (not roll panels)
@@ -1196,6 +1199,26 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn carry_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "carry_latch",
+                json!({ "id": "yard_box", "item_key": "prop.crate", "grip": "two_hand" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "carry_latch");
+        assert_eq!(out["not"], "ue_carry_unity_pickup_panels");
+        assert!(out["carry_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_carry_latch"));
+    }
     #[test]
     fn zip_latch_zipline_seal() {
         let mut rt = ToolRuntime::new();
