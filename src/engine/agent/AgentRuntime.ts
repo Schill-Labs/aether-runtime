@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'drone_latch': {
+        // DroneLatch — NOT UE/Unity drone panels.
+        const id = String(args.id ?? '').trim()
+        const flight = String(args.flight ?? '')
+          .trim()
+          .toLowerCase()
+        const feed = String(args.feed ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['hover', 'orbit', 'trail'].includes(flight)) {
+          throw new Error('flight must be hover|orbit|trail')
+        }
+        if (!['video', 'thermal', 'scan'].includes(feed)) {
+          throw new Error('feed must be video|thermal|scan')
+        }
+        const payload = `drone|${id}|${flight}|${feed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const drone_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _droneHash?: string })._droneHash = drone_hash
+        return {
+          ok: true,
+          drone_hash,
+          id,
+          flight,
+          feed,
+          technique: 'drone_latch',
+          not: 'ue_unity_drone_panels',
+          one_shot: true,
+        }
+      }
       case 'host_connect': {
         // HostConnect — NOT Unity/Unreal Hub AI plugins.
         const op = String(args.op ?? 'seal').trim().toLowerCase()

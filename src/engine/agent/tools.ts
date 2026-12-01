@@ -37,6 +37,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'drone_latch',
+      description:
+        'DroneLatch: recon-drone seal (id+flight+feed → drone_hash). NOT UE/Unity drone panels.',
+      x_aether_tip:
+        'One-shot drone_hash seal — beats UE/Unity drone panels (agent_drone_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'flight', 'feed'],
+        properties: {
+          id: { type: 'string', description: 'Drone action id' },
+          flight: {
+            type: 'string',
+            enum: ['hover', 'orbit', 'trail'],
+            description: 'Flight hover|orbit|trail',
+          },
+          feed: {
+            type: 'string',
+            enum: ['video', 'thermal', 'scan'],
+            description: 'Feed video|thermal|scan',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'lockdown_latch',
       description:
         'LockdownLatch: area lockdown recipe → lockdown_hash. NOT UE/Unity lockdown panels — id+scope+level seal.',
