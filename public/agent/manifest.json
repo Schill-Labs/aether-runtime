@@ -298,7 +298,8 @@
     "maya_export",
     "smoke_latch",
     "zbrush_connect",
-    "zbrush_export"
+    "zbrush_export",
+    "breachseal_latch"
   ],
-  "tool_count": 285
+  "tool_count": 286
 }

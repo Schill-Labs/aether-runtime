@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::breachseal_latch::BreachsealLatch;
 use crate::zbrush_connect::{ZbrushConnect, OPS as ZBRUSH_OPS};
 use crate::cloak_latch::CloakLatch;
 use crate::suppress_latch::SuppressLatch;
@@ -369,6 +370,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    breachseal_latch: BreachsealLatch,
     zbrush_connect: ZbrushConnect,
     cloak_latch: CloakLatch,
     intercept: InterceptLatch,
@@ -634,6 +636,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            breachseal_latch: BreachsealLatch::default(),
             zbrush_connect: ZbrushConnect::default(),
             cloak_latch: CloakLatch::default(),
             intercept: InterceptLatch::default(),
@@ -1231,6 +1234,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
                     self.cloak_latch.clear();
                     self.medevac_latch.clear();
@@ -1645,6 +1649,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.breachseal_latch.clear();
                     self.zbrush_connect.clear();
                     self.cloak_latch.clear();
                 self.medevac_latch.clear();
@@ -3057,6 +3062,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "breachseal_latch" => self.breachseal_latch_call(args),
             "zbrush_connect" => self.zbrush_connect_tool(args),
             "zbrush_export" => self.zbrush_export_oneshot(args),
             "cloak_latch" => self.cloak_latch_call(args),
@@ -9863,6 +9869,23 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// BreachsealLatch — agent post-breach seal-off. Not breach-seal panels.
+    fn breachseal_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let barrier = args
+            .get("barrier")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "barrier required".to_string())?;
+        let hold = args
+            .get("hold")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "hold required".to_string())?;
+        self.breachseal_latch.seal(id, barrier, hold)
     }
 
 }

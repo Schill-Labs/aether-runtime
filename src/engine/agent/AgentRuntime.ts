@@ -6319,6 +6319,37 @@ export class AgentRuntime {
           beats_all: true,
         }
       }
+      case 'breachseal_latch': {
+        // BreachsealLatch — NOT UE/Unity breach-seal panels.
+        const id = String(args.id ?? '').trim()
+        const barrier = String(args.barrier ?? '').trim().toLowerCase()
+        const hold = String(args.hold ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['foam', 'gate', 'net'].includes(barrier)) {
+          throw new Error('barrier must be foam|gate|net')
+        }
+        if (!['temp', 'secure', 'permanent'].includes(hold)) {
+          throw new Error('hold must be temp|secure|permanent')
+        }
+        const payload = `breachseal|${id}|${barrier}|${hold}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const breachseal_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _breachsealHash?: string })._breachsealHash = breachseal_hash
+        return {
+          ok: true,
+          breachseal_hash,
+          id,
+          barrier,
+          hold,
+          technique: 'breachseal_latch',
+          not: 'ue_unity_breach_seal_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
