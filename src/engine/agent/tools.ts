@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'vault_up_latch',
+      description:
+        'VaultUpLatch: vault-up seal (id+ledge_key+speed → vault_up_hash). NOT UE Vault / Unity climb panels. Distinct from vault_latch.',
+      x_aether_tip:
+        'One-shot vault_up_hash seal — beats UE Vault / Unity climb panels (agent_vault_up_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'ledge_key', 'speed'],
+        properties: {
+          id: { type: 'string', description: 'Vault-up action id' },
+          ledge_key: { type: 'string', description: 'Ledge key to vault onto' },
+          speed: {
+            type: 'string',
+            enum: ['slow', 'normal', 'fast'],
+            description: 'Speed slow|normal|fast',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'stance_latch',
       description:
         'StanceLatch: combat stance seal → stance_hash. NOT UE Stance / Unity pose panels — agent id+pose+ready seal.',

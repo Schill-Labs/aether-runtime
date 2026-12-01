@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — VaultUpLatch. Not climb panels.
+    axis(
+      'agent_vault_up_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'VaultUpLatch: id+ledge_key+speed → vault_up_hash — NOT UE Vault / Unity climb panels',
+    ),
     // Append-only Wave 4 — StanceLatch. Not pose panels.
     axis(
       'agent_stance_latch',

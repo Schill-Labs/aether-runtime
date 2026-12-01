@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'vault_up_latch': {
+        // VaultUpLatch — NOT UE Vault / Unity climb panels.
+        const id = String(args.id ?? '').trim()
+        const ledge_key = String(args.ledge_key ?? '').trim()
+        const speed = String(args.speed ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !ledge_key) throw new Error('id and ledge_key required')
+        if (!['slow', 'normal', 'fast'].includes(speed)) {
+          throw new Error('speed must be slow|normal|fast')
+        }
+        const payload = `vault_up|${id}|${ledge_key}|${speed}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const vault_up_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _vaultUpHash?: string })._vaultUpHash = vault_up_hash
+        return {
+          ok: true,
+          vault_up_hash,
+          id,
+          ledge_key,
+          speed,
+          technique: 'vault_up_latch',
+          not: 'ue_vault_unity_climb_panels',
+          one_shot: true,
+        }
+      }
       case 'stance_latch': {
         // StanceLatch — NOT UE Stance / Unity pose panels.
         const id = String(args.id ?? '').trim()

@@ -50,6 +50,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod vault_up_latch;
 mod stance_latch;
 mod bait_latch;
 mod prone_latch;
@@ -227,6 +228,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use vault_up_latch::VaultUpLatch;
 pub use stance_latch::StanceLatch;
 pub use bait_latch::BaitLatch;
 pub use prone_latch::ProneLatch;
@@ -558,6 +560,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "vault_up_latch",  // VaultUpLatch vault-up seal — not climb panels
     "stance_latch", // StanceLatch: combat stance seal (not pose panels)
     "peek_latch", // PeekLatch: lean/peek seal (not peek panels)
     "bait_latch", // BaitLatch: lure seal (not AI lure panels)
@@ -3520,6 +3523,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn vault_up_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "vault_up_latch",
+                json!({ "id": "yard_vu", "ledge_key": "ledge.b", "speed": "fast" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_vault_unity_climb_panels");
+        assert_eq!(out["technique"], "vault_up_latch");
+        assert!(out["vault_up_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_vault_up_latch"));
     }
 
     #[test]
