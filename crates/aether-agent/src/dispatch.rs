@@ -71,6 +71,7 @@ use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::cook_seal::CookSeal;
 use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
@@ -198,6 +199,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    cook_seal: CookSeal,
     vfx: VfxLatch,
     soft: SoftIntent,
     wheels: WheelLatch,
@@ -291,6 +293,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            cook_seal: CookSeal::default(),
             vfx: VfxLatch::default(),
             soft: SoftIntent::default(),
             wheels: WheelLatch::default(),
@@ -694,6 +697,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.cook_seal.clear();
                     self.vfx.clear();
                     self.soft.clear();
                     self.wheels.clear();
@@ -933,6 +937,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.cook_seal.clear();
                 self.vfx.clear();
                 self.soft.clear();
                 self.wheels.clear();
@@ -2229,6 +2234,7 @@ self.wire_latch.clear();
             "skeleton_bind" => self.skeleton_bind(args),
             "clip_recipe" => self.clip_recipe(args),
             "pose_seal" => self.pose_seal(args),
+            "cook_seal" => self.cook_seal_tool(args),
             "ability_seal" => self.ability_seal_tool(args),
             "host_seal" => self.host_seal_tool(args),
             "root_seal" => self.root_seal(args),
@@ -3500,6 +3506,17 @@ self.wire_latch.clear();
         }))
     }
 
+    fn cook_seal_tool(&mut self, args: Value) -> Result<Value, String> {
+        let pack_id = args
+            .get("pack_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let entries = args
+            .get("entries")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32;
+        self.cook_seal.seal(pack_id, entries)
+    }
     fn ability_seal_tool(&mut self, args: Value) -> Result<Value, String> {
         let actor_id = args
             .get("actor_id")

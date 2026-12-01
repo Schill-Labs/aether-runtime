@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cook_seal',
+      description:
+        'CookSeal: seal an asset cook/addressable pack digest (pack_id + entries) → cook_hash. Not Addressables/IoStore panels.',
+      x_aether_tip:
+        'One-shot cook digest for agent verify — not Unity Addressables or Unreal IoStore UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['pack_id', 'entries'],
+        properties: {
+          pack_id: { type: 'string', description: 'Cook pack id' },
+          entries: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100000,
+            description: 'Entry count in the cooked pack',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'ship_latch',
       description:
         'ShipLatch: publish/cook digest → ship_hash. NOT Hub/UBT export panels — agent cook seal, not packaging UI.',

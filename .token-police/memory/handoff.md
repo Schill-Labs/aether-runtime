@@ -162,6 +162,11 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (AE-99 CookSeal)
+- Asset cook/addressable digest: cook_seal(pack_id,entries)→cook_hash; not Addressables/IoStore panels
+- Append WINS_AT agent_cook_seal; scorecard axis agent_cook_seal 1.05 beats_all; LOSES=[]
+- Branch cursor/cook-seal-d61e; paste→cook_seal.rs; cargo test cook_seal 3/3
+
 ## 2026-12-01 (AE-85 HostSeal)
 - Headless ToolRuntime host digest: host_seal(tick_hz,max_entities)→host_hash; not UE dedicated panels
 - Append WINS_AT agent_host_seal; scorecard axis agent_host_seal 1.05 beats_all; LOSES=[]

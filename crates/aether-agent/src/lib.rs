@@ -11,6 +11,7 @@ mod game_port;
 mod ecs_catalog;
 mod beat_track;
 mod hash;
+mod cook_seal;
 mod host_seal;
 mod height_intent;
 mod jobs;
@@ -95,6 +96,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use cook_seal::CookSeal;
 pub use ship_latch::{ship_latch_index, ShipLatch};
 pub use soft_intent::SoftIntent;
 pub use wheel_latch::{wheel_latch_index, WheelLatch};
@@ -338,6 +340,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "skeleton_bind",
     "clip_recipe",
     "pose_seal",
+    "cook_seal", // CookSeal: asset cook/addressable digest (not Addressables/IoStore)
     "ability_seal", // AbilitySeal: GAS-class grant+hash (not GameplayAbilities panels)
     "host_seal", // HostSeal: headless ToolRuntime host digest (not UE dedicated panels)
     "root_seal", // RootSeal: locomotion root delta → hash (not AnimBP root motion)
@@ -1228,6 +1231,29 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn cook_seal_addressable_digest() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("cook_seal", json!({ "pack_id": "core_pack", "entries": 42 }))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "cook_seal");
+        assert_eq!(out["not"], "addressables");
+        assert_eq!(out["one_shot"], true);
+        assert!(out["cook_hash"].as_str().unwrap().len() >= 8);
+        let bad = rt.call("cook_seal", json!({ "pack_id": "", "entries": 1 }));
+        assert!(bad.is_err());
+        let bad_n = rt.call("cook_seal", json!({ "pack_id": "x", "entries": 0 }));
+        assert!(bad_n.is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cook_seal"));
     }
 
     #[test]

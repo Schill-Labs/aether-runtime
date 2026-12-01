@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — CookSeal (not Addressables/IoStore panels).
+    axis(
+      'agent_cook_seal',
+      1.05,
+      0.4,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'CookSeal: asset cook/addressable digest — not Addressables/IoStore panels',
+    ),
     // Append-only Wave 3 — ShipLatch. Not Hub/UBT panels.
     axis(
       'agent_ship_latch',
