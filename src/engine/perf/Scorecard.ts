@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — TrailLatch. Not trail renderer panels.
+    axis(
+      'agent_trail_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'TrailLatch: id+points+fade → trail_hash — NOT UE Trail / Unity trail renderer panels',
+    ),
     // Append-only Wave 4 — HintLatch. Not tutorial/onboarding panels (dual-tag).
     axis(
       'agent_hint_latch',

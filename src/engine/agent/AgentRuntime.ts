@@ -1451,6 +1451,31 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'trail_latch': {
+        // TrailLatch — NOT UE Trail / Unity trail renderer panels.
+        const id = String(args.id ?? '').trim()
+        const points = String(args.points ?? '').trim()
+        const fade = Number(args.fade ?? 8)
+        if (!id || !points) throw new Error('id and points required')
+        if (!(fade >= 0 && fade <= 60)) throw new Error('fade must be 0..=60 seconds')
+        const payload = `trail|${id}|${points}|${fade.toFixed(4)}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const trail_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _trailHash?: string })._trailHash = trail_hash
+        return {
+          ok: true,
+          trail_hash,
+          id,
+          fade,
+          technique: 'trail_latch',
+          not: 'ue_trail_unity_trail_renderer_panels',
+          one_shot: true,
+        }
+      }
       case 'hint_latch': {
         // HintLatch — NOT UE Tutorial / Unity Onboarding panels.
         const id = String(args.id ?? '').trim()

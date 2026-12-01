@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'trail_latch',
+      description:
+        'TrailLatch: trail/breadcrumb seal (id+points+fade → trail_hash). NOT UE Trail / Unity trail renderer panels.',
+      x_aether_tip:
+        'One-shot trail_hash seal — beats UE Trail / Unity trail renderer panels (agent_trail_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'points'],
+        properties: {
+          id: { type: 'string', description: 'Trail id' },
+          points: {
+            type: 'string',
+            description: 'Comma-separated point ids (CSV)',
+          },
+          fade: {
+            type: 'number',
+            minimum: 0,
+            maximum: 60,
+            default: 8,
+            description: 'Fade time in seconds 0..=60',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'hint_latch',
       description:
         'HintLatch: tutorial/hint seal → hint_hash. NOT UE Tutorial / Unity Onboarding panels — agent hints without tutorial UI.',
