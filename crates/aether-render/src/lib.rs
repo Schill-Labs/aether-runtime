@@ -1,13 +1,15 @@
-//! Headless wgpu: EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + density + Intent Weave.
+//! Headless wgpu: EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal + density + Intent Weave.
 //!
-//! Agent-oriented GPU paths — photoreal capture gates, 5k density bench, and Intent Weave
-//! authored-motion presents (not DLSS/FSR FG). **Not** Lumen / Nanite / hardware RT (AE-34).
+//! Agent-oriented GPU paths — photoreal capture gates, TraceSeal hybrid RT (labeled backends),
+//! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.
 //! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
 
 mod density;
 mod pbr;
 mod post;
 mod quality;
+mod rt;
+mod rt_engine;
 mod weave;
 
 pub use density::{default_instance_count, DensityMeasure, DensityScene};
@@ -17,6 +19,8 @@ pub use quality::{
     measure_capture_quality, photoreal_index, CaptureQuality, PhotorealFeatures,
     PHOTOREAL_INDEX_GGX_ONLY, PHOTOREAL_INDEX_MEASURED,
 };
+pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
+pub use rt_engine::{TraceSealStats, TraceSealer};
 pub use weave::{
     demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats,
 };

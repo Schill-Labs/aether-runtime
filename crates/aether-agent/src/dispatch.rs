@@ -914,6 +914,7 @@ impl ToolRuntime {
                     lockstep_checksum_ms,
                     replica_bandwidth_bytes,
                     agent_replay_fidelity,
+                    agent_rt_verify_ms: self.last_bench.agent_rt_verify_ms,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.

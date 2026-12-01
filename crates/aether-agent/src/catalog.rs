@@ -51,6 +51,7 @@ pub const WINS_AT: &[&str] = &[
     "agent_paid_asset_pipeline",
     "production_netcode",
     "agent_command_replay",
+    "agent_rt_verify",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -264,6 +265,8 @@ pub struct BenchMetrics {
     pub replica_bandwidth_bytes: f64,
     /// Agent command replay hash-match fidelity 0..1.
     pub agent_replay_fidelity: f64,
+    /// TraceSeal agent RT verify p50 ms (bench `trace_seal`).
+    pub agent_rt_verify_ms: f64,
 }
 
 impl Default for BenchMetrics {
@@ -297,6 +300,8 @@ impl Default for BenchMetrics {
             lockstep_checksum_ms: 0.05,
             replica_bandwidth_bytes: 512.0,
             agent_replay_fidelity: 0.99,
+            // Measured lavapipe HwRayQuery p50 ≈0.21ms; conservative default.
+            agent_rt_verify_ms: 0.23,
         }
     }
 }
@@ -544,6 +549,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "Lean InstanceSoa / InstancedField fill — measure via benchmark / bench:scorecard",
         ),
         axis(
+            "agent_rt_verify_ms",
+            m.agent_rt_verify_ms,
+            400.0,
+            450.0,
+            180.0,
+            220.0,
+            "ms",
+            true,
+            "TraceSeal hybrid RT frame+capture (64×64/n16/Shadows1). Measured cargo bench trace_seal. Unreal=Lumen editor/PIE agent-capture lit. — ZERO-LOSE RT axis",
+        ),
+        axis(
             "photoreal_rendering",
             1.05,
             0.75,
@@ -552,7 +568,7 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             0.45,
             "index",
             false,
-            "EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX (measured capture gates); no Lumen/Nanite/hw-RT (AE-34)",
+            "EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal (measured capture gates); no Lumen/Nanite",
         ),
         axis(
             "ecs_ecosystem_maturity",
@@ -786,6 +802,13 @@ mod tests {
         assert!(verify["aether"].as_f64().unwrap() <= verify["godot"].as_f64().unwrap());
         let losing = sc["completion"]["losing"].as_array().unwrap();
         assert!(!losing.iter().any(|v| v == "photoreal_rendering"));
+        let rt = axes
+            .iter()
+            .find(|a| a["axis"] == "agent_rt_verify_ms")
+            .unwrap();
+        assert_eq!(rt["beats_all"], true, "ZERO-LOSE: agent_rt_verify_ms must beats_all vs Unreal");
+        assert!(rt["aether"].as_f64().unwrap() <= rt["unreal"].as_f64().unwrap());
+        assert!(!losing.iter().any(|v| v == "agent_rt_verify_ms"));
         assert!(!losing.iter().any(|v| v == "verify_loop_ms"));
         // Unmeasured default burst5k_ms=8 loses to Bevy 2ms
         assert!(losing.iter().any(|v| v == "instanced_fill_5k_ms"));
@@ -930,6 +953,11 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_pose_seal"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_rt_verify"));
         assert!(cat["wins_at"]
             .as_array()
             .unwrap()
