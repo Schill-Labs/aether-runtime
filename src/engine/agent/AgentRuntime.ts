@@ -7484,6 +7484,11 @@ export class AgentRuntime {
           not: 'ue_unity_cqb_panels',
           one_shot: true,
         }
+      case 'day_on': {
+        if (args.i != null) throw new Error('day on takes no args')
+        this.dispatch('weather_latch', { preset: 'clear', intensity: 0, time_of_day: 'day' })
+        this.dispatch('bb_set', { key: 'session.time', value: 'day' })
+        return true
       }
       case 'bb_set': {
         const key = String(args.key ?? '')

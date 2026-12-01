@@ -3514,6 +3514,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HighlowLatch: high-low entry seal→highlow_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    axis('day_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'DayOn: omitted args set the time of day to day and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
