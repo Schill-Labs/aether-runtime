@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_cut_latch', // CutLatch — not Sequencer/Timeline director panels
         'agent_inv_latch', // InvLatch — not UE/Unity inventory panels
         'agent_cam_latch', // CamLatch — not Sequencer/Cinemachine
         'agent_input_latch', // InputLatch — not Unity Input System / UE Enhanced Input

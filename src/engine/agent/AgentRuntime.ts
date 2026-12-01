@@ -1451,6 +1451,30 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'cut_latch': {
+        // CutLatch — NOT Sequencer / Timeline director panels.
+        const id = String(args.id ?? '').trim()
+        const beats = String(args.beats ?? '').trim()
+        const cam_hash = String(args.cam_hash ?? '').trim()
+        if (!id || !beats) throw new Error('id and beats required')
+        const payload = `cut|${id}|${beats}|${cam_hash}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const cut_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _cutHash?: string })._cutHash = cut_hash
+        return {
+          ok: true,
+          cut_hash,
+          id,
+          cam_hash,
+          technique: 'cut_latch',
+          not: 'sequencer_timeline_director_panels',
+          one_shot: true,
+        }
+      }
       case 'cam_latch': {
         // CamLatch — NOT Sequencer / Cinemachine panels.
         const id = String(args.id ?? '').trim()

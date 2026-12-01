@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'cut_latch',
+      description:
+        'CutLatch: cutscene seal (id+beats+cam_hash → cut_hash). NOT Sequencer / Timeline director panels — AAA easy cutscene.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'beats'],
+        properties: {
+          id: { type: 'string', description: 'Cutscene id' },
+          beats: {
+            type: 'string',
+            description: 'Comma-separated beat ids (CSV)',
+          },
+          cam_hash: {
+            type: 'string',
+            description: 'Optional camera latch hash',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'cam_latch',
       description:
         'CamLatch: cinematic camera recipe → cam_hash. NOT Sequencer / Cinemachine — agent id+mode+look_at seal.',

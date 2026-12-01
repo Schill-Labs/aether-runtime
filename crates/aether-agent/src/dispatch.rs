@@ -101,6 +101,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::cut_latch::CutLatch;
 use crate::market_latch::{market_latch_index, MarketLatch};
 use crate::hud_bind::{hud_bind_index, HudBind};
 use crate::line_latch::{line_latch_index, LineLatch};
@@ -224,6 +225,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    cut_latch: CutLatch,
     market: MarketLatch,
     hud_bind: HudBind,
     line: LineLatch,
@@ -348,6 +350,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            cut_latch: CutLatch::default(),
             market: MarketLatch::default(),
             hud_bind: HudBind::default(),
             line: LineLatch::default(),
@@ -782,6 +785,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.cut_latch.clear();
                     self.market.clear();
                     self.hud_bind.clear();
                     self.line.clear();
@@ -1052,6 +1056,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.cut_latch.clear();
                 self.market.clear();
                 self.hud_bind.clear();
                 self.line.clear();
@@ -2345,6 +2350,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "cut_latch" => self.cut_latch_call(args),
             "inv_latch" => self.inv_latch_call(args),
             "cam_latch" => self.cam_latch_call(args),
             "input_latch" => self.input_latch_call(args),
@@ -5138,6 +5144,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CutLatch — agent cutscene seal. Not Sequencer / Timeline director panels.
+    fn cut_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let beats = args
+            .get("beats")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "beats required".to_string())?;
+        let cam_hash = args
+            .get("cam_hash")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        self.cut_latch.seal(id, beats, cam_hash)
     }
 
     /// InvLatch — agent inventory/loadout seal. Not UE/Unity inventory panels.
