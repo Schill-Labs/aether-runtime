@@ -468,6 +468,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_flashbang_latch",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
+    // Append-only — nav/physics eval loop token count (recorded tool list)
+    "agent_nav_play",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -3844,6 +3846,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::nav_play::literature();
+            axis(
+                "nav_play_loop_tokens",
+                crate::nav_play::loop_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "Recorded nav/physics eval tool list (nav-physics-playable.json) vs steps_literature × one editor_play payload",
             )
         },
     ];
@@ -13291,6 +13307,12 @@ mod tests {
         let pulse = wins.iter().position(|v| v == "agent_pulse_latch").unwrap();
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
-        assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i + 1], "agent_nav_play");
+        assert_eq!(i + 1, wins.len() - 1);
+        let nav = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "nav_play_loop_tokens").unwrap();
+        assert_eq!(nav["beats_all"], true);
+        assert_eq!(nav["aether"], 30.0);
+        let godot = nav["godot"].as_f64().unwrap();
+        assert!(godot / 30.0 >= 2.0, "{godot}");
     }
 }
