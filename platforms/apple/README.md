@@ -1,4 +1,4 @@
-# Aether for iPhone and iPad
+# Aether for Apple platforms
 
 This profile packages the production Aether game and its scenes, WebAssembly, and agent schemas into a Capacitor iOS app. The project targets iPhone and iPad on iOS or iPadOS 15 and later. It uses the Aether icon and starts Orb Rush on launch. An explicit `first` or `boot` URL option keeps the browser’s first-session behavior. The optional `goal` query selects an existing playable scene. [Capacitor iOS requirements](https://capacitorjs.com/docs/v8/ios)
 
@@ -18,4 +18,16 @@ The copy command builds the game into `platforms/apple/www` and puts the package
 
 Use a Mac with Xcode 26 or later. Run `npm --prefix platforms/apple run open:ios`, then select the App scheme and an iPhone or iPad simulator. For a device build, select your Apple development team in Signing & Capabilities. Check that the development bundle identifier `com.aetherruntime.game` matches your provisioning details.
 
-The iPhone and iPad app can also be made available on supported Apple-silicon Macs through App Store Connect. A standalone macOS app is a separate target. Windows verification covers the generated Xcode project, assets, and browser gameplay at a phone viewport. An Xcode build and device verification require a Mac. [Apple on iPhone and iPad apps for Mac](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-of-iphone-and-ipad-apps-on-macs-with-apple-silicon/)
+## Build the macOS app
+
+Use a Mac with Node.js 22.12 or later and the Xcode command-line tools. Run these commands from the repository root.
+
+```sh
+npm ci
+npm --prefix platforms/apple run build:macos
+open 'platforms/apple/macos/dist/Aether Game.app'
+```
+
+The standalone AppKit app uses the same offline game assets in a WebKit view. It targets macOS 14 or later and builds for the architecture of the Mac running the command. The bundle is for local use. Distribution signing and notarization are separate steps.
+
+With a Mac desktop session active, run the startup smoke check using `'platforms/apple/macos/dist/Aether Game.app/Contents/MacOS/AetherGame' --smoke`. It checks that the app automatically launches Orb Rush, renders the scene, moves the player, and loads the bundled WebAssembly.
