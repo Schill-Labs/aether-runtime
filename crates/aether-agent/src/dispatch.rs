@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::swim_latch::SwimLatch;
 use crate::travel_latch::TravelLatch;
 use crate::slot_latch::SlotLatch;
 use crate::farm_latch::FarmLatch;
@@ -285,6 +286,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    swim_latch: SwimLatch,
     codex_latch: CodexLatch,
     pet: PetLatch,
     bounty_latch: BountyLatch,
@@ -450,6 +452,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            swim_latch: SwimLatch::default(),
             codex_latch: CodexLatch::default(),
             pet: PetLatch::default(),
             bounty_latch: BountyLatch::default(),
@@ -925,6 +928,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.swim_latch.clear();
                     self.codex_latch.clear();
                     self.pet.clear();
                     self.bounty_latch.clear();
@@ -1237,6 +1241,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.swim_latch.clear();
                 self.codex_latch.clear();
                 self.pet.clear();
                 self.bounty_latch.clear();
@@ -2552,6 +2557,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "swim_latch" => self.swim_latch_call(args),
             "codex_latch" => self.codex_latch_call(args),
             "pet_latch" => self.pet_latch(args),
             "bounty_latch" => self.bounty_latch_call(args),
@@ -5386,6 +5392,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SwimLatch — agent swim/dive seal. Not swim/water panels.
+    fn swim_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let medium = args
+            .get("medium")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "medium required".to_string())?;
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "depth required".to_string())?;
+        self.swim_latch.seal(id, medium, depth)
     }
 
     /// CodexLatch — agent lore/codex seal. Not encyclopedia panels.

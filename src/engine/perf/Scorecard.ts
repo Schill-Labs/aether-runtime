@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — SwimLatch. Not swim/water panels. closes-parity + beats_all.
+    axis(
+      'agent_swim_latch',
+      1.05,
+      0.40,
+      0.38,
+      0.20,
+      0.26,
+      'index',
+      false,
+      'SwimLatch: swim/dive seal→swim_hash — NOT swim/water panels (closes-parity + beats_all)',
+    ),
     // Append-only AAA easy — CodexLatch. Not codex/encyclopedia panels.
     axis(
       'agent_codex_latch',
