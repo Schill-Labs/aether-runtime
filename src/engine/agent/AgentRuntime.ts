@@ -5296,6 +5296,12 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'quit_seal': {
+        if (args.i != null) throw new Error('quit takes no args')
+        this.dispatch('sim_pause', { paused: true })
+        this.dispatch('bb_set', { key: 'session.quit', value: true })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
