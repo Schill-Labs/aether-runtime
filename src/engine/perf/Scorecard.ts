@@ -3128,6 +3128,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'RappelLatch: rappel seal→rappel_hash — NOT rappel panels (closes-parity + beats_all)',
     ),
+    axis('fast_off_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'FastOff: omitted args restore full sim speed and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

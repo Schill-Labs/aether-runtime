@@ -220,6 +220,7 @@ mod host_pack;
 mod ship_latch;
 mod soft_intent;
 mod shade_seal;
+mod fast_off;
 mod stability;
 mod undo;
 mod volume_intent;
@@ -834,6 +835,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "bounce_bake", // BounceField++ agent GI probe seal — NOT Lumen
     "wire_latch", // WireLatch: transport latch + CAL checksum (not NGO/EOS)
     "shade_seal", // ShadeSeal AO/contact recipe+hash — not GTAO/VSM
+    "fast_off", // FastOff: omitted args restore full sim speed
     "sound_op",   // SoundLatch: spatial cue + mixer bus (not Wwise/FMOD panels)
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
@@ -951,6 +953,25 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn fast_off_restores_full_speed() {
+        let mut rt = ToolRuntime::new();
+        rt.call("bb_set", json!({ "key": "session.fast", "value": true })).unwrap();
+        let t0 = rt.elapsed;
+        rt.call("sim_step", json!({ "seconds": 0.2 })).unwrap();
+        assert!((rt.elapsed - t0 - 0.4).abs() < 0.001, "{}", rt.elapsed);
+        assert_eq!(rt.call("fast_off", serde_json::Value::Null).unwrap(), true);
+        let t1 = rt.elapsed;
+        rt.call("sim_step", json!({ "seconds": 0.2 })).unwrap();
+        assert!((rt.elapsed - t1 - 0.2).abs() < 0.001, "{}", rt.elapsed);
+        let flag = rt.call("bb_get", json!({ "key": "session.fast" })).unwrap();
+        assert_eq!(flag["value"], false);
+        assert!(rt.call("fast_off", json!({ "i": 1 })).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_fast_off"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
