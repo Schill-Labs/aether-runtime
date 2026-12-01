@@ -548,6 +548,29 @@ export class AgentRuntime {
     return out
   }
 
+  private tickLife() {
+    const rule = (this as unknown as { _life?: { hurt: string; hp: number; lost: boolean } })._life
+    if (!rule || rule.lost) return
+    const p = this.host.world.tagged('player')[0]
+    if (!p) return
+    const px = p.object.position.x
+    const py = p.object.position.y
+    const pz = p.object.position.z
+    const hit = this.host.world.tagged(rule.hurt).some((e) => {
+      const dx = e.object.position.x - px
+      const dy = e.object.position.y - py
+      const dz = e.object.position.z - pz
+      return dx * dx + dy * dy + dz * dz <= 2.25
+    })
+    if (!hit) return
+    rule.hp -= 1
+    if (rule.hp <= 0) {
+      rule.hp = 0
+      rule.lost = true
+      this.host.blackboard.set('playable.lost', true)
+    }
+  }
+
   private dispatch(tool: ToolName, args: Record<string, unknown>): unknown {
     switch (tool) {
       case 'ping':
@@ -1057,8 +1080,52 @@ export class AgentRuntime {
         return this.host.setPaused(args.paused !== false)
       case 'sim_resume':
         return this.host.setPaused(false)
-      case 'sim_step':
-        return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'sim_step': {
+        const step = this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+        this.tickLife()
+        return step
+      }
+      case 'life_latch': {
+        const id = String(args.id ?? '').trim()
+        const hurt = String(args.hurt ?? '').trim().toLowerCase()
+        const hp = num(args.hp)
+        if (!id) throw new Error('id required')
+        if (!hurt || hurt.length > 16 || hurt.includes(' ')) throw new Error('hurt tag required')
+        if (hp == null || hp < 1 || hp > 20) throw new Error('hp must be 1..=20')
+        const n = Math.floor(hp)
+        this.dispatch('spawn', {
+          kind: 'crystal',
+          tag: hurt,
+          x: 6,
+          y: 0,
+          z: 0,
+          spin: false,
+        })
+        const payload = `life|${id}|${n}|${hurt}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        ;(this as unknown as { _life?: { hurt: string; hp: number; lost: boolean } })._life = {
+          hurt,
+          hp: n,
+          lost: false,
+        }
+        return {
+          ok: true,
+          life_hash: h.toString(16).padStart(8, '0'),
+          id,
+          hp: n,
+          hurt,
+          spawned: 1,
+          technique: 'life_latch',
+          not: 'health_component_damage_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, hp: n, hurt }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

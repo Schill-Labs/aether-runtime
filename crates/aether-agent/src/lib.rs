@@ -23,6 +23,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod life_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -61,6 +62,7 @@ pub use skill_latch::{
     skill_latch_index, skill_latch_literature, skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE,
 };
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
+pub use life_latch::LifeLatch;
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
@@ -268,6 +270,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
+    "life_latch", // LifeLatch: hp + hazard overlap fail (not health component/UI)
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -369,6 +372,29 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn life_latch_overlap_sets_lost() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("life_latch", json!({"id": "p1", "hp": 1, "hurt": "hazard"}))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 9);
+        assert_eq!(out["not"], "health_component_damage_ui");
+        rt.call(
+            "spawn",
+            json!({"kind": "monolith", "tag": "player", "x": 6.0, "y": 0.0, "z": 0.0}),
+        )
+        .unwrap();
+        rt.call("sim_step", json!({"seconds": 0.016})).unwrap();
+        let lost = rt.call("bb_get", json!({"key": "playable.lost"})).unwrap();
+        assert_eq!(lost["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_life_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

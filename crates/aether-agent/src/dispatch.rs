@@ -39,6 +39,7 @@ use crate::rune_latch::{
     bind_last_id, literature_baselines as rune_literature, scripting_index, RuneLatch,
 };
 use crate::gltf_latch::GltfLatch;
+use crate::life_latch::LifeLatch;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -178,6 +179,7 @@ pub struct ToolRuntime {
     sounds: SoundStore,
     hud: HudStore,
     runes: RuneLatch,
+    life: LifeLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -250,6 +252,7 @@ impl ToolRuntime {
             sounds: SoundStore::default(),
             hud: HudStore::default(),
             runes: RuneLatch::default(),
+            life: LifeLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -632,6 +635,7 @@ impl ToolRuntime {
                     self.sounds.clear();
                     self.hud.clear();
                     self.runes.clear();
+                    self.life.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -710,6 +714,9 @@ impl ToolRuntime {
                     }
                 }
                 let checks = self.tick_sim(secs);
+                if self.life.tick(&self.world) {
+                    self.blackboard.insert("playable.lost".into(), json!(true));
+                }
                 self.scripts.tick(secs, self.elapsed, &mut self.world);
                 self.tick_patrols(secs);
                 let frames = ((secs * 60.0).round() as u32).max(1);
@@ -850,6 +857,7 @@ impl ToolRuntime {
                 self.sounds.clear();
                 self.hud.clear();
                 self.runes.clear();
+                self.life.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -2038,6 +2046,7 @@ impl ToolRuntime {
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "life_latch" => self.life_latch_call(args),
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),
@@ -4662,6 +4671,16 @@ impl ToolRuntime {
             cz,
             radius,
         )
+    }
+
+    fn life_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let hurt = args.get("hurt").and_then(|v| v.as_str()).unwrap_or("");
+        let hp = args
+            .get("hp")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| "hp required".to_string())? as i32;
+        self.life.seal(&mut self.world, id, hp, hurt)
     }
 
 }

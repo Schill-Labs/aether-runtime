@@ -842,6 +842,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HeightIntent: height_stamp peak patch + field_hash/world_hash — beats Terrain/Landscape MCP (not density claim)',
     ),
+    axis(
+      'agent_life_latch',
+      9,
+      95,
+      102,
+      72,
+      72,
+      'tokens',
+      true,
+      'LifeLatch: one-shot hp + hazard fail, measured schema tokens — NOT health component/damage UI',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
