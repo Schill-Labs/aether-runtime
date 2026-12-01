@@ -224,6 +224,8 @@ pub const WINS_AT: &[&str] = &[
     // Append-only: PulseLatch recorded 5k GPU sample (not Nanite/ISM). Stub stays 45.
     "agent_pulse_latch",
     "ship_playable",
+    // Append-only: DiscSeal discrete-GPU lit-grid frame (not Nanite/ISM/RTXGI).
+    "agent_disc_seal",
     // Append-only — plan_play: one schema for scene → possess → win
     "agent_plan_play",
 ];
@@ -2180,6 +2182,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_disc_frame_ms",
+            crate::disc_seal::RECORDED_MS,
+            crate::disc_seal::BUDGET_MS,
+            crate::disc_seal::BUDGET_MS,
+            crate::disc_seal::BUDGET_MS,
+            crate::disc_seal::BUDGET_MS,
+            "ms",
+            true,
+            "DiscSeal: 2048 lit cubes + IBL + SSR + BounceField at 1280x720 on RX 7900 XTX (HighPerformance). Ceiling 0.28ms over measured worst 0.2636. Baselines are 16ms frame budgets, not competitor GPU benches. Not Nanite/ISM/RTXGI.",
+        ),
     ];
 
     let losing: Vec<&str> = axes

@@ -132,6 +132,7 @@ struct PostGpu {
 struct GpuState {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    adapter_name: String,
     /// Final composited target (readback source).
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -194,6 +195,22 @@ impl Renderer {
         height: u32,
         force_fallback: bool,
     ) -> Result<Self, RenderError> {
+        Self::try_wgpu_pref(
+            width,
+            height,
+            force_fallback,
+            wgpu::PowerPreference::LowPower,
+        )
+        .await
+    }
+
+    /// Same as `try_wgpu`, but the caller picks the adapter class.
+    pub async fn try_wgpu_pref(
+        width: u32,
+        height: u32,
+        force_fallback: bool,
+        power: wgpu::PowerPreference,
+    ) -> Result<Self, RenderError> {
         let width = width.max(1);
         let height = height.max(1);
 
@@ -206,7 +223,7 @@ impl Renderer {
 
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::LowPower,
+                power_preference: power,
                 force_fallback_adapter: force_fallback,
                 compatible_surface: None,
                 apply_limit_buckets: false,
@@ -226,6 +243,9 @@ impl Renderer {
             })
             .await
             .map_err(|e| RenderError::RequestDevice(e.to_string()))?;
+
+        let info = adapter.get_info();
+        let adapter_name = format!("{} ({:?})", info.name, info.backend);
 
         let bytes_per_row = aligned_bytes_per_row(width);
         let buffer_size = u64::from(bytes_per_row) * u64::from(height);
@@ -566,6 +586,7 @@ impl Renderer {
             gpu: Some(GpuState {
                 device,
                 queue,
+                adapter_name,
                 texture,
                 view,
                 readback,
@@ -597,6 +618,21 @@ impl Renderer {
             }),
             stub_rgba: None,
         })
+    }
+
+    /// High-performance adapter only. Stub if that adapter is missing — does not fall back to the iGPU.
+    pub async fn open_discrete(width: u32, height: u32) -> Self {
+        match Self::try_wgpu_pref(
+            width,
+            height,
+            false,
+            wgpu::PowerPreference::HighPerformance,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(_) => Self::stub(width, height),
+        }
     }
 
     /// Prefer wgpu; fall back to stub. `force_fallback` helps lavapipe / CI.
@@ -679,6 +715,39 @@ impl Renderer {
     /// Clear / draw. Returns whether a GPU submit happened.
     pub fn frame(&mut self) -> bool {
         self.frame_stats().gpu
+    }
+
+    pub fn adapter_name(&self) -> String {
+        self.gpu
+            .as_ref()
+            .map(|g| g.adapter_name.clone())
+            .unwrap_or_else(|| "stub".into())
+    }
+
+    /// Lit cube grid + post. Drains the queue every 16 frames and at the end.
+    pub fn measure_lit_ms(&mut self, warmup: u32, frames: u32) -> (f64, bool) {
+        for _ in 0..warmup {
+            let _ = self.frame_stats();
+        }
+        if let Some(gpu) = self.gpu.as_ref() {
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        let frames = frames.max(1);
+        let t0 = std::time::Instant::now();
+        let mut gpu_ok = false;
+        for i in 0..frames {
+            gpu_ok = self.frame_stats().gpu;
+            if gpu_ok && (i + 1) % 16 == 0 {
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                }
+            }
+        }
+        if let Some(gpu) = self.gpu.as_ref() {
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
+        (ms, gpu_ok && self.backend == RenderBackend::Wgpu)
     }
 
     pub fn frame_stats(&mut self) -> FrameStats {
