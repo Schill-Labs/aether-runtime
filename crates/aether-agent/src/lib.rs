@@ -52,6 +52,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod jam_latch;
 mod quickswap_latch;
 mod cover_fire_latch;
 mod flinch_latch;
@@ -236,6 +237,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use jam_latch::JamLatch;
 pub use quickswap_latch::QuickswapLatch;
 pub use cover_fire_latch::CoverFireLatch;
 pub use flinch_latch::FlinchLatch;
@@ -572,6 +574,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "jam_latch", // JamLatch: weapon jam seal (not malfunction panels)
     "recover_latch", // RecoverLatch: get-up/recover seal (not stun panels)
     "quickswap_latch", // QuickswapLatch: quick-swap seal (not weapon-switch panels)
     "cover_fire_latch",  // CoverFireLatch suppress seal — not cover-fire panels
@@ -3631,6 +3634,28 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn jam_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "jam_latch",
+                json!({ "id": "yard_jam", "severity": "soft", "clear": "rack" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "jam_latch");
+        assert_eq!(out["not"], "ue_jam_unity_malfunction_panels");
+        assert_eq!(out["clear"], "rack");
+        assert!(out["jam_hash"].as_str().unwrap().len() == 8);
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_jam_latch"));
     }
 
     #[test]

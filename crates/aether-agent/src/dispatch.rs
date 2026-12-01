@@ -56,6 +56,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::jam_latch::JamLatch;
 use crate::recover_latch::RecoverLatch;
 use crate::steady_latch::SteadyLatch;
 use crate::strafe_latch::StrafeLatch;
@@ -351,6 +352,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    jam_latch: JamLatch,
     quickswap_latch: QuickswapLatch,
     cover_fire_latch: CoverFireLatch,
     flinch_latch: FlinchLatch,
@@ -574,6 +576,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            jam_latch: JamLatch::default(),
             quickswap_latch: QuickswapLatch::default(),
             cover_fire_latch: CoverFireLatch::default(),
             flinch_latch: FlinchLatch::default(),
@@ -1100,6 +1103,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.jam_latch.clear();
                     self.recover.clear();
                     self.quickswap_latch.clear();
                     self.cover_fire_latch.clear();
@@ -1470,6 +1474,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.jam_latch.clear();
                 self.recover.clear();
                 self.quickswap_latch.clear();
                 self.cover_fire_latch.clear();
@@ -2842,6 +2847,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "jam_latch" => self.jam_latch_call(args),
             "recover_latch" => self.recover_latch(args),
             "quickswap_latch" => self.quickswap_latch_call(args),
             "cover_fire_latch" => self.cover_fire_latch_call(args),
@@ -5734,6 +5740,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// JamLatch — agent weapon-jam seal. Not malfunction panels.
+    fn jam_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let severity = args
+            .get("severity")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "severity required".to_string())?;
+        let clear = args
+            .get("clear")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "clear required".to_string())?;
+        self.jam_latch.seal(id, severity, clear)
     }
 
     /// RecoverLatch — get-up/recover seal. Not UE Recover / Unity stun panels.

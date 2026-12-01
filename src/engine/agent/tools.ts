@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'jam_latch',
+      description:
+        'JamLatch: weapon jam recipe → jam_hash. NOT UE Jam / Unity malfunction panels — id+severity+clear seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'severity', 'clear'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Jam context id',
+          },
+          severity: {
+            type: 'string',
+            enum: ['soft', 'hard', 'fail'],
+            description: 'Jam severity',
+          },
+          clear: {
+            type: 'string',
+            enum: ['tap', 'rack', 'field'],
+            description: 'Clear method',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'recover_latch',
       description:
         'RecoverLatch: get-up/recover seal → recover_hash. NOT UE Recover / Unity stun panels — agent recover without stun UI.',

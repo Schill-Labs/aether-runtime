@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — JamLatch. Not malfunction panels.
+    axis(
+      'agent_jam_latch',
+      1.05,
+      0.50,
+      0.55,
+      0.28,
+      0.30,
+      'index',
+      false,
+      'JamLatch: weapon jam recipe→jam_hash — NOT UE Jam / Unity malfunction panels',
+    ),
     axis(
       'agent_recover_latch',
       1.06,
