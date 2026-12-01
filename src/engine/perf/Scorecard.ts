@@ -3400,6 +3400,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'StrongwallLatch: id+side+hold → strongwall_hash — NOT UE/Unity CQB panels',
     ),
+    axis(
+      'agent_fatalfunnel_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'FatalfunnelLatch: fatal-funnel seal→fatalfunnel_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

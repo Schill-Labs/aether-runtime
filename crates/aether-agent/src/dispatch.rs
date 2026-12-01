@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::fatalfunnel_latch::FatalfunnelLatch;
 use crate::strongwall_latch::StrongwallLatch;
 use crate::deliberate_latch::DeliberateLatch;
 use crate::roomdominate_latch::RoomdominateLatch;
@@ -390,6 +391,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    fatalfunnel: FatalfunnelLatch,
     strongwall_latch: StrongwallLatch,
     deliberate_latch: DeliberateLatch,
     roomdominate: RoomdominateLatch,
@@ -676,6 +678,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            fatalfunnel: FatalfunnelLatch::default(),
             strongwall_latch: StrongwallLatch::default(),
             deliberate_latch: DeliberateLatch::default(),
             roomdominate: RoomdominateLatch::default(),
@@ -1294,6 +1297,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.fatalfunnel.clear();
                     self.strongwall_latch.clear();
                     self.deliberate_latch.clear();
                     self.roomdominate.clear();
@@ -1729,6 +1733,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.fatalfunnel.clear();
                     self.strongwall_latch.clear();
                     self.deliberate_latch.clear();
                     self.roomdominate.clear();
@@ -3162,6 +3167,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "fatalfunnel_latch" => self.fatalfunnel_latch(args),
             "strongwall_latch" => self.strongwall_latch_call(args),
             "deliberate_latch" => self.deliberate_latch_call(args),
             "roomdominate_latch" => self.roomdominate_latch(args),
@@ -10620,6 +10626,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "hold required".to_string())?;
         self.strongwall_latch.seal(id, side, hold)
+    }
+
+    /// FatalfunnelLatch — fatal-funnel seal. Not UE/Unity CQB panels.
+    fn fatalfunnel_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let depth = args
+            .get("depth")
+            .and_then(|v| v.as_str())
+            .unwrap_or("deep");
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .unwrap_or("flow");
+        self.fatalfunnel.seal(id, depth, pace)
     }
 
 }

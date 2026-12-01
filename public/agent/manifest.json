@@ -320,7 +320,8 @@
     "threshold_latch",
     "roomdominate_latch",
     "deliberate_latch",
-    "strongwall_latch"
+    "strongwall_latch",
+    "fatalfunnel_latch"
   ],
-  "tool_count": 307
+  "tool_count": 308
 }

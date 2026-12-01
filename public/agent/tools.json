@@ -10856,5 +10856,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "fatalfunnel_latch",
+      "description": "FatalfunnelLatch: fatal-funnel seal \u2192 fatalfunnel_hash. NOT UE/Unity CQB panels \u2014 agent funnel seal without CQB UI.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Fatalfunnel context id (e.g. f1)"
+          },
+          "depth": {
+            "type": "string",
+            "enum": [
+              "shallow",
+              "deep",
+              "long"
+            ],
+            "default": "deep",
+            "description": "Funnel depth"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "flow",
+              "dynamic"
+            ],
+            "default": "flow",
+            "description": "Seal pace"
+          }
+        }
+      }
+    }
   }
 ]
