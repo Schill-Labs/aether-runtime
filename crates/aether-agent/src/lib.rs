@@ -178,6 +178,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod crate_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -793,6 +794,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "crate_latch", // CrateLatch: unit crate centered at y=0.5
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -904,6 +906,25 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn crate_latch_places_box() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("crate_latch", json!({"id": "c", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let box_e = rt.call("inspect_entity", json!({"id": out["crate"]})).unwrap();
+        assert_eq!(box_e["position"]["x"].as_f64(), Some(2.0));
+        assert_eq!(box_e["position"]["y"].as_f64(), Some(0.5));
+        assert_eq!(box_e["position"]["z"].as_f64(), Some(0.0));
+        assert_eq!(box_e["scale"].as_f64(), Some(1.0));
+        assert!(box_e["tags"].as_array().unwrap().iter().any(|t| t == "crate"));
+        let bb = rt.call("bb_get", json!({"key": "playable.crated"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_crate_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
