@@ -2927,6 +2927,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis(
+      'armor_tokens',
+      2,
+      58,
+      50,
+      34,
+      40,
+      'tokens',
+      true,
+      'ArmorCard: arm|n — beats Unity armor bar / UE armor widget / Bevy armor query / Godot bar dumps',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
