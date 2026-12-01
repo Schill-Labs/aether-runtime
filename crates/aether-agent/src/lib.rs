@@ -52,6 +52,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod dive_latch;
 mod jam_latch;
 mod quickswap_latch;
 mod cover_fire_latch;
@@ -237,6 +238,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use dive_latch::DiveLatch;
 pub use jam_latch::JamLatch;
 pub use quickswap_latch::QuickswapLatch;
 pub use cover_fire_latch::CoverFireLatch;
@@ -574,6 +576,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "dive_latch", // DiveLatch: combat dive seal (not dive panels)
     "jam_latch", // JamLatch: weapon jam seal (not malfunction panels)
     "recover_latch", // RecoverLatch: get-up/recover seal (not stun panels)
     "quickswap_latch", // QuickswapLatch: quick-swap seal (not weapon-switch panels)
@@ -1289,6 +1292,35 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn dive_latch_dive_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "dive_latch",
+                json!({
+                    "id": "yard_dive",
+                    "direction": "forward",
+                    "land": "prone"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "dive_latch");
+        assert_eq!(out["not"], "ue_dive_unity_dive_panels");
+        assert!(out["dive_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_dive_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
     #[test]
     fn recover_latch_seal_hash() {
         let mut rt = ToolRuntime::new();

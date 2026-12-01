@@ -262,6 +262,12 @@
 - Append-only after tip cf87753 (#46 PulseLatch + #45 ease + PackLatch)
 - Evidence: Project store docs/game-porting.md + internal/game-porting-ae51.md
 
+## 2026-12-01 (DiveLatch Wave 4)
+- Invented DiveLatch: dive_latch seals id + direction + land → FNV dive_hash
+- Append-only wins_at/scorecard axis agent_dive_latch; tip beats_all kept
+- Not UE Dive / Unity dive panels; left Stance #211 alone
+- Branch cursor/dive-latch-938d
+
 ## 2026-12-01 (StanceLatch Wave 4)
 - Invented StanceLatch: stance_latch seals id + pose + ready → FNV stance_hash
 - Append-only wins_at/scorecard axis agent_stance_latch; tip beats_all kept

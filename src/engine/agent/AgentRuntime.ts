@@ -1451,6 +1451,43 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'dive_latch': {
+        // DiveLatch — NOT UE Dive / Unity dive panels.
+        const id = String(args.id ?? '').trim()
+        const direction = String(args.direction ?? '')
+          .trim()
+          .toLowerCase()
+        const land = String(args.land ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['forward', 'left', 'right', 'back'].includes(direction)) {
+          throw new Error('direction must be forward|left|right|back')
+        }
+        if (!['prone', 'kneel', 'stand'].includes(land)) {
+          throw new Error('land must be prone|kneel|stand')
+        }
+        const payload = `dive|${id}|${direction}|${land}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const dive_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _diveHash?: string })._diveHash = dive_hash
+        return {
+          ok: true,
+          dive_hash,
+          id,
+          direction,
+          land,
+          technique: 'dive_latch',
+          not: 'ue_dive_unity_dive_panels',
+          one_shot: true,
+        }
+      }
       case 'jam_latch': {
         // JamLatch — NOT UE Jam / Unity malfunction panels.
         const id = String(args.id ?? '').trim()
