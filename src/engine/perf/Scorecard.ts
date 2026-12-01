@@ -3104,6 +3104,7 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'MayaConnect: one-shot stub/ma/mb→glTF→GltfLatch+hash — NOT Maya DCC sync panels (closes-parity + beats_all)',
     ),
+axis('mute_on_round_tokens', 1, 77, 85, 69, 61, 'tokens', true, 'MuteOn: omitted args mute master and reply true'),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

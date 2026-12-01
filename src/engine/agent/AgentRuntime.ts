@@ -6140,6 +6140,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'mute_on': {
+        if (args.i != null) throw new Error('mute on takes no args')
+        this.dispatch('set_bus_gain', { channel: 'master', value: 0 })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
