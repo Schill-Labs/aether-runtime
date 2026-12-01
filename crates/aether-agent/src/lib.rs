@@ -14,6 +14,7 @@ mod observe;
 mod paid_pack;
 mod pack_latch;
 mod gen_ops;
+mod bounding_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -42,6 +43,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use bounding_latch::BoundingLatch;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
@@ -241,6 +243,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "pack_seal",  // PackLatch++ multi-engine batch + pack/world_hash verify
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "bounding_latch",  // BoundingLatch bounding-overwatch seal — not CQB panels
     "play_gltf_clip",
     "define_clip_graph",
     "clip_graph_go",
@@ -828,6 +831,24 @@ mod tests {
         assert_eq!(gen["beats_unity_generators"], true);
         assert!(gen["gen_ops_index"].as_f64().unwrap() >= 0.90);
         assert!(gen["world_hash"].as_str().unwrap().len() >= 8);
+    }
+
+    #[test]
+    fn bounding_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "bounding_latch",
+                json!({ "id": "b1", "role": "leapfrog", "distance": "mid" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_unity_cqb_panels");
+        assert_eq!(out["technique"], "bounding_latch");
+        assert!(out["bounding_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_bounding_latch"));
     }
 
     #[test]

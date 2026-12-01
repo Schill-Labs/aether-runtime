@@ -28,6 +28,7 @@ use crate::gen_ops::{
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::bounding_latch::BoundingLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
 use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
@@ -152,6 +153,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     gens: GenStore,
+    bounding_latch: BoundingLatch,
     net: NetState,
     physics: SoaStore,
     nav: GridNav,
@@ -217,6 +219,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             gens: GenStore::default(),
+            bounding_latch: BoundingLatch::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
             nav,
@@ -592,6 +595,7 @@ impl ToolRuntime {
                 if all {
                     self.pack_latch.clear();
                     self.gens.clear();
+                    self.bounding_latch.clear();
                 }
                 self.physics.clear();
                 self.paths.clear(None);
@@ -803,6 +807,7 @@ impl ToolRuntime {
                 self.assets.clear_all();
                 self.pack_latch.clear();
                 self.gens.clear();
+                self.bounding_latch.clear();
                 self.scripts.clear();
                 self.patrols.clear();
                 self.possess_id = None;
@@ -1889,6 +1894,7 @@ impl ToolRuntime {
             "pack_seal" => self.pack_seal(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "bounding_latch" => self.bounding_latch_call(args),
             "play_gltf_clip" => {
                 let id = args
                     .get("id")
@@ -3924,6 +3930,23 @@ impl ToolRuntime {
             "not": ["spark_generators", "unreal_canvas", "unity_generators"],
             "baselines": gen_literature(),
         }))
+    }
+
+    /// BoundingLatch — agent bounding-overwatch seal. Not CQB panels.
+    fn bounding_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let role = args
+            .get("role")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "role required".to_string())?;
+        let distance = args
+            .get("distance")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "distance required".to_string())?;
+        self.bounding_latch.seal(id, role, distance)
     }
 
 }
