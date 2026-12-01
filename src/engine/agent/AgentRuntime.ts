@@ -1451,6 +1451,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'recon_latch': {
+        // ReconLatch — NOT UE/Unity recon panels.
+        const id = String(args.id ?? '').trim()
+        const path = String(args.path ?? '')
+          .trim()
+          .toLowerCase()
+        const stealth = String(args.stealth ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['loop', 'spoke', 'ridge'].includes(path)) {
+          throw new Error('path must be loop|spoke|ridge')
+        }
+        if (!['ghost', 'quiet', 'open'].includes(stealth)) {
+          throw new Error('stealth must be ghost|quiet|open')
+        }
+        const payload = `recon|${id}|${path}|${stealth}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const recon_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _reconHash?: string })._reconHash = recon_hash
+        return {
+          ok: true,
+          recon_hash,
+          id,
+          path,
+          stealth,
+          technique: 'recon_latch',
+          not: 'ue_unity_recon_panels',
+          one_shot: true,
+        }
+      }
       case 'interrogate_latch': {
         // InterrogateLatch — NOT UE/Unity dialogue-force panels.
         const id = String(args.id ?? '').trim()
