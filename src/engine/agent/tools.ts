@@ -8135,6 +8135,34 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'hangar_latch',
+      description:
+        'HangarLatch: one-shot hangar-bay seal → hangar_hash. NOT UE/Unity CQB panels. 3 fields, 1 step.',
+      x_aether_tip:
+        'One call: id + bay + door. Read schema_tokens (chars/4) and hangar_hash. Keeps steps_to_playable.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'bay', 'door'],
+        properties: {
+          id: { type: 'string', description: 'Hangar id (e.g. h1)' },
+          bay: {
+            type: 'string',
+            enum: ['one', 'two', 'row'],
+            description: 'Bay count',
+          },
+          door: {
+            type: 'string',
+            enum: ['shut', 'ajar', 'open'],
+            description: 'Bay door',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

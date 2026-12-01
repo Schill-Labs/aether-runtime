@@ -354,6 +354,7 @@ const result = {
     // Append-only after VerseLatch → SparkPath tip races (AE-68)
     agent_sound_latch: 'wins_at',
     agent_hud_compose: 'wins_at',
+    agent_hangar_latch: 'wins_at',
     agent_scripting: 'wins_at',
     rune_latch: 'wins_at',
   },

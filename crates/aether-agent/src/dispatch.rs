@@ -70,6 +70,7 @@ use crate::attic_latch::AtticLatch;
 use crate::courtyard_latch::CourtyardLatch;
 use crate::alley_latch::AlleyLatch;
 use crate::exfil_latch::ExfilLatch;
+use crate::hangar_latch::HangarLatch;
 use crate::narrowhall_latch::NarrowhallLatch;
 use crate::quickpeek_latch::QuickpeekLatch;
 use crate::crossdeck_latch::CrossdeckLatch;
@@ -419,6 +420,7 @@ pub struct ToolRuntime {
     courtyard_latch: CourtyardLatch,
     alley_latch: AlleyLatch,
     exfil: ExfilLatch,
+    hangar: HangarLatch,
     narrowhall: NarrowhallLatch,
     quickpeek_latch: QuickpeekLatch,
     crossdeck: CrossdeckLatch,
@@ -727,6 +729,7 @@ impl ToolRuntime {
             courtyard_latch: CourtyardLatch::default(),
             alley_latch: AlleyLatch::default(),
             exfil: ExfilLatch::default(),
+            hangar: HangarLatch::default(),
             narrowhall: NarrowhallLatch::default(),
             quickpeek_latch: QuickpeekLatch::default(),
             crossdeck: CrossdeckLatch::default(),
@@ -1360,6 +1363,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.hangar.clear();
                     self.alley_latch.clear();
                     self.courtyard_latch.clear();
                     self.attic_latch.clear();
@@ -1817,6 +1821,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.hangar.clear();
                 self.alley_latch.clear();
                 self.courtyard_latch.clear();
                 self.attic_latch.clear();
@@ -3279,6 +3284,7 @@ impl ToolRuntime {
             "courtyard_latch" => self.courtyard_latch(args),
             "alley_latch" => self.alley_latch(args),
             "exfil_latch" => self.exfil_latch(args),
+            "hangar_latch" => self.hangar_latch_call(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
             "quickpeek_latch" => self.quickpeek_latch_call(args),
             "crossdeck_latch" => self.crossdeck_latch(args),
@@ -11479,6 +11485,23 @@ impl ToolRuntime {
         let cover = args.get("cover").and_then(|v| v.as_str()).unwrap_or("dumpster");
         self.alley_latch.seal(id, length, cover)
     }
+    /// HangarLatch — one-shot hangar bay seal. Not UE/Unity CQB panels.
+    fn hangar_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let bay = args
+            .get("bay")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "bay required".to_string())?;
+        let door = args
+            .get("door")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "door required".to_string())?;
+        self.hangar.seal(id, bay, door)
+    }
+
 }
 
 struct FoundPath {

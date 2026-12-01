@@ -561,6 +561,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_courtyard_latch",
     // Append-only — AlleyLatch (not UE/Unity CQB panels)
     "agent_alley_latch",
+    // Append-only — HangarLatch (1-step schema tokens, not CQB panels)
+    "agent_hangar_latch",
     "agent_plan_play",
 ];
 
@@ -4506,6 +4508,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             false,
             "AlleyLatch: alley seal→alley_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)",
         ),
+        // Append-only — HangarLatch. Aether tokens measured; competitor CQB loops literature/est.
+        {
+            let (u, ue, b, g) = crate::hangar_latch::literature_token_baselines();
+            let aether = crate::hangar_latch::schema_tokens();
+            axis(
+                "agent_hangar_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "HangarLatch: one-shot hangar seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -15707,4 +15725,53 @@ mod tests {
             assert_eq!(kept["beats_all"], true, "{name}");
         }
     }
+    #[test]
+    fn hangar_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_hangar_latch")
+            .expect("missing axis agent_hangar_latch");
+        assert_eq!(axis["beats_all"], true);
+        assert_eq!(axis["lower_is_better"], true);
+        assert_eq!(axis["unit"], "tokens");
+        let aether = axis["aether"].as_f64().unwrap();
+        assert_eq!(aether, crate::hangar_latch::schema_tokens());
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min);
+        assert!(best - aether >= 100.0, "token margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("cqb") && note.contains("token"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_hangar_latch"));
+        for tip in ["agent_game_build", "steps_to_playable", "observe_tokens"] {
+            let row = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["axis"] == tip)
+                .unwrap_or_else(|| panic!("missing tip axis {tip}"));
+            assert_eq!(row["beats_all"], true, "{tip} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        let wins = cat["wins_at"].as_array().unwrap();
+        let i = wins.iter().position(|v| v == "agent_hangar_latch").unwrap();
+        let hud_i = wins.iter().position(|v| v == "agent_hud_compose").unwrap();
+        assert!(hud_i < i);
+        assert_eq!(i, wins.len() - 1);
+        assert!(wins.iter().any(|v| v == "agent_ease"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
 }
