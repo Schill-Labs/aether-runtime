@@ -322,7 +322,8 @@
     "deliberate_latch",
     "strongwall_latch",
     "fatalfunnel_latch",
-    "pie_latch"
+    "pie_latch",
+    "dynamic_latch"
   ],
-  "tool_count": 309
+  "tool_count": 310
 }

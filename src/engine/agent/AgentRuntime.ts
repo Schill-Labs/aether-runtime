@@ -7147,6 +7147,37 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'dynamic_latch': {
+        // DynamicLatch — NOT UE/Unity CQB panels.
+        const id = String(args.id ?? '').trim()
+        const speed = String(args.speed ?? 'rush').trim().toLowerCase()
+        const cover = String(args.cover ?? 'soft').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['rush', 'burst', 'flood'].includes(speed)) {
+          throw new Error('speed must be rush|burst|flood')
+        }
+        if (!['none', 'hard', 'soft'].includes(cover)) {
+          throw new Error('cover must be none|hard|soft')
+        }
+        const payload = `dynamic|${id}|${speed}|${cover}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const dynamic_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _dynamicHash?: string })._dynamicHash = dynamic_hash
+        return {
+          ok: true,
+          dynamic_hash,
+          id,
+          speed,
+          cover,
+          technique: 'dynamic_latch',
+          not: 'ue_unity_cqb_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

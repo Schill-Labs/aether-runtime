@@ -985,6 +985,7 @@ export class Game {
         'agent_strongwall_latch', // StrongwallLatch — not CQB panels
         'agent_fatalfunnel_latch', // FatalfunnelLatch — not CQB panels
         'agent_pie_latch', // PieLatch — not CQB panels
+        'agent_dynamic_latch', // DynamicLatch — not UE/Unity CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

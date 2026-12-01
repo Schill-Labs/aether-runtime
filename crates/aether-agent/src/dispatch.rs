@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::dynamic_latch::DynamicLatch;
 use crate::pie_latch::PieLatch;
 use crate::fatalfunnel_latch::FatalfunnelLatch;
 use crate::strongwall_latch::StrongwallLatch;
@@ -392,6 +393,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    dynamic: DynamicLatch,
     pie: PieLatch,
     fatalfunnel: FatalfunnelLatch,
     strongwall_latch: StrongwallLatch,
@@ -680,6 +682,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            dynamic: DynamicLatch::default(),
             pie: PieLatch::default(),
             fatalfunnel: FatalfunnelLatch::default(),
             strongwall_latch: StrongwallLatch::default(),
@@ -1300,6 +1303,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.dynamic.clear();
                     self.pie.clear();
                     self.fatalfunnel.clear();
                     self.strongwall_latch.clear();
@@ -1737,6 +1741,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.dynamic.clear();
                     self.pie.clear();
                     self.fatalfunnel.clear();
                     self.strongwall_latch.clear();
@@ -3172,6 +3177,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "dynamic_latch" => self.dynamic_latch(args),
             "pie_latch" => self.pie_latch(args),
             "fatalfunnel_latch" => self.fatalfunnel_latch(args),
             "strongwall_latch" => self.strongwall_latch_call(args),
@@ -10666,6 +10672,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .unwrap_or("flow");
         self.pie.seal(id, arc, pace)
+    }
+
+    /// DynamicLatch — dynamic-entry seal. Not UE/Unity CQB panels.
+    fn dynamic_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let speed = args
+            .get("speed")
+            .and_then(|v| v.as_str())
+            .unwrap_or("rush");
+        let cover = args
+            .get("cover")
+            .and_then(|v| v.as_str())
+            .unwrap_or("soft");
+        self.dynamic.seal(id, speed, cover)
     }
 
 }
