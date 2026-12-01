@@ -37,6 +37,30 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'shop_latch',
+      description:
+        'ShopLatch: vendor/shop seal (id+stock_key+currency → shop_hash). NOT UE Shop / Unity IAP store panels.',
+      x_aether_tip:
+        'One-shot shop_hash seal — beats UE Shop / Unity IAP panels (agent_shop_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'stock_key', 'currency'],
+        properties: {
+          id: { type: 'string', description: 'Shop/vendor id' },
+          stock_key: { type: 'string', description: 'Stock catalog key' },
+          currency: {
+            type: 'string',
+            enum: ['gold', 'gem', 'ticket', 'credit'],
+            description: 'Currency gold|gem|ticket|credit',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'mount_latch',
       description:
         'MountLatch: ride/mount seal → mount_hash. NOT UE Mount / Unity ride panels — agent mounts without mount/ride UI.',

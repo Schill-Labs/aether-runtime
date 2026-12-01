@@ -1451,6 +1451,36 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'shop_latch': {
+        // ShopLatch — NOT UE Shop / Unity IAP store panels.
+        const id = String(args.id ?? '').trim()
+        const stock_key = String(args.stock_key ?? '').trim()
+        const currency = String(args.currency ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id || !stock_key || !currency) throw new Error('id, stock_key, and currency required')
+        if (!['gold', 'gem', 'ticket', 'credit'].includes(currency)) {
+          throw new Error('currency must be gold|gem|ticket|credit')
+        }
+        const payload = `shop|${id}|${stock_key}|${currency}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const shop_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _shopHash?: string })._shopHash = shop_hash
+        return {
+          ok: true,
+          shop_hash,
+          id,
+          stock_key,
+          currency,
+          technique: 'shop_latch',
+          not: 'ue_shop_unity_iap_store_panels',
+          one_shot: true,
+        }
+      }
       case 'mount_latch': {
         // MountLatch — NOT UE Mount / Unity ride panels.
         const id = String(args.id ?? '').trim()

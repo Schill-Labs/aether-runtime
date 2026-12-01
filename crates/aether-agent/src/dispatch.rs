@@ -68,6 +68,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::shop_latch::ShopLatch;
 use crate::mount_latch::MountLatch;
 use crate::camp_latch::CampLatch;
 use crate::rank_latch::RankLatch;
@@ -279,6 +280,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    shop_latch: ShopLatch,
     mount: MountLatch,
     camp_latch: CampLatch,
     slot_latch: SlotLatch,
@@ -438,6 +440,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            shop_latch: ShopLatch::default(),
             mount: MountLatch::default(),
             camp_latch: CampLatch::default(),
             slot_latch: SlotLatch::default(),
@@ -907,6 +910,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.shop_latch.clear();
                     self.mount.clear();
                     self.camp_latch.clear();
                     self.slot_latch.clear();
@@ -1213,6 +1217,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.shop_latch.clear();
                 self.mount.clear();
                 self.camp_latch.clear();
                 self.slot_latch.clear();
@@ -2522,6 +2527,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "shop_latch" => self.shop_latch_call(args),
             "mount_latch" => self.mount_latch(args),
             "camp_latch" => self.camp_latch_call(args),
             "slot_latch" => self.slot_latch_call(args),
@@ -5350,6 +5356,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// ShopLatch — agent vendor/shop seal. Not shop/IAP panels.
+    fn shop_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let stock_key = args
+            .get("stock_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "stock_key required".to_string())?;
+        let currency = args
+            .get("currency")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "currency required".to_string())?;
+        self.shop_latch.seal(id, stock_key, currency)
     }
 
     /// MountLatch — ride/mount seal. Not UE Mount / Unity ride panels.

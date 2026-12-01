@@ -40,6 +40,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod shop_latch;
 mod camp_latch;
 mod slot_latch;
 mod toast_latch;
@@ -160,6 +161,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use shop_latch::ShopLatch;
 pub use camp_latch::CampLatch;
 pub use slot_latch::SlotLatch;
 pub use toast_latch::ToastLatch;
@@ -444,6 +446,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "shop_latch", // ShopLatch vendor/shop seal — not shop/IAP panels
     "mount_latch", // MountLatch: ride/mount seal (not mount/ride panels)
     "camp_latch", // CampLatch: rest site seal (not camp/rest panels)
     "slot_latch", // SlotLatch: equipment slot seal (not equip panels)
@@ -2501,6 +2504,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn shop_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "shop_latch",
+                json!({ "id": "yard_vendor", "stock_key": "stock.orb", "currency": "gold" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_shop_unity_iap_store_panels");
+        assert_eq!(out["technique"], "shop_latch");
+        assert!(out["shop_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_shop_latch"));
     }
 
     #[test]
