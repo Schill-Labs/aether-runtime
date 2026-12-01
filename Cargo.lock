@@ -6,6 +6,8 @@ version = 4
 name = "aether-agent"
 version = "0.1.0"
 dependencies = [
+ "aether-core",
+ "glam",
  "schemars",
  "serde",
  "serde_json",

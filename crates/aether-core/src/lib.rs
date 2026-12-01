@@ -1,6 +1,10 @@
 //! Dense SoA body store — Rust port of TS `SoaStore` hot path.
 
+pub mod nav;
+
 use glam::Vec3;
+
+pub use nav::{FlowField, GridNav, NavMesh, NavPoint, PathFollower};
 
 pub const MAX_BODIES: usize = 4096;
 
@@ -56,6 +60,23 @@ impl SoaStore {
         self.count
     }
 
+    pub fn clear(&mut self) {
+        self.alive.fill(0);
+        self.count = 0;
+        self.free.clear();
+    }
+
+    pub fn index_of(&self, entity_id: i32) -> Option<usize> {
+        (0..self.count).find(|&i| self.alive[i] != 0 && self.entity_id[i] == entity_id)
+    }
+
+    pub fn free_entity(&mut self, entity_id: i32) {
+        if let Some(i) = self.index_of(entity_id) {
+            self.alive[i] = 0;
+            self.free.push(i);
+        }
+    }
+
     pub fn alloc(
         &mut self,
         entity_id: i32,
@@ -84,8 +105,32 @@ impl SoaStore {
         Ok(i)
     }
 
+    pub fn impulse(&mut self, entity_id: i32, ix: f32, iy: f32, iz: f32) -> bool {
+        let Some(i) = self.index_of(entity_id) else {
+            return false;
+        };
+        let im = self.inv_mass[i];
+        self.vx[i] += ix * im;
+        self.vy[i] += iy * im;
+        self.vz[i] += iz * im;
+        true
+    }
+
     pub fn pos(&self, i: usize) -> Vec3 {
         Vec3::new(self.px[i], self.py[i], self.pz[i])
+    }
+
+    /// Visit alive bodies as (entity_id, x, y, z).
+    pub fn for_each_alive(&self, mut f: impl FnMut(i32, f32, f32, f32)) {
+        for i in 0..self.count {
+            if self.alive[i] != 0 {
+                f(self.entity_id[i], self.px[i], self.py[i], self.pz[i]);
+            }
+        }
+    }
+
+    pub fn alive_count(&self) -> usize {
+        (0..self.count).filter(|&i| self.alive[i] != 0).count()
     }
 
     /// Gravity + integrate + ground + hashed grid broadphase. Returns contact checks.
