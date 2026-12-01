@@ -964,6 +964,7 @@ export class Game {
         'agent_breachseal_latch', // BreachsealLatch — not breach-seal panels
         'agent_coverfire_latch', // CoverfireLatch — not cover-fire panels
         'agent_houdini_connect', // HoudiniConnect — not Houdini DCC sync panels
+        'agent_substance_connect', // SubstanceConnect — not Substance DCC sync panels
         'agent_stun_latch', // StunLatch — not stun panels
         'agent_breachhold_latch', // BreachholdLatch — not breach-hold panels
         'agent_overwatchfire_latch', // OverwatchfireLatch — not overwatch-fire panels

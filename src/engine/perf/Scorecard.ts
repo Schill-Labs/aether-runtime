@@ -3188,6 +3188,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'HoudiniConnect: one-shot stub/hip/bgeo→glTF→GltfLatch+hash — NOT Houdini DCC sync panels (closes-parity + beats_all)',
     ),
+    // Append-only — SubstanceConnect. Not Substance DCC sync panels.
+    axis(
+      'agent_substance_connect',
+      0.99,
+      0.32,
+      0.30,
+      0.18,
+      0.20,
+      'index',
+      false,
+      'SubstanceConnect: one-shot stub/sbsar/sbs→glTF/texture→GltfLatch+hash — NOT Substance DCC sync panels (closes-parity + beats_all)',
+    ),
     // Append-only — StunLatch. Not stun panels. closes-parity + beats_all.
     axis(
       'agent_stun_latch',

@@ -537,6 +537,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_cornerclear_latch",
     // Append-only Wave 4 — HighlowLatch (not UE/Unity CQB panels)
     "agent_highlow_latch",
+    // Append-only — SubstanceConnect (sibling; not Substance DCC sync panels)
+    "agent_substance_connect",
     "agent_plan_play",
 ];
 
@@ -3954,6 +3956,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "index",
                 false,
                 "HoudiniConnect: one-shot stub/hip/hipnc→glTF→GltfLatch+hash — NOT Houdini DCC sync panels (closes-parity + beats_all)",
+            )
+        },
+        // Append-only — SubstanceConnect. Not Substance DCC sync panels.
+        {
+            let (u, ue, b, g) = crate::substance_connect::substance_connect_literature();
+            let aether = crate::substance_connect::substance_connect_index(true, true, true);
+            axis(
+                "agent_substance_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "SubstanceConnect: one-shot stub/sbsar/sbs→glTF/texture→GltfLatch+hash — NOT Substance DCC sync panels (closes-parity + beats_all)",
             )
         },
         {
@@ -13926,6 +13944,56 @@ mod tests {
             .iter()
             .any(|v| v == "agent_houdini_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn substance_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_substance_connect")
+            .expect("missing axis agent_substance_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("substance"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_substance_connect"));
+        for name in ["agent_houdini_connect", "agent_zbrush_connect", "agent_blender_connect"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_substance_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+        let wins = cat["wins_at"].as_array().unwrap();
+        let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
+        let sub = wins.iter().position(|v| v == "agent_substance_connect").unwrap();
+        assert!(sub + 1 == plan, "substance must sit immediately before plan_play");
     }
 
     #[test]

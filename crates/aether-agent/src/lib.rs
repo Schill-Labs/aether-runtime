@@ -90,6 +90,7 @@ mod overwatchfire_latch;
 mod breachhold_latch;
 mod stun_latch;
 mod houdini_connect;
+mod substance_connect;
 mod coverfire_latch;
 mod breachseal_latch;
 mod zbrush_connect;
@@ -308,6 +309,7 @@ pub use overwatchfire_latch::OverwatchfireLatch;
 pub use breachhold_latch::BreachholdLatch;
 pub use stun_latch::StunLatch;
 pub use houdini_connect::{HoudiniConnect, FIXTURE_GLTF_URL as HOUDINI_FIXTURE_GLTF_URL};
+pub use substance_connect::{SubstanceConnect, FIXTURE_GLTF_URL as SUBSTANCE_FIXTURE_GLTF_URL};
 pub use coverfire_latch::CoverfireLatch;
 pub use breachseal_latch::BreachsealLatch;
 pub use zbrush_connect::{ZbrushConnect, FIXTURE_GLTF_URL as ZBRUSH_FIXTURE_GLTF_URL};
@@ -756,6 +758,8 @@ pub const NATIVE_DONE: &[&str] = &[
     "stun_latch", // StunLatch: stun/disable seal (not stun panels)
     "houdini_connect", // HoudiniConnect: seal|export|invoke|verify (not Houdini DCC panels)
     "houdini_export",  // one-shot stub/hip/hipnc → glTF → GltfLatch + hash verify
+    "substance_connect", // SubstanceConnect: seal|export|invoke|verify (not Substance DCC panels)
+    "substance_export",  // one-shot stub/sbsar/sbs → glTF/texture → GltfLatch + hash verify
     "coverfire_latch", // CoverfireLatch: covering-fire seal (not cover-fire panels)
     "breachseal_latch", // BreachsealLatch: post-breach seal-off (not breach-seal panels)
     "zbrush_connect", // ZbrushConnect: seal|export|invoke|verify (not ZBrush DCC panels)
@@ -6728,6 +6732,46 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_houdini_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn substance_export_feeds_gltf_latch() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "substance_export",
+                json!({
+                    "source": "stub://mat",
+                    "latch": true,
+                    "verify": true,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "substance_connect");
+        assert_eq!(out["not"], "substance_dcc_sync_panels");
+        assert_eq!(out["feeds"], "gltf_latch");
+        assert_eq!(out["latched"], true);
+        assert_eq!(out["verified"], true);
+        assert_eq!(out["steps"], 1);
+        assert!(out["mesh_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["world_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["gltf_url"].as_str().unwrap().contains("substance_connect"));
+        assert!(out["beats_substance_unity"].as_bool().unwrap());
+        let seal = rt
+            .call(
+                "substance_connect",
+                json!({ "op": "seal", "id": "mat", "source": "sbsar", "mode": "export" }),
+            )
+            .unwrap();
+        assert_eq!(seal["ok"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_substance_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
