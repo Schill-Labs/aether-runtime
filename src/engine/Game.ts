@@ -974,6 +974,7 @@ export class Game {
         'agent_doorwedge_latch', // DoorwedgeLatch — not door panels
         'agent_hallclear_latch', // HallclearLatch — not CQB panels
         'agent_crisscross_latch', // CrisscrossLatch — not CQB panels
+        'agent_buttonhook_latch', // ButtonhookLatch — not CQB panels
       ],
       loses_at: [],
       shipping_not_winning: [],

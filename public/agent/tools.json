@@ -10462,5 +10462,45 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "buttonhook_latch",
+      "description": "ButtonhookLatch: buttonhook entry seal (id+hand+pace \u2192 buttonhook_hash). NOT UE/Unity CQB panels.",
+      "x_aether_tip": "One-shot buttonhook_hash seal \u2014 beats UE/Unity CQB panels (agent_buttonhook_latch beats_all).",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "hand",
+          "pace"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Buttonhook action id"
+          },
+          "hand": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ],
+            "description": "Hand left|right"
+          },
+          "pace": {
+            "type": "string",
+            "enum": [
+              "slow",
+              "flow",
+              "dynamic"
+            ],
+            "description": "Pace slow|flow|dynamic"
+          }
+        }
+      }
+    }
   }
 ]

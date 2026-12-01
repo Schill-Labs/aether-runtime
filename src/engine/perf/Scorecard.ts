@@ -3306,6 +3306,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'CrisscrossLatch: crisscross entry seal→crisscross_hash — NOT UE/Unity CQB panels (dual-tag; AAA easy)',
     ),
+    // Append-only AAA easy — ButtonhookLatch. Not CQB panels.
+    axis(
+      'agent_buttonhook_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'ButtonhookLatch: id+hand+pace → buttonhook_hash — NOT UE/Unity CQB panels',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
