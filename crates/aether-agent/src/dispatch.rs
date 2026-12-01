@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::slot_latch::SlotLatch;
 use crate::farm_latch::FarmLatch;
 use crate::stash_latch::StashLatch;
 use crate::photo_latch::PhotoLatch;
@@ -276,6 +277,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    slot_latch: SlotLatch,
     toast_latch: ToastLatch,
     rank_latch: RankLatch,
     dock: DockLatch,
@@ -432,6 +434,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            slot_latch: SlotLatch::default(),
             toast_latch: ToastLatch::default(),
             rank_latch: RankLatch::default(),
             dock: DockLatch::default(),
@@ -898,6 +901,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.slot_latch.clear();
                     self.toast_latch.clear();
                     self.rank_latch.clear();
                     self.dock.clear();
@@ -1201,6 +1205,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.slot_latch.clear();
                 self.toast_latch.clear();
                 self.rank_latch.clear();
                 self.dock.clear();
@@ -2507,6 +2512,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "slot_latch" => self.slot_latch_call(args),
             "toast_latch" => self.toast_latch_call(args),
             "rank_latch" => self.rank_latch_call(args),
             "dock_latch" => self.dock_latch(args),
@@ -5332,6 +5338,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// SlotLatch — agent equipment slot seal. Not equipment/equip panels.
+    fn slot_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let owner = args
+            .get("owner")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "owner required".to_string())?;
+        let slot = args
+            .get("slot")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "slot required".to_string())?;
+        let item = args
+            .get("item")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "item required".to_string())?;
+        self.slot_latch.seal(owner, slot, item)
     }
 
     /// ToastLatch — agent toast seal. Not notification/toast panels.
