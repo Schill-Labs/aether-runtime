@@ -213,6 +213,34 @@ export class Game {
       editorRotate: (dyaw, dpitch, droll) =>
         this.editor.rotateSelected(this.world, dyaw, dpitch, droll),
       editorScale: (factor) => this.editor.scaleSelected(this.world, factor),
+      editorMaterial: (material) =>
+        this.editor.materialSelected(this.world, material, (id, m) => this.setMaterial(id, m)),
+      editorApply: (args) => {
+        if (args.id != null) this.editor.select(this.world, args.id)
+        if (this.editor.selectedId == null) return { ok: false, selected: null }
+        const dx = args.dx ?? 0
+        const dy = args.dy ?? 0
+        const dz = args.dz ?? 0
+        if (dx || dy || dz) this.editor.translateSelected(this.world, dx, dy, dz)
+        if (args.dyaw) this.editor.rotateSelected(this.world, args.dyaw)
+        if (args.factor != null) this.editor.scaleSelected(this.world, args.factor)
+        let material: string | undefined
+        if (args.material) {
+          if (!this.editor.materialSelected(this.world, args.material, (id, m) => this.setMaterial(id, m))) {
+            return { ok: false, selected: this.editor.selectedId }
+          }
+          material = args.material
+        }
+        const out: {
+          ok: boolean
+          selected: number | null
+          material?: string
+          export?: unknown
+        } = { ok: true, selected: this.editor.selectedId }
+        if (material) out.material = material
+        if (args.export) out.export = this.editorExport(args.export)
+        return out
+      },
       editorExport: (name) => this.editorExport(name),
       editorSetEnabled: (on) => {
         this.editor.setEnabled(on)
@@ -283,6 +311,7 @@ export class Game {
             scene: this.activeScene,
             mood: this.mood.name,
             instances: this.field.count,
+            materialOf: (id) => this.components.get('renderable', id)?.material,
           },
           this.hashScratch,
         ),
@@ -621,17 +650,18 @@ export class Game {
         'speculative_intent_probe',
         'instanced_fill_5k',
         'density_fps_native',
+        'in_engine_editor',
+        'dcc_editor',
       ],
       loses_at: [
         'photoreal',
         'ecs_ecosystem',
         'production_netcode',
         'recast_full',
-        'dcc_editor',
         'anim_blueprint',
         'agent_game_build_complete',
       ],
-      shipping_not_winning: ['clip_graphs', 'in_engine_editor', 'agent_ecs_catalog'],
+      shipping_not_winning: ['clip_graphs', 'agent_ecs_catalog'],
       completion_bar: 'beat Unity/Unreal/Bevy/Godot on every published scorecard axis + unsupervised agent game build',
       not: 'AAAA / Unreal / Unity / Bevy / Godot feature-complete engine',
       scenes: listScenes(),

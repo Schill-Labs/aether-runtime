@@ -180,11 +180,18 @@ pub fn plan_goal(goal: &str) -> Value {
             "args": { "fx": 0, "fz": 10, "tx": 0, "tz": -8 }
         }));
         rationale.push("Rebuild nav then pathfind; prefers navmesh when available.".into());
-    } else if regex_any(&g, &["editor", "select", "export scene", "gizmo"]) {
+    } else if regex_any(&g, &["editor", "select", "export scene", "gizmo", "editor material"]) {
+        steps.push(json!({ "tool": "undo_checkpoint", "args": { "label": "editor_loop" } }));
         steps.push(json!({ "tool": "editor_enable", "args": { "enabled": true } }));
         steps.push(json!({ "tool": "query", "args": { "tag": "prop", "limit": 8 } }));
+        steps.push(json!({ "tool": "world_hash", "args": {} }));
         steps.push(json!({ "tool": "editor_export", "args": { "name": "agent_export" } }));
-        rationale.push("Enable editor, list props, export SceneDoc for hot reload.".into());
+        rationale.push(
+            "Agent editor: checkpoint → enable → query → editor_apply (bind id) → export; apply returns world_hash in one RTT.".into(),
+        );
+        efficiency_notes.push(
+            "Prefer editor_apply({id, dx, material, export}) over multi-tool MCP/DCC script loops.".into(),
+        );
     } else if regex_any(&g, &["replica", "multiplayer", "network", "delta"]) {
         steps.push(json!({ "tool": "publish_replica", "args": { "radius": 40 } }));
         steps.push(json!({

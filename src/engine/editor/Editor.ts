@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import type { World } from '../ecs/World'
 import type { SceneDoc } from '../world/SceneDoc'
-import type { ComponentStore } from '../ecs/Components'
-
-/** In-engine selection + scene export — agent/editor bridge, not a DCC suite. */
+/**
+ * Agent-first in-engine editor — sticky selection + tool-loop mutate/export.
+ * Not a Blender/Unity DCC: no viewport gizmos suite; agents drive select/xform/material/export + hash.
+ */
 export class Editor {
   selectedId: number | null = null
   private readonly outline = new THREE.Mesh(
@@ -60,6 +61,19 @@ export class Editor {
       Math.max(0.2, size.z),
     )
     return { selected: id }
+  }
+
+  /** Apply material to sticky selection (agent loop — no id re-pass). */
+  materialSelected(
+    world: World,
+    material: string,
+    apply: (id: number, material: string) => boolean,
+  ): boolean {
+    if (this.selectedId == null) return false
+    if (!world.get(this.selectedId)) return false
+    if (!apply(this.selectedId, material)) return false
+    this.select(world, this.selectedId)
+    return true
   }
 
   /** Raycast from NDC coords against entity meshes. */

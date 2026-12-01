@@ -66,10 +66,17 @@ function ensureCap(scratch: HashScratch, n: number): void {
 /**
  * Compact FNV-1a world fingerprint for agent verify (no pixels, no clock).
  * SoA-packs transforms, hashes centi i32 LE — parity with Rust `hash.rs`.
+ * Optional `materialOf` fingerprints editor material writes.
  */
 export function hashWorld(
   world: World,
-  extras: { scene: string; mood: string; instances: number },
+  extras: {
+    scene: string
+    mood: string
+    instances: number
+    /** Optional material fingerprint (editor closed-loop). */
+    materialOf?: (id: number) => string | undefined
+  },
   scratch?: HashScratch,
 ): { hash: string; entity_count: number } {
   const ents = world.values()
@@ -104,6 +111,7 @@ export function hashWorld(
     h = feedI32(h, quantCenti(buf.pz[i]!))
     h = feedI32(h, quantCenti(buf.yaw[i]!))
     h = feedI32(h, quantCenti(buf.scale[i]!))
+    h = feedStr(h, extras.materialOf?.(e.id) ?? '-')
   }
   return { hash: h.toString(16).padStart(8, '0'), entity_count: n }
 }

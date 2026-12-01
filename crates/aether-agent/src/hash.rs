@@ -4,8 +4,10 @@
 //! - name-sorted (id tie-break) so recreate-after-undo still verifies
 //! - transforms hashed as centi-unit i32 LE (no `format!` / toFixed strings)
 //! - SoA scratch pack for dense float hashing
+//! - optional materials for editor closed-loop verify
 
 use crate::world::World;
+use std::collections::BTreeMap;
 
 #[inline]
 fn fnv_byte(h: u32, b: u8) -> u32 {
@@ -73,14 +75,23 @@ impl HashScratch {
     }
 }
 
-/// Hash entities + scene extras. Sort by name so recreate-after-undo still verifies layout.
-pub fn world_hash(world: &World) -> (String, usize) {
+/// Hash entities + scene extras (+ materials). Sort by name so recreate-after-undo still verifies.
+pub fn world_hash(world: &World, materials: &BTreeMap<i32, String>) -> (String, usize) {
     let mut scratch = HashScratch::default();
-    world_hash_into(world, &mut scratch)
+    world_hash_into(world, materials, &mut scratch)
 }
 
-/// SoA-aware path: pack transforms once, then FNV over packed cents + names/tags.
-pub fn world_hash_into(world: &World, scratch: &mut HashScratch) -> (String, usize) {
+/// Convenience when materials are unused (layout-only verify).
+pub fn world_hash_layout(world: &World) -> (String, usize) {
+    world_hash(world, &BTreeMap::new())
+}
+
+/// SoA-aware path: pack transforms once, then FNV over packed cents + names/tags/materials.
+pub fn world_hash_into(
+    world: &World,
+    materials: &BTreeMap<i32, String>,
+    scratch: &mut HashScratch,
+) -> (String, usize) {
     scratch.clear();
     let n = world.size();
     scratch.reserve(n);
@@ -117,6 +128,10 @@ pub fn world_hash_into(world: &World, scratch: &mut HashScratch) -> (String, usi
         h = feed_i32(h, quant_centi(scratch.pz[i]));
         h = feed_i32(h, quant_centi(scratch.yaw[i]));
         h = feed_i32(h, quant_centi(scratch.scale[i]));
+        h = feed_str(
+            h,
+            materials.get(&e.id).map(|s| s.as_str()).unwrap_or("-"),
+        );
     }
     (format!("{h:08x}"), ents.len())
 }
@@ -128,29 +143,43 @@ mod tests {
 
     #[test]
     fn name_sorted_stable_across_ids() {
+        let mats = BTreeMap::new();
         let mut a = World::new();
         a.scene = "s".into();
         a.mood = "m".into();
         a.spawn("b", None::<String>, 1.0, 0.0, 0.0, 0.0, 1.0);
         a.spawn("a", None::<String>, 0.0, 0.0, 0.0, 0.0, 1.0);
-        let (h1, _) = world_hash(&a);
+        let (h1, _) = world_hash(&a, &mats);
 
         let mut b = World::new();
         b.scene = "s".into();
         b.mood = "m".into();
         b.spawn("a", None::<String>, 0.0, 0.0, 0.0, 0.0, 1.0);
         b.spawn("b", None::<String>, 1.0, 0.0, 0.0, 0.0, 1.0);
-        let (h2, _) = world_hash(&b);
+        let (h2, _) = world_hash(&b, &mats);
         assert_eq!(h1, h2);
     }
 
     #[test]
     fn move_changes_hash() {
+        let mats = BTreeMap::new();
         let mut w = World::new();
         w.spawn("orb", None::<String>, 0.0, 1.0, 0.0, 0.0, 1.0);
-        let (h0, _) = world_hash(&w);
+        let (h0, _) = world_hash(&w, &mats);
         w.get_mut(1).unwrap().x = 1.0;
-        let (h1, _) = world_hash(&w);
+        let (h1, _) = world_hash(&w, &mats);
+        assert_ne!(h0, h1);
+    }
+
+    #[test]
+    fn material_changes_hash() {
+        let mut w = World::new();
+        w.spawn("orb", None::<String>, 0.0, 1.0, 0.0, 0.0, 1.0);
+        let empty = BTreeMap::new();
+        let (h0, _) = world_hash(&w, &empty);
+        let mut mats = BTreeMap::new();
+        mats.insert(1, "ice".into());
+        let (h1, _) = world_hash(&w, &mats);
         assert_ne!(h0, h1);
     }
 }

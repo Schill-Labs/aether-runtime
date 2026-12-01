@@ -736,7 +736,8 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'editor_enable',
-      description: 'Toggle in-engine editor selection overlay.',
+      description:
+        'Toggle agent editor sticky-selection overlay (not a DCC suite). Pair with undo_checkpoint/world_hash.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -748,7 +749,8 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'editor_select',
-      description: 'Select an entity by id (null clears). Shows wire outline.',
+      description:
+        'Select entity by id (null clears). Returns world_hash for closed-loop verify.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -760,7 +762,7 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'editor_pick',
-      description: 'Raycast-select entity from NDC coords (-1..1).',
+      description: 'Raycast-select entity from NDC coords (-1..1). Returns world_hash.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -776,7 +778,7 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'editor_translate',
-      description: 'Translate the selected entity by delta xyz.',
+      description: 'Translate selected entity by delta xyz. Returns world_hash.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -792,7 +794,7 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'editor_rotate',
-      description: 'Rotate the selected entity (radians).',
+      description: 'Rotate selected entity (radians). Returns world_hash.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -808,7 +810,7 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'editor_scale',
-      description: 'Multiply selected entity scale by factor.',
+      description: 'Multiply selected entity scale by factor. Returns world_hash.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -820,8 +822,52 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'editor_material',
+      description:
+        'Set material on sticky selection (prefer over set_material when selected). Returns world_hash.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['material'],
+        properties: {
+          material: {
+            type: 'string',
+            enum: ['metal_dark', 'gold_emit', 'teal_glass', 'ember', 'ice', 'ceramic'],
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'editor_apply',
+      description:
+        'Agent-native one-shot: optional select id + translate/rotate/scale/material; returns world_hash (optional export). Beats MCP multi-round DCC scripting.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'integer', description: 'Select this id before mutate (optional if already selected)' },
+          dx: { type: 'number', default: 0 },
+          dy: { type: 'number', default: 0 },
+          dz: { type: 'number', default: 0 },
+          dyaw: { type: 'number', default: 0 },
+          factor: { type: 'number', minimum: 0.05, maximum: 16 },
+          material: {
+            type: 'string',
+            enum: ['metal_dark', 'gold_emit', 'teal_glass', 'ember', 'ice', 'ceramic'],
+          },
+          export: { type: 'string', description: 'If set, include SceneDoc under export' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'editor_export',
-      description: 'Export current world as a SceneDoc JSON (hot-reloadable).',
+      description: 'Export world as SceneDoc JSON (includes materials). Pair with world_hash/undo.',
       parameters: {
         type: 'object',
         additionalProperties: false,

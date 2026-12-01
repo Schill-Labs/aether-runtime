@@ -44,7 +44,7 @@ Schemas: `/agent/tools.json` · Agent manual: [`AGENTS.md`](./AGENTS.md)
 | Agent SoA ECS catalog | `ecs_catalog` / `list_catalog.ecs` (shipping_not_winning) |
 | Nav | mesh triangle raster → heightfield → watershed → contour → `path_follow` / `flow_*` |
 | Net foundation | lockstep + delta replica + predict/interp |
-| Editor for agents | `editor_*` select/translate/rotate/scale/export |
+| Editor for agents | `editor_*` select/translate/material/export + `world_hash` (not a DCC) |
 
 ## Honest non-claims
 

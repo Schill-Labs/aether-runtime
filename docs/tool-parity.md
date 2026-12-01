@@ -1,6 +1,6 @@
 # Agent tool parity — TS → Rust
 
-Source of truth for schemas: `public/agent/tools.json` (76 tools, `aether.agent.v1`).  
+Source of truth for schemas: `public/agent/tools.json` (80 tools, `aether.agent.v1`).  
 Native dispatch: `crates/aether-agent` → `ToolRuntime::call`.  
 Track A (browser) still ships the full surface; Track B implements the agent-loop minimum first.
 
@@ -40,11 +40,15 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | inject_key | done | holds KeyboardEvent.code set for playtest |
 | inject_look | done | accumulates dx/dy; updates World.camera yaw/pitch |
 | capture_frame | stub | no GPU/canvas — `{ok:false}` + note; prefer observe/world_hash |
-| editor_select | done | selection + auto-enable; no wire outline (no mesh) |
-| editor_translate | done | delta xyz on selected |
-| editor_rotate | done | dyaw on selected; dpitch/droll schema-accepted no-op (Entity yaw only) |
-| editor_scale | done | multiply scale; clamp 0.05–16 |
-| editor_export | done | SceneDoc JSON; no material/animate components yet |
+| editor_enable | done | sticky-selection flag; clears selection when off |
+| editor_select | done | selection + auto-enable; returns `world_hash` (closed-loop) |
+| editor_pick | done | camera-view NDC nearest (no GPU raycast) |
+| editor_translate | done | delta xyz on selected; returns `world_hash` |
+| editor_rotate | done | dyaw on selected; dpitch/droll schema-accepted no-op (Entity yaw only); returns `world_hash` |
+| editor_scale | done | multiply scale; clamp 0.05–16; returns `world_hash` |
+| editor_material | done | material on sticky selection; feeds hash + export |
+| editor_apply | done | **invention** — one-shot select/xform/material + `world_hash` (+ optional export) |
+| editor_export | done | SceneDoc JSON with materials; animate still Track A only |
 | run_plan | done | explicit `steps`, or `plan(goal)` then execute |
 | sound / play_at | done | cue accepted; `audible:false` (no DAC) |
 | set_bus_gain | done | in-process gain snapshot |
@@ -79,12 +83,11 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | patrol_route | done | **agent-native** — N waypoints + loop/wait/speed |
 | schedule_job | done | defer tool N frames; fires inside `sim_step` |
 | set_ssr / set_exposure | missing | |
-| editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
 | enable_worker_physics | missing | browser worker only |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `budget_observe` / `query` / `inspect_entity` / `world_hash` / `probe` / `seal` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `budget_observe` / `query` / `inspect_entity` / `world_hash` / `probe` / `seal` → `scorecard` / `check_goal`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; **agent editor** `editor_enable` → `editor_select` / `editor_pick` → `editor_translate` / `editor_rotate` / `editor_scale` / `editor_material` / **`editor_apply`** → `editor_export` (mutate/`apply` return `world_hash`); scripts/patrol/possess/schedule_job; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash` (materials restored), plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
-**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` still fail at execute.
+**Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is lean CPU InstanceSoa (not a GPU instanced draw on native). `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Agent-native editor (`editor_apply` + hash) **wins** `in_engine_editor` / catalog `dcc_editor` vs MCP/DCC script loops — not Blender feature parity.
 
 ## Full agent game-build (hard done-gate + enrichment)
 

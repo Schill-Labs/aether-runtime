@@ -1,3 +1,8 @@
+## 2026-12-01 (AE-31 agent editor zero-lose)
+- editor_apply + material/hash closed-loop; in_engine_editor 0.96 beats_all (agent-native vs MCP/DCC scripts)
+- Catalog: in_engine_editor + dcc_editor → wins_at (not loses_at); AE-39 may deepen evidence
+- Rebased onto main@a15a459 (#21/#28/#29/…)
+
 ## 2026-12-01 (AE-26 observe digests)
 - observe({digest:true}): schema-min rows + coupled world_hash `h`; delta for loops
 - before/after: compact 173 tok → digest 94 tok (delta idle 15); beats_all vs Bevy 2500

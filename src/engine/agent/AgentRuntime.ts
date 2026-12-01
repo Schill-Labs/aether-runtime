@@ -88,6 +88,22 @@ export type AgentHost = {
   editorTranslate: (dx: number, dy: number, dz: number) => boolean
   editorRotate: (dyaw: number, dpitch?: number, droll?: number) => boolean
   editorScale: (factor: number) => boolean
+  editorMaterial: (material: string) => boolean
+  editorApply: (args: {
+    id?: number | null
+    dx?: number
+    dy?: number
+    dz?: number
+    dyaw?: number
+    factor?: number
+    material?: string
+    export?: string
+  }) => {
+    ok: boolean
+    selected: number | null
+    material?: string
+    export?: unknown
+  }
   editorExport: (name?: string) => unknown
   editorSetEnabled: (on: boolean) => unknown
   setPaused: (paused: boolean) => { paused: boolean }
@@ -713,10 +729,13 @@ export class AgentRuntime {
         return this.host.editorSetEnabled(args.enabled !== false)
       case 'editor_select': {
         const id = args.id == null ? null : num(args.id)
-        return this.host.editorSelect(id ?? null)
+        const sel = this.host.editorSelect(id ?? null)
+        return { ...sel, ...this.host.worldHash() }
       }
-      case 'editor_pick':
-        return this.host.editorPick(num(args.x, 0) ?? 0, num(args.y, 0) ?? 0)
+      case 'editor_pick': {
+        const sel = this.host.editorPick(num(args.x, 0) ?? 0, num(args.y, 0) ?? 0)
+        return { ...sel, ...this.host.worldHash() }
+      }
       case 'editor_translate': {
         const ok = this.host.editorTranslate(
           num(args.dx, 0) ?? 0,
@@ -724,7 +743,7 @@ export class AgentRuntime {
           num(args.dz, 0) ?? 0,
         )
         if (!ok) throw new Error('nothing selected')
-        return { ok: true }
+        return { ok: true, ...this.host.worldHash() }
       }
       case 'editor_rotate': {
         const ok = this.host.editorRotate(
@@ -733,12 +752,33 @@ export class AgentRuntime {
           num(args.droll, 0) ?? 0,
         )
         if (!ok) throw new Error('nothing selected')
-        return { ok: true }
+        return { ok: true, ...this.host.worldHash() }
       }
       case 'editor_scale': {
         const ok = this.host.editorScale(num(args.factor, 1) ?? 1)
         if (!ok) throw new Error('nothing selected')
-        return { ok: true }
+        return { ok: true, ...this.host.worldHash() }
+      }
+      case 'editor_material': {
+        const material = String(args.material ?? '')
+        if (!material) throw new Error('material required')
+        const ok = this.host.editorMaterial(material)
+        if (!ok) throw new Error('nothing selected')
+        return { ok: true, material, ...this.host.worldHash() }
+      }
+      case 'editor_apply': {
+        const result = this.host.editorApply({
+          id: args.id == null ? undefined : num(args.id),
+          dx: num(args.dx, 0) ?? 0,
+          dy: num(args.dy, 0) ?? 0,
+          dz: num(args.dz, 0) ?? 0,
+          dyaw: num(args.dyaw, 0) ?? 0,
+          factor: num(args.factor),
+          material: typeof args.material === 'string' ? args.material : undefined,
+          export: typeof args.export === 'string' ? args.export : undefined,
+        })
+        if (!result.ok) throw new Error('nothing selected')
+        return { ...result, ...this.host.worldHash() }
       }
       case 'editor_export':
         return this.host.editorExport(typeof args.name === 'string' ? args.name : undefined)
