@@ -3205,6 +3205,7 @@ impl ToolRuntime {
                     "invention": "boot_playable",
                 }))
             }
+            "ship_act" => self.ship_act_call(args),
             "ship_playable" => {
                 let goal = args
                     .get("goal")
@@ -7629,6 +7630,20 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// Pack the playable, then return the first observe as `{s,n}` only.
+    fn ship_act_call(&mut self, args: Value) -> Result<Value, String> {
+        let goal = args
+            .get("g")
+            .or_else(|| args.get("goal"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("aaa");
+        self.call("ship_playable", json!({ "goal": goal }))?;
+        let seen = self.call("observe", json!({ "digest": true, "limit": 1 }))?;
+        let n = seen.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let scene = seen.get("s").and_then(|v| v.as_str()).unwrap_or("");
+        Ok(crate::ship_act::card(scene, n))
     }
 
     /// Scene key in. Possess the tagged player, drive at the goal, reply `{w,h,n}`.

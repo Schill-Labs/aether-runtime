@@ -119,6 +119,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod ship_playable;
+mod ship_act;
 mod rune_latch;
 mod patrol;
 mod plan;
@@ -701,6 +702,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "script_run",
     "script_list",
     "ship_playable",
+    "ship_act", // pack playable, reply is the observe card {s,n}
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
 ];
@@ -4802,6 +4804,29 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ship_act_card_is_scene_and_count() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "ship act" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "ship_act");
+
+        let card = rt.call("ship_act", json!({ "g": "aaa" })).unwrap();
+        assert_eq!(card.as_object().unwrap().len(), 2);
+        assert_eq!(card["s"], "demo");
+        assert!(card["n"].as_u64().unwrap() > 0);
+        assert!(estimate_tokens(&card) <= 10);
+        assert_eq!(rt.world.scene, "agent_demo");
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        assert!(estimate_tokens(&card) * 2 < estimate_tokens(&digest));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ship_act"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

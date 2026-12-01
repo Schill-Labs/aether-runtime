@@ -25,6 +25,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("ship act") {
+        return json!({
+            "goal": goal,
+            "rationale": ["ship_act — pack the playable, return the first observe as {s,n}."],
+            "steps": [{ "tool": "ship_act", "args": { "g": "aaa" } }],
+            "efficiency_notes": ["Card ≤10 tokens. Pack and inspect dumps stay inside the call."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 
