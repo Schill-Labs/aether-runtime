@@ -20,6 +20,7 @@ pollster.workspace = true
 
 [features]
 amd-fsr = ["aether-render/amd-fsr"]
+amd-fsr-framegen = ["aether-render/amd-fsr-framegen"]
 nvidia-dlss = ["aether-render/nvidia-dlss"]
 intel-xess = ["aether-render/intel-xess"]
 

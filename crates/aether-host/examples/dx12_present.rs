@@ -17,6 +17,22 @@ mod game;
 #[path = "dx12_present/upscale.rs"]
 mod upscale;
 
+#[cfg(all(
+    windows,
+    any(
+        feature = "amd-fsr",
+        feature = "nvidia-dlss",
+        feature = "intel-xess",
+        feature = "amd-fsr-framegen"
+    )
+))]
+#[path = "dx12_present/display.rs"]
+mod display;
+
+#[cfg(all(windows, feature = "amd-fsr-framegen"))]
+#[path = "dx12_present/framegen.rs"]
+mod framegen;
+
 #[cfg(not(windows))]
 fn main() {
     eprintln!("DX12 presentation requires Windows.");
@@ -81,6 +97,8 @@ mod win {
     struct Options {
         frames: Option<u32>,
         provider: Option<(Provider, PathBuf)>,
+        framegen: Option<PathBuf>,
+        framegen_capture: Option<PathBuf>,
         capture: Option<PathBuf>,
         temporal_smoke: bool,
         headless: bool,
@@ -105,13 +123,22 @@ mod win {
                         }
                         options.provider = Some((kind, path.into()));
                     }
+                    Some("--fsr-framegen") if options.framegen.is_none() => {
+                        if !cfg!(feature = "amd-fsr-framegen") {
+                            return Err("rebuild aether-host with --features amd-fsr-framegen".into());
+                        }
+                        options.framegen = Some(args.next().ok_or("--fsr-framegen requires a DLL path")?.into());
+                    }
+                    Some("--capture-fg") if options.framegen_capture.is_none() => {
+                        options.framegen_capture = Some(args.next().ok_or("--capture-fg requires an output directory")?.into());
+                    }
                     Some("--temporal-smoke") if !options.temporal_smoke => options.temporal_smoke = true,
                     Some("--headless") if !options.headless => options.headless = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--capture-fsr" | "--capture-upscaled") if options.capture.is_none() => {
                         options.capture = Some(args.next().ok_or("capture requires an output path")?.into());
                     }
-                    _ => return Err("usage: dx12_present [--orb-rush] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL] [--headless] [--capture-upscaled PATH] | --temporal-smoke".into()),
+                    _ => return Err("usage: dx12_present [--orb-rush] [--frames COUNT] [--fsr DLL | --dlss DLL | --xess DLL | --fsr-framegen DLL] [--headless] [--capture-upscaled PATH | --capture-fg DIRECTORY] | --temporal-smoke".into()),
                 }
             }
             if options.frames == Some(0) {
@@ -120,16 +147,32 @@ mod win {
             if options.capture.is_some() && options.provider.is_none() {
                 return Err("capture requires an upscaler".into());
             }
+            if options.provider.is_some() && options.framegen.is_some() {
+                return Err(
+                    "choose either Super Resolution or native-resolution frame generation".into(),
+                );
+            }
+            if options.framegen_capture.is_some()
+                && (options.framegen.is_none()
+                    || !options.headless
+                    || options.frames.unwrap_or(0) < 2)
+            {
+                return Err("--capture-fg requires --headless --fsr-framegen DLL and at least two real frames".into());
+            }
             if options.temporal_smoke
                 && (options.frames.is_some()
                     || options.provider.is_some()
+                    || options.framegen.is_some()
                     || options.headless
                     || options.orb_rush)
             {
                 return Err("--temporal-smoke runs on its own".into());
             }
-            if options.headless && (options.frames.is_none() || options.provider.is_none()) {
-                return Err("--headless requires a frame count and an upscaler".into());
+            if options.headless
+                && (options.frames.is_none()
+                    || (options.provider.is_none() && options.framegen.is_none()))
+            {
+                return Err("--headless requires a frame count and a temporal provider".into());
             }
             Ok(options)
         }
@@ -149,6 +192,24 @@ mod win {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::DX12;
         let instance = wgpu::Instance::new(desc);
+        #[cfg(feature = "amd-fsr-framegen")]
+        if let Some(loader) = &options.framegen {
+            let mut settings = super::framegen::Settings {
+                extent: options.output(),
+                loader,
+                frames: options.frames,
+                orb_rush: options.orb_rush,
+                capture: options.framegen_capture.as_deref(),
+            };
+            if options.headless {
+                return super::framegen::headless(&instance, settings);
+            }
+            let window = Window::open(settings.extent, settings.orb_rush)?;
+            let (width, height) = window.size()?;
+            settings.extent = [width, height];
+            let surface = window.surface(&instance)?;
+            return super::framegen::windowed(&instance, surface, &window, settings);
+        }
         #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
         if options.headless {
             return run_headless(&instance, options);
@@ -166,9 +227,7 @@ mod win {
                 [width / 2, height / 2],
             ))?;
             require_dx12(&renderer)?;
-            unsafe {
-                let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
-            }
+            window.show();
             super::temporal_smoke::run(renderer, [width, height], quit_requested)?;
             return Ok(());
         }
@@ -210,14 +269,16 @@ mod win {
         });
         #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
         let display = upscaler.as_ref().map(|session| {
-            super::upscale::Display::new(renderer.device_queue().0, renderer.format(), session)
+            super::display::Display::new(
+                renderer.device_queue().0,
+                renderer.format(),
+                session.output(),
+            )
         });
         if options.provider.is_none() {
             set_scene(&mut renderer, &scene);
         }
-        unsafe {
-            let _ = ShowWindow(window.0, SW_SHOWNOACTIVATE);
-        }
+        window.show();
 
         let started = Instant::now();
         let mut last_frame = started;
@@ -241,9 +302,7 @@ mod win {
                 seconds,
             )?;
             if !goal_announced && scene.goal().is_some_and(|goal| goal["won"] == true) {
-                unsafe {
-                    SetWindowTextW(window.0, w!("Aether | Orb Rush - goal reached"))?;
-                }
+                window.announce_goal()?;
                 goal_announced = true;
             }
             if options.orb_rush && options.provider.is_none() {
@@ -369,7 +428,7 @@ mod win {
         Ok(())
     }
 
-    fn require_dx12(renderer: &SurfaceRenderer<'_>) -> Result<(), Box<dyn Error>> {
+    pub(super) fn require_dx12(renderer: &SurfaceRenderer<'_>) -> Result<(), Box<dyn Error>> {
         let adapter = renderer.adapter_info();
         if adapter.backend != wgpu::Backend::Dx12
             || !matches!(
@@ -382,7 +441,7 @@ mod win {
         Ok(())
     }
 
-    struct Window(HWND);
+    pub(super) struct Window(HWND);
 
     impl Window {
         fn open([width, height]: [u32; 2], orb_rush: bool) -> windows::core::Result<Self> {
@@ -466,7 +525,17 @@ mod win {
     }
 
     impl Window {
-        fn movement(&self) -> u8 {
+        pub(super) fn show(&self) {
+            unsafe {
+                let _ = ShowWindow(self.0, SW_SHOWNOACTIVATE);
+            }
+        }
+
+        pub(super) fn announce_goal(&self) -> windows::core::Result<()> {
+            unsafe { SetWindowTextW(self.0, w!("Aether | Orb Rush - goal reached")) }
+        }
+
+        pub(super) fn movement(&self) -> u8 {
             if unsafe { GetForegroundWindow() } != self.0 {
                 return 0;
             }
@@ -494,7 +563,7 @@ mod win {
         unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
     }
 
-    fn quit_requested() -> bool {
+    pub(super) fn quit_requested() -> bool {
         let mut message = MSG::default();
         unsafe {
             while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {

@@ -9,6 +9,7 @@ pub struct SurfaceRenderer<'window> {
     surface: wgpu::Surface<'window>,
     config: wgpu::SurfaceConfiguration,
     adapter: wgpu::AdapterInfo,
+    has_temporal_color: bool,
 }
 
 impl<'window> SurfaceRenderer<'window> {
@@ -113,6 +114,7 @@ impl<'window> SurfaceRenderer<'window> {
             config,
             surface,
             adapter: adapter.get_info(),
+            has_temporal_color: false,
         };
         presentation.configure()?;
         Ok((presentation, consumer))
@@ -168,7 +170,7 @@ impl<'window> SurfaceRenderer<'window> {
 
     /// Returns true after a successful acquire, draw submission and present call.
     pub fn present(&mut self) -> Result<bool, RenderError> {
-        self.present_after(true, |_, _| Ok(()))
+        self.present_after(Some(true), |_, _| Ok(()))
     }
 
     /// Give the consumer access to the submitted temporal inputs and the acquired output view.
@@ -188,20 +190,34 @@ impl<'window> SurfaceRenderer<'window> {
         self.present_temporal(false, compose)
     }
 
+    /// Present the last rendered temporal color again through a new surface view.
+    /// This does not record scene geometry or advance motion history.
+    pub fn present_last_composited(
+        &mut self,
+        compose: impl FnOnce(TemporalFrame<'_>, &wgpu::TextureView) -> Result<(), RenderError>,
+    ) -> Result<bool, RenderError> {
+        if !self.has_temporal_color {
+            return Err(RenderError::Surface("no temporal image has been rendered"));
+        }
+        self.present_after(None, |renderer, view| {
+            compose(renderer.temporal_frame()?, view)
+        })
+    }
+
     fn present_temporal(
         &mut self,
         draw_post: bool,
         after_draw: impl FnOnce(TemporalFrame<'_>, &wgpu::TextureView) -> Result<(), RenderError>,
     ) -> Result<bool, RenderError> {
         self.renderer.temporal_frame()?;
-        self.present_after(draw_post, |renderer, output_view| {
+        self.present_after(Some(draw_post), |renderer, output_view| {
             after_draw(renderer.temporal_frame()?, output_view)
         })
     }
 
     fn present_after(
         &mut self,
-        draw_post: bool,
+        draw: Option<bool>,
         after_draw: impl FnOnce(&Renderer, &wgpu::TextureView) -> Result<(), RenderError>,
     ) -> Result<bool, RenderError> {
         use wgpu::CurrentSurfaceTexture as Acquire;
@@ -220,8 +236,16 @@ impl<'window> SurfaceRenderer<'window> {
             }
         };
         let view = frame.texture.create_view(&Default::default());
-        self.renderer.upload_and_draw(Some(&view), draw_post);
+        if let Some(draw_post) = draw {
+            self.renderer.upload_and_draw(Some(&view), draw_post);
+            self.has_temporal_color = self
+                .renderer
+                .gpu
+                .as_ref()
+                .is_some_and(|gpu| gpu.temporal.is_some());
+        }
         if let Err(error) = after_draw(&self.renderer, &view) {
+            self.has_temporal_color = false;
             self.reset_temporal_history();
             return Err(error);
         }
