@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod fridge_latch;
 mod sink_latch;
 mod cabinet_latch;
 mod worktop_latch;
@@ -828,6 +829,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "fridge_latch", // FridgeLatch: y=0, freezer split y=1.25, top y=1.75
     "sink_latch", // SinkLatch: rim y=1 and bowl y=0.75
     "cabinet_latch", // CabinetLatch: shelves at y=0, y=1, y=2
     "worktop_latch", // WorktopLatch: L counter at y=1 (counter_latch is the riposte seal)
@@ -9093,6 +9095,27 @@ mod tests {
         assert_eq!(bb["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_sink_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn fridge_latch_places_box() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("fridge_latch", json!({"id": "g", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let parts = out["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 3);
+        let base = rt.call("inspect_entity", json!({"id": parts[0]})).unwrap();
+        let top = rt.call("inspect_entity", json!({"id": parts[2]})).unwrap();
+        assert_eq!(base["position"]["y"].as_f64(), Some(0.0));
+        assert_eq!(top["position"]["y"].as_f64(), Some(1.75));
+        assert_eq!(base["position"]["x"].as_f64(), Some(2.0));
+        assert!(base["tags"].as_array().unwrap().iter().any(|t| t == "fridge"));
+        let bb = rt.call("bb_get", json!({"key": "playable.fridged"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_fridge_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
