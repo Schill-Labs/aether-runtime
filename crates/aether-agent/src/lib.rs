@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod crowd_latch;
 mod weather_latch;
 mod zone_latch;
 mod quest_latch;
@@ -117,6 +118,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use crowd_latch::CrowdLatch;
 pub use weather_latch::WeatherLatch;
 pub use zone_latch::ZoneLatch;
 pub use quest_latch::QuestLatch;
@@ -396,6 +398,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "crowd_latch", // CrowdLatch: crowd seal (not Mass/crowd panels)
     "match_latch", // MatchLatch: match session seal (not OSS / Lobby panels)
     "perk_latch", // PerkLatch progression seal — not skill tree/talent panels
     "replay_latch", // ReplayLatch: demo/replay seal (not DemoNet/Recorder panels)
@@ -1916,6 +1919,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_weather_latch"));
+    }
+
+    #[test]
+    fn crowd_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "crowd_latch",
+                json!({ "zone": "plaza", "count": 200, "habit": "wander" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "crowd_latch");
+        assert_eq!(out["not"], "ue_mass_unity_crowd_panels");
+        assert!(out["crowd_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_crowd_latch"));
     }
 
     #[test]

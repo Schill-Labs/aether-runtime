@@ -59,6 +59,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::crowd_latch::CrowdLatch;
 use crate::cover_latch::CoverLatch;
 use crate::weather_latch::WeatherLatch;
 use crate::ai_latch::AiLatch;
@@ -253,6 +254,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    crowd: CrowdLatch,
     match_latch: MatchLatch,
     replay_latch: ReplayLatch,
     cover_latch: CoverLatch,
@@ -388,6 +390,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            crowd: CrowdLatch::default(),
             match_latch: MatchLatch::default(),
             replay_latch: ReplayLatch::default(),
             cover_latch: CoverLatch::default(),
@@ -833,6 +836,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.crowd.clear();
                     self.match_latch.clear();
                     self.replay_latch.clear();
                     self.cover_latch.clear();
@@ -1115,6 +1119,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.crowd.clear();
                 self.match_latch.clear();
                 self.replay_latch.clear();
                 self.cover_latch.clear();
@@ -2402,6 +2407,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "crowd_latch" => self.crowd_latch(args),
             "match_latch" => self.match_latch_call(args),
             "perk_latch" => self.perk_latch_call(args),
             "replay_latch" => self.replay_latch_call(args),
@@ -5206,6 +5212,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// CrowdLatch — crowd seal. Not UE Mass / Unity crowd panels.
+    fn crowd_latch(&mut self, args: Value) -> Result<Value, String> {
+        let zone = args
+            .get("zone")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "zone required".to_string())?;
+        let count = args
+            .get("count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(200) as u32;
+        let habit = args
+            .get("habit")
+            .and_then(|v| v.as_str())
+            .unwrap_or("wander");
+        self.crowd.seal(zone, count, habit)
     }
 
     /// MatchLatch — agent match session seal. Not OSS / Lobby panels.
