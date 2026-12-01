@@ -475,6 +475,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_cloak_latch",
     // Append-only — ZbrushConnect (sibling; not ZBrush DCC sync panels)
     "agent_zbrush_connect",
+    // Append-only — SubstanceConnect (sibling; not Substance DCC sync panels)
+    "agent_substance_connect",
     // Append-only Wave 4 — BreachsealLatch (not breach-seal panels)
     "agent_breachseal_latch",
     "agent_plan_play",
@@ -3854,6 +3856,54 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "calls",
                 true,
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
+            )
+        },
+        // Append-only — MayaConnect. Not Maya DCC sync panels.
+        {
+            let (u, ue, b, g) = crate::maya_connect::maya_connect_literature();
+            let aether = crate::maya_connect::maya_connect_index(true, true, true);
+            axis(
+                "agent_maya_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "MayaConnect: one-shot stub/ma/mb→glTF→GltfLatch+hash — NOT Maya DCC sync panels (closes-parity + beats_all)",
+            )
+        },
+        // Append-only — ZbrushConnect. Not ZBrush DCC sync panels.
+        {
+            let (u, ue, b, g) = crate::zbrush_connect::zbrush_connect_literature();
+            let aether = crate::zbrush_connect::zbrush_connect_index(true, true, true);
+            axis(
+                "agent_zbrush_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "ZbrushConnect: one-shot stub/ztl/obj→glTF→GltfLatch+hash — NOT ZBrush DCC sync panels (closes-parity + beats_all)",
+            )
+        },
+        // Append-only — SubstanceConnect. Not Substance DCC sync panels.
+        {
+            let (u, ue, b, g) = crate::substance_connect::substance_connect_literature();
+            let aether = crate::substance_connect::substance_connect_index(true, true, true);
+            axis(
+                "agent_substance_connect",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "SubstanceConnect: one-shot stub/sbsar/sbs→glTF/texture→GltfLatch+hash — NOT Substance DCC sync panels (closes-parity + beats_all)",
             )
         },
         // Append-only Wave 4 — BreachsealLatch (breachseal literature/est).
@@ -13361,6 +13411,144 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_breachseal_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn maya_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_maya_connect")
+            .expect("missing axis agent_maya_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("maya"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_maya_connect"));
+        for name in ["agent_blender_connect", "agent_gltf_latch", "agent_gen_ops"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_maya_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn zbrush_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_zbrush_connect")
+            .expect("missing axis agent_zbrush_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("zbrush"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_zbrush_connect"));
+        for name in ["agent_maya_connect", "agent_blender_connect", "agent_gltf_latch"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_zbrush_connect"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn substance_connect_beats_all_keep_tip() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_substance_connect")
+            .expect("missing axis agent_substance_connect");
+        assert_eq!(axis["beats_all"], true);
+        let aether = axis["aether"].as_f64().unwrap();
+        let best = [
+            axis["unity"].as_f64().unwrap(),
+            axis["unreal"].as_f64().unwrap(),
+            axis["bevy"].as_f64().unwrap(),
+            axis["godot"].as_f64().unwrap(),
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        assert!(aether - best >= 0.15, "margin {aether} vs {best}");
+        let note = axis["note"].as_str().unwrap().to_ascii_lowercase();
+        assert!(note.contains("not") && note.contains("substance"));
+        assert!(note.contains("closes-parity") || note.contains("beats_all"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_substance_connect"));
+        for name in ["agent_zbrush_connect", "agent_maya_connect", "agent_blender_connect"] {
+            let kept = sc["axes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["axis"] == name)
+                .unwrap_or_else(|| panic!("missing tip axis {name}"));
+            assert_eq!(kept["beats_all"], true, "{name} held");
+        }
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_substance_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }

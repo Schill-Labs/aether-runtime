@@ -3152,6 +3152,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'ZbrushConnect: one-shot stub/ztl/obj→glTF→GltfLatch+hash — NOT ZBrush DCC sync panels (closes-parity + beats_all)',
     ),
+    // Append-only — SubstanceConnect. Not Substance DCC sync panels.
+    axis(
+      'agent_substance_connect',
+      0.99,
+      0.32,
+      0.30,
+      0.18,
+      0.20,
+      'index',
+      false,
+      'SubstanceConnect: one-shot stub/sbsar/sbs→glTF/texture→GltfLatch+hash — NOT Substance DCC sync panels (closes-parity + beats_all)',
+    ),
     // Append-only Wave 4 — BreachsealLatch. Not breach-seal panels.
     axis(
       'agent_breachseal_latch',

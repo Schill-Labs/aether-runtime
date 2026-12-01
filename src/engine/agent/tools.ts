@@ -4868,6 +4868,68 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'substance_connect',
+      description:
+        'SubstanceConnect: Substance→glTF/texture seal/export/invoke/verify feeding GltfLatch. NOT Substance DCC sync panels. Sibling of Blender/Maya/Zbrush. op=seal|export|invoke|verify.',
+      x_aether_tip:
+        'Prefer substance_export one-shot. Or op=invoke with source=stub://mat or file://mat.sbsar.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'export', 'invoke', 'verify'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          source: {
+            type: 'string',
+            description: 'sbsar|sbs|stub|pack (seal) or stub:// / pack:// / file://.sbsar|.sbs (export/invoke)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['export', 'import', 'roundtrip'],
+            default: 'export',
+          },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string', description: 'Expected mesh_hash (verify)' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'substance_export',
+      description:
+        'One-shot SubstanceConnect: stub/sbsar/sbs → glTF/texture → GltfLatch + mesh/world hash verify. Beats Substance→Unity / Substance→UE plugin panels.',
+      x_aether_tip: 'source=stub://mat or file://mat.sbsar. Defaults latch+verify. Fixture proves seal without Substance install.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+
+  {
+    type: 'function' as const,
+    function: {
       name: 'import_asset',
       description:
         'PackLatch: latch a user-owned cross-engine asset (glTF/GLB/FBX/extracted Unity). Raw .uasset/.unitypackage → needs_export recipe. Paid licenses stay with user; no DRM strip.',

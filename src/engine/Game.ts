@@ -961,6 +961,7 @@ export class Game {
         'agent_shade_seal', // ShadeSeal — not GTAO/VSM
         'agent_cloak_latch', // CloakLatch — not cloak panels
         'agent_zbrush_connect', // ZbrushConnect — not ZBrush DCC sync panels
+        'agent_substance_connect', // SubstanceConnect — not Substance DCC sync panels
         'agent_breachseal_latch', // BreachsealLatch — not breach-seal panels
       ],
       loses_at: [],
