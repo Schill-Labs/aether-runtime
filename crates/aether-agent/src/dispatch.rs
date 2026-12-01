@@ -13,6 +13,7 @@ use crate::hash::world_hash;
 use crate::net::{filter_interest, EntityPose, NetState};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
+use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
 use crate::{
@@ -1044,6 +1045,30 @@ impl ToolRuntime {
                     "results": results,
                 }))
             }
+            "budget_observe" => {
+                let budget = args
+                    .get("token_budget")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(512) as u32;
+                let tag = args.get("tag").and_then(|v| v.as_str());
+                Ok(budget_observe(
+                    &self.world,
+                    self.elapsed,
+                    self.fps,
+                    budget,
+                    tag,
+                ))
+            }
+            "probe" => {
+                let a: ProbeArgs =
+                    serde_json::from_value(args).map_err(|e| format!("probe args: {e}"))?;
+                self.probe_branches(a)
+            }
+            "seal" => {
+                let a: SealArgs =
+                    serde_json::from_value(args).map_err(|e| format!("seal args: {e}"))?;
+                self.seal_intent(a)
+            }
             "sound" => {
                 let name = args
                     .get("name")
@@ -1827,6 +1852,163 @@ impl ToolRuntime {
         }
         checks
     }
+    /// Speculative plan branches with rollback µs + token-budget digests.
+    fn probe_branches(&mut self, args: ProbeArgs) -> Result<Value, String> {
+        if args.branches.is_empty() {
+            return Err("probe requires branches".into());
+        }
+        if args.branches.len() > 16 {
+            return Err("probe supports at most 16 branches".into());
+        }
+        let base = self.world.snapshot(self.elapsed);
+        let budget = args.token_budget.max(32);
+        let mut reports = Vec::with_capacity(args.branches.len());
+        let mut winner_snap = None;
+        let mut winner_id: Option<String> = None;
+
+        for branch in &args.branches {
+            self.elapsed = self.world.restore(base.clone());
+            let t_exec = Instant::now();
+            let mut tools_ok = 0usize;
+            let mut err: Option<String> = None;
+            for step in &branch.steps {
+                match self.call(&step.tool, step.args.clone()) {
+                    Ok(_) => tools_ok += 1,
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
+                }
+            }
+            let exec_us = t_exec.elapsed().as_micros() as u64;
+            let (hash, entity_count) = world_hash(&self.world);
+            let digest = budget_observe(&self.world, self.elapsed, self.fps, budget, None);
+            let tokens_est = digest.get("tokens_est").and_then(|v| v.as_u64()).unwrap_or(0);
+            let pruned = digest.get("pruned").and_then(|v| v.as_u64()).unwrap_or(0);
+            let branch_snap = self.world.snapshot(self.elapsed);
+
+            let t_rb = Instant::now();
+            self.elapsed = self.world.restore(base.clone());
+            let rollback_us = t_rb.elapsed().as_micros() as u64;
+
+            let ok = err.is_none();
+            if ok && args.commit.as_deref() == Some(branch.id.as_str()) {
+                let hash_ok = args.expect_hash.as_ref().map(|e| e == &hash).unwrap_or(true);
+                if hash_ok {
+                    winner_snap = Some(branch_snap);
+                    winner_id = Some(branch.id.clone());
+                }
+            }
+
+            reports.push(json!({
+                "id": branch.id,
+                "ok": ok,
+                "error": err,
+                "hash": hash,
+                "entity_count": entity_count,
+                "tools": tools_ok,
+                "cost": {
+                    "exec_us": exec_us,
+                    "rollback_us": rollback_us,
+                    "tokens_est": tokens_est,
+                    "pruned": pruned,
+                },
+                "digest": digest,
+            }));
+        }
+
+        self.elapsed = self.world.restore(base);
+        let mut committed = false;
+        if let Some(snap) = winner_snap {
+            self.elapsed = self.world.restore(snap);
+            committed = true;
+        }
+
+        let total_exec: u64 = reports
+            .iter()
+            .filter_map(|r| r["cost"]["exec_us"].as_u64())
+            .sum();
+        let total_rb: u64 = reports
+            .iter()
+            .filter_map(|r| r["cost"]["rollback_us"].as_u64())
+            .sum();
+
+        Ok(json!({
+            "probed": reports.len(),
+            "committed": committed,
+            "commit": winner_id,
+            "token_budget": budget,
+            "accounting": {
+                "exec_us": total_exec,
+                "rollback_us": total_rb,
+                "branches": reports.len(),
+            },
+            "branches": reports,
+        }))
+    }
+
+    /// Intent → execute → world_hash → budget digest; optional auto-rollback.
+    fn seal_intent(&mut self, args: SealArgs) -> Result<Value, String> {
+        let steps: Vec<PlanStep> = if let Some(s) = args.steps.clone() {
+            s
+        } else {
+            let planned = plan_goal(&args.goal);
+            planned
+                .get("steps")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default()
+        };
+        let base = self.world.snapshot(self.elapsed);
+        let budget = args.token_budget.max(32);
+        let t0 = Instant::now();
+        let mut tools_ok = 0usize;
+        let mut err: Option<String> = None;
+        for step in &steps {
+            match self.call(&step.tool, step.args.clone()) {
+                Ok(_) => tools_ok += 1,
+                Err(e) => {
+                    err = Some(e);
+                    break;
+                }
+            }
+        }
+        let exec_us = t0.elapsed().as_micros() as u64;
+        let (hash, entity_count) = world_hash(&self.world);
+        let digest = budget_observe(&self.world, self.elapsed, self.fps, budget, None);
+        let tokens_est = digest.get("tokens_est").and_then(|v| v.as_u64()).unwrap_or(0);
+        let pruned = digest.get("pruned").and_then(|v| v.as_u64()).unwrap_or(0);
+
+        let hash_ok = args.expect_hash.as_ref().map(|e| e == &hash).unwrap_or(true);
+        let fail = err.is_some() || !hash_ok;
+        let mut rollback_us = 0u64;
+        let mut rolled_back = false;
+        if fail && args.on_fail == "rollback" {
+            let t_rb = Instant::now();
+            self.elapsed = self.world.restore(base);
+            rollback_us = t_rb.elapsed().as_micros() as u64;
+            rolled_back = true;
+        }
+
+        Ok(json!({
+            "ok": !fail,
+            "hash": hash,
+            "entity_count": entity_count,
+            "expect_hash": args.expect_hash,
+            "hash_match": hash_ok,
+            "rolled_back": rolled_back,
+            "tools": tools_ok,
+            "error": err,
+            "digest": digest,
+            "cost": {
+                "exec_us": exec_us,
+                "rollback_us": rollback_us,
+                "tokens_est": tokens_est,
+                "pruned": pruned,
+            },
+        }))
+    }
+
 }
 
 struct FoundPath {

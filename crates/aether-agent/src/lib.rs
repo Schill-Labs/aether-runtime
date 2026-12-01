@@ -8,6 +8,7 @@ mod hash;
 mod net;
 mod plan;
 mod play;
+mod probe;
 mod undo;
 mod world;
 
@@ -20,6 +21,7 @@ pub use dispatch::ToolRuntime;
 pub use hash::world_hash;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
+pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
 pub use undo::{UndoEntry, UndoStack};
 pub use world::{Camera, Entity, World, WorldSnap};
 
@@ -218,6 +220,9 @@ pub const NATIVE_DONE: &[&str] = &[
     "set_control_mode",
     "command_log",
     "check_goal", // Aether-native tag-proximity win (not Unity triggers)
+    "budget_observe", // token-budget auto-prune digest
+    "probe",          // speculative plan branches + rollback cost
+    "seal",           // intent → execute → hash → budget digest (closed loop)
 ];
 
 #[cfg(test)]
@@ -809,5 +814,90 @@ mod tests {
 
         let build = rt.call("build_navmesh", json!({})).unwrap();
         assert_eq!(build["polys"], 16);
+    }
+
+    #[test]
+    fn budget_observe_probe_seal() {
+        let mut rt = ToolRuntime::new();
+        for i in 0..80 {
+            rt.call(
+                "spawn",
+                json!({ "kind": "orb", "x": i as f32, "z": (i % 7) as f32 }),
+            )
+            .unwrap();
+        }
+        let dig = rt
+            .call("budget_observe", json!({ "token_budget": 160 }))
+            .unwrap();
+        assert!(dig["tokens_est"].as_u64().unwrap() <= 160);
+        assert!(dig["pruned"].as_u64().unwrap() > 0);
+        assert!(dig.get("hash").is_some());
+
+        let base_n = rt.world.size();
+        let probed = rt
+            .call(
+                "probe",
+                json!({
+                    "token_budget": 256,
+                    "branches": [
+                        {
+                            "id": "a",
+                            "steps": [{ "tool": "spawn", "args": { "kind": "crystal", "x": 99.0 } }]
+                        },
+                        {
+                            "id": "b",
+                            "steps": [{ "tool": "spawn", "args": { "kind": "tower", "x": -99.0 } }]
+                        }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(probed["probed"], 2);
+        assert_eq!(probed["committed"], false);
+        assert_eq!(rt.world.size(), base_n);
+        assert!(probed["accounting"]["rollback_us"].as_u64().is_some());
+        let ha = probed["branches"][0]["hash"].as_str().unwrap().to_string();
+        let hb = probed["branches"][1]["hash"].as_str().unwrap().to_string();
+        assert_ne!(ha, hb);
+
+        let committed = rt
+            .call(
+                "probe",
+                json!({
+                    "commit": "b",
+                    "branches": [
+                        {
+                            "id": "a",
+                            "steps": [{ "tool": "spawn", "args": { "kind": "crystal", "x": 1.0 } }]
+                        },
+                        {
+                            "id": "b",
+                            "steps": [{ "tool": "spawn", "args": { "kind": "tower", "x": 2.0 } }]
+                        }
+                    ]
+                }),
+            )
+            .unwrap();
+        assert_eq!(committed["committed"], true);
+        assert_eq!(committed["commit"], "b");
+        assert_eq!(rt.world.size(), base_n + 1);
+        assert!(rt.world.values().any(|e| e.name == "tower"));
+
+        let before = rt.world.size();
+        let sealed = rt
+            .call(
+                "seal",
+                json!({
+                    "steps": [{ "tool": "spawn", "args": { "kind": "spire", "x": 3.0 } }],
+                    "token_budget": 256,
+                    "expect_hash": "deadbeef",
+                    "on_fail": "rollback"
+                }),
+            )
+            .unwrap();
+        assert_eq!(sealed["ok"], false);
+        assert_eq!(sealed["rolled_back"], true);
+        assert_eq!(rt.world.size(), before);
+        assert!(sealed["cost"]["tokens_est"].as_u64().unwrap() > 0);
     }
 }

@@ -33,6 +33,8 @@ pub const WINS_AT: &[&str] = &[
     "navmesh_portal_funnel",
     "lockstep_checksums",
     "closed_loop_verify",
+    "token_budget_observe",
+    "speculative_intent_probe",
 ];
 
 pub const LOSES_AT: &[&str] = &[
@@ -387,6 +389,28 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
             "index",
             false,
             "undo_checkpoint/undo + world_hash + inject_key/look",
+        ),
+        axis(
+            "token_budget_observe",
+            1.0,
+            0.05,
+            0.05,
+            0.05,
+            0.05,
+            "index",
+            false,
+            "budget_observe auto-prunes digests to LLM token caps — not an editor viewport dump",
+        ),
+        axis(
+            "speculative_intent_probe",
+            1.0,
+            0.0,
+            0.05,
+            0.0,
+            0.0,
+            "index",
+            false,
+            "probe: multi-branch plan try + rollback µs + digest tokens; seal: intent→hash opcode",
         ),
         axis(
             "agent_game_build",

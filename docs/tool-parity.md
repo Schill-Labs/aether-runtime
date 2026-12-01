@@ -56,6 +56,9 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | net_predict | done | PredictionClock from last replica upserts |
 | net_interp_push | done | delayed InterpBuffer push |
 | net_interp_sample | done | delayed interpolate at `elapsed - delay` |
+| budget_observe | done | **invention** — token-budget auto-prune digest (near-camera first) |
+| probe | done | **invention** — speculative plan branches + rollback cost accounting |
+| seal | done | **invention** — intent→execute→world_hash→budget digest; optional rollback |
 | enable_physics | done | `aether-core::SoaStore` alloc |
 | impulse | done | auto-enable + SoA impulse |
 | sim_stats | done | soa_native backend + follower counts |
@@ -73,7 +76,7 @@ Status legend: **done** = native handler · **stub** = accepted but incomplete �
 | editor_enable / editor_pick | missing | enable flag partly via select; pick needs camera raycast |
 | enable_worker_physics | missing | browser worker only |
 
-**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `query` / `inspect_entity` / `world_hash` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
+**Unblocks agent loops today:** `plan` / `run_plan` → `load_scene` / `compose` / `burst_spawn` → `rebuild_nav` / `path_follow` / `flow_*` → `enable_physics` / `impulse` → `sim_step` → `observe` / `budget_observe` / `query` / `inspect_entity` / `world_hash` / `probe` / `seal` → `scorecard`; mood/camera/quality setters; audio/materials/anims + `stub://` clip graphs; editor select/transform/export; net foundation `publish_replica` → `net_predict` / `net_interp_*` + `lockstep_tick` (local only); closed-loop `undo_checkpoint` → mutate → `undo` / `world_hash`, plus `save_world`/`load_world` and `inject_key`/`inject_look` (`capture_frame` stub only).
 
 **Honest gaps:** `rebuild_nav` is demo_arena (not Recast heightfield). `burst_spawn` is not a GPU instanced draw. `load_gltf` has no decoder (entity + optional stub clips only). `publish_replica` has no BroadcastChannel/sockets. Plan branches that emit `editor_pick` / control / scripts still fail at execute until those land.
 
