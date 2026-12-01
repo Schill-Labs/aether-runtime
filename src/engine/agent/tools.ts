@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'sprint_latch',
+      description:
+        'SprintLatch: sprint/stamina seal → sprint_hash. NOT UE Sprint / Unity stamina panels — agent sprint without stamina UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'stamina_key'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Sprint context id (e.g. yard_run)',
+          },
+          gait: {
+            type: 'string',
+            enum: ['walk', 'jog', 'sprint', 'exhaust'],
+            default: 'walk',
+            description: 'Locomotion gait',
+          },
+          stamina_key: {
+            type: 'string',
+            description: 'Stamina resource key (e.g. stat.stamina)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'mark_latch',
       description:
         'MarkLatch: mark/tag recipe → mark_hash. NOT UE Mark / Unity tag panels — id+target_key+style seal.',

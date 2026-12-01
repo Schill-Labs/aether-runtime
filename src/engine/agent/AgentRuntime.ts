@@ -1451,6 +1451,34 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'sprint_latch': {
+        // SprintLatch — NOT UE Sprint / Unity stamina panels.
+        const id = String(args.id ?? '').trim()
+        const gait = String(args.gait ?? 'walk').trim().toLowerCase()
+        const stamina_key = String(args.stamina_key ?? '').trim()
+        if (!id || !stamina_key) throw new Error('id and stamina_key required')
+        if (!['walk', 'jog', 'sprint', 'exhaust'].includes(gait)) {
+          throw new Error('gait must be walk|jog|sprint|exhaust')
+        }
+        const payload = `sprint|${id}|${gait}|${stamina_key}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const sprint_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _sprintHash?: string })._sprintHash = sprint_hash
+        return {
+          ok: true,
+          sprint_hash,
+          id,
+          gait,
+          stamina_key,
+          technique: 'sprint_latch',
+          not: 'ue_sprint_unity_stamina_panels',
+          one_shot: true,
+        }
+      }
       case 'mark_latch': {
         // MarkLatch — NOT UE Mark / Unity tag panels.
         const id = String(args.id ?? '').trim()

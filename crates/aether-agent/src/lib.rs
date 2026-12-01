@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod sprint_latch;
 mod aim_latch;
 mod parry_latch;
 mod pet_latch;
@@ -159,6 +160,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use sprint_latch::SprintLatch;
 pub use aim_latch::AimLatch;
 pub use parry_latch::ParryLatch;
 pub use pet_latch::PetLatch;
@@ -480,6 +482,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "sprint_latch", // SprintLatch: sprint/stamina seal (not stamina panels)
     "mark_latch", // MarkLatch: enemy mark/tag seal (not mark/tag panels)
     "heal_latch", // HealLatch: heal/revive seal (not health panels)
     "reload_latch", // ReloadLatch: reload/ammo seal (not reload/ammo panels)
@@ -2672,6 +2675,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_aim_latch"));
+    }
+
+    #[test]
+    fn sprint_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "sprint_latch",
+                json!({ "id": "yard_run", "gait": "sprint", "stamina_key": "stat.stamina" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "sprint_latch");
+        assert_eq!(out["not"], "ue_sprint_unity_stamina_panels");
+        assert!(out["sprint_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_sprint_latch"));
     }
 
     #[test]
