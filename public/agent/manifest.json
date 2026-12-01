@@ -372,7 +372,8 @@
     "mine_latch",
     "ride_latch",
     "toss_latch",
-    "dig_latch"
+    "dig_latch",
+    "make_latch"
   ],
-  "tool_count": 359
+  "tool_count": 360
 }

@@ -8662,6 +8662,24 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'make_latch',
+      description:
+        'MakeLatch: craft recipe "ax" by spending one entity tagged ore, then spawn the ax and set playable.crafted. craft_latch remains the hash seal. NOT a recipe asset + station + cost UI.',
+      x_aether_tip: 'Spawn an ore first. One call: id + recipe "ax".',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'recipe'],
+        properties: {
+          id: { type: 'string' },
+          recipe: { type: 'string', description: 'Recipe id. "ax" spends one ore.' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

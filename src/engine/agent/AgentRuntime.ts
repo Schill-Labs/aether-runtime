@@ -8940,6 +8940,27 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
       }
+      case 'make_latch': {
+        const id = String(args.id ?? '').trim()
+        const recipe = String(args.recipe ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (recipe !== 'ax') throw new Error('recipe required')
+        const ore = this.host.world.tagged('ore')[0]
+        if (!ore) throw new Error('need ore')
+        const spent = ore.id
+        this.host.world.remove(spent)
+        return {
+          ok: true,
+          id,
+          recipe,
+          spent,
+          technique: 'make_latch',
+          not: 'recipe_asset_station_cost_ui',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, recipe }).length / 4),
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
