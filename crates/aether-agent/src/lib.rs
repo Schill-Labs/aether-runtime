@@ -51,6 +51,7 @@ mod genre_pack;
 mod query_latch;
 mod foliage_latch;
 mod pulse_latch;
+mod bloom_seal;
 mod drive_latch;
 mod cluster_latch;
 mod verse_latch;
@@ -264,6 +265,7 @@ pub use genre_pack::GenrePack;
 pub use query_latch::QueryLatch;
 pub use foliage_latch::FoliageLatch;
 pub use pulse_latch::{scorecard_fps, PulseLatch, RECORDED_FPS, STUB_FPS};
+pub use bloom_seal::BloomSeal;
 pub use drive_latch::DriveLatch;
 pub use cluster_latch::ClusterLatch;
 pub use verse_latch::VerseLatch;
@@ -786,6 +788,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "music_latch", // MusicLatch: adaptive music stem seal (not Quartz/MetaSounds)
     "foliage_latch", // FoliageLatch: scatter bind+hash (not UE Foliage paint)
     "pulse_latch", // PulseLatch: recorded 5k GPU FPS sample (not Nanite/ISM)
+    "bloom_seal", // BloomSeal: threshold plus 5-tap blur (not a bloom panel)
     "morph_latch", // MorphLatch: morph/blendshape weights→hash (not Mecanim BlendShapes)
     "ship_latch", // ShipLatch publish/cook digest — not Hub/UBT panels
     "vfx_latch",  // VfxLatch: particle/VFX recipe→hash (not Niagara / VFX Graph)
