@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_trophy_latch', // TrophyLatch — not achievement/trophy panels
         'agent_spectate_latch', // SpectateLatch — not spectator panels
         'agent_parry_latch', // ParryLatch — not parry/block panels
         'agent_climb_latch', // ClimbLatch — not climb/mantle panels

@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — TrophyLatch. Not achievement/trophy panels.
+    axis(
+      'agent_trophy_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'TrophyLatch: achievement seal→trophy_hash — NOT UE Achievements / Unity trophy panels (agent key+rarity seal)',
+    ),
     // Append-only AAA easy — SpectateLatch. Not spectator panels.
     axis(
       'agent_spectate_latch',

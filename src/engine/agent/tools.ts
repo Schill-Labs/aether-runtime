@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'trophy_latch',
+      description:
+        'TrophyLatch: achievement/trophy seal → trophy_hash. NOT UE Achievements / Unity trophy panels — agent id+trophy_key+rarity seal.',
+      x_aether_tip:
+        'One-shot trophy — id + trophy_key + rarity; verify trophy_hash; keeps agent_ease.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'trophy_key', 'rarity'],
+        properties: {
+          id: { type: 'string', description: 'Trophy id (e.g. first_orb)' },
+          trophy_key: {
+            type: 'string',
+            description: 'Trophy key (e.g. trophy.orb)',
+          },
+          rarity: {
+            type: 'string',
+            enum: ['bronze', 'silver', 'gold', 'platinum'],
+            description: 'Rarity tier',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'spectate_latch',
       description:
         'SpectateLatch: spectate seal (id+target_key+mode → spectate_hash). NOT UE Spectate / Unity spectator panels.',
