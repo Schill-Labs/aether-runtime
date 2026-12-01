@@ -28,6 +28,27 @@ pub fn plan_goal(goal: &str) -> Value {
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 
+    // Agent Ease Kit: one-shot playable collapses outer steps_to_playable.
+    if regex_any(
+        &g,
+        &[
+            "boot playable",
+            "boot_playable",
+            "easy playable",
+            "one-shot playable",
+            "oneshot playable",
+        ],
+    ) || g == "playable"
+    {
+        steps.clear();
+        steps.push(json!({ "tool": "boot_playable", "args": { "goal": goal } }));
+        rationale.push("boot_playable one-shot — load + character + camera + digest.".into());
+        efficiency_notes.push(
+            "Outer steps_to_playable=1; prefer over MCP/PIE babysitting.".into(),
+        );
+        return json!({ "goal": goal, "rationale": rationale, "steps": steps, "efficiency_notes": efficiency_notes });
+    }
+
     // Aether-native playable loop (not an editor workflow): scene → possess → drive → check_goal.
     if regex_any(
         &g,

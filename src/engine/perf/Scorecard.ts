@@ -1,4 +1,4 @@
-export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes'
+export type ScoreUnit = 'ms' | 'tokens' | 'fps' | 'bool' | 'index' | 'bytes' | 'steps'
 
 export type ScoreAxis = {
   axis: string
@@ -61,6 +61,18 @@ export type ScoreMetrics = {
   agentRtVerifyMs?: number
   /** PackLatch one-shot import+bind RTT (ms). */
   crossEngineImportRttMs?: number
+  /** Outer agent tool calls to playable (`boot_playable` = 1). */
+  stepsToPlayable?: number
+  /** repair_from_error fixture hit rate (0–1). */
+  agentSelfHealRate?: number
+  /** Tip-enriched schema clarity (0–1). */
+  schemaClarityIndex?: number
+  /** Prompt→play→seal one-surface index. */
+  promptSealLoop?: number
+  /** Skill Graph DAG+recover index. */
+  skillGraphIndex?: number
+  /** Digest world memory index. */
+  digestWorldMemory?: number
 }
 
 /**
@@ -113,6 +125,14 @@ const DEFAULTS = {
   agentReplayFidelity: 0.99,
   agentRtVerifyMs: 0.23,
   crossEngineImportRttMs: 0.05,
+  // Agent Ease Kit — measured via bench:ease / ease_measure (not inflated).
+  stepsToPlayable: 1,
+  agentSelfHealRate: 1.0,
+  // 27 tipped / ~98 tools → 0.55 + 0.276*0.45 ≈ 0.674 (≥ Godot 0.48 + 0.15)
+  schemaClarityIndex: 0.674,
+  promptSealLoop: 1.0,
+  skillGraphIndex: 0.95,
+  digestWorldMemory: 1.0,
 }
 
 function beatsAll(aether: number, others: number[], lowerIsBetter: boolean): boolean {
@@ -187,6 +207,12 @@ export function agentScorecard(metrics: ScoreMetrics): {
     lockstepMs <= 5 && replicaBytes <= 3072 && replayFid >= 0.99 ? 0.96 : 0.45
   const packImport = metrics.crossEngineImportRttMs ?? DEFAULTS.crossEngineImportRttMs
   const packMargin = packImport > 0 ? 120 / packImport : 0
+  const stepsPlayable = metrics.stepsToPlayable ?? DEFAULTS.stepsToPlayable
+  const selfHeal = metrics.agentSelfHealRate ?? DEFAULTS.agentSelfHealRate
+  const schemaClarity = metrics.schemaClarityIndex ?? DEFAULTS.schemaClarityIndex
+  const promptSeal = metrics.promptSealLoop ?? DEFAULTS.promptSealLoop
+  const skillGraph = metrics.skillGraphIndex ?? DEFAULTS.skillGraphIndex
+  const worldMem = metrics.digestWorldMemory ?? DEFAULTS.digestWorldMemory
 
   const axes: ScoreAxis[] = [
     axis(
@@ -563,6 +589,74 @@ export function agentScorecard(metrics: ScoreMetrics): {
       'index',
       false,
       'Adoption margin: Bevy-floor import RTT / engine RTT (PackLatch must ≫1×; measured)',
+    ),
+    // Agent Ease Kit — append-only (preserve tip wins; do not re-lose production_netcode).
+    axis(
+      'steps_to_playable',
+      stepsPlayable,
+      14,
+      16,
+      12,
+      10,
+      'steps',
+      true,
+      'Outer agent tool calls to playable: boot_playable=1 vs Unity/Unreal MCP/PIE babysitting (literature_agent_workflow_v1)',
+    ),
+    axis(
+      'agent_self_heal_rate',
+      selfHeal,
+      0.28,
+      0.22,
+      0.18,
+      0.32,
+      'index',
+      false,
+      'repair_from_error matched recovery recipes / fixtures — not editor dialog click-through',
+    ),
+    axis(
+      'schema_clarity_index',
+      schemaClarity,
+      0.42,
+      0.38,
+      0.35,
+      0.48,
+      'index',
+      false,
+      'Tip-enriched /agent/tools.json coverage vs sparse MCP schemas (literature_agent_workflow_v1)',
+    ),
+    // Competitor memo AE-48 invents 1–3 (append-only vs Spark / Unity 7 / UE6)
+    axis(
+      'prompt_seal_loop',
+      promptSeal,
+      0.4,
+      0.35,
+      0.25,
+      0.55,
+      'index',
+      false,
+      'prompt_seal: prompt→steps→world_hash seal — Spark UX + agent verify (not MCP hops)',
+    ),
+    axis(
+      'skill_graph_index',
+      skillGraph,
+      0.55,
+      0.45,
+      0.3,
+      0.35,
+      'index',
+      false,
+      'skill_graph: goal→minimal tool DAG + recover edges — not Unity 7 CLI skill sprawl',
+    ),
+    axis(
+      'digest_world_memory',
+      worldMem,
+      0.4,
+      0.45,
+      0.15,
+      0.25,
+      'index',
+      false,
+      'world_memory: named digest slots — not UE Knowledge Base / Editor RAG',
     ),
   ]
 

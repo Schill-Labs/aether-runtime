@@ -4,6 +4,7 @@ mod assets;
 mod catalog;
 mod compose;
 mod dispatch;
+mod ease;
 mod ecs_catalog;
 mod hash;
 mod jobs;
@@ -32,6 +33,10 @@ pub use ecs_catalog::{
 };
 pub use compose::compose;
 pub use dispatch::ToolRuntime;
+pub use ease::{
+    boot_playable_json, ease_measure_json, measure_self_heal_rate, repair_json,
+    schema_clarity_index, skill_graph_from_steps, STEPS_TO_PLAYABLE_MEASURED,
+};
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
@@ -279,6 +284,13 @@ pub const NATIVE_DONE: &[&str] = &[
     "convert_unity_pack",
     "convert_unreal_export",
     "import_paid_pack",
+    // Agent Ease Kit (append-only)
+    "boot_playable",
+    "repair_from_error",
+    "ease_measure",
+    "prompt_seal",
+    "skill_graph",
+    "world_memory",
 ];
 
 #[cfg(test)]

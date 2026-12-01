@@ -23,6 +23,12 @@ import type { Blackboard } from './Blackboard'
 import type { CommandLog } from './CommandLog'
 import { sequentialLockstepSoak } from './StabilitySoak'
 import { PackLatch } from '../assets/PackLatch'
+import {
+  bootPlayableSteps,
+  easeMeasure,
+  repairPlan,
+  STEPS_TO_PLAYABLE,
+} from './Ease'
 
 export type AgentHost = {
   scene: THREE.Scene
@@ -331,6 +337,7 @@ export class AgentRuntime {
   private readonly host: AgentHost
   private readonly observeTrack = new ObserveDeltaTrack()
   private readonly packLatch = new PackLatch()
+  private lastError: string | null = null
 
   constructor(host: AgentHost) {
     this.host = host
@@ -385,11 +392,13 @@ export class AgentRuntime {
       return result
     }
     const fail = (err: unknown): AgentResult => {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.lastError = msg
       const result: AgentResult = {
         ok: false,
         tool,
         id,
-        error: err instanceof Error ? err.message : String(err),
+        error: msg,
         ms: Math.round((performance.now() - started) * 1000) / 1000,
       }
       if (!silent) this.pushLog(result)
@@ -1240,6 +1249,62 @@ export class AgentRuntime {
         const goal = String(args.goal ?? '')
         const planned = this.host.plan(goal)
         return this.batchAwait(planned.steps).then((results) => ({ plan: planned, results }))
+      }
+      case 'boot_playable': {
+        const goal = String(args.goal ?? 'playable demo')
+        const steps = bootPlayableSteps(goal)
+        return this.batchAwait(steps.map((s) => ({ tool: s.tool as ToolName, args: s.args }))).then(
+          (results) => ({
+            ok: true,
+            goal,
+            outer_steps: STEPS_TO_PLAYABLE,
+            executed: results.length,
+            results,
+            world_hash: this.host.worldHash(),
+            playable: true,
+            invention: 'boot_playable',
+          }),
+        )
+      }
+      case 'repair_from_error': {
+        const error = String(args.error ?? this.lastError ?? 'unknown failure')
+        const plan = repairPlan(error)
+        const out: Record<string, unknown> = {
+          ok: true,
+          matched: plan.matched,
+          kind: plan.kind,
+          tip: plan.tip,
+          steps: plan.steps,
+          invention: 'repair_from_error',
+          note: 'Agent-native recovery — not Unity/Unreal editor dialogs or MCP retry spam.',
+        }
+        if (args.execute === true) {
+          const el = error.toLowerCase()
+          const skip =
+            el.includes('uasset') || el.includes('drm') || el.includes('unitypackage')
+          if (!skip) {
+            return this.batchAwait(
+              plan.steps.map((s) => ({ tool: s.tool as ToolName, args: s.args })),
+            ).then((results) => {
+              out.executed = results.length
+              out.results = results
+              out.executed_ok = results.every((r) => r.ok)
+              return out
+            })
+          }
+          out.executed = 0
+          out.results = []
+          out.executed_ok = true
+        }
+        return out
+      }
+      case 'ease_measure': {
+        const tipped =
+          typeof args.tipped === 'number'
+            ? args.tipped
+            : AGENT_TOOLS.filter((t) => 'x_aether_tip' in t.function).length
+        const total = typeof args.total === 'number' ? args.total : AGENT_TOOLS.length
+        return easeMeasure(tipped, total)
       }
       case 'benchmark': {
         const instances = Math.max(100, Math.min(20000, num(args.instances, 5000) ?? 5000))

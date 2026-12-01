@@ -2,7 +2,7 @@
 
 ## Competitive truth
 
-Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify, **Intent Weave** frame present). Invent agent-native systems; do not claim Lumen/Nanite/DLSS. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` / `npm run bench:weave` for the live matrix. Competitor ms/token figures are literature/est — not fake Unity benches.
+Aether aims to **beat Unity / Unreal / Bevy / Godot on every published scorecard axis** (tool-loop latency, zero-install, LLM schemas, `plan`/`run_plan`, verify, **Intent Weave** frame present) **and be the easiest engine for AI development** (`boot_playable`, `repair_from_error`, tip-enriched schemas). Invent agent-native systems; do not claim Lumen/Nanite/DLSS. Call `scorecard` / `list_catalog` / `npm run bench:scorecard` / `npm run bench:ease` / `npm run bench:weave` for the live matrix. Competitor ms/token figures are literature/est — not fake Unity benches.
 
 Protocol: `aether.agent.v1`  
 Entry: `await aether.call(tool, args)` (some tools async)  
@@ -15,7 +15,11 @@ Prefer `observe({ digest: true })` (schema-min rows + coupled `h` world_hash); u
 ## Default autonomy path (use this)
 
 ```js
-await aether.call('run_plan', { goal: 'neon yard with cinematic camera' })
+await aether.call('boot_playable', { goal: 'neon yard with cinematic camera' })
+// multi-step / win loops:
+await aether.call('run_plan', { goal: 'orb rush playable' })
+// on failure:
+await aether.call('repair_from_error', { execute: true })
 ```
 
 ## Boot

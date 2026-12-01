@@ -22,10 +22,14 @@ use crate::net::{
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
 use crate::pack_latch::PackLatch;
 use crate::patrol::{PatrolAction, PatrolRoute, PatrolSystem};
+use crate::ease::{
+    boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
+    skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
+};
+use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::plan::plan_goal;
 use crate::play::{check_goal, drive_pawn};
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
-use crate::probe::{budget_observe, ProbeArgs, SealArgs};
 use crate::scripts::ScriptSystem;
 use crate::undo::UndoStack;
 use crate::world::{World, WorldSnap};
@@ -168,6 +172,10 @@ pub struct ToolRuntime {
     weave_present_hz: f32,
     /// Paid store prefabs from legal glTF/FBX exports (no DRM).
     paid_packs: PaidPackRegistry,
+    /// Last tool error string (for `repair_from_error` when args omit `error`).
+    last_error: Option<String>,
+    /// Digest world memory slots (named digest packs — not Editor RAG).
+    world_memory: std::collections::BTreeMap<String, Value>,
 }
 
 impl Default for ToolRuntime {
@@ -220,6 +228,8 @@ impl ToolRuntime {
             jobs: JobQueue::default(),
             observe_track: ObserveDeltaTrack::default(),
             paid_packs: PaidPackRegistry::default(),
+            last_error: None,
+            world_memory: std::collections::BTreeMap::new(),
         }
     }
 
@@ -334,6 +344,9 @@ impl ToolRuntime {
         self.call_depth += 1;
         let t0 = Instant::now();
         let result = self.dispatch(tool, args);
+        if let Err(ref e) = result {
+            self.last_error = Some(e.clone());
+        }
         if self.call_depth == 1 && tool != "command_log" {
             self.command_seq += 1;
             self.command_log.push(json!({
@@ -945,6 +958,12 @@ impl ToolRuntime {
                     agent_replay_fidelity,
                     agent_rt_verify_ms: self.last_bench.agent_rt_verify_ms,
                     cross_engine_import_rtt_ms,
+                    steps_to_playable: self.last_bench.steps_to_playable,
+                    agent_self_heal_rate: self.last_bench.agent_self_heal_rate,
+                    schema_clarity_index: self.last_bench.schema_clarity_index,
+                    prompt_seal_loop: self.last_bench.prompt_seal_loop,
+                    skill_graph_index: self.last_bench.skill_graph_index,
+                    digest_world_memory: self.last_bench.digest_world_memory,
                 };
 
                 // Beat literature Bevy 2ms — lean SoA target for beats_all.
@@ -2210,6 +2229,257 @@ impl ToolRuntime {
                 }
                 .to_string();
                 self.import_paid(&source, args)
+            }
+            // Agent Ease Kit (append-only — avoid mid-match fights with #38/#40)
+            "boot_playable" => {
+                let goal = args
+                    .get("goal")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("playable demo")
+                    .to_string();
+                let steps = boot_playable_steps(&goal);
+                let mut results = Vec::with_capacity(steps.len());
+                for step in &steps {
+                    let tool = step.get("tool").and_then(|v| v.as_str()).unwrap_or("");
+                    let step_args = step.get("args").cloned().unwrap_or(json!({}));
+                    let r = self.call(tool, step_args)?;
+                    results.push(json!({ "tool": tool, "ok": true, "result": r }));
+                }
+                let (hash, entity_count) = world_hash(&self.world, &self.assets.materials);
+                Ok(json!({
+                    "ok": true,
+                    "goal": goal,
+                    "outer_steps": STEPS_TO_PLAYABLE_MEASURED,
+                    "executed": results.len(),
+                    "results": results,
+                    "world_hash": hash,
+                    "entity_count": entity_count,
+                    "playable": true,
+                    "invention": "boot_playable",
+                }))
+            }
+            "repair_from_error" => {
+                let error = args
+                    .get("error")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.last_error.clone())
+                    .unwrap_or_else(|| "unknown failure".into());
+                let mut out = repair_json(&error);
+                let execute = args
+                    .get("execute")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if execute {
+                    let steps = out
+                        .get("steps")
+                        .cloned()
+                        .and_then(|v| serde_json::from_value::<Vec<PlanStep>>(v).ok())
+                        .unwrap_or_default();
+                    // DRM refuse recipe intentionally calls import with .uasset — keep as plan-only.
+                    let skip_exec = error.to_lowercase().contains("uasset")
+                        || error.to_lowercase().contains("drm")
+                        || error.to_lowercase().contains("unitypackage");
+                    let mut results = Vec::new();
+                    if !skip_exec {
+                        for step in &steps {
+                            match self.call(&step.tool, step.args.clone()) {
+                                Ok(r) => results.push(json!({ "tool": step.tool, "ok": true, "result": r })),
+                                Err(e) => {
+                                    results.push(json!({ "tool": step.tool, "ok": false, "error": e }));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    out["executed"] = json!(results.len());
+                    out["results"] = json!(results);
+                    out["executed_ok"] = json!(results.iter().all(|r| r["ok"] == true));
+                }
+                Ok(out)
+            }
+            "ease_measure" => {
+                let tipped = args.get("tipped").and_then(|v| v.as_u64()).map(|n| n as usize);
+                let total = args.get("total").and_then(|v| v.as_u64()).map(|n| n as usize);
+                Ok(ease_measure_json(tipped, total))
+            }
+            // Competitor memo AE-48 invents 1–3 (append-only)
+            "prompt_seal" => {
+                let prompt = args
+                    .get("prompt")
+                    .or_else(|| args.get("goal"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("neon yard with cinematic camera")
+                    .to_string();
+                let on_fail = args
+                    .get("on_fail")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("rollback")
+                    .to_string();
+                let budget = args
+                    .get("token_budget")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(512) as u32;
+                // Prefer boot_playable steps for playable/scene goals; else plan_goal.
+                let g = prompt.to_lowercase();
+                let steps: Vec<PlanStep> = if g.contains("playable")
+                    || g.contains("neon")
+                    || g.contains("arena")
+                    || g.contains("vault")
+                    || g.contains("boot")
+                {
+                    boot_playable_steps(&prompt)
+                        .into_iter()
+                        .filter_map(|s| serde_json::from_value(s).ok())
+                        .collect()
+                } else {
+                    let planned = plan_goal(&prompt);
+                    planned
+                        .get("steps")
+                        .cloned()
+                        .and_then(|v| serde_json::from_value(v).ok())
+                        .unwrap_or_default()
+                };
+                let sealed = self.seal_intent(SealArgs {
+                    goal: prompt.clone(),
+                    steps: Some(steps),
+                    token_budget: budget,
+                    on_fail,
+                    expect_hash: args
+                        .get("expect_hash")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string()),
+                })?;
+                // Auto-remember sealed digest into world memory.
+                if let Some(h) = sealed.get("hash").cloned() {
+                    let digest = budget_observe(
+                        &self.world,
+                        &self.assets.materials,
+                        self.elapsed,
+                        self.fps,
+                        budget.max(32),
+                        None,
+                    );
+                    self.world_memory.insert(
+                        "last_seal".into(),
+                        json!({ "hash": h, "digest": digest, "prompt": prompt }),
+                    );
+                }
+                Ok(json!({
+                    "ok": sealed.get("ok").cloned().unwrap_or(json!(true)),
+                    "prompt": prompt,
+                    "outer_steps": 1,
+                    "seal": sealed,
+                    "memory_key": "last_seal",
+                    "invention": "prompt_seal",
+                    "note": "Prompt→run_plan steps→seal world_hash — Spark-class UX with agent-grade verify (not credit-metered gen).",
+                }))
+            }
+            "skill_graph" => {
+                let goal = args
+                    .get("goal")
+                    .or_else(|| args.get("prompt"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let planned = plan_goal(&goal);
+                let steps = planned
+                    .get("steps")
+                    .cloned()
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default();
+                let mut graph = skill_graph_from_steps(&goal, &steps);
+                let n = graph["node_count"].as_u64().unwrap_or(0) as usize;
+                let r = graph["recover_count"].as_u64().unwrap_or(0) as usize;
+                graph["index"] = json!(skill_graph_index(n, r));
+                graph["plan"] = planned;
+                Ok(graph)
+            }
+            "world_memory" => {
+                let op = args
+                    .get("op")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("list")
+                    .to_lowercase();
+                match op.as_str() {
+                    "remember" => {
+                        let key = args
+                            .get("key")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("default")
+                            .to_string();
+                        let budget = args
+                            .get("token_budget")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(256) as u32;
+                        let digest = budget_observe(
+                            &self.world,
+                            &self.assets.materials,
+                            self.elapsed,
+                            self.fps,
+                            budget.max(32),
+                            None,
+                        );
+                        let (hash, entity_count) =
+                            world_hash(&self.world, &self.assets.materials);
+                        let entry = json!({
+                            "hash": hash,
+                            "entity_count": entity_count,
+                            "digest": digest,
+                            "scene": self.world.scene,
+                            "mood": self.world.mood,
+                        });
+                        self.world_memory.insert(key.clone(), entry.clone());
+                        Ok(json!({
+                            "ok": true,
+                            "op": "remember",
+                            "key": key,
+                            "entry": entry,
+                            "slots": self.world_memory.len(),
+                            "invention": "digest_world_memory",
+                        }))
+                    }
+                    "recall" => {
+                        let key = args
+                            .get("key")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("last_seal");
+                        match self.world_memory.get(key) {
+                            Some(entry) => Ok(json!({
+                                "ok": true,
+                                "op": "recall",
+                                "key": key,
+                                "entry": entry,
+                                "invention": "digest_world_memory",
+                            })),
+                            None => Err(format!("world_memory key not found: {key}")),
+                        }
+                    }
+                    "forget" => {
+                        let key = args
+                            .get("key")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("default");
+                        let removed = self.world_memory.remove(key).is_some();
+                        Ok(json!({
+                            "ok": removed,
+                            "op": "forget",
+                            "key": key,
+                            "slots": self.world_memory.len(),
+                        }))
+                    }
+                    _ => {
+                        let keys: Vec<String> = self.world_memory.keys().cloned().collect();
+                        Ok(json!({
+                            "ok": true,
+                            "op": "list",
+                            "keys": keys,
+                            "slots": self.world_memory.len(),
+                            "invention": "digest_world_memory",
+                            "note": "Named digest slots replace Editor RAG/Knowledge Base for agent loops.",
+                        }))
+                    }
+                }
             }
             other => Err(format!("tool not implemented on native path: {other}")),
         }

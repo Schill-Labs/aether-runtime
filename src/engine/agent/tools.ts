@@ -7,6 +7,7 @@ export const AGENT_TOOLS = [
       name: 'observe',
       description:
         'Cheap structured world read (prefer over screenshots). Prefer digest=true (schema-min rows + world_hash); delta=true for incremental loops.',
+      x_aether_tip: 'Always observe({digest:true}) before mutating; use delta on subsequent loops.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -38,7 +39,8 @@ export const AGENT_TOOLS = [
     function: {
       name: 'compose',
       description:
-        'Natural-language world authoring. Spawns prefabs and/or changes mood from a prompt (offline intent parser).',
+        'Natural-language world authoring. Spawns prefabs and/or changes mood from a prompt (offline intent parser). TIP: prefer load_scene / boot_playable when a packaged scene fits.',
+      x_aether_tip: 'Prefer load_scene or boot_playable over N× compose/spawn for common goals.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -59,6 +61,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'spawn',
       description: 'Spawn a typed prefab at a world position.',
+      x_aether_tip: 'Prefer burst_spawn for crowds; tag entities you will query later.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -152,6 +155,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'clear',
       description: 'Clear props. Default: AI-authored only. Pass all=true to clear every prop.',
+      x_aether_tip: 'Wipes world — follow with boot_playable or load_scene; stale ids invalidate.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -166,6 +170,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'ping',
       description: 'Health check. Returns engine identity and capability flags.',
+      x_aether_tip: 'Health/RTT probe; prefer after aether:ready.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
@@ -175,6 +180,7 @@ export const AGENT_TOOLS = [
       name: 'burst_spawn',
       description:
         'GPU-instanced crowd spawn (1 draw call). Use for thousands of units — faster agent bulk authoring than per-entity spawn.',
+      x_aether_tip: 'Lean InstanceSoa fill for density/scorecard — not GPU InstancedField.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -206,6 +212,7 @@ export const AGENT_TOOLS = [
       name: 'benchmark',
       description:
         'Microbench agent-critical paths: observe latency, tool round-trip, instanced fill. Returns ms + throughput targets.',
+      x_aether_tip: 'Fills lastBench for scorecard; prefer digest observe path.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -286,6 +293,7 @@ export const AGENT_TOOLS = [
       name: 'list_catalog',
       description:
         'List scenes, prefabs, materials, clips, moods, tools, ecs summary. Honest scope (not AAAA-complete).',
+      x_aether_tip: 'First discovery call: moods/materials/scenes/ecs + wins_at honesty.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
@@ -295,6 +303,7 @@ export const AGENT_TOOLS = [
       name: 'ecs_catalog',
       description:
         'Agent SoA component schemas + skill recipes + plugin packs. Prefer compact=true; then ecs_compose.',
+      x_aether_tip: 'SoA schemas + skill recipes; feed steps to run_plan or ecs_compose.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -324,6 +333,7 @@ export const AGENT_TOOLS = [
       name: 'ecs_compose',
       description:
         'Apply an ECS skill or plugin pack with $last binding. Agent-first compose — faster than Bevy plugin hunting.',
+      x_aether_tip: 'One-call skill/pack apply with $last binding — beats Bevy plugin hunt.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -345,6 +355,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'list_scenes',
       description: 'List builtin + /scenes/*.json hot-loadable scene names.',
+      x_aether_tip: 'Then load_scene; packaged JSON beats N× spawn.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
@@ -354,6 +365,7 @@ export const AGENT_TOOLS = [
       name: 'load_scene',
       description:
         'Load a scene by name (builtin demos or /scenes/<name>.json). Prefer list_scenes first.',
+      x_aether_tip: 'Cheapest playable world; or boot_playable for character mode too.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -408,7 +420,8 @@ export const AGENT_TOOLS = [
     function: {
       name: 'plan',
       description:
-        'Compile a natural-language goal into an ordered, efficient tool batch (does not execute). Prefer before mutating.',
+        'Compile a natural-language goal into an ordered, efficient tool batch (does not execute). Prefer before mutating. TIP: for playable one-shot use boot_playable instead.',
+      x_aether_tip: 'Inspect steps before run_plan; boot_playable collapses playable goals to 1 call.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -421,7 +434,9 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'run_plan',
-      description: 'plan(goal) then execute steps sequentially. Best default for agent autonomy.',
+      description:
+        'plan(goal) then execute steps sequentially. Best default for multi-step autonomy. TIP: boot_playable is fewer steps for playable scenes; repair_from_error recovers failures.',
+      x_aether_tip: 'Default autonomy path; prefer boot_playable when goal is just get a playable scene.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -435,6 +450,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'inspect_entity',
       description: 'Deep-inspect one entity: transform, tags, components, nearby ids via spatial hash.',
+      x_aether_tip: 'Deep one-entity read when observe digest is not enough.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -451,6 +467,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'query',
       description: 'Filter entities by tag/prefab/components/proximity. Use before targeted impulses.',
+      x_aether_tip: 'Tag/spatial lookup before mutate; prefer over guessing ids.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -478,6 +495,7 @@ export const AGENT_TOOLS = [
       name: 'scorecard',
       description:
         'Compare Aether vs Unreal/Bevy on agent-native axes (photoreal measured win; ECS maturity still lose).',
+      x_aether_tip: 'Live beats_all matrix; pair with bench:scorecard / ease_measure.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
@@ -486,6 +504,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'set_control_mode',
       description: 'Switch camera rig: fly (noclip) or character (grounded FPS).',
+      x_aether_tip: 'character for playable; fly for free cam.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -656,6 +675,7 @@ export const AGENT_TOOLS = [
     function: {
       name: 'pathfind',
       description: 'A* + funnel-smoothed path on XZ nav grid between two points.',
+      x_aether_tip: 'LaneBake path; rebuild_nav if stale after scene load.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1178,6 +1198,7 @@ export const AGENT_TOOLS = [
       name: 'editor_apply',
       description:
         'Agent-native one-shot: optional select id + translate/rotate/scale/material; returns world_hash (optional export). Beats MCP multi-round DCC scripting.',
+      x_aether_tip: 'One-RTT select+xform+material+hash — beats DCC+MCP loops.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1473,6 +1494,7 @@ export const AGENT_TOOLS = [
       name: 'undo_checkpoint',
       description:
         'Push a world restore point before mutations (agent-safe undo vs opaque editor history).',
+      x_aether_tip: 'Snapshot before risky mutate; undo restores.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1504,6 +1526,7 @@ export const AGENT_TOOLS = [
       name: 'world_hash',
       description:
         'FNV-1a fingerprint of entities+scene (prefer over capture_frame for verify loops).',
+      x_aether_tip: 'Couple with undo_checkpoint for closed-loop verify.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
     },
   },
@@ -1577,6 +1600,7 @@ export const AGENT_TOOLS = [
       name: 'check_goal',
       description:
         'Aether-native win check: tag proximity (player→goal). Prefer over editor trigger volumes.',
+      x_aether_tip: 'Aether-native win check — tags + radius, not editor triggers.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1700,6 +1724,7 @@ export const AGENT_TOOLS = [
       name: 'import_paid_pack',
       description:
         'Generic paid-store import: source=unity|unreal + exported mesh/textures → catalog. Legal export only; DRM formats return official export recipes.',
+      x_aether_tip: 'Never pass .uasset/.unitypackage — export glTF/FBX first; repair_from_error maps DRM refuses.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1719,6 +1744,127 @@ export const AGENT_TOOLS = [
           y: { type: 'number', default: 0 },
           z: { type: 'number', default: 0 },
           scale: { type: 'number', minimum: 0.01, maximum: 100, default: 1 },
+        },
+      },
+    },
+  },
+  // Agent Ease Kit (append-only)
+  {
+    type: 'function' as const,
+    function: {
+      name: 'boot_playable',
+      description:
+        'One-shot playable: load scene + character mode + camera + digest observe. Prefer over multi-step MCP/PIE babysitting. Outer steps_to_playable = 1.',
+      x_aether_tip: 'Easiest path to a playable scene — one agent call. Pass goal keywords (neon/arena/vault/agent_demo).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          goal: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 240,
+            description: 'e.g. "neon yard", "playable demo", "arena"',
+            default: 'playable demo',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'repair_from_error',
+      description:
+        'Map a tool failure to recovery steps (and optionally execute). Uses last error if error omitted. Agent-native self-heal — not editor dialogs.',
+      x_aether_tip: 'On any tool fail: repair_from_error({execute:true}) before inventing a new plan.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          error: { type: 'string', description: 'Error text; defaults to last tool failure' },
+          execute: {
+            type: 'boolean',
+            default: false,
+            description: 'Run recovery steps now (skip DRM refuse recipes)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ease_measure',
+      description:
+        'Measure agent-ease axes: steps_to_playable, agent_self_heal_rate, schema_clarity_index vs literature Unity/Unreal/Bevy/Godot baselines.',
+      x_aether_tip: 'Bench/scorecard helper — not needed in normal authoring loops.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          tipped: { type: 'integer', minimum: 0, description: 'Override tipped-tool count' },
+          total: { type: 'integer', minimum: 1, description: 'Override tool_count' },
+        },
+      },
+    },
+  },
+  // Competitor memo AE-48 invents 1–3
+  {
+    type: 'function' as const,
+    function: {
+      name: 'prompt_seal',
+      description:
+        'One surface: prompt → plan/boot steps → seal with world_hash + digest. Spark-class UX with agent-grade verify (not credit gen / MCP hops).',
+      x_aether_tip: 'Prefer over Spark-style prompt→play when you need a sealed world_hash.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          prompt: { type: 'string', minLength: 1, maxLength: 240 },
+          goal: { type: 'string', description: 'Alias for prompt' },
+          on_fail: { type: 'string', enum: ['keep', 'rollback'], default: 'rollback' },
+          token_budget: { type: 'integer', minimum: 32, maximum: 4096, default: 512 },
+          expect_hash: { type: 'string' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'skill_graph',
+      description:
+        'Compile goal → minimal tool DAG + recover edges (auto-heal recipes). Beats Unity 7 CLI skill sprawl / UE6 Tool Search.',
+      x_aether_tip: 'Inspect graph.recover before execute; feed nodes to run_plan or call tools in edge order.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          goal: { type: 'string', minLength: 1, maxLength: 240 },
+          prompt: { type: 'string', description: 'Alias for goal' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'world_memory',
+      description:
+        'Named digest world-memory slots (remember/recall/list/forget). Replaces Editor RAG/Knowledge Base for agent loops.',
+      x_aether_tip: 'remember after seal; recall({key:"last_seal"}) instead of re-observing full world.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['remember', 'recall', 'list', 'forget'],
+            default: 'list',
+          },
+          key: { type: 'string', default: 'default' },
+          token_budget: { type: 'integer', minimum: 32, maximum: 4096, default: 256 },
         },
       },
     },
