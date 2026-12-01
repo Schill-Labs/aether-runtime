@@ -1,6 +1,7 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=AETHER_AMD_FSR_SDK");
     println!("cargo:rerun-if-changed=native/amd_fsr_dx12.cpp");
+    println!("cargo:rerun-if-changed=native/amd_framegen_dx12.cpp");
     println!("cargo:rerun-if-env-changed=AETHER_NVIDIA_DLSS_SDK");
     println!("cargo:rerun-if-changed=native/nvidia_dlss_dx12.cpp");
     println!("cargo:rerun-if-env-changed=AETHER_INTEL_XESS_SDK");
@@ -19,6 +20,21 @@ fn main() {
             .include(root.join("upscalers/include"))
             .file("native/amd_fsr_dx12.cpp")
             .compile("aether_amd_fsr_dx12");
+    }
+    #[cfg(all(windows, feature = "amd-fsr-framegen"))]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let root = std::path::PathBuf::from(
+            std::env::var_os("AETHER_AMD_FSR_SDK")
+                .expect("set AETHER_AMD_FSR_SDK to the AMD FSR SDK 2.4 Kits/FidelityFX directory"),
+        );
+        cc::Build::new()
+            .cpp(true)
+            .std("c++17")
+            .define("_WINDOWS", None)
+            .include(root.join("api/include"))
+            .include(root.join("framegeneration/include"))
+            .file("native/amd_framegen_dx12.cpp")
+            .compile("aether_amd_framegen_dx12");
     }
     #[cfg(all(windows, feature = "nvidia-dlss"))]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

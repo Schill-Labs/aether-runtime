@@ -6,10 +6,12 @@
 
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
+#[cfg(all(windows, feature = "amd-fsr-framegen"))]
+pub mod amd_framegen;
 mod density;
 #[cfg(all(
     windows,
-    any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")
+    any(feature = "amd-fsr", feature = "amd-fsr-framegen", feature = "nvidia-dlss", feature = "intel-xess")
 ))]
 mod dx12_upscale;
 #[cfg(all(windows, feature = "intel-xess"))]
