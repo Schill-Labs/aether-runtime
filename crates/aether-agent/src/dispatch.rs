@@ -66,6 +66,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::dock_latch::DockLatch;
 use crate::load_latch::LoadLatch;
 use crate::wave_latch::WaveLatch;
 use crate::boost_latch::BoostLatch;
@@ -273,6 +274,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    dock: DockLatch,
     load_latch: LoadLatch,
     farm_latch: FarmLatch,
     gate_latch: GateLatch,
@@ -426,6 +428,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            dock: DockLatch::default(),
             load_latch: LoadLatch::default(),
             farm_latch: FarmLatch::default(),
             gate_latch: GateLatch::default(),
@@ -889,6 +892,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.dock.clear();
                     self.load_latch.clear();
                     self.farm_latch.clear();
                     self.gate_latch.clear();
@@ -1189,6 +1193,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.dock.clear();
                 self.load_latch.clear();
                 self.farm_latch.clear();
                 self.gate_latch.clear();
@@ -2492,6 +2497,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "dock_latch" => self.dock_latch(args),
             "load_latch" => self.load_latch_call(args),
             "farm_latch" => self.farm_latch_call(args),
             "gate_latch" => self.gate_latch_call(args),
@@ -5314,6 +5320,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// DockLatch — vehicle dock seal. Not UE Hangar / Unity garage panels.
+    fn dock_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let vehicle = args
+            .get("vehicle")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "vehicle required".to_string())?;
+        let berth = args
+            .get("berth")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "berth required".to_string())?;
+        self.dock.seal(id, vehicle, berth)
     }
 
     /// LoadLatch — agent loading screen seal. Not UE Loading / Unity splash panels.

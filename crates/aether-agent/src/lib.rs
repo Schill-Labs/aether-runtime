@@ -21,6 +21,7 @@ mod net;
 mod observe;
 mod paid_pack;
 mod pack_latch;
+mod dock_latch;
 mod boost_latch;
 mod hint_latch;
 mod map_latch;
@@ -135,6 +136,7 @@ pub use ease::{
 pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, HashScratch, quant_centi};
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
+pub use dock_latch::DockLatch;
 pub use boost_latch::BoostLatch;
 pub use hint_latch::HintLatch;
 pub use map_latch::MapLatch;
@@ -432,6 +434,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "dock_latch",  // DockLatch: vehicle dock seal (not hangar/garage panels)
     "load_latch", // LoadLatch: loading screen seal (not splash panels)
     "farm_latch", // FarmLatch: gather node seal (not harvest/gather panels)
     "gate_latch", // GateLatch: progress gate seal (not checkpoint panels)
@@ -2258,6 +2261,27 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_boost_latch"));
+    }
+
+    #[test]
+    fn dock_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "dock_latch",
+                json!({ "id": "garage_1", "vehicle": "hover_bike", "berth": "b2" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "dock_latch");
+        assert_eq!(out["not"], "ue_hangar_unity_garage_panels");
+        assert!(out["dock_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_dock_latch"));
     }
 
     #[test]

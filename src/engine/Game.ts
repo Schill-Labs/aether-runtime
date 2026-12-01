@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_dock_latch', // DockLatch — not hangar/garage panels
         'agent_load_latch', // LoadLatch — not loading/splash panels
         'agent_farm_latch', // FarmLatch — not harvest/gather panels
         'agent_gate_latch', // GateLatch — not gate/checkpoint panels

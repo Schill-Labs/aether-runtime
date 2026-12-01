@@ -37,6 +37,33 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'dock_latch',
+      description:
+        'DockLatch: vehicle dock/garage seal → dock_hash. NOT UE Hangar / Unity garage panels — agent docks without hangar/garage UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'vehicle', 'berth'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Dock id (e.g. garage_1)',
+          },
+          vehicle: {
+            type: 'string',
+            description: 'Vehicle id (e.g. hover_bike)',
+          },
+          berth: {
+            type: 'string',
+            description: 'Berth/slot id (e.g. b2)',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'load_latch',
       description:
         'LoadLatch: loading screen seal → load_hash. NOT UE Loading Screen / Unity splash panels — agent id+tips+style seal.',
