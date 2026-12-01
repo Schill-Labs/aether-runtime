@@ -2,6 +2,8 @@
 
 This profile packages the production Aether game and its scenes, WebAssembly, and agent schemas into a Capacitor iOS app. The project targets iPhone and iPad on iOS or iPadOS 15 and later. It uses the Aether icon and starts Orb Rush on launch. An explicit `first` or `boot` URL option keeps the browser’s first-session behavior. The optional `goal` query selects an existing playable scene. [Capacitor iOS requirements](https://capacitorjs.com/docs/v8/ios)
 
+The optional [native macOS MetalFX preview](macos/metal/README.md) renders the exported Orb Rush meshes and supports camera navigation. The packaged game uses the existing WKWebView runtime for gameplay.
+
 ## Stage and copy the game
 
 From the repository root with Node.js 22.12 or later:

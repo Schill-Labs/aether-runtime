@@ -90,4 +90,24 @@ $dlssDll = Join-Path $env:AETHER_NVIDIA_DLSS_SDK 'lib/Windows_x86_64/rel/nvngx_d
 cargo run --locked --release -p aether-render --features nvidia-dlss --example dlss_probe -- $dlssDll
 ```
 
-The probe ran direct NGX on MikeTest's RTX 5060 Ti, driver 596.49. Five headless DX12 frames used the Performance setting at 640×360→1280×720 and the exact 310.9.16.0 DLL. A full RGBA16F readback verified output color and a second readback verified that the output changed after history reset and new input. The fixture uses constant color, depth, and zero motion. Game integration, DLSS Ray Reconstruction, and Frame Generation remain open.
+The probe ran direct NGX on MikeTest's RTX 5060 Ti, driver 596.49. Five headless DX12 frames used the Performance setting at 640×360→1280×720 and the exact 310.9.16.0 DLL. A full RGBA16F readback verified output color and a second readback verified that the output changed after history reset and new input. The probe uses constant color, depth, and zero motion. The native Orb Rush run below also exercises moving geometry and camera history. DLSS Ray Reconstruction and Frame Generation remain open.
+
+## Native Orb Rush with Windows upscalers
+
+The Windows preview reads the same Orb Rush scene and material palette as the browser. It follows the native `ToolRuntime` camera and reads six live entities with stable IDs. The renderer uses PBR cube proxies with authored transforms and colors. The browser build retains its original meshes and effects.
+
+```powershell
+$env:AETHER_AMD_FSR_SDK = 'D:/sdk/FidelityFX-SDK-2.4.0/Kits/FidelityFX'
+$env:AETHER_NVIDIA_DLSS_SDK = 'D:/sdk/DLSS-310.9.16'
+$env:AETHER_INTEL_XESS_SDK = 'D:/sdk/xess-3.0.2'
+$fsr = Join-Path $env:AETHER_AMD_FSR_SDK 'signedbin/amd_fidelityfx_loader_dx12.dll'
+$dlss = Join-Path $env:AETHER_NVIDIA_DLSS_SDK 'lib/Windows_x86_64/rel/nvngx_dlss.dll'
+$xess = Join-Path $env:AETHER_INTEL_XESS_SDK 'bin/libxess.dll'
+cargo run --locked --release -p aether-host --example dx12_present -- --orb-rush
+cargo run --locked --release -p aether-host --all-features --example dx12_present -- --orb-rush --xess $xess
+cargo run --locked --release -p aether-host --all-features --example dx12_present -- --headless --orb-rush --frames 240 --dlss $dlss --capture-upscaled orb-rush-dlss.rgba16f
+```
+
+Focus the window and use WASD in the interactive build. For a hardware smoke test, the headless variant holds forward input at 60 simulation steps per second, uses the same renderer, and records `goal.won`. Replace the vendor argument with `--fsr $fsr` or `--xess $xess` to test another provider. An individual SDK build can enable only `amd-fsr`, `nvidia-dlss`, or `intel-xess`. Each capture is tightly packed RGBA16F at 1280×720 and is written after frame-loop timing. NGX receives ordinary absolute Windows search paths for verified DLLs kept outside the executable folder. [NVIDIA integration guide](https://raw.githubusercontent.com/NVIDIA/DLSS/main/doc/DLSS_Programming_Guide_Release.pdf) · [Intel SDK 3.0.2](https://github.com/intel/xess/releases/tag/v3.0.2)
+
+The 240-frame replay reached the same goal in all four verified DX12 cases. FSR 4.1.2 and XeSS ran on MikePC's RX 7900 XTX, and DLSS and XeSS ran on MikeTest's RTX 5060 Ti. At 1280×720, FSR and DLSS used 640×360 inputs, and the Intel runtime selected 557×314. All captured HDR components were finite. MikePC also verified 60 XeSS window presents with the scene loaded. MikeTest's session was headless. Present intervals, perceptual quality, and faster-provider conclusions require controlled repeat runs and comparable input quality.
