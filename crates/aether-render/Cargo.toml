@@ -9,6 +9,7 @@ description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + Trac
 [features]
 amd-fsr = ["dep:cc", "dep:windows-core"]
 nvidia-dlss = ["dep:cc", "dep:windows-core"]
+intel-xess = ["dep:cc", "dep:windows-core"]
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
@@ -34,6 +35,10 @@ required-features = ["amd-fsr"]
 [[example]]
 name = "dlss_probe"
 required-features = ["nvidia-dlss"]
+
+[[example]]
+name = "xess_probe"
+required-features = ["intel-xess"]
 
 [[bench]]
 name = "frame_smoke"

@@ -8,7 +8,12 @@
 pub mod amd_fsr;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
 pub mod nvidia_dlss;
-#[cfg(all(windows, any(feature = "amd-fsr", feature = "nvidia-dlss")))]
+#[cfg(all(windows, feature = "intel-xess"))]
+pub mod intel_xess;
+#[cfg(all(
+    windows,
+    any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")
+))]
 mod dx12_upscale;
 mod density;
 mod knee_frame;
