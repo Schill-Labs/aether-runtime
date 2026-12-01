@@ -978,6 +978,7 @@ export class Game {
         'agent_limitedpen_latch', // LimitedpenLatch — not CQB panels
         'agent_gltf_latch',
         'agent_fbx_connect', // FbxConnect — not Unity/UE FBX import docks
+        'agent_mirror_latch', // MirrorLatch — not UE/Unity mirror panels
       ],
       loses_at: [],
       shipping_not_winning: [],

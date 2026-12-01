@@ -315,7 +315,8 @@
     "hallclear_latch",
     "crisscross_latch",
     "buttonhook_latch",
-    "limitedpen_latch"
+    "limitedpen_latch",
+    "mirror_latch"
   ],
-  "tool_count": 302
+  "tool_count": 303
 }

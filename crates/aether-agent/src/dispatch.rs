@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::mirror_latch::MirrorLatch;
 use crate::fbx_connect::{FbxConnect, OPS as FBX_OPS};
 use crate::limitedpen_latch::LimitedpenLatch;
 use crate::buttonhook_latch::ButtonhookLatch;
@@ -385,6 +386,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    mirror: MirrorLatch,
     fbx_connect: FbxConnect,
     limitedpen_latch: LimitedpenLatch,
     buttonhook_latch: ButtonhookLatch,
@@ -666,6 +668,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            mirror: MirrorLatch::default(),
             fbx_connect: FbxConnect::default(),
             limitedpen_latch: LimitedpenLatch::default(),
             buttonhook_latch: ButtonhookLatch::default(),
@@ -1279,6 +1282,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.mirror.clear();
                     self.fbx_connect.clear();
                     self.limitedpen_latch.clear();
                     self.buttonhook_latch.clear();
@@ -1709,6 +1713,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.mirror.clear();
                     self.fbx_connect.clear();
                     self.limitedpen_latch.clear();
                     self.buttonhook_latch.clear();
@@ -3137,6 +3142,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "mirror_latch" => self.mirror_latch(args),
             "fbx_connect" => self.fbx_connect_tool(args),
             "fbx_export" => self.fbx_export_oneshot(args),
             "limitedpen_latch" => self.limitedpen_latch_call(args),
@@ -10505,6 +10511,23 @@ impl ToolRuntime {
             );
         }
         Ok(out)
+    }
+
+    /// MirrorLatch — mirror-corner seal. Not UE/Unity mirror panels.
+    fn mirror_latch(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let hand = args
+            .get("hand")
+            .and_then(|v| v.as_str())
+            .unwrap_or("left");
+        let angle = args
+            .get("angle")
+            .and_then(|v| v.as_str())
+            .unwrap_or("tight");
+        self.mirror.seal(id, hand, angle)
     }
 
 }

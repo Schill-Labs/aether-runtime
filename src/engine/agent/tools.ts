@@ -7237,6 +7237,37 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'mirror_latch',
+      description:
+        'MirrorLatch: mirror-corner seal → mirror_hash. NOT UE/Unity mirror panels — agent corner mirror without panel UI.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Mirror context id (e.g. m1)',
+          },
+          hand: {
+            type: 'string',
+            enum: ['left', 'right'],
+            default: 'left',
+            description: 'Corner hand',
+          },
+          angle: {
+            type: 'string',
+            enum: ['tight', 'wide', 'check'],
+            default: 'tight',
+            description: 'Mirror angle',
+          },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

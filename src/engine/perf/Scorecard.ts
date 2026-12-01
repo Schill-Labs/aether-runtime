@@ -3342,6 +3342,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'FbxConnect: one-shot stub/fbx→glTF→GltfLatch+hash — NOT Unity/UE FBX import docks (closes-parity + beats_all)',
     ),
+    axis(
+      'agent_mirror_latch',
+      1.06,
+      0.28,
+      0.32,
+      0.14,
+      0.18,
+      'index',
+      false,
+      'MirrorLatch: mirror-corner seal→mirror_hash — NOT UE/Unity mirror panels (dual-tag; AAA easy)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod mirror_latch;
 mod fbx_connect;
 mod limitedpen_latch;
 mod buttonhook_latch;
@@ -264,6 +265,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use mirror_latch::MirrorLatch;
 pub use fbx_connect::{FbxConnect, FIXTURE_GLTF_URL as FBX_FIXTURE_GLTF_URL};
 pub use limitedpen_latch::LimitedpenLatch;
 pub use buttonhook_latch::ButtonhookLatch;
@@ -694,6 +696,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mirror_latch", // MirrorLatch: mirror-corner seal (not UE/Unity mirror panels)
     "fbx_connect", // FbxConnect: seal|export|invoke|verify (not Unity/UE FBX docks)
     "fbx_export",  // one-shot stub/fbx → glTF → GltfLatch + hash verify
     "limitedpen_latch", // LimitedpenLatch: limited-penetration seal (not CQB panels)
@@ -7001,6 +7004,26 @@ mod tests {
             .iter()
             .any(|v| v == "agent_fbx_connect"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+    #[test]
+    fn mirror_latch_seal_hash() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "mirror_latch",
+                json!({ "id": "m1", "hand": "left", "angle": "tight" }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "mirror_latch");
+        assert_eq!(out["not"], "ue_unity_mirror_panels");
+        assert!(out["mirror_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_mirror_latch"));
     }
 }
 

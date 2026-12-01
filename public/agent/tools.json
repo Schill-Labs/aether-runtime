@@ -10656,5 +10656,44 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "mirror_latch",
+      "description": "MirrorLatch: mirror-corner seal \u2192 mirror_hash. NOT UE/Unity mirror panels \u2014 agent corner mirror without panel UI.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Mirror context id (e.g. m1)"
+          },
+          "hand": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ],
+            "default": "left",
+            "description": "Corner hand"
+          },
+          "angle": {
+            "type": "string",
+            "enum": [
+              "tight",
+              "wide",
+              "check"
+            ],
+            "default": "tight",
+            "description": "Mirror angle"
+          }
+        }
+      }
+    }
   }
 ]
