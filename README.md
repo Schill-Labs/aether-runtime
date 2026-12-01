@@ -59,6 +59,7 @@ npm run bench:verify
 cargo test --workspace
 cargo bench -p aether-core --bench soa_step       # Rust SoA (glam)
 cargo bench -p aether-agent --bench tool_dispatch # in-process tool RTT
+cargo bench -p aether-render --bench frame_smoke  # wgpu clear or stub fallback
 ```
 
-Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch. Parity: [`docs/tool-parity.md`](./docs/tool-parity.md). wgpu deferred.
+Rust foundation (Track B): `crates/aether-{core,agent,render,host}` — SoA + native tool dispatch + wgpu offscreen clear/readback (stub fallback). MSRV **1.87**: [`docs/msrv.md`](./docs/msrv.md). Parity: [`docs/tool-parity.md`](./docs/tool-parity.md).

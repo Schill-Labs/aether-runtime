@@ -4,7 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Render surface stub — wgpu deferred until rustc MSRV allows"
+description = "wgpu offscreen clear/readback — PBR later; stub fallback if no adapter"
 
 [dependencies]
-# wgpu 30 needs rustc ≥1.87; keep stub until toolchain upgrade (see docs/free-stack-research.md)
+bytemuck.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+
+[[bench]]
+name = "frame_smoke"
+harness = false
