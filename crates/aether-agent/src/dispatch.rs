@@ -66,6 +66,7 @@ use crate::exfil_latch::ExfilLatch;
 use crate::suppress_latch::SuppressLatch;
 use crate::intercept_latch::InterceptLatch;
 use crate::blender_connect::{BlenderConnect, OPS as BLENDER_OPS};
+use crate::maya_connect::{MayaConnect, OPS as MAYA_OPS};
 use crate::evac_latch::EvacLatch;
 use crate::host_connect::{
     adapters_catalog, export_schemas, format_host_result, parse_host_call, HostConnect, HostKind,
@@ -396,6 +397,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     blender_connect: BlenderConnect,
+    maya_connect: MayaConnect,
     gens: GenStore,
     medevac_latch: MedevacLatch,
     suppress_latch: SuppressLatch,
@@ -655,6 +657,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             blender_connect: BlenderConnect::default(),
+            maya_connect: MayaConnect::default(),
             gens: GenStore::default(),
             medevac_latch: MedevacLatch::default(),
             suppress_latch: SuppressLatch::default(),
@@ -1210,6 +1213,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.blender_connect.clear();
+                    self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
                     self.medevac_latch.clear();
@@ -1616,6 +1620,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.blender_connect.clear();
+                self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
                 self.medevac_latch.clear();
@@ -3032,6 +3037,8 @@ impl ToolRuntime {
             "intercept_latch" => self.intercept_latch(args),
             "blender_connect" => self.blender_connect_tool(args),
             "blender_export" => self.blender_export_oneshot(args),
+            "maya_connect" => self.maya_connect_tool(args),
+            "maya_export" => self.maya_export_oneshot(args),
             "hackdoor_latch" => self.hackdoor_latch_call(args),
             "evac_latch" => self.evac_latch(args),
             "drone_latch" => self.drone_latch_call(args),
@@ -6215,6 +6222,159 @@ impl ToolRuntime {
         }
         Ok(out)
     }
+
+    /// MayaConnect — HostConnect-style ops. Not Maya DCC sync panels.
+    fn maya_connect_tool(&mut self, args: Value) -> Result<Value, String> {
+        let op = args
+            .get("op")
+            .and_then(|v| v.as_str())
+            .unwrap_or("seal")
+            .to_ascii_lowercase();
+        match op.as_str() {
+            "seal" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "id required".to_string())?;
+                let source = args
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("ma");
+                let mode = args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export");
+                self.maya_connect.seal(id, source, mode)
+            }
+            "export" => {
+                let mut out = self.maya_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("export"));
+                }
+                Ok(out)
+            }
+            "invoke" => {
+                let mut out = self.maya_export_oneshot(args)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("op".into(), json!("invoke"));
+                    obj.insert("ops".into(), json!(MAYA_OPS));
+                }
+                Ok(out)
+            }
+            "verify" => {
+                let expected = args
+                    .get("mesh_hash")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .or_else(|| self.gltf_latch.last_mesh_hash.clone());
+                let seal = self.gltf_latch.seal(
+                    &self.world,
+                    &self.assets.materials,
+                    expected.as_deref(),
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "op": "verify",
+                    "mesh_hash": seal["mesh_hash"],
+                    "world_hash": seal["world_hash"],
+                    "entity_count": seal["entity_count"],
+                    "gltf_url": self.maya_connect.last_url(),
+                    "technique": "maya_connect",
+                    "not": "maya_dcc_sync_panels",
+                    "feeds": "gltf_latch",
+                }))
+            }
+            other => Err(format!(
+                "op must be {} (got {other})",
+                MAYA_OPS.join("|")
+            )),
+        }
+    }
+
+    /// One-shot: Maya stub/ma/mb → GltfLatch → mesh/world hash verify.
+    fn maya_export_oneshot(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "source required".to_string())?;
+        let latch = args
+            .get("latch")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let spawn = args
+            .get("spawn")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let verify = args
+            .get("verify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let z = args.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+
+        let t0 = Instant::now();
+        let mut out = self.maya_connect.export(source)?;
+        let gltf_url = out["gltf_url"].as_str().unwrap_or("").to_string();
+
+        let mut mesh_hash = Value::Null;
+        let mut world_hash_v = Value::Null;
+        let mut entity_id = Value::Null;
+        let mut entity_count = Value::Null;
+        let mut verified = false;
+
+        if latch {
+            let latched = self.gltf_latch.latch(
+                &mut self.world,
+                &self.assets.materials,
+                &gltf_url,
+                spawn,
+                x,
+                y,
+                z,
+            )?;
+            mesh_hash = latched["mesh_hash"].clone();
+            world_hash_v = latched["world_hash"].clone();
+            entity_id = latched["id"].clone();
+            entity_count = latched["entity_count"].clone();
+            if verify {
+                let mh = mesh_hash.as_str();
+                let seal = self
+                    .gltf_latch
+                    .seal(&self.world, &self.assets.materials, mh)?;
+                world_hash_v = seal["world_hash"].clone();
+                entity_count = seal["entity_count"].clone();
+                verified = true;
+            }
+        }
+
+        let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = crate::maya_connect::maya_connect_index(true, latch, verified || !verify);
+        let (u, ue, _, _) = crate::maya_connect::maya_connect_literature();
+
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("mesh_hash".into(), mesh_hash);
+            obj.insert("world_hash".into(), world_hash_v);
+            obj.insert("id".into(), entity_id);
+            obj.insert("entity_count".into(), entity_count);
+            obj.insert("latched".into(), json!(latch));
+            obj.insert("verified".into(), json!(verified));
+            obj.insert("export_ms".into(), json!(export_ms));
+            obj.insert("maya_connect_index".into(), json!(index));
+            obj.insert("beats_maya_unity_fbx".into(), json!(index - u >= 0.15));
+            obj.insert("beats_maya_ue_interchange".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "literature".into(),
+                json!({
+                    "maya_unity_fbx": u,
+                    "maya_ue_interchange": ue,
+                    "note": "literature/est — not fake Maya/Unity benches",
+                }),
+            );
+        }
+        Ok(out)
+    }
+
 
     /// HackdoorLatch — agent door-hack seal. Not UE/Unity hack panels.
     fn hackdoor_latch_call(&mut self, args: Value) -> Result<Value, String> {

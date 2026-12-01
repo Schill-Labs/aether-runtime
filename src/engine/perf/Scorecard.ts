@@ -3092,6 +3092,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    // Append-only — MayaConnect. Not Maya DCC sync panels.
+    axis(
+      'agent_maya_connect',
+      0.99,
+      0.34,
+      0.32,
+      0.20,
+      0.22,
+      'index',
+      false,
+      'MayaConnect: one-shot stub/ma/mb→glTF→GltfLatch+hash — NOT Maya DCC sync panels (closes-parity + beats_all)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

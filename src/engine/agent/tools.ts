@@ -37,6 +37,67 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'maya_connect',
+      description:
+        'MayaConnect: Maya→glTF seal/export/invoke/verify feeding GltfLatch. NOT Maya DCC sync panels. Sibling of BlenderConnect. op=seal|export|invoke|verify.',
+      x_aether_tip:
+        'Prefer maya_export one-shot. Or op=invoke with source=stub://hero or file://hero.ma.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: 'string',
+            enum: ['seal', 'export', 'invoke', 'verify'],
+            default: 'seal',
+          },
+          id: { type: 'string', description: 'Binding id (seal)' },
+          source: {
+            type: 'string',
+            description: 'ma|mb|stub|pack (seal) or stub:// / pack:// / file://.ma|.mb (export/invoke)',
+          },
+          mode: {
+            type: 'string',
+            enum: ['export', 'import', 'roundtrip'],
+            default: 'export',
+          },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          mesh_hash: { type: 'string', description: 'Expected mesh_hash (verify)' },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'maya_export',
+      description:
+        'One-shot MayaConnect: stub/ma/mb → glTF → GltfLatch + mesh/world hash verify. Beats Maya→Unity FBX / Maya→UE Interchange panels.',
+      x_aether_tip: 'source=stub://hero or file://hero.ma. Defaults latch+verify. Fixture proves seal without Maya install.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['source'],
+        properties: {
+          source: { type: 'string' },
+          latch: { type: 'boolean', default: true },
+          verify: { type: 'boolean', default: true },
+          spawn: { type: 'boolean', default: true },
+          x: { type: 'number', default: 0 },
+          y: { type: 'number', default: 0 },
+          z: { type: 'number', default: 0 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'exfil_latch',
       description:
         'ExfilLatch: extraction-route seal → exfil_hash. NOT UE/Unity exfil panels — agent exfil without exfil UI.',

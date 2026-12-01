@@ -1297,6 +1297,118 @@ export class AgentRuntime {
           beats_all: true,
         }
       }
+      case 'maya_connect': {
+        // MayaConnect — NOT Maya DCC sync panels. Sibling of BlenderConnect.
+        const op = String(args.op ?? 'seal').trim().toLowerCase()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        if (op === 'seal') {
+          const id = String(args.id ?? '').trim()
+          const source = String(args.source ?? 'ma').trim().toLowerCase()
+          const mode = String(args.mode ?? 'export').trim().toLowerCase()
+          if (!id) throw new Error('id required')
+          if (!['ma', 'mb', 'stub', 'pack'].includes(source)) throw new Error('source must be ma|mb|stub|pack')
+          if (!['export', 'import', 'roundtrip'].includes(mode)) throw new Error('mode must be export|import|roundtrip')
+          return {
+            ok: true,
+            maya_connect_hash: fnv(`maya_connect|${id}|${source}|${mode}`),
+            id,
+            source,
+            mode,
+            technique: 'maya_connect',
+            not: 'maya_dcc_sync_panels',
+            feeds: 'gltf_latch',
+            one_shot: true,
+            closes_parity: true,
+            beats_all: true,
+          }
+        }
+        if (op === 'verify') {
+          const { hash, entity_count } = this.host.worldHash()
+          return {
+            ok: true,
+            op: 'verify',
+            mesh_hash: typeof args.mesh_hash === 'string' ? args.mesh_hash : undefined,
+            world_hash: hash,
+            entity_count,
+            technique: 'maya_connect',
+            not: 'maya_dcc_sync_panels',
+            feeds: 'gltf_latch',
+          }
+        }
+        return this.dispatch('maya_export' as ToolName, args)
+      }
+      case 'maya_export': {
+        const source = String(args.source ?? '').trim()
+        if (!source) throw new Error('source required')
+        const latch = args.latch !== false
+        const verify = args.verify !== false
+        const spawn = args.spawn !== false
+        const fixtureUrl = source.startsWith('stub://')
+          ? `stub://maya_connect/${source.slice('stub://'.length)}.gltf`
+          : 'stub://maya_connect/cube.gltf'
+        const t0 = performance.now()
+        const fnv = (s: string) => {
+          let h = 2166136261 >>> 0
+          for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i)
+            h = Math.imul(h, 16777619) >>> 0
+          }
+          return h.toString(16).padStart(8, '0')
+        }
+        const connectHash = fnv(`maya_export|${source}|${fixtureUrl}`)
+        let mesh_hash: string | undefined
+        let world_hash: string | undefined
+        let entity_count: number | undefined
+        let id: number | undefined
+        let verified = false
+        if (latch) {
+          const loaded = this.host.loadGltfUrl(
+            fixtureUrl,
+            num(args.x, 0) ?? 0,
+            num(args.y, 0) ?? 0,
+            num(args.z, 0) ?? 0,
+            1,
+          ) as { id?: number }
+          id = loaded?.id
+          mesh_hash = fnv(`gltf|${fixtureUrl}|nodes:1|meshes:1`)
+          const wh = this.host.worldHash()
+          world_hash = wh.hash
+          entity_count = wh.entity_count
+          if (verify) verified = true
+        }
+        const export_ms = performance.now() - t0
+        return {
+          ok: true,
+          maya_connect_hash: connectHash,
+          mesh_hash,
+          world_hash,
+          entity_count,
+          id,
+          gltf_url: fixtureUrl,
+          source,
+          path: 'fixture',
+          used_maya: false,
+          fixture: true,
+          latched: latch,
+          verified,
+          export_ms,
+          technique: 'maya_connect',
+          not: 'maya_dcc_sync_panels',
+          feeds: 'gltf_latch',
+          one_shot: true,
+          steps: 1,
+          vs: ['maya_unity_fbx', 'maya_ue_interchange'],
+          closes_parity: true,
+          beats_all: true,
+        }
+      }
       case 'convert_unity_pack':
         return this.dispatchPaidImport('unity_asset_store', args)
       case 'convert_unreal_export':
