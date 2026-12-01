@@ -92,6 +92,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod push_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -535,6 +536,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "push_latch", // PushLatch: slide a crate while the player stands beside it
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -646,6 +648,36 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn push_latch_needs_the_player_beside() {
+        let mut rt = ToolRuntime::new();
+        let crate_id = rt.call("spawn", json!({"kind": "monolith", "tag": "crate"})).unwrap();
+        let player = rt.call("spawn", json!({"kind": "orb", "tag": "player"})).unwrap();
+        let out = rt.call("push_latch", json!({"id": "p", "x": 6, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["pushed"], false);
+        rt.call("sim_step", json!({"seconds": 0.2})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.2})).unwrap();
+        let mid = rt.call("inspect_entity", json!({"id": crate_id["id"]})).unwrap();
+        let mid_x = mid["position"]["x"].as_f64().unwrap();
+        assert!((mid_x - 3.2).abs() < 0.02, "{mid_x}");
+        rt.call("sim_step", json!({"seconds": 0.2})).unwrap();
+        let held = rt.call("inspect_entity", json!({"id": crate_id["id"]})).unwrap();
+        let held_x = held["position"]["x"].as_f64().unwrap();
+        assert!((held_x - mid_x).abs() < 0.02, "paused {held_x}");
+        rt.call("set_transform", json!({"id": player["id"], "x": 3.2})).unwrap();
+        rt.call("sim_step", json!({"seconds": 0.4})).unwrap();
+        let end = rt.call("inspect_entity", json!({"id": crate_id["id"]})).unwrap();
+        assert_eq!(end["position"]["x"].as_f64(), Some(6.0));
+        assert_eq!(end["position"]["z"].as_f64(), Some(0.0));
+        let bb = rt.call("bb_get", json!({"key": "playable.pushed"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_push_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

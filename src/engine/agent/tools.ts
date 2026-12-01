@@ -2955,6 +2955,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'push_latch',
+      description:
+        'PushLatch: while the player stays within 2 units of the first entity tagged crate, sim_step slides it toward x,z at 8 units/sec. Leaving pauses. Arrival sets playable.pushed. NOT a push script + grid + block prefab.',
+      x_aether_tip: 'Spawn a crate and the player first. One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
