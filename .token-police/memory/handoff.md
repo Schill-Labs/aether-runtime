@@ -79,6 +79,11 @@
 - Append-only wins_at/scorecard agent_input_latch; kept agent_ease / game_build tip beats_all
 - Branch cursor/input-latch-938d; store docs/input-latch.md
 
+## 2026-12-01 (AE-129 CamLatch)
+- Invented CamLatch: cam_latch tool (id+mode+look_at → cam_hash)
+- Catalog append agent_cam_latch; scorecard; LOSES=[]; keep game_build/steps_to_playable
+- NOT Sequencer/Cinemachine; branch cursor/cam-latch-ee96
+
 ## 2026-12-01 (AE-60 billing checkout + portal UX)
 - Stacked on #51 saas gate; reuse entitlements.mjs (no second store)
 - Subscribe → Checkout; Manage billing → Customer Portal; Workspace CTA entitlement-gated

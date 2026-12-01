@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 — CamLatch. Not Sequencer / Cinemachine.
+    axis(
+      'agent_cam_latch',
+      1.05,
+      0.48,
+      0.52,
+      0.20,
+      0.24,
+      'index',
+      false,
+      'CamLatch: cinematic camera recipe→cam_hash — NOT Sequencer / Cinemachine panels',
+    ),
     // Append-only Wave 4 — InputLatch. Not Unity Input System / UE Enhanced Input.
     axis(
       'agent_input_latch',

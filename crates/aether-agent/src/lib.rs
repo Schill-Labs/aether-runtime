@@ -32,6 +32,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod cam_latch;
 mod input_latch;
 mod save_latch;
 mod ecs_pack;
@@ -114,6 +115,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use cam_latch::CamLatch;
 pub use input_latch::InputLatch;
 pub use save_latch::SaveLatch;
 pub use ecs_pack::EcsPack;
@@ -369,6 +371,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "cam_latch",  // CamLatch: cinematic camera seal (not Sequencer/Cinemachine)
     "input_latch", // InputLatch: action map bind→hash (not Unity Input System / UE Enhanced Input)
     "save_latch", // SaveLatch: save/load slot seal (not UE SaveGame / PlayerPrefs)
     "quest_latch", // QuestLatch: objective seal (not UE/Unity quest panels)
@@ -1654,6 +1657,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_quest_latch"));
+    }
+
+    #[test]
+    fn cam_latch_bind() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "cam_latch",
+                json!({
+                    "id": "hero_orbit",
+                    "mode": "orbit",
+                    "look_at": "player",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "cam_latch");
+        assert_eq!(out["not"], "sequencer_cinemachine_panels");
+        assert_eq!(out["mode"], "orbit");
+        assert!(out["cam_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cam_latch"));
     }
 
     #[test]
