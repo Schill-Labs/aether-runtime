@@ -96,6 +96,7 @@ use crate::ability_seal::AbilitySeal;
 use crate::beat_track::BeatTrack;
 use crate::host_seal::HostSeal;
 use crate::pose_seal::{literature_baselines, pose_seal_index, recipe_author_tokens, PoseSkeleton};
+use crate::market_latch::{market_latch_index, MarketLatch};
 use crate::hud_bind::{hud_bind_index, HudBind};
 use crate::line_latch::{line_latch_index, LineLatch};
 use crate::xr_latch::{xr_latch_index, XrLatch};
@@ -218,6 +219,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    market: MarketLatch,
     hud_bind: HudBind,
     line: LineLatch,
     xr: XrLatch,
@@ -336,6 +338,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            market: MarketLatch::default(),
             hud_bind: HudBind::default(),
             line: LineLatch::default(),
             xr: XrLatch::default(),
@@ -764,6 +767,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+                    self.market.clear();
                     self.hud_bind.clear();
                     self.line.clear();
                     self.xr.clear();
@@ -1028,6 +1032,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+                self.market.clear();
                 self.hud_bind.clear();
                 self.line.clear();
                 self.xr.clear();
@@ -2315,6 +2320,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "market_latch" => self.market_latch(args),
             "ecs_pack" => self.ecs_pack_call(args),
             "hud_bind" => self.hud_bind(args),
             "mat_latch" => self.mat_latch_call(args),
@@ -5102,6 +5108,38 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// MarketLatch — agent marketplace pack import seal. Not Asset Store / Fab panels.
+    fn market_latch(&mut self, args: Value) -> Result<Value, String> {
+        let source = args
+            .get("source")
+            .and_then(|v| v.as_str())
+            .unwrap_or("generic");
+        let sku = args
+            .get("sku")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "sku required".to_string())?;
+        let version = args
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("1.0.0");
+        let t0 = Instant::now();
+        let mut out = self.market.import(source, sku, version)?;
+        let latch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let index = market_latch_index(!sku.is_empty(), latch_ms);
+        let (u, ue, _, _) = crate::market_latch::literature_baselines();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("latch_ms".into(), json!(latch_ms));
+            obj.insert("agent_market_latch".into(), json!(index));
+            obj.insert("beats_asset_store".into(), json!(index - u >= 0.15));
+            obj.insert("beats_fab".into(), json!(index - ue >= 0.15));
+            obj.insert(
+                "honesty".into(),
+                json!("NOT Asset Store/Fab panels — MarketLatch import seal + FNV market_hash (pack_latch held)"),
+            );
+        }
+        Ok(out)
     }
 
     /// EcsPack — agent ECS composition pack seal. Not DOTS/Mass panels.

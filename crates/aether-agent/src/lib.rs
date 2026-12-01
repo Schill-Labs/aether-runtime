@@ -67,6 +67,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod market_latch;
 mod hud_bind;
 mod line_latch;
 mod xr_latch;
@@ -139,6 +140,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use market_latch::{market_latch_index, MarketLatch};
 pub use hud_bind::{hud_bind_index, HudBind};
 pub use line_latch::{line_latch_index, LineLatch};
 pub use xr_latch::{xr_latch_index, XrLatch};
@@ -361,6 +363,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "market_latch", // MarketLatch marketplace import seal — not Asset Store/Fab panels
     "ecs_pack",   // EcsPack: ECS composition pack seal (not DOTS/Mass panels)
     "hud_bind",   // HudBind HUD data-bind digest — not UMG ViewModels / UI Toolkit
     "mat_latch",  // MatLatch: PBR material recipe seal (not Shader Graph / Material Editor)
@@ -1687,6 +1690,50 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn market_latch_import_not_store_fab() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "market_latch",
+                json!({
+                    "source": "synty",
+                    "sku": "polygon_city",
+                    "version": "1.2.0"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "asset_store_fab_panels");
+        assert_eq!(out["technique"], "market_latch");
+        assert!(out["market_hash"].as_str().unwrap().len() >= 8);
+        assert!(out["agent_market_latch"].as_f64().unwrap() >= 0.90);
+        assert_eq!(out["beats_asset_store"], true);
+        assert!(out["honesty"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("not")
+            && out["honesty"]
+                .as_str()
+                .unwrap()
+                .to_ascii_lowercase()
+                .contains("fab"));
+        // pack_latch still lives
+        let pl = rt
+            .call(
+                "pack_latch",
+                json!({
+                    "source": "pack://gltf/hero",
+                    "format": "gltf",
+                    "license_ack": true
+                }),
+            )
+            .unwrap();
+        assert_eq!(pl["ok"], true);
+        assert_eq!(pl["invention"], "PackLatch");
     }
 
     #[test]

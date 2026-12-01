@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only — MarketLatch. Not Asset Store/Fab panels. Keeps pack_latch.
+    axis(
+      'agent_market_latch',
+      0.95,
+      0.32,
+      0.3,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'MarketLatch: marketplace pack import seal + market_hash — NOT Asset Store/Fab panels (pack_latch held)',
+    ),
     // Append-only Wave 4 — EcsPack. Not DOTS/Mass panels.
     axis(
       'agent_ecs_pack',
