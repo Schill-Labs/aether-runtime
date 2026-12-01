@@ -36,6 +36,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod key_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -333,6 +334,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -440,6 +442,21 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn key_latch_opens_gate() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "door", "x": 2.0})).unwrap();
+        let out = rt.call("key_latch", json!({"id": "k1", "gate": "door"})).unwrap();
+        assert_eq!(out["opened"], 1);
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 7);
+        assert_eq!(out["not"], "lock_prefab_key_item_script");
+        assert!(rt.call("key_latch", json!({"id": "k1", "gate": "door"})).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_key_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

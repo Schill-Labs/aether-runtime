@@ -1062,6 +1062,36 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'key_latch': {
+        const id = String(args.id ?? '').trim()
+        const gate = String(args.gate ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!gate || gate.length > 16 || gate.includes(' ') || gate === 'player') {
+          throw new Error('gate tag required')
+        }
+        const hits = this.host.world.tagged(gate)
+        if (hits.length === 0) throw new Error('gate missing')
+        const opened = hits.length
+        for (const e of hits) this.host.world.remove(e.id)
+        const payload = `key|${id}|${gate}|${opened}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        return {
+          ok: true,
+          key_hash: h.toString(16).padStart(8, '0'),
+          id,
+          gate,
+          opened,
+          technique: 'key_latch',
+          not: 'lock_prefab_key_item_script',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, gate }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

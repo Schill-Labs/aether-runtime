@@ -1416,6 +1416,24 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'key_latch',
+      description:
+        'KeyLatch: one-shot open a tagged gate. Removes every entity with that tag. NOT a lock prefab + key pickup + door script.',
+      x_aether_tip: 'Spawn the gate first, then one call: id + gate tag (not "player").',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'gate'],
+        properties: {
+          id: { type: 'string' },
+          gate: { type: 'string', description: 'Tag on the closed gate (e.g. door)' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
