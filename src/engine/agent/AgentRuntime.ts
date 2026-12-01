@@ -6028,6 +6028,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'snap_half': {
+        if (args.i != null) throw new Error('snap half takes no args')
+        this.dispatch('bb_set', { key: 'session.snap', value: 'half' })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

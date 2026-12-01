@@ -1108,18 +1108,20 @@ impl ToolRuntime {
             "set_transform" => {
                 let a: SetTransformArgs = serde_json::from_value(args)
                     .map_err(|e| format!("set_transform args: {e}"))?;
+                let half = self.blackboard.get("session.snap").and_then(|v| v.as_str()) == Some("half");
                 let e = self
                     .world
                     .get_mut(a.id)
                     .ok_or_else(|| format!("entity {} not found", a.id))?;
+                let snap = |v: f32| if half { (v * 2.0).round() * 0.5 } else { v };
                 if let Some(x) = a.x {
-                    e.x = x;
+                    e.x = snap(x);
                 }
                 if let Some(y) = a.y {
-                    e.y = y;
+                    e.y = snap(y);
                 }
                 if let Some(z) = a.z {
-                    e.z = z;
+                    e.z = snap(z);
                 }
                 if let Some(yaw) = a.yaw {
                     e.yaw = yaw;
@@ -3206,6 +3208,7 @@ impl ToolRuntime {
             "cue_seal" => self.cue_seal(args),
             "volume_intent" => self.volume_intent(args),
             "shade_seal" => self.shade_seal(args),
+            "snap_half" => self.snap_half(args),
             "bounce_bake" => self.bounce_bake(args),
             "height_stamp" => self.height_stamp(args),
             "sound_op" => self.sound_op(args),
@@ -4640,6 +4643,18 @@ impl ToolRuntime {
         let dyaw = args.get("dyaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         self.root_seal
             .apply(&mut self.world, &self.assets.materials, id, dx, dz, dyaw)
+    }
+
+    fn snap_half(&mut self, args: Value) -> Result<Value, String> {
+        if let Some(obj) = args.as_object() {
+            if !obj.is_empty() {
+                return Err("snap half takes no args".into());
+            }
+        } else if !args.is_null() {
+            return Err("snap half takes no args".into());
+        }
+        self.blackboard.insert("session.snap".into(), json!("half"));
+        Ok(json!(true))
     }
 
     fn detach_entity(&mut self, id: i32) {
