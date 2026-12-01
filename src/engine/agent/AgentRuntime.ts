@@ -23,6 +23,7 @@ import type { Blackboard } from './Blackboard'
 import type { CommandLog } from './CommandLog'
 import { sequentialLockstepSoak } from './StabilitySoak'
 import { PackLatch } from '../assets/PackLatch'
+import { fnvDigest } from '../world/WorldHash'
 import {
   bootPlayableSteps,
   easeMeasure,
@@ -342,6 +343,7 @@ export class AgentRuntime {
   private readonly host: AgentHost
   private readonly observeTrack = new ObserveDeltaTrack()
   private readonly packLatch = new PackLatch()
+  private clusterLatch: Array<[string, number]> = []
   private lastError: string | null = null
 
   constructor(host: AgentHost) {
@@ -1229,6 +1231,27 @@ export class AgentRuntime {
           )
         }
         return this.packLatch.bindPrefab(assetId, prefab, entityId ?? undefined)
+      }
+      case 'cluster_latch': {
+        const id = String(args.id ?? '').trim()
+        if (!id) throw new Error('id required')
+        const triangles = Math.max(0, Math.floor(num(args.triangles, 1000) ?? 1000))
+        this.clusterLatch.push([id, triangles])
+        const digest = this.clusterLatch.map(([i, t]) => `${i}:${t}`).join('|')
+        const cluster_hash = fnvDigest(`cluster|${digest}`)
+        const world = this.host.worldHash()
+        return {
+          ok: true,
+          id,
+          triangles,
+          clusters: this.clusterLatch.length,
+          cluster_hash,
+          world_hash: world.hash,
+          entity_count: world.entity_count,
+          technique: 'cluster_latch',
+          not: 'nanite',
+          one_shot: true,
+        }
       }
       case 'pack_latch': {
         const out = this.packLatch.latchOneShot({

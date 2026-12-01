@@ -866,6 +866,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'BounceField++: compact bounce probes + gi_hash/world_hash seal — NOT Lumen (no hardware RT / surface cache claim)',
     ),
+    axis(
+      'agent_cluster_latch',
+      0.97,
+      0.32,
+      0.38,
+      0.2,
+      0.24,
+      'index',
+      false,
+      'ClusterLatch: dense mesh cluster bind+hash + world_hash — NOT Nanite; agent LOD/cluster recipes only',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

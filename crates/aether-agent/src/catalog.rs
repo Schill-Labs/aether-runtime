@@ -88,6 +88,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_root_seal",
     // Append-only Wave 3 — BounceField++ GI seal (NOT Lumen)
     "agent_bounce_field",
+    // Append-only Wave 3 — ClusterLatch (NOT Nanite)
+    "agent_cluster_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];
@@ -1118,6 +1120,22 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "BounceField++: compact bounce probes + gi_hash/world_hash seal — NOT Lumen (no hardware RT / surface cache claim)",
             )
         },
+        // Append-only Wave 3 — ClusterLatch (NOT Nanite).
+        {
+            let (u, ue, b, g) = crate::cluster_latch::literature_baselines();
+            let aether = crate::cluster_latch::cluster_latch_index(4, 0.5);
+            axis(
+                "agent_cluster_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "index",
+                false,
+                "ClusterLatch: dense mesh cluster bind+hash + world_hash — NOT Nanite; agent LOD/cluster recipes only",
+            )
+        },
     ];
 
     let losing: Vec<&str> = axes
@@ -2108,6 +2126,26 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_bounce_field"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cluster_latch_beats_all_append_only() {
+        let sc = agent_scorecard(BenchMetrics::default(), 96, true);
+        let axis = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_cluster_latch")
+            .expect("agent_cluster_latch axis");
+        assert_eq!(axis["beats_all"], true);
+        assert!(axis["note"].as_str().unwrap().contains("NOT Nanite"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_cluster_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
