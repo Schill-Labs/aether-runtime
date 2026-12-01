@@ -605,6 +605,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_play_loop",
     // Append-only — KeyLatch: one call opens a tagged gate
     "agent_key_latch",
+    // Append-only — ReachLatch: reach-point win (not AAA MarkLatch enemy tag)
+    "agent_reach_latch",
     "agent_plan_play",
 ];
 
@@ -4868,6 +4870,21 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "play_loop schema {g:win} plus {w} receipt vs Godot/Unity/Unreal/Bevy play-session panels (same estimator). Loop ≤12",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::reach_latch::literature_token_baselines();
+            let aether = crate::reach_latch::schema_tokens();
+            axis(
+                "agent_reach_latch",
+                aether,
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "ReachLatch: one-shot reach-point win, measured schema tokens — NOT goal prefab/trigger/HUD",
             )
         },
         {

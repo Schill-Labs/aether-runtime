@@ -69,6 +69,7 @@ mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
 mod key_latch;
+mod reach_latch;
 mod play_loop;
 mod build_round;
 mod ship_act;
@@ -784,6 +785,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
     "key_latch", // KeyLatch: open a tagged gate (not lock prefab + key item)
+    "reach_latch", // ReachLatch: reach-point win (not goal prefab + trigger + HUD)
     "play_loop", // evidence loop inside; receipt is {w}
     "build_round", // goal → compose → play → observe card
     "ship_act", // pack playable, reply is the observe card {s,n}
@@ -8071,6 +8073,21 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_play_loop"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+    #[test]
+    fn reach_latch_reach_point_win() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call("reach_latch", json!({"id": "m1", "x": 4, "z": 0, "r": 2}))
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "reach_latch");
+        assert_eq!(out["not"], "goal_prefab_trigger_hud");
+        assert_eq!(out["steps"], 1);
+        assert!(rt.call("reach_latch", json!({"id": "", "x": 4, "z": 0, "r": 2})).is_err());
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_reach_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
     #[test]

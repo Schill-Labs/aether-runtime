@@ -443,6 +443,7 @@ pub struct ToolRuntime {
     score: ScoreLatch,
     life: LifeLatch,
     collect: CollectLatch,
+    reach: crate::reach_latch::ReachLatch,
     jetway: JetwayLatch,
     hangar: HangarLatch,
     narrowhall: NarrowhallLatch,
@@ -764,6 +765,7 @@ impl ToolRuntime {
             score: ScoreLatch::default(),
             life: LifeLatch::default(),
             collect: CollectLatch::default(),
+            reach: crate::reach_latch::ReachLatch::default(),
             jetway: JetwayLatch::default(),
             hangar: HangarLatch::default(),
             narrowhall: NarrowhallLatch::default(),
@@ -1408,6 +1410,7 @@ impl ToolRuntime {
                     self.score.clear();
                     self.life.clear();
                     self.collect.clear();
+                    self.reach.clear();
                     self.jetway.clear();
                     self.hangar.clear();
                     self.alley_latch.clear();
@@ -1893,6 +1896,7 @@ impl ToolRuntime {
                     self.score.clear();
                     self.life.clear();
                     self.collect.clear();
+                    self.reach.clear();
                     self.jetway.clear();
                     self.hangar.clear();
                 self.alley_latch.clear();
@@ -3435,6 +3439,7 @@ impl ToolRuntime {
             "score_latch" => self.score_latch_call(args),
             "life_latch" => self.life_latch_call(args),
             "collect_latch" => self.collect_latch_call(args),
+            "reach_latch" => self.reach_latch_call(args),
             "jetway_latch" => self.jetway_latch_call(args),
             "hangar_latch" => self.hangar_latch_call(args),
             "narrowhall_latch" => self.narrowhall_latch(args),
@@ -11876,6 +11881,13 @@ impl ToolRuntime {
         Ok(json!({ "w": won }))
     }
 
+    fn reach_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let x = args.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        let z = args.get("z").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        let r = args.get("r").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+        self.reach.seal(&mut self.world, id, x, z, r)
+    }
 }
 
 struct FoundPath {

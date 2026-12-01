@@ -8459,6 +8459,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'reach_latch',
+      description:
+        'ReachLatch: one-shot reach-point win. NOT a goal prefab + trigger + objective HUD. NOT AAA MarkLatch.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z', 'r'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'integer' },
+          z: { type: 'integer' },
+          r: { type: 'integer' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']
