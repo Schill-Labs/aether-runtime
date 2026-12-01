@@ -9904,6 +9904,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'napkin_latch',
+      description:
+        'NapkinLatch: place a folded 0.5×0.5 cloth at y=0.5 and set playable.laid. NOT a napkin prefab + fold + lay.',
+      x_aether_tip: 'One call: id + x + z. x and z must sit in -64..63.5 so the far corners stay in range.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

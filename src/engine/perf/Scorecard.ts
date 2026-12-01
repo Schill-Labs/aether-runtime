@@ -4703,6 +4703,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'CoasterLatch: 0.25×0.25 pad at y=0.375 — NOT a coaster prefab + pad + set',
     ),
+    axis(
+      'agent_napkin_latch',
+      6,
+      64,
+      66,
+      44,
+      41,
+      'tokens',
+      true,
+      'NapkinLatch: folded 0.5×0.5 cloth at y=0.5 — NOT a napkin prefab + fold + lay',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
