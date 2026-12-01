@@ -48,6 +48,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::brace_latch::BraceLatch;
 use crate::hack_latch::HackLatch;
 use crate::pierce_latch::PierceLatch;
 use crate::interact_latch::InteractLatch;
@@ -310,6 +311,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    brace_latch: BraceLatch,
     lean_latch: LeanLatch,
     slide_latch: SlideLatch,
     scan_latch: ScanLatch,
@@ -499,6 +501,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            brace_latch: BraceLatch::default(),
             lean_latch: LeanLatch::default(),
             slide_latch: SlideLatch::default(),
             scan_latch: ScanLatch::default(),
@@ -997,6 +1000,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.brace_latch.clear();
                     self.hack.clear();
                     self.lean_latch.clear();
                     self.slide_latch.clear();
@@ -1333,6 +1337,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.brace_latch.clear();
                 self.hack.clear();
                 self.lean_latch.clear();
                 self.slide_latch.clear();
@@ -2672,6 +2677,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "brace_latch" => self.brace_latch_call(args),
             "hack_latch" => self.hack_latch(args),
             "lean_latch" => self.lean_latch_call(args),
             "slide_latch" => self.slide_latch_call(args),
@@ -5530,6 +5536,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// BraceLatch — agent brace/ADS stability seal. Not brace/stability panels.
+    fn brace_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let support = args
+            .get("support")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "support required".to_string())?;
+        let stability = args
+            .get("stability")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "stability required".to_string())?;
+        self.brace_latch.seal(id, support, stability)
     }
 
     /// HackLatch — hack/breach seal. Not UE Hack / Unity minigame panels.

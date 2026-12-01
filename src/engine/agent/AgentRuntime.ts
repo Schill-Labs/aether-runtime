@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'brace_latch': {
+        // BraceLatch — NOT UE Brace / Unity stability panels.
+        const id = String(args.id ?? '').trim()
+        const support = String(args.support ?? '').trim().toLowerCase()
+        const stability = String(args.stability ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['hip', 'shoulder', 'bipod', 'wall'].includes(support)) {
+          throw new Error('support must be hip|shoulder|bipod|wall')
+        }
+        if (!['loose', 'steady', 'locked'].includes(stability)) {
+          throw new Error('stability must be loose|steady|locked')
+        }
+        const payload = `brace|${id}|${support}|${stability}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const brace_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _braceHash?: string })._braceHash = brace_hash
+        return {
+          ok: true,
+          brace_hash,
+          id,
+          support,
+          stability,
+          technique: 'brace_latch',
+          not: 'ue_brace_unity_stability_panels',
+          one_shot: true,
+        }
+      }
       case 'hack_latch': {
         // HackLatch — NOT UE Hack / Unity minigame panels.
         const id = String(args.id ?? '').trim()
