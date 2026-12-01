@@ -8877,6 +8877,25 @@ export const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'ladder_latch',
+      description:
+        'LadderLatch: place a climb ladder at x,z from y=0 to y=3 and set playable.laddered. climb_latch stays the mantle seal. NOT a ladder prefab + climb + snap.',
+      x_aether_tip: 'One call: id + x + z, each axis -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'number' },
+          z: { type: 'number' },
+        },
+      },
+    },
+  },
 ] as const
 
 export type ToolName = (typeof AGENT_TOOLS)[number]['function']['name']

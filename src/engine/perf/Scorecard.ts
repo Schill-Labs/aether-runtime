@@ -4109,6 +4109,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'DoorLatch: place an openable gate, same xz opens it — NOT a gate prefab + hinge + open script',
     ),
+    axis(
+      'agent_ladder_latch',
+      6,
+      64,
+      67,
+      44,
+      41,
+      'tokens',
+      true,
+      'LadderLatch: climb from y=0 to y=3 at xz, measured schema tokens — NOT a ladder prefab + climb + snap',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

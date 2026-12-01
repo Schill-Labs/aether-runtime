@@ -1048,6 +1048,7 @@ export class Game {
         'agent_fence_latch',
         'agent_bridge_latch',
         'agent_door_latch',
+        'agent_ladder_latch',
       ],
       loses_at: [],
       shipping_not_winning: [],

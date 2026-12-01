@@ -68,6 +68,7 @@ mod attic_latch;
 mod courtyard_latch;
 mod alley_latch;
 mod gen_ops;
+mod ladder_latch;
 mod door_latch;
 mod bridge_latch;
 mod fence_latch;
@@ -808,6 +809,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "ladder_latch", // LadderLatch: climb from y=0 to y=3 at xz
     "door_latch", // DoorLatch: place a gate, same xz opens it (gate_latch is the progress seal)
     "bridge_latch", // BridgeLatch: span from xz to x+4
     "fence_latch", // FenceLatch: two posts at xz and xz+2
@@ -8647,6 +8649,25 @@ mod tests {
         assert_eq!(flag["value"], true);
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_door_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ladder_latch_places_climb() {
+        let mut rt = ToolRuntime::new();
+        let out = rt.call("ladder_latch", json!({"id": "l", "x": 2, "z": 0})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        let base = rt.call("inspect_entity", json!({"id": out["base"]})).unwrap();
+        let top = rt.call("inspect_entity", json!({"id": out["top"]})).unwrap();
+        assert_eq!(base["position"]["y"].as_f64(), Some(0.0));
+        assert_eq!(top["position"]["y"].as_f64(), Some(3.0));
+        assert_eq!(base["position"]["x"].as_f64(), Some(2.0));
+        assert!(base["tags"].as_array().unwrap().iter().any(|t| t == "ladder"));
+        let bb = rt.call("bb_get", json!({"key": "playable.laddered"})).unwrap();
+        assert_eq!(bb["value"], true);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_ladder_latch"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
