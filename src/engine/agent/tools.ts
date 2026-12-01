@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'charge_latch',
+      description:
+        'ChargeLatch: charge/rush recipe → charge_hash. NOT UE Charge / Unity rush panels — id+distance+impact seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'distance', 'impact'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Charge context id',
+          },
+          distance: {
+            type: 'string',
+            enum: ['short', 'medium', 'long'],
+            description: 'Charge distance',
+          },
+          impact: {
+            type: 'string',
+            enum: ['soft', 'hard', 'break'],
+            description: 'Impact style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'pin_latch',
       description:
         'PinLatch: pin/hold seal (id+hold+escape → pin_hash). NOT UE Pin / Unity grapple panels.',

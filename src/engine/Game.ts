@@ -758,6 +758,7 @@ export class Game {
         'digest_world_memory',
         'agent_pack_seal',
         'agent_gen_ops',
+        'agent_charge_latch', // ChargeLatch — not rush panels
         'agent_pin_latch', // PinLatch — not grapple panels
         'agent_foot_latch', // FootLatch — not surface panels
         'agent_distract_latch', // DistractLatch — not AI bait panels

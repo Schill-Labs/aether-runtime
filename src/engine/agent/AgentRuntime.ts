@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'charge_latch': {
+        // ChargeLatch — NOT UE Charge / Unity rush panels.
+        const id = String(args.id ?? '').trim()
+        const distance = String(args.distance ?? '').trim().toLowerCase()
+        const impact = String(args.impact ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['short', 'medium', 'long'].includes(distance)) {
+          throw new Error('distance must be short|medium|long')
+        }
+        if (!['soft', 'hard', 'break'].includes(impact)) {
+          throw new Error('impact must be soft|hard|break')
+        }
+        const payload = `charge|${id}|${distance}|${impact}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const charge_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _chargeHash?: string })._chargeHash = charge_hash
+        return {
+          ok: true,
+          charge_hash,
+          id,
+          distance,
+          impact,
+          technique: 'charge_latch',
+          not: 'ue_charge_unity_rush_panels',
+          one_shot: true,
+        }
+      }
       case 'pin_latch': {
         // PinLatch — NOT UE Pin / Unity grapple panels.
         const id = String(args.id ?? '').trim()
