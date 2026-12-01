@@ -1078,6 +1078,45 @@ export class AgentRuntime {
             this.host.blackboard.set('playable.timeup', true)
           }
         }
+        const hook = (this as unknown as { _hook?: { x: number; z: number; done: boolean } | null })._hook
+        const player = this.host.world.tagged('player')[0]
+        if (hook && player && !hook.done) {
+          const dx = hook.x - player.object.position.x
+          const dz = hook.z - player.object.position.z
+          const dist = Math.hypot(dx, dz)
+          const stepLen = Math.min(8 * Math.max(0, seconds), dist)
+          if (dist <= 0.4 || dist - stepLen <= 0.4) {
+            player.object.position.x = hook.x
+            player.object.position.z = hook.z
+            hook.done = true
+          } else if (dist > 1e-4) {
+            player.object.position.x += (dx / dist) * stepLen
+            player.object.position.z += (dz / dist) * stepLen
+          }
+        }
+        const ride = (this as unknown as { _ride?: { id: number } | null })._ride
+        const mount = ride ? this.host.world.get(ride.id) : undefined
+        if (player && mount) {
+          player.object.position.x = mount.object.position.x
+          player.object.position.y = mount.object.position.y + 1
+          player.object.position.z = mount.object.position.z
+        }
+        const toss = (this as unknown as { _toss?: { id: number; x: number; z: number; done: boolean } | null })._toss
+        const prop = toss ? this.host.world.get(toss.id) : undefined
+        if (toss && prop && !toss.done) {
+          const tdx = toss.x - prop.object.position.x
+          const tdz = toss.z - prop.object.position.z
+          const tdist = Math.hypot(tdx, tdz)
+          const tstep = Math.min(8 * Math.max(0, seconds), tdist)
+          if (tdist <= 0.4 || tdist - tstep <= 0.4) {
+            prop.object.position.x = toss.x
+            prop.object.position.z = toss.z
+            toss.done = true
+          } else if (tdist > 1e-4) {
+            prop.object.position.x += (tdx / tdist) * tstep
+            prop.object.position.z += (tdz / tdist) * tstep
+          }
+        }
         return step
       }
       case 'timer_latch': {
@@ -8743,27 +8782,6 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
-      case 'sim_step': {
-        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
-        const step = this.host.stepSim(seconds)
-        const hook = (this as unknown as { _hook?: { x: number; z: number; done: boolean } | null })._hook
-        const player = this.host.world.tagged('player')[0]
-        if (hook && player && !hook.done) {
-          const dx = hook.x - player.object.position.x
-          const dz = hook.z - player.object.position.z
-          const dist = Math.hypot(dx, dz)
-          const stepLen = Math.min(8 * Math.max(0, seconds), dist)
-          if (dist <= 0.4 || dist - stepLen <= 0.4) {
-            player.object.position.x = hook.x
-            player.object.position.z = hook.z
-            hook.done = true
-          } else if (dist > 1e-4) {
-            player.object.position.x += (dx / dist) * stepLen
-            player.object.position.z += (dz / dist) * stepLen
-          }
-        }
-        return step
-      }
       case 'hook_latch': {
         const id = String(args.id ?? '').trim()
         const x = Number(args.x)
@@ -8807,19 +8825,6 @@ export class AgentRuntime {
           steps: 1,
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
-      }
-      case 'sim_step': {
-        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
-        const step = this.host.stepSim(seconds)
-        const ride = (this as unknown as { _ride?: { id: number } | null })._ride
-        const player = this.host.world.tagged('player')[0]
-        const mount = ride ? this.host.world.get(ride.id) : undefined
-        if (player && mount) {
-          player.object.position.x = mount.object.position.x
-          player.object.position.y = mount.object.position.y + 1
-          player.object.position.z = mount.object.position.z
-        }
-        return step
       }
       case 'ride_latch': {
         const id = String(args.id ?? '').trim()
@@ -8868,27 +8873,6 @@ export class AgentRuntime {
           schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
         }
       }
-      case 'sim_step': {
-        const seconds = num(args.seconds, 1 / 60) ?? 1 / 60
-        const step = this.host.stepSim(seconds)
-        const toss = (this as unknown as { _toss?: { id: number; x: number; z: number; done: boolean } | null })._toss
-        const prop = toss ? this.host.world.get(toss.id) : undefined
-        if (toss && prop && !toss.done) {
-          const dx = toss.x - prop.object.position.x
-          const dz = toss.z - prop.object.position.z
-          const dist = Math.hypot(dx, dz)
-          const stepLen = Math.min(8 * Math.max(0, seconds), dist)
-          if (dist <= 0.4 || dist - stepLen <= 0.4) {
-            prop.object.position.x = toss.x
-            prop.object.position.z = toss.z
-            toss.done = true
-          } else if (dist > 1e-4) {
-            prop.object.position.x += (dx / dist) * stepLen
-            prop.object.position.z += (dz / dist) * stepLen
-          }
-        }
-        return step
-      }
       case 'toss_latch': {
         const id = String(args.id ?? '').trim()
         const x = Number(args.x)
@@ -8918,6 +8902,12 @@ export class AgentRuntime {
           steps: 1,
           schema_tokens: Math.ceil(JSON.stringify({ id, x, z }).length / 4),
         }
+      }
+      case 'iron_on': {
+        if (args.i != null) throw new Error('iron on takes no args')
+        this.dispatch('aim_latch', { id: 'player', zoom: 'iron', stance: 'stand' })
+        this.dispatch('bb_set', { key: 'session.aim', value: 'iron' })
+        return true
       }
       case 'bb_set': {
         const key = String(args.key ?? '')
