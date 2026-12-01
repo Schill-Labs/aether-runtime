@@ -13757,5 +13757,33 @@
         }
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "nightstand_latch",
+      "description": "NightstandLatch: place a top at y=0.625 and one drawer at y=0.375, and set playable.bedside. NOT a stand prefab + drawer + lamp.",
+      "x_aether_tip": "One call: id + x + z, each axis -64..64.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      }
+    }
   }
 ]

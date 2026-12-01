@@ -4428,6 +4428,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'RugLatch: 1x1 pile at y=0.125 — NOT a rug prefab + edge + lay',
     ),
+    axis(
+      'agent_nightstand_latch',
+      6,
+      65,
+      69,
+      44,
+      42,
+      'tokens',
+      true,
+      'NightstandLatch: top at y=0.625 and one drawer at y=0.375 — NOT a stand prefab + drawer + lamp',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)
