@@ -1364,6 +1364,41 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'jam_latch': {
+        // JamLatch — NOT UE/Unity jam panels.
+        const id = String(args.id ?? '').trim()
+        const band = String(args.band ?? '')
+          .trim()
+          .toLowerCase()
+        const radius = String(args.radius ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['radio', 'gps', 'sensor'].includes(band)) {
+          throw new Error('band must be radio|gps|sensor')
+        }
+        if (!['near', 'mid', 'wide'].includes(radius)) {
+          throw new Error('radius must be near|mid|wide')
+        }
+        const payload = `jam|${id}|${band}|${radius}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const jam_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _jamHash?: string })._jamHash = jam_hash
+        return {
+          ok: true,
+          jam_hash,
+          id,
+          band,
+          radius,
+          technique: 'jam_latch',
+          not: 'ue_unity_jam_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

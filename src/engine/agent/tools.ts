@@ -717,6 +717,34 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'jam_latch',
+      description:
+        'JamLatch: radio/sensor jam seal (id+band+radius → jam_hash). NOT UE/Unity jam panels.',
+      x_aether_tip:
+        'One-shot jam_hash seal — beats UE/Unity jam panels (agent_jam_latch beats_all).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'band', 'radius'],
+        properties: {
+          id: { type: 'string', description: 'Jam action id' },
+          band: {
+            type: 'string',
+            enum: ['radio', 'gps', 'sensor'],
+            description: 'Band radio|gps|sensor',
+          },
+          radius: {
+            type: 'string',
+            enum: ['near', 'mid', 'wide'],
+            description: 'Radius near|mid|wide',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
