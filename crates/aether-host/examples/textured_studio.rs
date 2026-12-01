@@ -8,6 +8,8 @@ mod hdr;
 mod normal;
 #[path = "textured_studio/skylight.rs"]
 mod skylight;
+#[path = "textured_studio/taa.rs"]
+mod taa;
 
 use aether_host::studio::{StudioScene, STUDIO_EXTENT};
 use aether_render::{IndexedMesh, OpaqueBaseColor, PbrTextureSet, Renderer, RgbaMap};
@@ -53,6 +55,7 @@ enum Probe {
     Normal,
     Floor,
     Skylight,
+    Taa,
 }
 
 async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()> {
@@ -75,6 +78,9 @@ async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()>
     if matches!(probe, Probe::Skylight) {
         return skylight::run(&adapter, &fixture, &info, output).await;
     }
+    if matches!(probe, Probe::Taa) {
+        return taa::run(&adapter, &fixture, &info, output).await;
+    }
     let mut renderer = Renderer::open_offscreen_on_adapter(WIDTH, HEIGHT, &adapter, false).await?;
     renderer.set_camera(fixture.camera);
     renderer.set_instances(&[fixture.instance.mesh]);
@@ -85,7 +91,7 @@ async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()>
         Probe::Hdr => return hdr::run(&mut renderer, &fixture, &info, output).await,
         Probe::Normal => return normal::run(&mut renderer, &fixture, &info, output).await,
         Probe::Floor => return floor::run(&mut renderer, &fixture, &info, output).await,
-        Probe::Skylight => unreachable!(),
+        Probe::Skylight | Probe::Taa => unreachable!(),
         Probe::Material => {}
     }
     let geometry = &fixture.geometry;
@@ -310,7 +316,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [backend, output, flags @ ..] = args.as_slice() else {
         return Err(
-            "usage: textured_studio <vulkan|dx12> <output directory> [--hdr | --normal | --floor | --skylight]"
+            "usage: textured_studio <vulkan|dx12> <output directory> [--hdr | --normal | --floor | --skylight | --taa]"
                 .into(),
         );
     };
@@ -320,7 +326,8 @@ fn main() -> Result<()> {
         [flag] if flag == "--normal" => Probe::Normal,
         [flag] if flag == "--floor" => Probe::Floor,
         [flag] if flag == "--skylight" => Probe::Skylight,
-        _ => return Err("expected optional --hdr, --normal, --floor, or --skylight".into()),
+        [flag] if flag == "--taa" => Probe::Taa,
+        _ => return Err("expected optional --hdr, --normal, --floor, --skylight, or --taa".into()),
     };
     let backend = match backend.to_str() {
         Some("vulkan") => wgpu::Backends::VULKAN,

@@ -113,6 +113,7 @@ mod win {
         headless: bool,
         orb_rush: bool,
         ray_shadows: bool,
+        taa: bool,
         sun_radius: Option<f32>,
     }
 
@@ -156,6 +157,7 @@ mod win {
                             .ok_or("--sun-radius-deg requires an angular radius")?.parse()?);
                     }
                     Some("--ray-shadows") if !options.ray_shadows => options.ray_shadows = true,
+                    Some("--taa") if !options.taa => options.taa = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--studio") if !options.studio => options.studio = true,
                     Some("--environment-yaw-deg") if options.environment_yaw.is_none() => {
@@ -222,6 +224,15 @@ mod win {
                 if !options.studio {
                     options.orb_rush = true;
                 }
+            }
+            if options.taa
+                && (options.provider.is_some()
+                    || options.framegen.is_some()
+                    || options.dlss_framegen.is_some()
+                    || options.temporal_smoke
+                    || options.headless)
+            {
+                return Err("--taa requires the windowed PBR preview without an external temporal provider".into());
             }
             if options.frames == Some(0) {
                 return Err("--frames must be positive".into());
@@ -357,6 +368,17 @@ mod win {
                 |device, queue, output| open_upscaler(device, queue, *kind, loader, output),
             ))?;
             (renderer, Some(upscaler))
+        } else if options.taa {
+            (
+                pollster::block_on(SurfaceRenderer::open_pbr_taa(
+                    &instance,
+                    surface,
+                    width,
+                    height,
+                    options.ray_shadows,
+                ))?,
+                None,
+            )
         } else {
             (
                 pollster::block_on(SurfaceRenderer::open_pbr(
@@ -370,13 +392,23 @@ mod win {
             )
         };
         #[cfg(not(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")))]
-        let mut renderer = pollster::block_on(SurfaceRenderer::open_pbr(
-            &instance,
-            surface,
-            width,
-            height,
-            options.ray_shadows,
-        ))?;
+        let mut renderer = if options.taa {
+            pollster::block_on(SurfaceRenderer::open_pbr_taa(
+                &instance,
+                surface,
+                width,
+                height,
+                options.ray_shadows,
+            ))?
+        } else {
+            pollster::block_on(SurfaceRenderer::open_pbr(
+                &instance,
+                surface,
+                width,
+                height,
+                options.ray_shadows,
+            ))?
+        };
         if let Some(degrees) = options.sun_radius {
             renderer.set_sun_angular_radius(degrees)?;
         }
@@ -427,6 +459,7 @@ mod win {
             "backend": format!("{:?}", adapter.backend),
             "hardware_ray_traced_sun": !options.studio && options.ray_shadows,
             "hardware_ray_traced_skylight": options.studio && options.ray_shadows,
+            "native_taa": options.taa,
             "sun_angular_radius_degrees": options.sun_radius.unwrap_or(0.0),
             "adapter": adapter.name,
             "driver": adapter.driver,
@@ -445,7 +478,11 @@ mod win {
             )
         });
         if options.provider.is_none() {
-            set_scene(&mut renderer, &scene);
+            if options.taa {
+                renderer.set_temporal_scene(scene.camera(), scene.instances())?;
+            } else {
+                set_scene(&mut renderer, &scene);
+            }
         }
         window.show();
 
@@ -475,7 +512,11 @@ mod win {
                 goal_announced = true;
             }
             if options.orb_rush && options.provider.is_none() {
-                set_scene(&mut renderer, &scene);
+                if options.taa {
+                    renderer.set_temporal_scene(scene.camera(), scene.instances())?;
+                } else {
+                    set_scene(&mut renderer, &scene);
+                }
             }
             #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
             let drew = if let (Some(upscaler), Some(display)) = (&mut upscaler, &display) {

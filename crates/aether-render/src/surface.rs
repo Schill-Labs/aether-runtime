@@ -42,6 +42,27 @@ impl<'window> SurfaceRenderer<'window> {
         .map(|(renderer, ())| renderer)
     }
 
+    /// Present the PBR scene with native temporal antialiasing enabled.
+    pub async fn open_pbr_taa(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+        ray_traced_shadows: bool,
+    ) -> Result<Self, RenderError> {
+        let (mut presentation, ()) = Self::open_inner(
+            instance,
+            surface,
+            [width, height],
+            true,
+            ray_traced_shadows,
+            |_, _, output| Ok((output, ())),
+        )
+        .await?;
+        presentation.set_temporal_aa(true)?;
+        Ok(presentation)
+    }
+
     /// Open a temporal renderer with independent render and presentation dimensions.
     pub async fn open_temporal(
         instance: &wgpu::Instance,
@@ -221,6 +242,11 @@ impl<'window> SurfaceRenderer<'window> {
     /// Projection offset in render pixels, positive right/down. Motion excludes this offset.
     pub fn set_temporal_jitter(&mut self, jitter: [f32; 2]) -> Result<(), RenderError> {
         self.renderer.set_temporal_jitter(jitter)
+    }
+
+    /// Enable or disable native temporal antialiasing on a temporal surface renderer.
+    pub fn set_temporal_aa(&mut self, enabled: bool) -> Result<(), RenderError> {
+        self.renderer.set_temporal_aa(enabled)
     }
 
     /// Clear prior transforms after a scene change, camera cut, or provider failure.
