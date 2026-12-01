@@ -4648,6 +4648,17 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'BowlLatch: rim at y=0.25 spanning 0.5 and a center dip at y=0.125 — NOT a bowl prefab + dip + fill',
     ),
+    axis(
+      'agent_pan_latch',
+      6,
+      61,
+      65,
+      42,
+      38,
+      'tokens',
+      true,
+      'PanLatch: skillet at y=0.25 and a long handle at y=0.375 — NOT a pan prefab + handle + heat',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

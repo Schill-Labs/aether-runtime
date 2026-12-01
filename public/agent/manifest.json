@@ -436,7 +436,8 @@
     "cup_latch",
     "plate_latch",
     "kettle_latch",
-    "bowl_latch"
+    "bowl_latch",
+    "pan_latch"
   ],
-  "tool_count": 423
+  "tool_count": 424
 }
