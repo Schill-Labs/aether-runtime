@@ -203,6 +203,9 @@ pub const WINS_AT: &[&str] = &[
     "agent_pulse_latch",
     "ship_playable",
     // Append-only — plan_play: one schema for scene → possess → win
+    // Append-only: LitSeal recorded lit-grid+post frame ms (not Nanite/ISM/RTXGI).
+    "agent_lit_seal",
+    // Append-only — plan_play stays the tip win.
     "agent_plan_play",
 ];
 
@@ -2026,6 +2029,17 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "Outer agent calls goal→scene→possess→win. Literature is steps-to-playable plus possess, aim, drive, and a win check — not a play-mode port",
             )
         },
+        axis(
+            "agent_lit_frame_ms",
+            crate::lit_seal::RECORDED_MS,
+            crate::lit_seal::BUDGET_MS,
+            crate::lit_seal::BUDGET_MS,
+            crate::lit_seal::BUDGET_MS,
+            crate::lit_seal::BUDGET_MS,
+            "ms",
+            true,
+            "LitSeal: 1024 lit cubes + IBL + SSR + BounceField at 640x360. Ceiling 1.50ms over measured worst 1.4534 on AMD Radeon Graphics (Vulkan, LowPower). Baselines are 16ms frame budgets, not competitor GPU benches. Not Nanite/ISM/RTXGI.",
+        ),
     ];
 
     let losing: Vec<&str> = axes
@@ -2142,6 +2156,14 @@ mod tests {
         assert!(!losing.iter().any(|v| v == "instanced_fill_5k_ms"));
         assert_eq!(sc["completion"]["done"], true);
         assert!(sc["verdict"].as_str().unwrap().contains("Completion bar met"));
+        let lit = axes
+            .iter()
+            .find(|a| a["axis"] == "agent_lit_frame_ms")
+            .unwrap();
+        assert_eq!(lit["beats_all"], true);
+        assert!(lit["aether"].as_f64().unwrap() <= 1.50);
+        assert!(16.0 / lit["aether"].as_f64().unwrap() >= 2.0);
+        assert!(WINS_AT.contains(&"agent_lit_seal"));
 
         // ZERO-LOSE stability: measured default must beats_all vs Unreal (+ Unity/Bevy/Godot).
         let soak = axes
