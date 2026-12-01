@@ -29,6 +29,7 @@ mod sound_latch;
 mod hud_compose;
 mod skill_latch;
 mod rune_latch;
+mod checkpoint_latch;
 mod patrol;
 mod plan;
 mod play;
@@ -301,6 +302,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "checkpoint_latch", // CheckpointLatch: place the player (not prefab+trigger+restore)
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -407,6 +409,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn checkpoint_latch_places_player() {
+        let mut rt = ToolRuntime::new();
+        rt.call("spawn", json!({"kind": "monolith", "tag": "player", "x": 9.0, "z": 9.0})).unwrap();
+        let out = rt
+            .call("checkpoint_latch", json!({"id": "k1", "x": 0, "z": 4}))
+            .unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["z"], 4);
+        assert_eq!(out["spawned"], false);
+        assert_eq!(out["not"], "checkpoint_prefab_trigger_restore");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_checkpoint_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]

@@ -2116,6 +2116,12 @@ self.wire_latch.clear();
             "sound_seal" => self.sound_seal(args),
             "hud_op" => self.hud_op(args),
             "hud_seal" => self.hud_seal(args),
+            "checkpoint_latch" => {
+                let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let x = args.get("x").and_then(|v| v.as_i64()).ok_or_else(|| "x required".to_string())? as i32;
+                let z = args.get("z").and_then(|v| v.as_i64()).ok_or_else(|| "z required".to_string())? as i32;
+                crate::checkpoint_latch::place(&mut self.world, id, x, z)
+            }
             "script_load" => self.script_load(args),
             "script_edit" => self.script_edit(args),
             "script_run" => self.script_run(args),

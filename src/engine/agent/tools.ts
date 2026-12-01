@@ -1165,6 +1165,25 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'checkpoint_latch',
+      description:
+        'CheckpointLatch: one-shot place the player at x,z. Spawns the player if missing. NOT a checkpoint prefab + trigger + restore script.',
+      x_aether_tip: 'One call: id + x + z, each -64..64.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'x', 'z'],
+        properties: {
+          id: { type: 'string' },
+          x: { type: 'integer', minimum: -64, maximum: 64 },
+          z: { type: 'integer', minimum: -64, maximum: 64 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'bb_set',
       description: 'Set agent blackboard key (cross-tool memory).',
       parameters: {
