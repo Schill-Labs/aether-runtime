@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::cloak_latch::CloakLatch;
 use crate::suppress_latch::SuppressLatch;
 use crate::intercept_latch::InterceptLatch;
 use crate::blender_connect::{BlenderConnect, OPS as BLENDER_OPS};
@@ -367,6 +368,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    cloak_latch: CloakLatch,
     intercept: InterceptLatch,
     evac: EvacLatch,
     escort: EscortLatch,
@@ -630,6 +632,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            cloak_latch: CloakLatch::default(),
             intercept: InterceptLatch::default(),
             evac: EvacLatch::default(),
             escort: EscortLatch::default(),
@@ -1225,6 +1228,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.cloak_latch.clear();
                     self.medevac_latch.clear();
                     self.flashbang_latch.clear();
                 self.rappel_latch.clear();
@@ -1637,6 +1641,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.cloak_latch.clear();
                 self.medevac_latch.clear();
                 self.flashbang_latch.clear();
                 self.rappel_latch.clear();
@@ -3047,6 +3052,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "cloak_latch" => self.cloak_latch_call(args),
             "medevac_latch" => self.medevac_latch_call(args),
             "flashbang_latch" => self.flashbang_latch_call(args),
             "rappel_latch" => self.rappel_latch_call(args),
@@ -9684,6 +9690,22 @@ impl ToolRuntime {
             );
         }
     }
+    fn cloak_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let mode = args
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "mode required".to_string())?;
+        let duration = args
+            .get("duration")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "duration required".to_string())?;
+        self.cloak_latch.seal(id, mode, duration)
+    }
+
 }
 
 struct FoundPath {
