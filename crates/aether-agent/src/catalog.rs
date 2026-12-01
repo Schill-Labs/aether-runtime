@@ -66,6 +66,7 @@ pub const WINS_AT: &[&str] = &[
     // Append-only after GamePort #47 — PackLatch++ + GenOps (AE-49 invents 4–5)
     "agent_pack_seal",
     "agent_gen_ops",
+    "agent_verse_latch",
 ];
 
 pub const LOSES_AT: &[&str] = &[];

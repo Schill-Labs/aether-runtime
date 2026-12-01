@@ -25,6 +25,7 @@ use crate::gen_ops::{
     author_tokens as gen_author_tokens, gen_ops_index, literature_baselines as gen_literature,
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
+use crate::verse_latch::VerseLatch;
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
@@ -151,6 +152,7 @@ pub struct ToolRuntime {
     look_dy: f32,
     assets: AssetStore,
     pack_latch: PackLatch,
+    verse_latch: VerseLatch,
     gens: GenStore,
     net: NetState,
     physics: SoaStore,
@@ -216,6 +218,7 @@ impl ToolRuntime {
             weave_present_hz: 120.0,
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
+            verse_latch: VerseLatch::default(),
             gens: GenStore::default(),
             net: NetState::default(),
             physics: SoaStore::new(),
@@ -591,6 +594,7 @@ impl ToolRuntime {
                 }
                 if all {
                     self.pack_latch.clear();
+        self.verse_latch.clear();
                     self.gens.clear();
                 }
                 self.physics.clear();
@@ -802,6 +806,7 @@ impl ToolRuntime {
                 let doc = get_scene(name).ok_or_else(|| format!("unknown scene: {name}"))?;
                 self.assets.clear_all();
                 self.pack_latch.clear();
+        self.verse_latch.clear();
                 self.gens.clear();
                 self.scripts.clear();
                 self.patrols.clear();
@@ -1783,6 +1788,21 @@ impl ToolRuntime {
                     .import(source, format, engine, content, license_ack)
             }
             "list_imported" => Ok(self.pack_latch.list()),
+            
+            "verse_latch" => {
+                let intents = args
+                    .get("intents")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| "intents required".to_string())?;
+                self.verse_latch
+                    .latch(&mut self.world, &self.assets.materials, intents)
+            }
+            "verse_seal" => {
+                let expected = args.get("world_hash").and_then(|v| v.as_str());
+                self.verse_latch
+                    .seal(&self.world, &self.assets.materials, expected)
+            }
+
             "pack_latch" => {
                 let source = args
                     .get("source")

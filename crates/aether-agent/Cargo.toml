@@ -48,3 +48,7 @@ harness = false
 [[bench]]
 name = "gen_ops"
 harness = false
+
+[[bench]]
+name = "verse_latch"
+harness = false
