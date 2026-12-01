@@ -52,6 +52,7 @@ use crate::shade_seal::{shade_seal_index, ShadeSeal};
 use crate::pack_latch::{
     pack_seal_index, pack_seal_literature_baselines, pack_seal_literature_json, PackLatch,
 };
+use crate::pose_latch_plus::PoseLatchPlus;
 use crate::query_latch::QueryLatch;
 use crate::foliage_latch::FoliageLatch;
 use crate::morph_latch::MorphLatch;
@@ -204,6 +205,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    pose_latch_plus: PoseLatchPlus,
     music_latch: MusicLatch,
     foliage: FoliageLatch,
     morph: MorphLatch,
@@ -302,6 +304,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            pose_latch_plus: PoseLatchPlus::default(),
             music_latch: MusicLatch::default(),
             foliage: FoliageLatch::default(),
             morph: MorphLatch::default(),
@@ -710,6 +713,7 @@ impl ToolRuntime {
         self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.pose_latch_plus.clear();
                     self.music_latch.clear();
                     self.foliage.clear();
                     self.morph.clear();
@@ -954,6 +958,7 @@ self.wire_latch.clear();
                 self.cluster_latch.clear();        self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.pose_latch_plus.clear();
                 self.music_latch.clear();
                 self.foliage.clear();
                 self.morph.clear();
@@ -2212,6 +2217,7 @@ self.wire_latch.clear();
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "pose_latch_plus" => self.pose_latch_plus(args),
             "music_latch" => self.music_latch(args),
             "foliage_latch" => self.foliage_latch(args),
             "morph_latch" => self.morph_latch(args),
@@ -4922,6 +4928,26 @@ self.wire_latch.clear();
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// PoseLatch++ — extended joint bind beyond humanoid-8. Not Mecanim/AnimBP.
+    fn pose_latch_plus(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let joints: Vec<String> = args
+            .get("joints")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "joints required".to_string())?
+            .iter()
+            .map(|j| {
+                j.as_str()
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| "joint names must be strings".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.pose_latch_plus.bind(id, &joints)
     }
 
     fn music_latch(&mut self, args: Value) -> Result<Value, String> {

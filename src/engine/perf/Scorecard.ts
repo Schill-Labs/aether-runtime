@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 3 — PoseLatch++ (Mecanim/AnimBP literature/est). Keep agent_pose_seal.
+    axis(
+      'agent_pose_latch_plus',
+      1.08,
+      0.45,
+      0.42,
+      0.22,
+      0.24,
+      'index',
+      false,
+      'PoseLatch++: extended joint bind beyond humanoid-8 → pose_plus_hash — NOT Mecanim/AnimBP (keeps agent_pose_seal)',
+    ),
     // Append-only Wave 3 — QueryLatch (NOT Unity Overlap / UE Sweep). Keeps verify_loop / query rtt.
     axis(
       'agent_query_latch',
