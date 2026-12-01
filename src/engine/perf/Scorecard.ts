@@ -727,6 +727,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only AAA easy — EmoteLatch. Not Emote / AnimEvent panels.
+    axis(
+      'agent_emote_latch',
+      1.05,
+      0.45,
+      0.5,
+      0.22,
+      0.25,
+      'index',
+      false,
+      'EmoteLatch: id+clip+loop → emote_hash — NOT UE Emote / Unity AnimEvent panels',
+    ),
     // Append-only — BuildLatch. Not Building/ProBuilder. closes-parity + beats_all.
     axis(
       'agent_build_latch',

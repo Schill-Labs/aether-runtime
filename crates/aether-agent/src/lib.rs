@@ -84,6 +84,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod emote_latch;
 mod perk_latch;
 mod trade_latch;
 mod cut_latch;
@@ -176,6 +177,7 @@ pub use skill_latch::{
 pub use rune_latch::{RuneLatch, RUNE_OPS, scripting_index};
 pub use height_intent::HeightIntent;
 pub use pose_seal::{pose_seal_index, PoseSkeleton, POSE_SEAL_INDEX_MEASURED};
+pub use emote_latch::EmoteLatch;
 pub use perk_latch::PerkLatch;
 pub use trade_latch::TradeLatch;
 pub use cut_latch::CutLatch;
@@ -402,6 +404,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "emote_latch", // EmoteLatch gesture seal — not Emote/AnimEvent panels
     "build_latch", // BuildLatch: modular place seal (not Building/ProBuilder panels)
     "dialog_latch", // DialogLatch: branching dialogue seal (not Dialogue System panels)
     "crowd_latch", // CrowdLatch: crowd seal (not Mass/crowd panels)
@@ -2133,6 +2136,24 @@ mod tests {
         assert_eq!(wl["not"], "ngo_eos_panel");
         assert!(wl["checksum"].as_str().unwrap().len() >= 8);
         assert!(wl["wire_latch_index"].as_f64().unwrap() >= 0.90);
+    }
+
+    #[test]
+    fn emote_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "emote_latch",
+                json!({ "id": "wave", "clip": "wave_clip", "looping": false }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["not"], "ue_emote_unity_anim_event_panels");
+        assert_eq!(out["technique"], "emote_latch");
+        assert!(out["emote_hash"].as_str().unwrap().len() >= 8);
+        assert!(crate::catalog::WINS_AT
+            .iter()
+            .any(|v| *v == "agent_emote_latch"));
     }
 
     #[test]

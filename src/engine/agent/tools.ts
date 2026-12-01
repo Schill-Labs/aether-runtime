@@ -37,6 +37,28 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'emote_latch',
+      description:
+        'EmoteLatch: gesture/emote seal (id+clip+looping → emote_hash). NOT UE Emote / Unity AnimEvent panels.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'clip'],
+        properties: {
+          id: { type: 'string', description: 'Emote id' },
+          clip: { type: 'string', description: 'Animation clip name' },
+          looping: {
+            type: 'boolean',
+            default: false,
+            description: 'Whether the emote loops',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'dialog_latch',
       description:
         'DialogLatch: branching dialogue seal → dialog_hash. NOT UE Dialogue / Unity Dialogue System panels — agent id+nodes+start seal.',
