@@ -21,6 +21,7 @@ use crate::net::{
     EntityPose, NetState,
 };
 use crate::observe::{pack_delta, pack_digest, ObserveDeltaTrack};
+use crate::stash_latch::StashLatch;
 use crate::photo_latch::PhotoLatch;
 use crate::build_latch::BuildLatch;
 use crate::replay_latch::ReplayLatch;
@@ -267,6 +268,7 @@ pub struct ToolRuntime {
     verse_latch: VerseLatch,
     gltf_latch: GltfLatch,
     gens: GenStore,
+    stash_latch: StashLatch,
     combo_latch: ComboLatch,
     radar_latch: RadarLatch,
     hint: HintLatch,
@@ -414,6 +416,7 @@ impl ToolRuntime {
             verse_latch: VerseLatch::default(),
             gltf_latch: GltfLatch::default(),
             gens: GenStore::default(),
+            stash_latch: StashLatch::default(),
             combo_latch: ComboLatch::default(),
             radar_latch: RadarLatch::default(),
             hint: HintLatch::default(),
@@ -871,6 +874,7 @@ impl ToolRuntime {
                     self.verse_latch.clear();
                     self.gltf_latch.clear();
                     self.gens.clear();
+                    self.stash_latch.clear();
                     self.combo_latch.clear();
                     self.radar_latch.clear();
                     self.hint.clear();
@@ -1165,6 +1169,7 @@ impl ToolRuntime {
                 self.verse_latch.clear();
                 self.gltf_latch.clear();
                 self.gens.clear();
+                self.stash_latch.clear();
                 self.combo_latch.clear();
                 self.radar_latch.clear();
                 self.hint.clear();
@@ -2462,6 +2467,7 @@ impl ToolRuntime {
             "prefab_seal" => self.prefab_seal_tool(args),
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
+            "stash_latch" => self.stash_latch_call(args),
             "combo_latch" => self.combo_latch_call(args),
             "radar_latch" => self.radar_latch_call(args),
             "trail_latch" => self.trail_latch_call(args),
@@ -5278,6 +5284,23 @@ impl ToolRuntime {
             "baselines": rune_literature(),
             "last_id": last_id,
         }))
+    }
+
+    /// StashLatch — agent stash/bank storage seal. Not stash/bank panels.
+    fn stash_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let owner = args
+            .get("owner")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "owner required".to_string())?;
+        let slots = args
+            .get("slots")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "slots required".to_string())? as u32;
+        let items = args
+            .get("items")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        self.stash_latch.seal(owner, slots, items)
     }
 
     /// ComboLatch — agent combat combo seal. Not Combo Graph panels.

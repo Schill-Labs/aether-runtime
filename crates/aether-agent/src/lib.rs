@@ -37,6 +37,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod stash_latch;
 mod combo_latch;
 mod radar_latch;
 mod photo_latch;
@@ -145,6 +146,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use stash_latch::StashLatch;
 pub use combo_latch::ComboLatch;
 pub use radar_latch::RadarLatch;
 pub use photo_latch::PhotoLatch;
@@ -420,6 +422,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "stash_latch", // StashLatch: stash/bank seal (not stash/bank panels)
     "combo_latch", // ComboLatch: combat combo seal (not Combo Graph panels)
     "radar_latch", // RadarLatch: proximity radar seal (not radar widgets)
     "trail_latch", // TrailLatch trail/breadcrumb seal — not trail renderer panels
@@ -1058,6 +1061,31 @@ mod tests {
         assert!(seal["seal"]["pose_hash"].as_str().unwrap().len() == 8);
     }
 
+    #[test]
+    fn stash_latch_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "stash_latch",
+                json!({
+                    "owner": "player",
+                    "slots": 48,
+                    "items": "orb,key",
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "stash_latch");
+        assert_eq!(out["not"], "ue_unity_stash_bank_panels");
+        assert_eq!(out["slots"], 48);
+        assert!(out["stash_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_stash_latch"));
+    }
     #[test]
     fn combo_latch_combat_seal() {
         let mut rt = ToolRuntime::new();
