@@ -1064,6 +1064,27 @@ export class AgentRuntime {
         return this.host.setPaused(false)
       case 'sim_step':
         return this.host.stepSim(num(args.seconds, 1 / 60) ?? 1 / 60)
+      case 'mine_latch': {
+        const id = String(args.id ?? '').trim()
+        const tag = String(args.tag ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!tag || tag.length > 16 || tag.includes(' ') || tag === 'player') throw new Error('tag required')
+        const ore = this.host.world.tagged(tag)[0]
+        if (!ore) throw new Error('ore missing')
+        const oreId = ore.id
+        this.host.world.remove(oreId)
+        return {
+          ok: true,
+          id,
+          tag,
+          ore_id: oreId,
+          technique: 'mine_latch',
+          not: 'ore_prefab_extract_bag',
+          one_shot: true,
+          steps: 1,
+          schema_tokens: Math.ceil(JSON.stringify({ id, tag }).length / 4),
+        }
+      }
       case 'play_at': {
         const name = String(args.name ?? 'blip')
         const ok = this.host.playAt(

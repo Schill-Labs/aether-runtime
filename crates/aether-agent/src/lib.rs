@@ -106,6 +106,7 @@ mod hud_compose;
 mod skill_latch;
 mod ship_playable;
 mod rune_latch;
+mod mine_latch;
 mod patrol;
 mod plan;
 mod plan_play;
@@ -577,6 +578,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "sound_seal", // sound digest + bus/listener → world_hash
     "hud_op",     // HudCompose: widget state (not UMG/uGUI)
     "hud_seal",   // hud digest → world_hash
+    "mine_latch", // MineLatch: pull a tagged ore off the ground
     "height_stamp", // HeightIntent: sparse heightfield stamp+seal (not Landscape)
     "play_gltf_clip",
     "define_clip_graph",
@@ -688,6 +690,23 @@ mod tests {
     fn schemas_nonempty() {
         assert!(observe_schema_json().contains("ObserveArgs"));
         assert!(spawn_schema_json().contains("SpawnKind"));
+    }
+
+    #[test]
+    fn mine_latch_pulls_ore() {
+        let mut rt = ToolRuntime::new();
+        let ore = rt.call("spawn", json!({"kind": "monolith", "tag": "ore", "x": 1.0})).unwrap();
+        let out = rt.call("mine_latch", json!({"id": "m", "tag": "ore"})).unwrap();
+        assert_eq!(out["steps"], 1);
+        assert_eq!(out["schema_tokens"], 6);
+        assert_eq!(out["ore_id"], ore["id"]);
+        let gone = rt.call("inspect_entity", json!({"id": ore["id"]})).unwrap();
+        assert_eq!(gone["ok"], false);
+        let bb = rt.call("bb_get", json!({"key": "playable.mined"})).unwrap();
+        assert_eq!(bb["value"], "ore");
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_mine_latch"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 
     #[test]
