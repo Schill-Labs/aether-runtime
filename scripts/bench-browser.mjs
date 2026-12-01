@@ -159,6 +159,16 @@ try {
           path: resolve(output, capture),
           style: '.overlay { visibility: hidden !important }',
         })
+        const agentWin = scene === 'orb-rush' ? await page.evaluate(async () => {
+          const start = performance.now()
+          const win = await window.aether.call('build_win', { g: 'orb rush' })
+          const buildWinMs = performance.now() - start
+          const goal = await window.aether.call('check_goal')
+          if (!win.ok || win.data.w !== 1 || !goal.ok || !goal.data.won) {
+            throw new Error(`Orb Rush agent did not win: ${JSON.stringify({ win, goal })}`)
+          }
+          return { won: true, build_win_ms: buildWinMs, verified_ms: performance.now() - start }
+        }) : null
         assert.deepEqual(errors, [], `${scene}/${tier} had capture errors`)
         const { frameMs, renderCpuMs, observeMs, gpuMs, ...metadata } = result
         report.scenarios.push({
@@ -168,6 +178,7 @@ try {
           render_cpu_ms: timings(renderCpuMs),
           render_gpu_ms: gpuMs.length ? timings(gpuMs) : null,
           agent_observe_ms: timings(observeMs),
+          agent_gameplay: agentWin,
         })
       } finally {
         await context.close()
