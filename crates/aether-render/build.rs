@@ -3,6 +3,8 @@ fn main() {
     println!("cargo:rerun-if-changed=native/amd_fsr_dx12.cpp");
     println!("cargo:rerun-if-changed=native/amd_framegen_dx12.cpp");
     println!("cargo:rerun-if-env-changed=AETHER_NVIDIA_DLSS_SDK");
+    println!("cargo:rerun-if-env-changed=AETHER_NVIDIA_STREAMLINE_SDK");
+    println!("cargo:rerun-if-changed=native/nvidia_framegen_dx12.cpp");
     println!("cargo:rerun-if-changed=native/nvidia_dlss_dx12.cpp");
     println!("cargo:rerun-if-env-changed=AETHER_INTEL_XESS_SDK");
     println!("cargo:rerun-if-changed=native/intel_xess_dx12.cpp");
@@ -76,6 +78,32 @@ fn main() {
         println!("cargo:rustc-link-lib=static={library}");
         println!("cargo:rustc-link-lib=shlwapi");
         println!("cargo:rustc-link-lib=advapi32");
+    }
+    #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        assert_eq!(
+            std::env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
+            Ok("x86_64"),
+            "Streamline SDK requires Windows x64"
+        );
+        assert_eq!(
+            std::env::var("CARGO_CFG_TARGET_ENV").as_deref(),
+            Ok("msvc"),
+            "Streamline SDK requires MSVC"
+        );
+        let sdk = std::path::PathBuf::from(
+            std::env::var_os("AETHER_NVIDIA_STREAMLINE_SDK")
+                .expect("set AETHER_NVIDIA_STREAMLINE_SDK to the Streamline SDK 2.14.16 root"),
+        );
+        cc::Build::new()
+            .cpp(true)
+            .std("c++17")
+            .warnings(false)
+            .include(sdk.join("include"))
+            .file("native/nvidia_framegen_dx12.cpp")
+            .compile("aether_nvidia_framegen_dx12");
+        println!("cargo:rustc-link-lib=wintrust");
+        println!("cargo:rustc-link-lib=crypt32");
     }
     #[cfg(all(windows, feature = "intel-xess"))]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

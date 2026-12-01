@@ -26,6 +26,8 @@ pub mod intel_xess;
 mod knee_frame;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
 pub mod nvidia_dlss;
+#[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
+pub mod nvidia_framegen;
 mod pbr;
 mod post;
 mod quality;

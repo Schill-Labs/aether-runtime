@@ -10,6 +10,7 @@ description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + Trac
 amd-fsr = ["dep:cc", "dep:windows-core"]
 amd-fsr-framegen = ["dep:cc", "dep:windows-core"]
 nvidia-dlss = ["dep:cc", "dep:windows-core"]
+nvidia-dlss-framegen = ["dep:cc", "dep:windows-core"]
 intel-xess = ["dep:cc", "dep:windows-core"]
 
 [dependencies]
@@ -45,6 +46,10 @@ required-features = ["amd-fsr-framegen"]
 [[example]]
 name = "dlss_probe"
 required-features = ["nvidia-dlss"]
+
+[[example]]
+name = "dlss_framegen_probe"
+required-features = ["nvidia-dlss-framegen"]
 
 [[example]]
 name = "xess_probe"
