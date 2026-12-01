@@ -716,6 +716,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'Generator opcodes: gen_op mesh/material/sfx/vfx/hud + gen_seal world_hash — beats Spark/Canvas/Generators panels',
     ),
+    // Append-only Wave 4 precursor — HostPack. Not UE packaged / Unity Hub. Keeps cold_start.
+    axis(
+      'agent_host_pack',
+      0.95,
+      0.28,
+      0.3,
+      0.18,
+      0.22,
+      'index',
+      false,
+      'HostPack: native desktop host package seal + host_pack_hash — NOT UE packaged build / Unity Hub (cold_start held)',
+    ),
     // Append-only Wave 3 — ListenerLatch (not Unity AudioSource attenuation panels).
     // Keeps agent_rtt_ms axis above; this invent does not touch RTT.
     axis(
