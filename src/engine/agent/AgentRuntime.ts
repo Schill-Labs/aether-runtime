@@ -1451,6 +1451,37 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'scope_latch': {
+        // ScopeLatch — NOT UE Scope / Unity optic panels.
+        const id = String(args.id ?? '').trim()
+        const zoom = String(args.zoom ?? '').trim().toLowerCase()
+        const reticle = String(args.reticle ?? '').trim().toLowerCase()
+        if (!id) throw new Error('id required')
+        if (!['1x', '2x', '4x', '8x'].includes(zoom)) {
+          throw new Error('zoom must be 1x|2x|4x|8x')
+        }
+        if (!['dot', 'cross', 'holo'].includes(reticle)) {
+          throw new Error('reticle must be dot|cross|holo')
+        }
+        const payload = `scope|${id}|${zoom}|${reticle}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const scope_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _scopeHash?: string })._scopeHash = scope_hash
+        return {
+          ok: true,
+          scope_hash,
+          id,
+          zoom,
+          reticle,
+          technique: 'scope_latch',
+          not: 'ue_scope_unity_optic_panels',
+          one_shot: true,
+        }
+      }
       case 'breath_latch': {
         // BreathLatch — NOT UE Breath / Unity stamina panels.
         const id = String(args.id ?? '').trim()

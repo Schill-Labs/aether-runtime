@@ -37,6 +37,35 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'scope_latch',
+      description:
+        'ScopeLatch: optic/scope recipe → scope_hash. NOT UE Scope / Unity optic panels — id+zoom+reticle seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'zoom', 'reticle'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Scope context id',
+          },
+          zoom: {
+            type: 'string',
+            enum: ['1x', '2x', '4x', '8x'],
+            description: 'Zoom level',
+          },
+          reticle: {
+            type: 'string',
+            enum: ['dot', 'cross', 'holo'],
+            description: 'Reticle style',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'breath_latch',
       description:
         'BreathLatch: breath-hold seal → breath_hash. NOT UE Breath / Unity stamina panels — agent breath-hold without stamina UI.',
