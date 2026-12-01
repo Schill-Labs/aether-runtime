@@ -30,6 +30,7 @@ mod verse_latch;
 mod spark_path;
 mod gltf_latch;
 mod gen_ops;
+mod mat_latch;
 mod job_latch;
 mod mobile_host;
 mod content_weave;
@@ -103,6 +104,7 @@ pub use verse_latch::VerseLatch;
 pub use spark_path::spark_path;
 pub use gltf_latch::GltfLatch;
 pub use gen_ops::{GenStore, OPS as GEN_OPS};
+pub use mat_latch::MatLatch;
 pub use job_latch::JobLatch;
 pub use mobile_host::MobileHost;
 pub use content_weave::ContentWeave;
@@ -352,6 +354,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "mat_latch",  // MatLatch: PBR material recipe seal (not Shader Graph / Material Editor)
     "line_latch", // LineLatch dialogue/VO bind+hash — not MetaHuman/Wave panels
     "job_latch",  // JobLatch: deferred job/schedule seal (not Unity Job / UE TaskGraph)
     "xr_latch",   // XrLatch XR session/bind seal — not OpenXR/XR Toolkit panels
@@ -1484,6 +1487,32 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "agent_job_latch"));
+    }
+
+    #[test]
+    fn mat_latch_bind() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "mat_latch",
+                json!({
+                    "id": "neon_metal",
+                    "base_color": "#33ffcc",
+                    "roughness": 0.25,
+                    "metallic": 0.8,
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "mat_latch");
+        assert_eq!(out["not"], "shader_graph_material_editor");
+        assert!(out["mat_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_mat_latch"));
     }
 
     #[test]

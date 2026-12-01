@@ -37,6 +37,43 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'mat_latch',
+      description:
+        'MatLatch: PBR material recipe → mat_hash. NOT Shader Graph / Material Editor — agent id+base_color+roughness+metallic seal.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'base_color'],
+        properties: {
+          id: {
+            type: 'string',
+            description: 'Material id',
+          },
+          base_color: {
+            type: 'string',
+            description: 'Base color (e.g. #33ffcc)',
+          },
+          roughness: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0.5,
+            description: 'Roughness 0..1',
+          },
+          metallic: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            default: 0,
+            description: 'Metallic 0..1',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'line_latch',
       description:
         'LineLatch: bind dialogue/VO line (id+speaker+text) → line_hash. NOT MetaHuman/Wave panels — agent dialogue seal.',

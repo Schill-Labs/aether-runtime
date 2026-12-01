@@ -1450,6 +1450,35 @@ export class AgentRuntime {
           technique: 'gen_ops',
         }
       }
+      case 'mat_latch': {
+        // MatLatch — NOT Shader Graph / Material Editor.
+        const id = String(args.id ?? '').trim()
+        const base_color = String(args.base_color ?? '').trim()
+        if (!id || !base_color) throw new Error('id and base_color required')
+        const roughness = Number(args.roughness ?? 0.5)
+        const metallic = Number(args.metallic ?? 0)
+        if (!(roughness >= 0 && roughness <= 1) || !(metallic >= 0 && metallic <= 1)) {
+          throw new Error('roughness/metallic must be 0..=1')
+        }
+        const payload = `mat|${id}|${base_color}|${roughness.toFixed(4)}|${metallic.toFixed(4)}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const mat_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _matHash?: string })._matHash = mat_hash
+        return {
+          ok: true,
+          mat_hash,
+          id,
+          roughness,
+          metallic,
+          technique: 'mat_latch',
+          not: 'shader_graph_material_editor',
+          one_shot: true,
+        }
+      }
       case 'line_latch': {
         // LineLatch — NOT MetaHuman/Wave panels (agent dialogue/VO bind+hash).
         const id = String(args.id ?? '').trim()
