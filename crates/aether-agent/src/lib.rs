@@ -61,6 +61,7 @@ mod gltf_latch;
 mod blender_connect;
 mod maya_connect;
 mod gen_ops;
+mod slice_latch;
 mod stackup_latch;
 mod flare_latch;
 mod emp_latch;
@@ -257,6 +258,7 @@ pub use hash::{fnv_digest, world_hash, world_hash_into, world_hash_into_motion, 
 pub use bounce_field::{gi_seal_index, BounceField};
 pub use pack_latch::{PackLatch, FORMATS as PACK_LATCH_FORMATS};
 pub use exfil_latch::ExfilLatch;
+pub use slice_latch::SliceLatch;
 pub use stackup_latch::StackupLatch;
 pub use flare_latch::FlareLatch;
 pub use emp_latch::EmpLatch;
@@ -680,6 +682,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "cluster_latch", // ClusterLatch dense mesh cluster bind+hash (NOT Nanite)
     "gen_op",     // generator opcodes (mesh/material/sfx/vfx/hud)
     "gen_seal",   // gen digest + world_hash closed-loop
+    "slice_latch", // SliceLatch: pie-slice peek seal (not slice panels)
     "stackup_latch", // StackupLatch: door-stack seal (not stack panels)
     "flare_latch", // FlareLatch: illumination flare seal (not flare panels)
     "emp_latch", // EmpLatch: EMP pulse seal (not EMP panels)
@@ -6811,6 +6814,35 @@ mod tests {
             .any(|v| v == "agent_stackup_latch"));
     }
 
+    #[test]
+    fn slice_latch_slice_seal() {
+        let mut rt = ToolRuntime::new();
+        let out = rt
+            .call(
+                "slice_latch",
+                json!({
+                    "id": "corner",
+                    "angle": "narrow",
+                    "pace": "slow"
+                }),
+            )
+            .unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["technique"], "slice_latch");
+        assert_eq!(out["not"], "ue_unity_slice_panels");
+        assert!(out["slice_hash"].as_str().unwrap().len() >= 8);
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_slice_latch"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_ease"));
+    }
 }
 
 #[cfg(test)]

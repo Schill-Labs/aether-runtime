@@ -405,3 +405,10 @@
 - Append-only wins_at/scorecard axis agent_overwatchfire_latch; tip beats_all; LOSES_AT=[]
 - Not UE/Unity overwatch-fire panels; left Coverfire #265 alone
 - Branch cursor/overwatchfire-latch-938d
+
+
+## 2026-12-01 (SliceLatch Wave 4)
+- Invented SliceLatch: slice_latch seals id + angle + pace → FNV slice_hash
+- Append-only wins_at/scorecard axis agent_slice_latch; tip beats_all; LOSES_AT=[]
+- Not UE/Unity slice panels; left Overwatchfire #272 alone
+- Branch cursor/slice-latch-938d

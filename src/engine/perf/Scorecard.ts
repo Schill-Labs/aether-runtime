@@ -3260,6 +3260,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       false,
       'StackupLatch: door-stack recipe→stackup_hash — NOT UE/Unity stack panels',
     ),
+    // Append-only Wave 4 — SliceLatch. Not slice panels.
+    axis(
+      'agent_slice_latch',
+      1.05,
+      0.38,
+      0.42,
+      0.22,
+      0.28,
+      'index',
+      false,
+      'SliceLatch: pie-slice peek seal→slice_hash — NOT UE/Unity slice panels (agent angle+pace seal)',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

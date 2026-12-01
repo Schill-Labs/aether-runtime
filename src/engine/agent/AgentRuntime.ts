@@ -6602,6 +6602,43 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'slice_latch': {
+        // SliceLatch — NOT UE/Unity slice panels.
+        const id = String(args.id ?? '').trim()
+        const angle = String(args.angle ?? '')
+          .trim()
+          .toLowerCase()
+        const pace = String(args.pace ?? '')
+          .trim()
+          .toLowerCase()
+        if (!id) {
+          throw new Error('id required')
+        }
+        if (!['narrow', 'wide', 'full'].includes(angle)) {
+          throw new Error('angle must be narrow|wide|full')
+        }
+        if (!['slow', 'normal', 'fast'].includes(pace)) {
+          throw new Error('pace must be slow|normal|fast')
+        }
+        const payload = `slice|${id}|${angle}|${pace}`
+        let h = 2166136261 >>> 0
+        for (let i = 0; i < payload.length; i++) {
+          h ^= payload.charCodeAt(i)
+          h = Math.imul(h, 16777619) >>> 0
+        }
+        const slice_hash = h.toString(16).padStart(8, '0')
+        ;(this as unknown as { _sliceHash?: string })._sliceHash = slice_hash
+        return {
+          ok: true,
+          slice_hash,
+          id,
+          angle,
+          pace,
+          technique: 'slice_latch',
+          not: 'ue_unity_slice_panels',
+          one_shot: true,
+        }
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')

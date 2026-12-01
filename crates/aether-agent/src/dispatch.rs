@@ -63,6 +63,7 @@ use crate::gen_ops::{
     parse_op, GenRecord, GenStore, OPS as GEN_OPS,
 };
 use crate::exfil_latch::ExfilLatch;
+use crate::slice_latch::SliceLatch;
 use crate::stackup_latch::StackupLatch;
 use crate::flare_latch::FlareLatch;
 use crate::emp_latch::EmpLatch;
@@ -378,6 +379,7 @@ pub struct ToolRuntime {
     assets: AssetStore,
     pack_latch: PackLatch,
     exfil: ExfilLatch,
+    slice_latch: SliceLatch,
     stackup_latch: StackupLatch,
     flare_latch: FlareLatch,
     emp_latch: EmpLatch,
@@ -652,6 +654,7 @@ impl ToolRuntime {
             assets: AssetStore::default(),
             pack_latch: PackLatch::default(),
             exfil: ExfilLatch::default(),
+            slice_latch: SliceLatch::default(),
             stackup_latch: StackupLatch::default(),
             flare_latch: FlareLatch::default(),
             emp_latch: EmpLatch::default(),
@@ -1258,6 +1261,7 @@ impl ToolRuntime {
                     self.maya_connect.clear();
                     self.gens.clear();
                     self.exfil.clear();
+                    self.slice_latch.clear();
                     self.stackup_latch.clear();
                     self.flare_latch.clear();
                     self.emp_latch.clear();
@@ -1681,6 +1685,7 @@ impl ToolRuntime {
                 self.maya_connect.clear();
                 self.gens.clear();
                 self.exfil.clear();
+                    self.slice_latch.clear();
                     self.stackup_latch.clear();
                     self.flare_latch.clear();
                     self.emp_latch.clear();
@@ -3102,6 +3107,7 @@ impl ToolRuntime {
             "gen_op" => self.gen_op(args),
             "gen_seal" => self.gen_seal(args),
             "exfil_latch" => self.exfil_latch(args),
+            "slice_latch" => self.slice_latch_call(args),
             "stackup_latch" => self.stackup_latch_call(args),
             "flare_latch" => self.flare_latch_call(args),
             "emp_latch" => self.emp_latch_call(args),
@@ -10206,6 +10212,23 @@ impl ToolRuntime {
             .and_then(|v| v.as_str())
             .ok_or_else(|| "order required".to_string())?;
         self.stackup_latch.seal(id, side, order)
+    }
+
+    /// SliceLatch — agent pie-slice peek seal. Not UE/Unity slice panels.
+    fn slice_latch_call(&mut self, args: Value) -> Result<Value, String> {
+        let id = args
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "id required".to_string())?;
+        let angle = args
+            .get("angle")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "angle required".to_string())?;
+        let pace = args
+            .get("pace")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "pace required".to_string())?;
+        self.slice_latch.seal(id, angle, pace)
     }
 
 }

@@ -309,7 +309,8 @@
     "substance_export",
     "breachhold_latch",
     "overwatchfire_latch",
-    "stackup_latch"
+    "stackup_latch",
+    "slice_latch"
   ],
-  "tool_count": 296
+  "tool_count": 297
 }
