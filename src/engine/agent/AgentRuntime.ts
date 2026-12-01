@@ -6175,6 +6175,11 @@ export class AgentRuntime {
           one_shot: true,
         }
       }
+      case 'pause_on': {
+        if (args.i != null) throw new Error('pause on takes no args')
+        this.dispatch('sim_pause', { paused: true })
+        return true
+      }
       case 'bb_set': {
         const key = String(args.key ?? '')
         if (!key) throw new Error('key required')
