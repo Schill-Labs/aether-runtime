@@ -563,6 +563,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_alley_latch",
     // Append-only — HangarLatch (1-step schema tokens, not CQB panels)
     "agent_hangar_latch",
+    // Recorded nav-physics path_length. Tip stays agent_plan_play.
+    "agent_nav_hops",
     "agent_plan_play",
 ];
 
@@ -4522,6 +4524,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "HangarLatch: one-shot hangar seal→hash, measured schema tokens (1 step) — NOT UE/Unity CQB panels",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::nav_hops::literature();
+            axis(
+                "nav_path_hops",
+                crate::nav_hops::path_hops(),
+                u,
+                ue,
+                b,
+                g,
+                "hops",
+                true,
+                "path_length in evals/recordings/nav-physics-playable.json (hash moved) vs steps_literature outer editor steps",
             )
         },
     ];
@@ -13970,6 +13986,11 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_nav_hops");
+        let hops = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "nav_path_hops").unwrap();
+        assert_eq!(hops["beats_all"], true);
+        assert_eq!(hops["aether"], 2.0);
+        assert!(hops["godot"].as_f64().unwrap() / 2.0 >= 2.0);
     }
 
     #[test]
