@@ -715,6 +715,8 @@ pub const WINS_AT: &[&str] = &[
     "agent_wardrobe_latch",
     // Append-only — CurtainLatch: rod and hem
     "agent_curtain_latch",
+    // Recorded outer-call count. Tip stays agent_plan_play.
+    "agent_outer_call",
     "agent_plan_play",
 ];
 
@@ -5818,6 +5820,20 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
                 "tokens",
                 true,
                 "CurtainLatch: rod at y=2.25 spanning 1.5 and a hem at y=0.25 — NOT a curtain prefab + drape + hem",
+            )
+        },
+        {
+            let (u, ue, b, g) = crate::outer_call::literature();
+            axis(
+                "outer_call_tokens",
+                crate::outer_call::outer_call_tokens(),
+                u,
+                ue,
+                b,
+                g,
+                "tokens",
+                true,
+                "orb-rush outer_calls as {c} vs steps_literature × one editor_play payload. Not the 45 FPS density stub.",
             )
         },
     ];
@@ -15266,6 +15282,13 @@ mod tests {
         let shade = wins.iter().position(|v| v == "agent_shade_seal").unwrap();
         assert!(shade < pulse && pulse < i);
         assert_eq!(i, wins.len() - 1);
+        assert_eq!(wins[i - 1], "agent_outer_call");
+        let tip = sc["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "outer_call_tokens").unwrap();
+        assert_eq!(tip["beats_all"], true);
+        let aether = tip["aether"].as_f64().unwrap();
+        let godot = tip["godot"].as_f64().unwrap();
+        assert!(godot / aether >= 2.0, "{godot}/{aether}");
+        assert!(LOSES_AT.is_empty());
     }
 
     #[test]
