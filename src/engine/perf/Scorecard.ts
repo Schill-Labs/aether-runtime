@@ -275,14 +275,14 @@ export function agentScorecard(metrics: ScoreMetrics): {
     ),
     axis(
       'photoreal_rendering',
-      0.42,
+      0.5,
       0.75,
       1,
       0.55,
       0.45,
       'index',
       false,
-      'Physical mats + SSR + VSM + GTAO/bloom; no Nanite/Lumen — honest lose',
+      'wgpu GGX MR mesh+GPU instances (Rust) + browser physical mats; no IBL/SSR/Lumen/Nanite — honest lose',
     ),
     axis(
       'ecs_ecosystem_maturity',

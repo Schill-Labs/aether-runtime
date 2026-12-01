@@ -44,12 +44,19 @@ fn main() {
     let schema = observe_schema_json();
     println!("observe_schema_bytes={}", schema.len());
 
-    let mut render = pollster::block_on(Renderer::open(1280, 720, false));
+    let mut render = pollster::block_on(Renderer::open(640, 360, false));
     render.set_clear(ClearColor::NEON);
+    render.set_instances(&aether_render::neon_grid(256));
     let stats = render.frame_stats();
     println!(
-        "render backend={:?} gpu={} size={}x{}",
-        stats.backend, stats.gpu, stats.width, stats.height
+        "render backend={:?} gpu={} instances={} tris={} size={}x{} ({})",
+        stats.backend,
+        stats.gpu,
+        stats.instances,
+        stats.triangles,
+        stats.width,
+        stats.height,
+        aether_render::Renderer::adapter_info_hint()
     );
     if stats.gpu {
         let px = pollster::block_on(render.capture_rgba()).expect("capture");

@@ -436,14 +436,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "photoreal_rendering",
-            0.42,
+            0.50,
             0.75,
             1.0,
             0.55,
             0.45,
             "index",
             false,
-            "Physical mats + SSR + VSM + GTAO/bloom; no Nanite/Lumen — honest lose",
+            "wgpu GGX MR mesh+GPU instances (Track B) + browser physical mats; no IBL/SSR/Lumen/Nanite — still lose",
         ),
         axis(
             "ecs_ecosystem_maturity",
