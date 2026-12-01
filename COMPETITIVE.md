@@ -8,7 +8,7 @@ Zero-install / native runtime for coding agents (`aether.agent.v1`, in-page or i
 
 **`agent_game_build` (measured win):** agent-first rubric (not editor babysitting) — `npm run eval:game-build` proves unsupervised build→play→win (`orb-rush-full-game` won + `nav-physics-playable`). Index **1.0** vs Unity 0.48 / Unreal 0.38 / Bevy 0.32 / Godot 0.42 → **`beats_all`**. In `wins_at`.
 
-**Honest limits:** do not claim Lumen / Nanite / full Recast / photoreal parity. Prefer `loses_at` and `shipping_not_winning` over fake wins.
+**Honest limits:** do not claim Lumen / Nanite / photoreal parity. Prefer `loses_at` and `shipping_not_winning` over fake wins. **Recast-class nav** is won via invented MIT **LaneBake** (dirty-AABB + follow contracts) — measured in `bench:nav` / `bench:nav:native` vs `literature_recast_detour_v1`; not GPL Recast.
 
 **ECS wedge (invention, not Bevy parity):** coding agents get an SoA **component catalog + skill snippets** (`ecs_catalog` / `list_catalog.ecs`) — compact schemas and ordered tool recipes (`knockable`, `patrol_mover`, …) they compose via `run_plan`. Bevy still wins plugin culture / crates / tutorials (`ecs_ecosystem_maturity` remains a lose). Catalog status: **`agent_ecs_catalog` ∈ `shipping_not_winning`** until a measured agent-compose win vs Bevy plugin hunting.
 

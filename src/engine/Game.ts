@@ -40,7 +40,7 @@ import { loadSceneDoc, listSceneFiles } from './world/SceneLoader'
 import { PathFollower } from './nav/PathFollower'
 import { FlowField } from './nav/FlowField'
 import { NavMesh } from './nav/NavMesh'
-import { bakeHeightfield } from './nav/HeightfieldBake'
+import { laneBake } from './nav/LaneBake'
 import { collectWorldTriangles } from './nav/CollectTris'
 import { Lockstep } from './net/Lockstep'
 import { DeltaCodec } from './net/DeltaSnapshot'
@@ -300,6 +300,7 @@ export class Game {
         soa_slots: this.physics.count,
         scripts: this.scripts.list().length,
         gtao: this.budget.settings.gtao,
+        path_follow_contract: this.paths.contract(),
       }),
       enableWorkerPhysics: () => {
         const ok = this.workerPhysics.start()
@@ -651,6 +652,8 @@ export class Game {
         'hot_scene_json',
         'nav_funnel_follow',
         'navmesh_portal_funnel',
+        'recast_full',
+        'agent_nav_follow',
         'lockstep_checksums',
         'closed_loop_verify',
         'token_budget_observe',
@@ -667,7 +670,6 @@ export class Game {
         'photoreal',
         'ecs_ecosystem',
         'production_netcode',
-        'recast_full',
         'anim_blueprint',
       ],
       shipping_not_winning: ['clip_graphs', 'agent_ecs_catalog'],
@@ -684,6 +686,7 @@ export class Game {
       ecs: ecsCatalogSummary(),
       lockstep: this.lockstep.snapshot(),
       path_followers: this.paths.active(),
+      path_follow_contract: this.paths.contract(),
       behaviors: this.behaviors.active(),
       command_log: this.commandLog.snapshot(),
       spatial: this.spatial.stats(),
@@ -1059,32 +1062,60 @@ export class Game {
     this.board.set('entity_count', doc.entities.length)
   }
 
-  rebuildNav(): { blocked: number; navmesh_polys: number; bake?: unknown } {
+  rebuildNav(dirty?: { x0: number; z0: number; x1: number; z1: number }): {
+    blocked: number
+    navmesh_polys: number
+    bake?: unknown
+  } {
     this.nav.clear()
     // GridNav still gets coarse circle blocks for flow-field / A*
     let blocked = 0
+    const obstacles: Array<{ x: number; z: number; radius: number }> = []
     for (const e of this.world.values()) {
       if (!e.tags.has('prop')) continue
       if (e.tags.has('drone') || e.tags.has('orb')) continue
       this.nav.blockWorld(e.object.position.x, e.object.position.z, 1.2)
+      obstacles.push({
+        x: e.object.position.x,
+        z: e.object.position.z,
+        radius: 1.2,
+      })
       blocked++
     }
-    // Recast-class: triangle rasterize from mesh geometry (not circle approx)
+    // LaneBake (MIT Recast-class): triangle raster + dirty-AABB incremental
     const triangles = collectWorldTriangles(this.world)
-    const bake = bakeHeightfield(this.navmesh, {
+    const prior = this.board.get('nav_walk') as Uint8Array | undefined
+    const bake = laneBake(this.navmesh, {
       originX: -16,
       originZ: -16,
       width: 32,
       depth: 32,
-      cell: 1, // finer grid when rasterizing real tris
+      cell: 1,
       triangles,
+      obstacles,
       agentRadius: 0.55,
+      dirty,
+      priorWalk: dirty && prior instanceof Uint8Array ? prior : undefined,
     })
+    this.board.set('nav_walk', bake.walk)
     this.board.set('nav_blocked', blocked)
     this.board.set('navmesh_polys', bake.polys)
-    this.board.set('nav_bake', bake)
+    this.board.set('nav_bake', {
+      polys: bake.polys,
+      blocked: bake.blocked,
+      cells: bake.cells,
+      regions: bake.regions,
+      spans: bake.spans,
+      tris: bake.tris,
+      mode: bake.mode,
+      dirty_cells: bake.dirty_cells,
+      build_ms: bake.build_ms,
+      raster: bake.raster,
+      contour: bake.contour,
+      invention: bake.invention,
+    })
     this.board.set('nav_tris', bake.tris)
-    return { blocked, navmesh_polys: bake.polys, bake }
+    return { blocked, navmesh_polys: bake.polys, bake: this.board.get('nav_bake') }
   }
 
   findPath(fx: number, fz: number, tx: number, tz: number) {

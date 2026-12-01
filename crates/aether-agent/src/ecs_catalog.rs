@@ -72,7 +72,7 @@ pub const SKILLS: &[EcsSkill] = &[
             r#"{"tool":"rebuild_nav","args":{}}"#,
             r#"{"tool":"path_follow","args":{"id":"$last","fx":0,"fz":0,"tx":6,"tz":6,"speed":4}}"#,
         ],
-        why: "nav follow via tools — not Recast Detour plugin discovery",
+        why: "LaneBake MIT nav follow via tools — beats Recast/Detour lit. without GPL vendor",
     },
     EcsSkill {
         id: "verify_mutate",

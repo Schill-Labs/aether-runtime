@@ -16,3 +16,7 @@ harness = false
 [[bench]]
 name = "instance_fill"
 harness = false
+
+[[bench]]
+name = "lane_bake"
+harness = false

@@ -26,7 +26,8 @@ use crate::{
     SpawnKind, UndoCheckpointArgs, NATIVE_DONE,
 };
 use aether_core::{
-    FlowField, GridNav, InstanceSoa, NavMesh, NavPoint, PathFollower, SoaStore,
+    lane_bake, BakeObstacle, FlowField, GridNav, InstanceSoa, LaneBakeOpts, NavMesh, NavPoint,
+    PathFollower, SoaStore,
 };
 use glam::Vec3;
 use serde_json::{json, Value};
@@ -1195,17 +1196,26 @@ impl ToolRuntime {
                 }
                 Ok(json!({ "id": id, "ok": true }))
             }
-            "sim_stats" => Ok(json!({
-                "physics_backend": "soa_native",
-                "worker_physics": false,
-                "soa_slots": self.physics.alive_count(),
-                "scripts": 0,
-                "gtao": false,
-                "navmesh_polys": self.navmesh.poly_count(),
-                "path_followers": self.paths.active(),
-                "flow_followers": self.flow_followers.len(),
-                "contact_checks": self.last_contact_checks,
-            })),
+            "sim_stats" => {
+                let (active, arrived, stuck, rate) = self.paths.contract();
+                Ok(json!({
+                    "physics_backend": "soa_native",
+                    "worker_physics": false,
+                    "soa_slots": self.physics.alive_count(),
+                    "scripts": 0,
+                    "gtao": false,
+                    "navmesh_polys": self.navmesh.poly_count(),
+                    "path_followers": self.paths.active(),
+                    "path_follow_contract": {
+                        "active": active,
+                        "arrived_total": arrived,
+                        "stuck_total": stuck,
+                        "success_rate": rate,
+                    },
+                    "flow_followers": self.flow_followers.len(),
+                    "contact_checks": self.last_contact_checks,
+                }))
+            }
             "pathfind" => {
                 let fx = num_f32(&args, "fx").ok_or_else(|| "fx required".to_string())?;
                 let fz = num_f32(&args, "fz").ok_or_else(|| "fz required".to_string())?;
@@ -2240,6 +2250,7 @@ impl ToolRuntime {
     fn rebuild_nav(&mut self) -> RebuildNavResult {
         self.nav.clear();
         let mut blocked = 0usize;
+        let mut obstacles = Vec::new();
         for e in self.world.values() {
             if !e.tags.contains("prop") {
                 continue;
@@ -2248,23 +2259,56 @@ impl ToolRuntime {
                 continue;
             }
             self.nav.block_world(e.x, e.z, 1.2);
+            obstacles.push(BakeObstacle {
+                x: e.x,
+                z: e.z,
+                radius: 1.2,
+            });
             blocked += 1;
         }
-        // No mesh tris on native yet — demo arena polys (honest stub vs heightfield bake).
-        let polys = self.navmesh.build_demo_arena(14.0, 4);
+        let prior = self
+            .blackboard
+            .get("nav_walk")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_u64().map(|n| n as u8))
+                    .collect::<Vec<_>>()
+            });
+        let opts = LaneBakeOpts {
+            origin_x: -16.0,
+            origin_z: -16.0,
+            width: 32.0,
+            depth: 32.0,
+            cell: 1.0,
+            agent_radius: 0.55,
+            obstacles,
+            dirty: None,
+            prior_walk: prior,
+        };
+        let result = lane_bake(&mut self.navmesh, &opts);
         let bake = json!({
-            "mode": "demo_arena",
-            "polys": polys,
-            "tris": 0,
-            "note": "native stub: no CollectTris/heightfield; grid blocks + demo navmesh",
+            "mode": result.mode,
+            "polys": result.polys,
+            "cells": result.cells,
+            "regions": result.regions,
+            "spans": result.spans,
+            "dirty_cells": result.dirty_cells,
+            "build_ms": result.build_ms,
+            "invention": result.invention,
+            "note": "LaneBake MIT Recast-class (obstacle heightfield); no GPL Recast",
         });
+        self.blackboard.insert(
+            "nav_walk".into(),
+            json!(result.walk.iter().copied().collect::<Vec<_>>()),
+        );
         self.blackboard.insert("nav_blocked".into(), json!(blocked));
         self.blackboard
-            .insert("navmesh_polys".into(), json!(polys));
+            .insert("navmesh_polys".into(), json!(result.polys));
         self.blackboard.insert("nav_bake".into(), bake.clone());
         RebuildNavResult {
             blocked,
-            navmesh_polys: polys,
+            navmesh_polys: result.polys,
             bake,
         }
     }

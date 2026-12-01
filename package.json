@@ -15,6 +15,8 @@
     "bench:soa:native": "cargo bench -p aether-core --bench soa_step",
     "bench:wasm": "node scripts/bench-wasm.mjs",
     "bench:navmesh": "node scripts/bench-navmesh.mjs",
+    "bench:nav": "node scripts/bench-nav.mjs",
+    "bench:nav:native": "cargo bench -p aether-core --bench lane_bake",
     "bench:raster": "node scripts/bench-raster.mjs",
     "bench:agent": "node scripts/bench-agent.mjs",
     "bench:verify": "node scripts/bench-verify.mjs",

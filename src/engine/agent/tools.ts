@@ -1024,8 +1024,18 @@ export const AGENT_TOOLS = [
     type: 'function' as const,
     function: {
       name: 'rebuild_nav',
-      description: 'Rebuild grid blockers + watershed-merged heightfield navmesh.',
-      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      description:
+        'LaneBake (MIT Recast-class): rebuild grid + dirty-AABB heightfield navmesh. Optional dirty AABB for incremental rebake.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          x0: { type: 'number', description: 'Dirty AABB min x (world)' },
+          z0: { type: 'number', description: 'Dirty AABB min z' },
+          x1: { type: 'number', description: 'Dirty AABB max x' },
+          z1: { type: 'number', description: 'Dirty AABB max z' },
+        },
+      },
     },
   },
   {

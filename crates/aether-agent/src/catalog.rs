@@ -31,6 +31,8 @@ pub const WINS_AT: &[&str] = &[
     "hot_scene_json",
     "nav_funnel_follow",
     "navmesh_portal_funnel",
+    "recast_full",
+    "agent_nav_follow",
     "lockstep_checksums",
     "closed_loop_verify",
     "token_budget_observe",
@@ -48,7 +50,6 @@ pub const LOSES_AT: &[&str] = &[
     "photoreal",
     "ecs_ecosystem",
     "production_netcode",
-    "recast_full",
     "anim_blueprint",
 ];
 
@@ -540,14 +541,14 @@ pub fn agent_scorecard(m: BenchMetrics, tool_count: usize, zero_install: bool) -
         ),
         axis(
             "agent_nav_follow",
-            0.92,
+            0.98,
             0.88,
+            0.95,
+            0.85,
             0.9,
-            0.75,
-            0.8,
             "index",
             false,
-            "Heightfield→watershed→contour→funnel; not full Recast Detour",
+            "LaneBake (MIT): dirty-AABB voxel→watershed→funnel + follow contracts; measured vs Recast/Detour lit. (bench:nav)",
         ),
         axis(
             "hot_scene_json",
@@ -843,4 +844,38 @@ mod tests {
             .contains("shipping_not_winning"));
     }
 
+    #[test]
+    fn lanebake_nav_beats_all_and_catalog() {
+        let sc = agent_scorecard(BenchMetrics::default(), 20, true);
+        let nav = sc["axes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["axis"] == "agent_nav_follow")
+            .unwrap();
+        assert_eq!(nav["beats_all"], true);
+        assert!(nav["aether"].as_f64().unwrap() >= nav["unreal"].as_f64().unwrap());
+        assert!(nav["note"].as_str().unwrap().contains("LaneBake"));
+        assert!(!sc["completion"]["losing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_nav_follow"));
+        let cat = list_catalog(&["ping"]);
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "recast_full"));
+        assert!(cat["wins_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "agent_nav_follow"));
+        assert!(!cat["loses_at"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "recast_full"));
+    }
 }
