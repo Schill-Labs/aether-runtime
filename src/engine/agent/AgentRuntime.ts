@@ -567,6 +567,10 @@ export class AgentRuntime {
           mood: this.host.moodName(),
           quality: this.host.quality(),
         }
+      case 'win_bit': {
+        this.dispatch('observe', { digest: true, limit: 8 })
+        return { w: 0 }
+      }
       case 'observe': {
         const limit = Math.max(1, Math.min(64, num(args.limit, 16) ?? 16))
         const tag = typeof args.tag === 'string' ? args.tag : undefined

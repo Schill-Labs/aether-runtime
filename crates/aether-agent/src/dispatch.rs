@@ -2142,6 +2142,7 @@ impl ToolRuntime {
                 Ok(plan_goal(&goal))
             }
             "plan_play" => self.plan_play_call(args),
+            "win_bit" => self.win_bit_call(),
             "run_plan" => {
                 let goal = args
                     .get("goal")
@@ -7262,6 +7263,21 @@ impl ToolRuntime {
         let won = win["won"].as_bool().unwrap_or(false);
         let (hash, n) = world_hash(&self.world, &self.assets.materials);
         Ok(plan_play_reply(won, &hash, n))
+    }
+
+    /// Next observe→act. Digest stays here. Reply is `{w}` only.
+    fn win_bit_call(&mut self) -> Result<Value, String> {
+        let _seen = self.call("observe", json!({ "digest": true, "limit": 8 }))?;
+        let ready = self.world.tagged("player").next().is_some()
+            && self.world.tagged("goal").next().is_some();
+        let won = if ready {
+            self.call("check_goal", json!({ "radius": 2.5 }))?["won"]
+                .as_bool()
+                .unwrap_or(false)
+        } else {
+            self.plan_play_call(json!({ "s": "demo" }))?["w"].as_i64() == Some(1)
+        };
+        Ok(json!({ "w": if won { 1 } else { 0 } }))
     }
 
     fn ensure_play_pair(&mut self) {

@@ -25,6 +25,15 @@ pub fn plan_goal(goal: &str) -> Value {
         });
     }
 
+    if g.starts_with("win bit") || g == "won?" {
+        return json!({
+            "goal": goal,
+            "rationale": ["win_bit — look inside the call. Reply is {w}, not a digest or a hash."],
+            "steps": [{ "tool": "win_bit", "args": {} }],
+            "efficiency_notes": ["One round. Empty args."],
+        });
+    }
+
     steps.push(json!({ "tool": "observe", "args": { "limit": 16, "digest": true } }));
     rationale.push("Sense world before acting (digest).".into());
 

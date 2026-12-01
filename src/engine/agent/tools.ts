@@ -150,6 +150,15 @@ export const AGENT_TOOLS = [
   {
     type: 'function' as const,
     function: {
+      name: 'win_bit',
+      description: 'Next observe→act. Empty args. Reply is {w} only — no digest, no hash.',
+      x_aether_tip: 'Use after the world exists, or on an empty world to possess and win. One round.',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'climb_latch',
       description:
         'ClimbLatch: climb/mantle recipe → climb_hash. NOT UE Climb / Unity mantle panels — id+surface_key+style seal.',

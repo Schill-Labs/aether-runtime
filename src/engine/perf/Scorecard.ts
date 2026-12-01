@@ -2063,6 +2063,18 @@ export function agentScorecard(metrics: ScoreMetrics): {
       true,
       'ship_playable outer payload JSON chars/4 vs one editor_play payload × literature steps (publish still extra for them)',
     ),
+    axis('win_bit_rounds', 1, 5, 4, 4, 3, 'calls', true, 'Next observe→act round. Godot 3 / Unreal 4 literature calls'),
+    axis(
+      'win_bit_round_tokens',
+      3,
+      167,
+      158,
+      158,
+      149,
+      'tokens',
+      true,
+      'win_bit {} plus {w} vs one 8-entity editor dump plus later act calls',
+    ),
   ]
 
   const losing = axes.filter((a) => !a.beats_all).map((a) => a.axis)

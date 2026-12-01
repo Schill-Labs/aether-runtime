@@ -116,6 +116,7 @@ mod prefab_seal;
 mod probe;
 mod root_seal;
 mod scripts;
+mod win_bit;
 mod trail_latch;
 mod emote_latch;
 mod perk_latch;
@@ -649,6 +650,7 @@ pub const NATIVE_DONE: &[&str] = &[
     "ship_playable",
     // plan_play — one schema for scene → possess → win (not play-mode / PIE)
     "plan_play",
+    "win_bit", // next observe→act: empty args, reply is {w}
 ];
 
 #[cfg(test)]
@@ -4339,6 +4341,34 @@ mod joint_latch_tools {
             .unwrap()
             .iter()
             .any(|v| v == "agent_plan_play"));
+        assert!(cat["loses_at"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn win_bit_reply_is_only_w() {
+        use crate::probe::estimate_tokens;
+        let mut rt = ToolRuntime::new();
+        let planned = rt.call("plan", json!({ "goal": "win bit" })).unwrap();
+        assert_eq!(planned["steps"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["steps"][0]["tool"], "win_bit");
+        assert_eq!(estimate_tokens(&planned["steps"][0]["args"]), 1);
+
+        let bit = rt.call("win_bit", json!({})).unwrap();
+        assert_eq!(bit.as_object().unwrap().len(), 1);
+        assert_eq!(bit["w"], 1);
+        assert_eq!(estimate_tokens(&bit), 2);
+        let again = rt.call("win_bit", json!({})).unwrap();
+        assert_eq!(again["w"], 1);
+        let digest = rt
+            .call("observe", json!({ "digest": true, "limit": 16 }))
+            .unwrap();
+        assert!(estimate_tokens(&bit) * 2 < estimate_tokens(&digest));
+        let played = ToolRuntime::new()
+            .call("plan_play", json!({ "s": "demo" }))
+            .unwrap();
+        assert!(estimate_tokens(&bit) < estimate_tokens(&played));
+        let cat = rt.call("list_catalog", json!({})).unwrap();
+        assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_win_bit"));
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
     }
 }
