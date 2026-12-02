@@ -16,14 +16,15 @@
 
 use aether_core::{
     BallisticCollider, BallisticSim, HitRegTimeline, PlayerSnapshot, SurfaceMaterial,
-    TacticalSquadAi, WeaponAttachments, WeaponInstance, WeaponSpec, WindField3D,
+    TacticalSquadAi, WeaponAttachments, WeaponInstance, WeaponSpec, WeatherPreset, WeatherSystem,
+    WindField3D,
 };
 use aether_host::asset_import::{import_asset, ChannelConvention, ImportOptions};
 use aether_render::{
     preferred_instance_descriptor, Camera, CinematicPostConfig, ClearColor, HdrEnvironment,
     IndexedMaterial, IndexedMesh, Light, LocalFogVolume, MeshInstance, ParticleGpu, PbrTextureSet,
     PointLight, ProjectedDecal, Renderer, RgbaMap, SurfaceRenderer, TangentNormalMap,
-    TemporalInstance, ToneMap, Vertex, MAX_PROJECTED_DECALS,
+    TemporalInstance, ToneMap, Vertex, VolumetricCloudsConfig, MAX_PROJECTED_DECALS,
 };
 use glam::Vec3;
 use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
@@ -384,6 +385,7 @@ struct MuzzleFlashLight {
     intensity: f32,
     radius: f32,
     ttl_s: f32,
+    max_ttl_s: f32,
 }
 
 struct OperatorActor {
@@ -414,6 +416,9 @@ struct GunfightSim {
     squad_bravo: TacticalSquadAi,
     timeline: HitRegTimeline,
     wind: WindField3D,
+    weather: WeatherSystem,
+    weather_mode: u8, // 0 = Thunderstorm, 1 = Blizzard, 2 = Clear Dusk
+    lightning_boost: f32,
     player_weapon: WeaponInstance,
     operators: Vec<OperatorActor>,
     sparks: Vec<SparkParticle>,
@@ -453,14 +458,15 @@ impl GunfightSim {
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(fwd).normalize_or_zero();
 
-        // Real-time HW RT shadow-casting muzzle flash light (calibrated so arches glow without clipping)!
+        // Smoothly decaying HW RT shadow-casting muzzle flash light (0.16s decay so 4K TAA penumbra is silky-clean)!
         if self.flash_lights.len() < 2 {
             self.flash_lights.push(MuzzleFlashLight {
-                pos: muzzle_pos + fwd * 0.18,
+                pos: muzzle_pos + fwd * 0.35,
                 color: [1.0, 0.62, 0.22],
-                intensity: if is_heavy { 30.0 } else { 19.0 },
-                radius: 12.0,
-                ttl_s: 0.05,
+                intensity: if is_heavy { 34.0 } else { 22.0 },
+                radius: 13.0,
+                ttl_s: 0.16,
+                max_ttl_s: 0.16,
             });
         }
 
@@ -575,14 +581,15 @@ impl GunfightSim {
 
     fn detonate_grenade(&mut self, pos: Vec3) {
         self.camera_shake = (self.camera_shake + 0.32).min(0.45);
-        // Blinding RT shockwave fireball light (calibrated for crisp shadow contrast without clipping)!
+        // Blinding RT shockwave fireball light (smoothly decays for crisp 4K RT reflections & shadows)!
         self.flash_lights.clear();
         self.flash_lights.push(MuzzleFlashLight {
             pos: pos + Vec3::new(0.0, 0.95, 0.0),
             color: [1.0, 0.52, 0.14],
-            intensity: 72.0,
+            intensity: 78.0,
             radius: 22.0,
-            ttl_s: 0.24,
+            ttl_s: 0.32,
+            max_ttl_s: 0.32,
         });
         // Blast scorch crater decal
         if self.decals.len() >= MAX_PROJECTED_DECALS {
@@ -657,6 +664,12 @@ impl GunfightSim {
     ) {
         let dt = dt_s.clamp(0.001, 0.05);
         self.time_s += dt;
+        self.weather.step(dt, player_eye);
+        self.wind = self.weather.wind;
+        self.lightning_boost = (self.lightning_boost - dt * 3.8).max(0.0);
+        if let Some(l) = self.weather.active_lightning {
+            self.lightning_boost = self.lightning_boost.max((l.flash_intensity * 0.22).clamp(0.0, 1.0));
+        }
         self.camera_shake = (self.camera_shake - dt * 1.4).max(0.0);
         self.suppression_vignette = (self.suppression_vignette - dt * 0.55).max(0.0);
 
@@ -889,21 +902,86 @@ impl GunfightSim {
                 color_alpha: [c[0], c[1], c[2], alpha],
             });
         }
+        // 3. 3D Wind-Driven Rain Streaks (Thunderstorm) or Swirling Snow Flurries (Blizzard)
+        if self.weather_mode == 0 || self.weather_mode == 1 {
+            let is_snow = self.weather_mode == 1;
+            let count = if is_snow { 460u32 } else { 320u32 };
+            let wind_v = self.weather.wind.sample(Vec3::new(0.0, 3.0, 0.0), self.time_s);
+            let fall_dir = Vec3::new(
+                wind_v.x * if is_snow { 0.25 } else { 0.14 },
+                if is_snow { -2.4 } else { -13.5 },
+                wind_v.z * if is_snow { 0.25 } else { 0.14 },
+            );
+            let streak_dir = fall_dir.normalize_or_zero();
+            let flash_tint = 1.0 + self.lightning_boost * 2.2;
+            for i in 0..count {
+                let h1 = i.wrapping_mul(2654435761) ^ 0x517CC1B7;
+                let h2 = h1.wrapping_mul(2246822519);
+                let h3 = h2.wrapping_mul(3266489917);
+                let rx = ((h1 & 0xFFFF) as f32 / 65535.0) * 18.0 - 9.0;
+                let rz = ((h2 & 0xFFFF) as f32 / 65535.0) * 4.4 - 2.2;
+                let ry0 = ((h3 & 0xFFFF) as f32 / 65535.0) * 9.5;
+                let fall_speed = if is_snow { 1.6 } else { 11.0 };
+                let y = (ry0 - self.time_s * fall_speed).rem_euclid(9.5) + 0.15;
+                let x = (rx + self.time_s * fall_dir.x * 0.22 + 9.0).rem_euclid(18.0) - 9.0;
+                let z = (rz + (self.time_s * 1.4 + i as f32).sin() * if is_snow { 0.35 } else { 0.04 }).clamp(-2.4, 2.4);
+                let base = Vec3::new(x, y, z);
+                if is_snow {
+                    out.push(ParticleGpu {
+                        pos_size: [base.x, base.y, base.z, 0.018 + (i % 4) as f32 * 0.005],
+                        color_alpha: [1.55, 1.72, 2.05, 0.65],
+                    });
+                } else {
+                    // 3-dot diagonal rain streak catching storm lightning & muzzle glow
+                    for s in 0..3 {
+                        let p = base - streak_dir * (s as f32 * 0.11);
+                        out.push(ParticleGpu {
+                            pos_size: [p.x, p.y, p.z, 0.0075],
+                            color_alpha: [0.52 * flash_tint, 0.70 * flash_tint, 1.05 * flash_tint, 0.42],
+                        });
+                    }
+                }
+            }
+        }
         out
     }
 
     fn build_point_lights(&self, base_braziers: &[PointLight]) -> Vec<PointLight> {
         let mut lights = base_braziers.to_vec();
         for fl in &self.flash_lights {
+            let decay = (fl.ttl_s / fl.max_ttl_s.max(1e-4)).clamp(0.0, 1.0);
             lights.push(PointLight::point(
                 fl.pos.to_array(),
                 fl.color,
-                fl.intensity,
+                fl.intensity * decay * decay,
                 fl.radius,
                 true,
             ));
         }
         lights
+    }
+
+    fn set_weather_mode(&mut self, mode: u8) {
+        self.weather_mode = mode % 3;
+        match self.weather_mode {
+            0 => {
+                let mut w = WeatherSystem::from_preset(WeatherPreset::Thunderstorm);
+                w.surface_wetness = 0.94;
+                w.puddle_level = 0.85;
+                w.snow_coverage = 0.0;
+                self.weather = w;
+            }
+            1 => {
+                let mut w = WeatherSystem::from_preset(WeatherPreset::Blizzard);
+                w.surface_wetness = 0.22;
+                w.puddle_level = 0.10;
+                w.snow_coverage = 0.88;
+                self.weather = w;
+            }
+            _ => {
+                self.weather = WeatherSystem::from_preset(WeatherPreset::PartlyCloudy);
+            }
+        }
     }
 
     fn build_decals(&self) -> Vec<ProjectedDecal> {
@@ -1261,16 +1339,19 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     renderer.set_rt_denoise(0.85);
     renderer.set_atmosphere(0.0032, 0.12, [0.64, 0.54, 0.44], 0.16, 0.42);
 
+    let mut storm = WeatherSystem::from_preset(WeatherPreset::Thunderstorm);
+    storm.surface_wetness = 0.94;
+    storm.puddle_level = 0.85;
+    storm.snow_coverage = 0.0;
+
     let sim = GunfightSim {
         ballistics,
         squad_bravo,
         timeline: HitRegTimeline::new(64),
-        wind: WindField3D {
-            direction_xz: [0.4, 0.9],
-            speed: 3.5,
-            gust_strength: 1.8,
-            turbulence_freq: 0.18,
-        },
+        wind: storm.wind,
+        weather: storm,
+        weather_mode: 0,
+        lightning_boost: 0.0,
         player_weapon: WeaponInstance::new(
             WeaponSpec::m4a1_carbine(),
             WeaponAttachments {
@@ -1331,11 +1412,93 @@ fn push_frame_vfx(
     renderer.set_decals(&decs);
     let smoke = world.sim.build_smoke_volumes();
     renderer.set_local_fog_volumes(&smoke);
+
+    // Dynamic Weather: wet mirror-slick rain reflections / snow accumulation / volumetric storm clouds / lightning!
+    let w = &world.sim.weather;
+    let lb = world.sim.lightning_boost;
+    renderer.set_weather_params(
+        w.wind.speed,
+        w.surface_wetness,
+        w.snow_coverage,
+        w.puddle_level,
+    );
+    if !nvg {
+        match world.sim.weather_mode {
+            0 => {
+                // Thunderstorm: moody brooding storm sky + electric blue-white lightning flashes!
+                renderer.set_ibl_intensity(0.42 + lb * 0.72);
+                renderer.set_light(Light {
+                    direction: [-0.28, 0.84, 0.42],
+                    color: [
+                        0.68 + lb * 0.10,
+                        0.78 + lb * 0.14,
+                        0.96 + lb * 0.04,
+                    ],
+                    intensity: 1.85 + lb * 4.4,
+                });
+                renderer.set_atmosphere(
+                    0.0055,
+                    0.12,
+                    [0.24 + lb * 0.28, 0.30 + lb * 0.34, 0.42 + lb * 0.42],
+                    0.18,
+                    0.35,
+                );
+                renderer.set_volumetric_clouds(VolumetricCloudsConfig {
+                    coverage: 0.92,
+                    density: 1.55,
+                    altitude_m: 850.0,
+                    time_s: world.sim.time_s * 1.6 + 12.0,
+                    wind_xz: [18.0, 8.0],
+                    silver_lining: 0.55 + lb * 1.4,
+                    steps: 20,
+                });
+            }
+            1 => {
+                // Blizzard: howling arctic snowstorm with icy blue-white ambient & swirling clouds!
+                renderer.set_ibl_intensity(0.62);
+                renderer.set_light(Light {
+                    direction: [-0.30, 0.78, 0.45],
+                    color: [0.80, 0.88, 1.0],
+                    intensity: 2.35,
+                });
+                renderer.set_atmosphere(0.011, 0.10, [0.62, 0.70, 0.80], 0.22, 0.30);
+                renderer.set_volumetric_clouds(VolumetricCloudsConfig {
+                    coverage: 0.96,
+                    density: 1.40,
+                    altitude_m: 780.0,
+                    time_s: world.sim.time_s * 2.1 + 24.0,
+                    wind_xz: [24.0, 11.0],
+                    silver_lining: 0.85,
+                    steps: 20,
+                });
+            }
+            _ => {
+                // Clear Dusk
+                renderer.set_ibl_intensity(0.72);
+                renderer.set_light(Light {
+                    direction: [-0.28, 0.84, 0.42],
+                    color: [1.0, 0.86, 0.70],
+                    intensity: 3.3,
+                });
+                renderer.set_atmosphere(0.0032, 0.12, [0.64, 0.54, 0.44], 0.16, 0.42);
+                renderer.set_volumetric_clouds(VolumetricCloudsConfig {
+                    coverage: 0.42,
+                    density: 0.85,
+                    altitude_m: 1350.0,
+                    time_s: world.sim.time_s + 6.0,
+                    wind_xz: [7.0, 3.0],
+                    silver_lining: 1.25,
+                    steps: 18,
+                });
+            }
+        }
+    }
+
     renderer.set_cinematic_post(CinematicPostConfig {
         dof_focus_distance: 9.5,
         dof_aperture: 0.0,
-        motion_blur_strength: 0.25,
-        motion_blur_max_px: 14.0,
+        motion_blur_strength: 0.22,
+        motion_blur_max_px: 12.0,
         damage_vignette: world.sim.suppression_vignette,
         scope_zoom_mask: if ads { 0.85 } else { 0.0 },
         night_vision: if nvg { 1.0 } else { 0.0 },
@@ -1533,6 +1696,156 @@ fn run_capture_showcase(out_dir: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 // ============================================================================
+// Mode 1B: True Native 4K (3840x2160) Full HW-RT Weather Gunfight Capture
+// ============================================================================
+
+fn run_capture_4k_weather(out_dir: &Path) -> Result<(), Box<dyn Error>> {
+    fs::create_dir_all(out_dir)?;
+
+    let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+        apply_limit_buckets: false,
+    }))?;
+    let info = adapter.get_info();
+
+    let (w, h) = (3840u32, 2160u32);
+    let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(w, h, &adapter, true))?;
+    let mut world = setup_gunfight_scene(&mut r)?;
+    world.sim.set_weather_mode(0); // Thunderstorm: rain-slicked marble RT reflections + storm clouds + rain
+
+    // 1. 4K Native Thunderstorm FPS Muzzle Flash & Wet-Floor RT Reflections
+    let fps_eye = Vec3::new(-5.9, 1.46, -0.15);
+    let fps_target = Vec3::new(4.8, 1.38, 0.15);
+    let (fwd, right, up) = camera_basis(fps_eye, fps_target);
+    for i in 0..36 {
+        if i == 10 || i == 22 || i == 31 || i == 34 {
+            let muzzle = fps_eye + fwd * 1.15 + right * 0.16 - up * 0.10;
+            world.sim.fire_player_round(muzzle, fwd + Vec3::new(0.0, 0.01, 0.01));
+        }
+        world.sim.step(1.0 / 30.0, fps_eye, false, &mut world.instances, true, fwd, right, up);
+        let cam = Camera {
+            eye: fps_eye.to_array(),
+            target: fps_target.to_array(),
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 56.0,
+            znear: 0.08,
+            zfar: 180.0,
+        };
+        push_frame_vfx(&mut r, &world, false, false, false);
+        r.set_temporal_scene(cam, &world.instances)?;
+        r.frame();
+    }
+    let rgba1 = pollster::block_on(r.capture_rgba())?;
+    save_rgba_png(&out_dir.join("01_4k_thunderstorm_fps_gunfight.png"), w, h, &rgba1)?;
+
+    // 2. 4K Native Thunderstorm Crossfire + Electric Blue-White Lightning Strike!
+    let cross_eye = Vec3::new(-5.4, 1.85, 0.35);
+    let cross_target = Vec3::new(4.2, 1.35, -0.15);
+    let (cfwd, cright, cup) = camera_basis(cross_eye, cross_target);
+    r.reset_temporal_history();
+    for i in 0..22 {
+        if i >= 16 {
+            world.sim.lightning_boost = 0.85;
+        }
+        world.sim.step(1.0 / 30.0, cross_eye, false, &mut world.instances, false, cfwd, cright, cup);
+        let cam = Camera {
+            eye: cross_eye.to_array(),
+            target: cross_target.to_array(),
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 54.0,
+            znear: 0.1,
+            zfar: 180.0,
+        };
+        push_frame_vfx(&mut r, &world, false, false, false);
+        r.set_temporal_scene(cam, &world.instances)?;
+        r.frame();
+    }
+    let rgba2 = pollster::block_on(r.capture_rgba())?;
+    save_rgba_png(&out_dir.join("02_4k_thunderstorm_crossfire_lightning.png"), w, h, &rgba2)?;
+
+    // 3. 4K Native Thunderstorm Frag Grenade Fireball Reflected in Wet Puddles!
+    world.sim.lightning_boost = 0.0;
+    world.sim.detonate_grenade(Vec3::new(2.2, 0.12, -0.2));
+    let gren_eye = Vec3::new(-6.2, 2.25, 1.10);
+    let gren_target = Vec3::new(2.6, 1.25, -0.2);
+    let (gfwd, gright, gup) = camera_basis(gren_eye, gren_target);
+    r.reset_temporal_history();
+    for _ in 0..10 {
+        world.sim.step(1.0 / 60.0, gren_eye, false, &mut world.instances, false, gfwd, gright, gup);
+        let cam = Camera {
+            eye: gren_eye.to_array(),
+            target: gren_target.to_array(),
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 56.0,
+            znear: 0.1,
+            zfar: 180.0,
+        };
+        push_frame_vfx(&mut r, &world, false, false, false);
+        r.set_temporal_scene(cam, &world.instances)?;
+        r.frame();
+    }
+    let rgba3 = pollster::block_on(r.capture_rgba())?;
+    save_rgba_png(&out_dir.join("03_4k_thunderstorm_grenade_rain.png"), w, h, &rgba3)?;
+
+    // 4. 4K Native Howling Blizzard Gunfight (snow-covered arches, swirling snow, orange muzzle tracers!)
+    world.sim.set_weather_mode(1); // Blizzard
+    r.reset_temporal_history();
+    for i in 0..22 {
+        if i == 14 || i == 19 {
+            let muzzle = fps_eye + fwd * 1.15 + right * 0.16 - up * 0.10;
+            world.sim.fire_player_round(muzzle, fwd);
+        }
+        world.sim.step(1.0 / 30.0, cross_eye, false, &mut world.instances, false, cfwd, cright, cup);
+        let cam = Camera {
+            eye: cross_eye.to_array(),
+            target: cross_target.to_array(),
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 54.0,
+            znear: 0.1,
+            zfar: 180.0,
+        };
+        push_frame_vfx(&mut r, &world, false, false, false);
+        r.set_temporal_scene(cam, &world.instances)?;
+        r.frame();
+    }
+    let rgba4 = pollster::block_on(r.capture_rgba())?;
+    save_rgba_png(&out_dir.join("04_4k_blizzard_gunfight.png"), w, h, &rgba4)?;
+
+    // Measure true Native 4K (3840x2160) DX12 HW-RT Weather Gunfight GPU frame timings!
+    world.sim.set_weather_mode(0);
+    let samples = r.profile_gpu_frames(24, |_, _, _| Ok(()))?;
+    let mut totals: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
+    totals.sort_by(|a, b| a.total_cmp(b));
+    let p50_4k = totals[totals.len() / 2];
+    let p95_4k = totals[((totals.len() - 1) as f64 * 0.95).round() as usize];
+
+    println!(
+        "{}",
+        json!({
+            "adapter": info.name,
+            "backend": format!("{:?}", info.backend),
+            "resolution": [w, h],
+            "sponza_triangles": world.sponza_tris,
+            "dx12_4k_weather_gunfight_p50_ms": p50_4k,
+            "dx12_4k_weather_gunfight_p95_ms": p95_4k,
+            "dx12_4k_weather_gunfight_fps": if p50_4k > 0.0 { 1000.0 / p50_4k } else { 0.0 },
+            "total_shots_fired": world.sim.total_shots_fired,
+            "total_ballistic_impacts": world.sim.total_impacts,
+            "keyframes_4k": [
+                out_dir.join("01_4k_thunderstorm_fps_gunfight.png").display().to_string(),
+                out_dir.join("02_4k_thunderstorm_crossfire_lightning.png").display().to_string(),
+                out_dir.join("03_4k_thunderstorm_grenade_rain.png").display().to_string(),
+                out_dir.join("04_4k_blizzard_gunfight.png").display().to_string(),
+            ]
+        })
+    );
+    Ok(())
+}
+
+// ============================================================================
 // Mode 2: Live Interactive DX12 Desktop Window (Windows Win32 + DXR 1.1)
 // ============================================================================
 
@@ -1662,7 +1975,7 @@ mod win_live {
     pub fn run_window(extent: [u32; 2], max_frames: Option<u32>) -> Result<(), Box<dyn Error>> {
         let window = Win32Window::open(
             extent,
-            w!("Aether Engine | DX12 HW-RT Gunfight — SPACE/Click: Fire | Q: ADS | G: Grenade | N: NVG | T: Thermal | C: Cam | WASD"),
+            w!("Aether Engine | 4K DX12 HW-RT Weather Gunfight — SPACE: Fire | Q: ADS | G: Grenade | V: Weather | L: Lightning | N/T: NVG/Thermal | C: Cam"),
         )?;
         let (width, height) = window.size()?;
         let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
@@ -1681,6 +1994,8 @@ mod win_live {
         let mut prev_t = false;
         let mut prev_g = false;
         let mut prev_r = false;
+        let mut prev_v = false;
+        let mut prev_l = false;
 
         let mut player_eye = Vec3::new(-6.2, 1.48, -0.55);
         let mut yaw = std::f32::consts::FRAC_PI_2;
@@ -1725,6 +2040,19 @@ mod win_live {
                 world.sim.player_weapon.start_reload();
             }
             prev_r = r_dn;
+
+            let v_dn = window.key_down(i32::from(b'V'));
+            if v_dn && !prev_v {
+                let next_mode = (world.sim.weather_mode + 1) % 3;
+                world.sim.set_weather_mode(next_mode);
+            }
+            prev_v = v_dn;
+
+            let l_dn = window.key_down(i32::from(b'L'));
+            if l_dn && !prev_l {
+                world.sim.lightning_boost = 1.0;
+            }
+            prev_l = l_dn;
 
             // Movement & look in FPS mode
             let look_spd = 1.8 * raw_dt;
@@ -1839,7 +2167,8 @@ mod win_live {
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     let mut capture_showcase = false;
-    let mut out_dir = PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\gunfight-showcase");
+    let mut capture_4k_weather = false;
+    let mut out_dir: Option<PathBuf> = None;
     let mut extent = [1280u32, 720u32];
     let mut max_frames: Option<u32> = None;
 
@@ -1850,12 +2179,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 capture_showcase = true;
                 i += 1;
             }
+            "--capture-4k-weather" => {
+                capture_4k_weather = true;
+                i += 1;
+            }
             "--1080p" => {
                 extent = [1920, 1080];
                 i += 1;
             }
+            "--4k" => {
+                extent = [3840, 2160];
+                i += 1;
+            }
             "--out-dir" if i + 1 < args.len() => {
-                out_dir = PathBuf::from(&args[i + 1]);
+                out_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--frames" if i + 1 < args.len() => {
@@ -1866,8 +2203,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    if capture_showcase {
-        run_capture_showcase(&out_dir)
+    if capture_4k_weather {
+        let dir = out_dir.unwrap_or_else(|| {
+            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\gunfight-4k-weather")
+        });
+        run_capture_4k_weather(&dir)
+    } else if capture_showcase {
+        let dir = out_dir.unwrap_or_else(|| {
+            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\gunfight-showcase")
+        });
+        run_capture_showcase(&dir)
     } else {
         #[cfg(windows)]
         {
@@ -1876,7 +2221,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         #[cfg(not(windows))]
         {
             let _ = (extent, max_frames);
-            Err("Live interactive window requires Windows; pass --capture-showcase on non-Windows.".into())
+            Err("Live interactive window requires Windows; pass --capture-4k-weather on non-Windows.".into())
         }
     }
 }
