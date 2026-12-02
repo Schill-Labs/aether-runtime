@@ -17,17 +17,7 @@ mod game;
 #[path = "dx12_present/upscale.rs"]
 mod upscale;
 
-#[cfg(all(
-    windows,
-    any(
-        feature = "amd-fsr",
-        feature = "nvidia-dlss",
-        feature = "intel-xess",
-        feature = "amd-fsr-framegen",
-        feature = "nvidia-dlss-framegen",
-        feature = "intel-xess-framegen"
-    )
-))]
+#[cfg(windows)]
 #[path = "dx12_present/display.rs"]
 mod display;
 
@@ -55,10 +45,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(windows)]
 mod win {
     use super::game::{Scene, MOVEMENT_KEYS};
+    use aether_host::asset_import::{import_asset, ImportOptions};
+    use aether_host::game_port::PortedScene;
     use aether_host::studio::{StudioScene, STUDIO_EXTENT};
-    use aether_render::{Light, SurfaceRenderer, ToneMap};
+    use aether_render::{
+        AetherFrameGen, Camera, ClearColor, Light, MeshInstance, PointLight, SurfaceRenderer,
+        TemporalInstance, ToneMap,
+    };
     #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
     use aether_render::{RenderError, Renderer};
+    use glam::Vec3;
     use serde_json::json;
     use std::error::Error;
     use std::num::NonZeroIsize;
@@ -107,6 +103,12 @@ mod win {
         studio: bool,
         studio_assets: Option<PathBuf>,
         environment_yaw: Option<f32>,
+        asset: Option<PathBuf>,
+        sponza: bool,
+        port_game: Option<PathBuf>,
+        vulkan: bool,
+        aether_framegen: Option<u32>,
+        render_scale: Option<f32>,
         frames: Option<u32>,
         provider: Option<(Provider, PathBuf)>,
         framegen: Option<PathBuf>,
@@ -175,6 +177,37 @@ mod win {
                     Some("--taa") if !options.taa => options.taa = true,
                     Some("--orb-rush") if !options.orb_rush => options.orb_rush = true,
                     Some("--studio") if !options.studio => options.studio = true,
+                    Some("--sponza") if !options.sponza => options.sponza = true,
+                    Some("--vulkan") if !options.vulkan => options.vulkan = true,
+                    Some("--asset") if options.asset.is_none() => {
+                        options.asset = Some(args.next().ok_or("--asset requires a file path")?.into());
+                    }
+                    Some("--port-game") if options.port_game.is_none() => {
+                        options.port_game = Some(args.next().ok_or("--port-game requires a scene file path")?.into());
+                    }
+                    Some("--aether-framegen") if options.aether_framegen.is_none() => {
+                        let mult: u32 = args
+                            .next()
+                            .and_then(|v| v.into_string().ok())
+                            .ok_or("--aether-framegen requires 2, 3, or 4")?
+                            .parse()?;
+                        if !(2..=4).contains(&mult) {
+                            return Err("--aether-framegen multiplier must be 2, 3, or 4".into());
+                        }
+                        options.aether_framegen = Some(mult);
+                    }
+                    Some("--render-scale") if options.render_scale.is_none() => {
+                        let scale: f32 = args
+                            .next()
+                            .and_then(|v| v.into_string().ok())
+                            .ok_or("--render-scale requires a float in [0.5, 1.0]")?
+                            .parse()?;
+                        if !scale.is_finite() || !(0.5..=1.0).contains(&scale) {
+                            return Err("--render-scale must be finite and in [0.5, 1.0]".into());
+                        }
+                        options.render_scale = Some(scale);
+                        options.taa = true;
+                    }
                     Some("--environment-yaw-deg") if options.environment_yaw.is_none() => {
                         let degrees = args.next().and_then(|v| v.into_string().ok())
                             .ok_or("--environment-yaw-deg requires a rotation")?.parse::<f32>()?;
@@ -251,7 +284,7 @@ mod win {
                 {
                     return Err("--ray-shadows selects the windowed Vulkan preview. The vendor temporal providers require DX12.".into());
                 }
-                if !options.studio {
+                if !options.studio && !options.sponza && options.asset.is_none() && options.port_game.is_none() {
                     options.orb_rush = true;
                 }
             }
@@ -304,6 +337,9 @@ mod win {
             if self.studio {
                 return STUDIO_EXTENT;
             }
+            if self.sponza || self.asset.is_some() || self.port_game.is_some() {
+                return [1280, 720];
+            }
             if self.orb_rush || matches!(self.provider, Some((Provider::Dlss | Provider::Xess, _)))
             {
                 [1280, 720]
@@ -333,12 +369,15 @@ mod win {
             None
         };
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = if options.ray_shadows {
+        desc.backends = if options.ray_shadows || options.vulkan {
             wgpu::Backends::VULKAN
         } else {
             wgpu::Backends::DX12
         };
         let instance = wgpu::Instance::new(desc);
+        if options.sponza || options.asset.is_some() || options.port_game.is_some() {
+            return run_viewer(&instance, options);
+        }
         #[cfg(feature = "nvidia-dlss-framegen")]
         if let Some(plugins) = &options.dlss_framegen {
             let window = Window::open(options.output(), window_title(true))?;
@@ -404,6 +443,17 @@ mod win {
                 |device, queue, output| open_upscaler(device, queue, *kind, loader, output),
             ))?;
             (renderer, Some(upscaler))
+        } else if options.aether_framegen.is_some() {
+            (
+                pollster::block_on(SurfaceRenderer::open_temporal_pbr(
+                    &instance,
+                    surface,
+                    width,
+                    height,
+                    options.ray_shadows,
+                ))?,
+                None,
+            )
         } else if options.taa {
             (
                 pollster::block_on(SurfaceRenderer::open_pbr_taa(
@@ -428,7 +478,15 @@ mod win {
             )
         };
         #[cfg(not(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess")))]
-        let mut renderer = if options.taa {
+        let mut renderer = if options.aether_framegen.is_some() {
+            pollster::block_on(SurfaceRenderer::open_temporal_pbr(
+                &instance,
+                surface,
+                width,
+                height,
+                options.ray_shadows,
+            ))?
+        } else if options.taa {
             pollster::block_on(SurfaceRenderer::open_pbr_taa(
                 &instance,
                 surface,
@@ -445,10 +503,17 @@ mod win {
                 options.ray_shadows,
             ))?
         };
+        if let Some(scale) = options.render_scale {
+            renderer.set_render_scale(scale)?;
+            renderer.set_rcas_sharpness(0.35);
+            if options.rt_gi {
+                renderer.set_rt_denoise(0.6);
+            }
+        }
         if let Some(degrees) = options.sun_radius {
             renderer.set_sun_angular_radius(degrees)?;
         }
-        if !options.ray_shadows {
+        if !options.ray_shadows && !options.vulkan {
             require_dx12(&renderer)?;
         }
         let mut scene = if let Some(studio) = studio {
@@ -525,8 +590,21 @@ mod win {
                 session.output(),
             )
         });
+        let surface_format = renderer.format();
+        let mut aether_fg = if options.aether_framegen.is_some() {
+            let fg = AetherFrameGen::new(renderer.device_queue().0, width, height)?;
+            let fg_display =
+                super::display::Display::new(renderer.device_queue().0, surface_format, fg.output());
+            Some((fg, fg_display, None::<super::display::Display>))
+        } else {
+            None
+        };
+        let mut fg_real_frames = 0u64;
+        let mut fg_generated_frames = 0u64;
+        let mut fg_enabled = options.aether_framegen.is_some();
+
         if options.provider.is_none() {
-            if options.taa {
+            if options.taa || options.aether_framegen.is_some() {
                 renderer.set_temporal_scene(scene.camera(), scene.instances())?;
             } else {
                 set_scene(&mut renderer, &scene);
@@ -543,7 +621,7 @@ mod win {
         let mut rt_on = options.ray_shadows;
         let mut aces_on = options.aces;
         while !quit_requested() && options.frames.is_none_or(|n| presented < u64::from(n)) {
-            if options.frames.is_some() && started.elapsed() > Duration::from_secs(10) {
+            if options.frames.is_some() && started.elapsed() > Duration::from_secs(15) {
                 return Err(format!("timed out after {presented} present calls").into());
             }
             let cur_hotkeys = window.toggle_hotkeys();
@@ -575,12 +653,19 @@ mod win {
                 renderer.set_tone_map(if aces_on { ToneMap::AcesFilmic } else { ToneMap::Reinhard });
                 eprintln!("[aether hotkey C] tone_map={}", if aces_on { "aces" } else { "reinhard" });
             }
+            if (edges & 8) != 0 && options.aether_framegen.is_some() {
+                fg_enabled = !fg_enabled;
+                if let Some((fg, _, _)) = &mut aether_fg {
+                    fg.reset();
+                }
+                eprintln!("[aether hotkey F] aether_framegen={fg_enabled}");
+            }
             let now = Instant::now();
             let seconds = now.duration_since(last_frame).as_secs_f64().min(0.1);
             last_frame = now;
             scene.update(
                 presented as u32,
-                options.provider.is_some(),
+                options.provider.is_some() || options.aether_framegen.is_some(),
                 if options.orb_rush {
                     window.movement()
                 } else {
@@ -593,11 +678,53 @@ mod win {
                 goal_announced = true;
             }
             if options.orb_rush && options.provider.is_none() {
-                if taa_on {
+                if taa_on || options.aether_framegen.is_some() {
                     renderer.set_temporal_scene(scene.camera(), scene.instances())?;
                 } else {
                     set_scene(&mut renderer, &scene);
                 }
+            }
+            if let (Some(mult), Some((fg, fg_display, real_display))) =
+                (options.aether_framegen, &mut aether_fg)
+            {
+                if fg_enabled && fg.has_history() {
+                    for k in 1..mult {
+                        if options.frames.is_some_and(|n| presented >= u64::from(n)) {
+                            break;
+                        }
+                        let phase_t = k as f32 / mult as f32;
+                        let gen_ok = renderer.present_last_composited(|frame, surface| {
+                            fg.generate(&frame, phase_t)?;
+                            fg_display.draw(frame.device, frame.queue, surface);
+                            Ok(())
+                        })?;
+                        if gen_ok {
+                            fg_generated_frames += 1;
+                            presented += 1;
+                        }
+                    }
+                }
+                if options.frames.is_none_or(|n| presented < u64::from(n)) {
+                    let drew = renderer.present_composited(|frame, surface| {
+                        let real = real_display.get_or_insert_with(|| {
+                            super::display::Display::new(
+                                frame.device,
+                                surface_format,
+                                frame.color,
+                            )
+                        });
+                        real.draw(frame.device, frame.queue, surface);
+                        fg.record_history(&frame)?;
+                        Ok(())
+                    })?;
+                    if drew {
+                        fg_real_frames += 1;
+                        presented += 1;
+                    } else {
+                        std::thread::sleep(Duration::from_millis(16));
+                    }
+                }
+                continue;
             }
             #[cfg(any(feature = "amd-fsr", feature = "nvidia-dlss", feature = "intel-xess"))]
             let drew = if let (Some(upscaler), Some(display)) = (&mut upscaler, &display) {
@@ -634,6 +761,14 @@ mod win {
                 }
                 session.capture(path)?;
             }
+        }
+        if let Some(mult) = options.aether_framegen {
+            receipt["aether_framegen"] = json!({
+                "multiplier": mult,
+                "real_frames": fg_real_frames,
+                "generated_frames": fg_generated_frames,
+                "total_presented": presented,
+            });
         }
         if let Some(goal) = scene.goal() {
             receipt["goal"] = goal.clone();
@@ -857,12 +992,432 @@ mod win {
             if unsafe { GetForegroundWindow() } != self.0 {
                 return 0;
             }
-            const HOTKEYS: [u8; 3] = *b"TRC";
+            const HOTKEYS: [u8; 4] = *b"TRCF";
             HOTKEYS.iter().enumerate().fold(0, |held, (index, &key)| {
                 let down = unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
                 held | (u8::from(down) << index)
             })
         }
+
+        pub(super) fn fly_keys(&self) -> u16 {
+            if unsafe { GetForegroundWindow() } != self.0 {
+                return 0;
+            }
+            // W, A, S, D, Q, E, Left(0x25), Up(0x26), Right(0x27), Down(0x28), Shift(0x10)
+            const KEYS: [i32; 11] = [
+                b'W' as i32,
+                b'A' as i32,
+                b'S' as i32,
+                b'D' as i32,
+                b'Q' as i32,
+                b'E' as i32,
+                0x25,
+                0x26,
+                0x27,
+                0x28,
+                0x10,
+            ];
+            KEYS.iter().enumerate().fold(0u16, |held, (index, &vk)| {
+                let down = unsafe { GetAsyncKeyState(vk) } < 0;
+                held | (u16::from(down) << index)
+            })
+        }
+    }
+
+    struct FreeFlyCamera {
+        eye: Vec3,
+        yaw: f32,
+        pitch: f32,
+        fovy_deg: f32,
+        znear: f32,
+        zfar: f32,
+    }
+
+    impl FreeFlyCamera {
+        fn from_camera(cam: Camera) -> Self {
+            let eye = Vec3::from_array(cam.eye);
+            let dir = (Vec3::from_array(cam.target) - eye)
+                .try_normalize()
+                .unwrap_or(Vec3::NEG_Z);
+            Self {
+                eye,
+                yaw: dir.x.atan2(-dir.z),
+                pitch: dir.y.clamp(-0.98, 0.98).asin(),
+                fovy_deg: cam.fovy_deg,
+                znear: cam.znear,
+                zfar: cam.zfar,
+            }
+        }
+
+        fn update(&mut self, keys: u16, dt: f32) -> bool {
+            if keys == 0 {
+                return false;
+            }
+            let rot_speed = 1.6 * dt;
+            if (keys & (1 << 6)) != 0 {
+                self.yaw -= rot_speed;
+            }
+            if (keys & (1 << 8)) != 0 {
+                self.yaw += rot_speed;
+            }
+            if (keys & (1 << 7)) != 0 {
+                self.pitch = (self.pitch + rot_speed).clamp(-1.45, 1.45);
+            }
+            if (keys & (1 << 9)) != 0 {
+                self.pitch = (self.pitch - rot_speed).clamp(-1.45, 1.45);
+            }
+            let forward = Vec3::new(
+                self.yaw.sin() * self.pitch.cos(),
+                self.pitch.sin(),
+                -self.yaw.cos() * self.pitch.cos(),
+            )
+            .normalize_or_zero();
+            let right = forward.cross(Vec3::Y).normalize_or_zero();
+            let speed = if (keys & (1 << 10)) != 0 { 14.0 } else { 4.5 } * dt;
+            if (keys & (1 << 0)) != 0 {
+                self.eye += forward * speed;
+            }
+            if (keys & (1 << 2)) != 0 {
+                self.eye -= forward * speed;
+            }
+            if (keys & (1 << 3)) != 0 {
+                self.eye += right * speed;
+            }
+            if (keys & (1 << 1)) != 0 {
+                self.eye -= right * speed;
+            }
+            if (keys & (1 << 5)) != 0 {
+                self.eye.y += speed;
+            }
+            if (keys & (1 << 4)) != 0 {
+                self.eye.y -= speed;
+            }
+            true
+        }
+
+        fn camera(&self) -> Camera {
+            let forward = Vec3::new(
+                self.yaw.sin() * self.pitch.cos(),
+                self.pitch.sin(),
+                -self.yaw.cos() * self.pitch.cos(),
+            )
+            .normalize_or_zero();
+            Camera {
+                eye: self.eye.to_array(),
+                target: (self.eye + forward).to_array(),
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: self.fovy_deg,
+                znear: self.znear,
+                zfar: self.zfar,
+            }
+        }
+    }
+
+    fn run_viewer(instance: &wgpu::Instance, options: Options) -> Result<(), Box<dyn Error>> {
+        let title = if options.sponza {
+            w!("Aether | Khronos Sponza 262k - WASD/QE/Arrows, T/R/C/F")
+        } else if options.port_game.is_some() {
+            w!("Aether | Ported Game Viewer - WASD/QE/Arrows, T/R/C/F")
+        } else {
+            w!("Aether | Asset Viewer - WASD/QE/Arrows, T/R/C/F")
+        };
+        let window = Window::open(options.output(), title)?;
+        let (width, height) = window.size()?;
+        let surface = window.surface(instance)?;
+        let use_temporal =
+            options.taa || options.render_scale.is_some() || options.aether_framegen.is_some();
+        let mut renderer = if options.aether_framegen.is_some() {
+            pollster::block_on(SurfaceRenderer::open_temporal_pbr(
+                instance,
+                surface,
+                width,
+                height,
+                options.ray_shadows,
+            ))?
+        } else if use_temporal {
+            pollster::block_on(SurfaceRenderer::open_pbr_taa(
+                instance,
+                surface,
+                width,
+                height,
+                options.ray_shadows,
+            ))?
+        } else {
+            pollster::block_on(SurfaceRenderer::open_pbr(
+                instance,
+                surface,
+                width,
+                height,
+                options.ray_shadows,
+            ))?
+        };
+        if let Some(scale) = options.render_scale {
+            renderer.set_render_scale(scale)?;
+            renderer.set_rcas_sharpness(0.35);
+            if options.rt_gi {
+                renderer.set_rt_denoise(0.6);
+            }
+        }
+
+        let (scene_label, initial_camera, instances, extra_receipt) = if let Some(port_path) =
+            &options.port_game
+        {
+            let ported = PortedScene::from_path_or_source(Some(port_path), None, None)
+                .map_err(|e| -> Box<dyn Error> { e.into() })?;
+            let instances: Vec<TemporalInstance> = ported
+                .entities
+                .iter()
+                .enumerate()
+                .map(|(i, e)| TemporalInstance {
+                    id: (i + 1) as u64,
+                    mesh: MeshInstance {
+                        position: e.position,
+                        scale: e.scale.clamp(0.2, 6.0),
+                        yaw: e.yaw,
+                        albedo: [0.65, 0.72, 0.85],
+                        metallic: 0.25,
+                        roughness: 0.45,
+                    },
+                })
+                .collect();
+            renderer.set_clear(ClearColor {
+                r: 0.08,
+                g: 0.11,
+                b: 0.16,
+                a: 1.0,
+            });
+            renderer.set_light(Light {
+                direction: [0.35, -0.85, -0.35],
+                color: [1.0, 0.85, 0.65],
+                intensity: 4.5,
+            });
+            renderer.set_ibl_intensity(1.25);
+            let cam = ported.suggested_camera();
+            let info = json!({
+                "engine": ported.engine.as_str(),
+                "entities": ported.entities.len(),
+                "source": ported.source_name,
+            });
+            ("ported_game", cam, instances, info)
+        } else {
+            let path = if let Some(p) = &options.asset {
+                p.clone()
+            } else {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../evidence/sponza-source/Sponza.gltf")
+            };
+            let imported = import_asset(&path, &ImportOptions::default())
+                .map_err(|e| -> Box<dyn Error> { e.into() })?;
+            let (meshes, materials, instances) = imported.gpu_materials();
+            renderer.set_indexed_materials(&meshes, &materials)?;
+            renderer.set_clear(ClearColor {
+                r: 0.14,
+                g: 0.20,
+                b: 0.28,
+                a: 1.0,
+            });
+            renderer.set_light(Light {
+                direction: [0.35, -0.85, -0.35],
+                color: [1.0, 0.84, 0.62],
+                intensity: 4.5,
+            });
+            renderer.set_ibl_intensity(1.25);
+            if options.sponza {
+                let braziers = [
+                    PointLight {
+                        position: [-5.0, 2.2, -1.8],
+                        color: [1.0, 0.62, 0.28],
+                        intensity: 14.0,
+                        radius: 12.0,
+                        cast_shadows: options.ray_shadows,
+                    },
+                    PointLight {
+                        position: [5.0, 2.2, -1.8],
+                        color: [1.0, 0.62, 0.28],
+                        intensity: 14.0,
+                        radius: 12.0,
+                        cast_shadows: options.ray_shadows,
+                    },
+                    PointLight {
+                        position: [-5.0, 2.2, 1.8],
+                        color: [1.0, 0.62, 0.28],
+                        intensity: 14.0,
+                        radius: 12.0,
+                        cast_shadows: options.ray_shadows,
+                    },
+                    PointLight {
+                        position: [5.0, 2.2, 1.8],
+                        color: [1.0, 0.62, 0.28],
+                        intensity: 14.0,
+                        radius: 12.0,
+                        cast_shadows: options.ray_shadows,
+                    },
+                ];
+                renderer.set_point_lights(&braziers);
+            }
+            let cam = imported.suggested_camera();
+            let info = imported.summary_json();
+            (if options.sponza { "sponza" } else { "asset" }, cam, instances, info)
+        };
+
+        renderer.set_tone_map(if options.aces || options.sponza {
+            ToneMap::AcesFilmic
+        } else {
+            ToneMap::Reinhard
+        });
+        if options.ray_shadows {
+            renderer.set_ray_traced_skylight_samples(if options.sponza { 2 } else { 4 })?;
+            renderer.set_ray_traced_reflections(1)?;
+            renderer.set_ray_traced_gi(options.rt_gi)?;
+        }
+
+        let mut fly = FreeFlyCamera::from_camera(initial_camera);
+        let plain_meshes: Vec<MeshInstance> = instances.iter().map(|i| i.mesh).collect();
+        if use_temporal {
+            renderer.set_temporal_scene(fly.camera(), &instances)?;
+        } else {
+            renderer.set_scene(fly.camera(), &plain_meshes);
+        }
+
+        let surface_format = renderer.format();
+        let mut aether_fg = if options.aether_framegen.is_some() {
+            let (rw, rh) = renderer.render_size();
+            let fg = AetherFrameGen::new(renderer.device_queue().0, rw, rh)?;
+            let fg_display =
+                super::display::Display::new(renderer.device_queue().0, surface_format, fg.output());
+            Some((fg, fg_display, None::<super::display::Display>))
+        } else {
+            None
+        };
+
+        window.show();
+        let started = Instant::now();
+        let mut last_frame = started;
+        let mut presented = 0u64;
+        let mut fg_real = 0u64;
+        let mut fg_gen = 0u64;
+        let mut prev_hotkeys = 0u8;
+        let mut taa_on = options.taa || options.render_scale.is_some();
+        let mut rt_on = options.ray_shadows;
+        let mut aces_on = options.aces || options.sponza;
+        let mut fg_enabled = options.aether_framegen.is_some();
+
+        while !quit_requested() && options.frames.is_none_or(|n| presented < u64::from(n)) {
+            if options.frames.is_some() && started.elapsed() > Duration::from_secs(30) {
+                return Err(format!("viewer timed out after {presented} present calls").into());
+            }
+            let cur_hotkeys = window.toggle_hotkeys();
+            let edges = cur_hotkeys & !prev_hotkeys;
+            prev_hotkeys = cur_hotkeys;
+            if (edges & 1) != 0 {
+                let next = !taa_on;
+                if renderer.set_temporal_aa(next).is_ok() {
+                    taa_on = next;
+                    renderer.reset_temporal_history();
+                }
+            }
+            if (edges & 2) != 0 && options.ray_shadows {
+                rt_on = !rt_on;
+                if rt_on {
+                    let _ = renderer.set_ray_traced_skylight_samples(if options.sponza { 2 } else { 4 });
+                    let _ = renderer.set_ray_traced_reflections(1);
+                    let _ = renderer.set_ray_traced_gi(true);
+                } else {
+                    let _ = renderer.set_ray_traced_skylight(false);
+                    let _ = renderer.set_ray_traced_reflections(0);
+                    let _ = renderer.set_ray_traced_gi(false);
+                }
+            }
+            if (edges & 4) != 0 {
+                aces_on = !aces_on;
+                renderer.set_tone_map(if aces_on {
+                    ToneMap::AcesFilmic
+                } else {
+                    ToneMap::Reinhard
+                });
+            }
+            if (edges & 8) != 0 && options.aether_framegen.is_some() {
+                fg_enabled = !fg_enabled;
+                if let Some((fg, _, _)) = &mut aether_fg {
+                    fg.reset();
+                }
+            }
+            let now = Instant::now();
+            let dt = now.duration_since(last_frame).as_secs_f32().min(0.1);
+            last_frame = now;
+            if fly.update(window.fly_keys(), dt) {
+                if use_temporal {
+                    renderer.set_temporal_scene(fly.camera(), &instances)?;
+                } else {
+                    renderer.set_scene(fly.camera(), &plain_meshes);
+                }
+            }
+            if let (Some(mult), Some((fg, fg_display, real_display))) =
+                (options.aether_framegen, &mut aether_fg)
+            {
+                if fg_enabled && fg.has_history() {
+                    for k in 1..mult {
+                        if options.frames.is_some_and(|n| presented >= u64::from(n)) {
+                            break;
+                        }
+                        let phase_t = k as f32 / mult as f32;
+                        if renderer.present_last_composited(|frame, surface| {
+                            fg.generate(&frame, phase_t)?;
+                            fg_display.draw(frame.device, frame.queue, surface);
+                            Ok(())
+                        })? {
+                            fg_gen += 1;
+                            presented += 1;
+                        }
+                    }
+                }
+                if options.frames.is_none_or(|n| presented < u64::from(n)) {
+                    if renderer.present_composited(|frame, surface| {
+                        let real = real_display.get_or_insert_with(|| {
+                            super::display::Display::new(frame.device, surface_format, frame.color)
+                        });
+                        real.draw(frame.device, frame.queue, surface);
+                        fg.record_history(&frame)?;
+                        Ok(())
+                    })? {
+                        fg_real += 1;
+                        presented += 1;
+                    } else {
+                        std::thread::sleep(Duration::from_millis(16));
+                    }
+                }
+            } else if renderer.present()? {
+                presented += 1;
+            } else {
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        }
+        renderer.wait_idle(Duration::from_secs(3))?;
+        let elapsed_wall_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let adapter = renderer.adapter_info();
+        let (rw, rh) = renderer.render_size();
+        println!(
+            "{}",
+            json!({
+                "viewer": scene_label,
+                "adapter": adapter.name,
+                "backend": format!("{:?}", adapter.backend),
+                "output_extent": [width, height],
+                "render_extent": [rw, rh],
+                "render_scale": renderer.render_scale(),
+                "point_lights": renderer.point_lights().len(),
+                "ray_traced_gi": options.rt_gi,
+                "aether_framegen": options.aether_framegen.map(|m| json!({
+                    "multiplier": m,
+                    "real_frames": fg_real,
+                    "generated_frames": fg_gen,
+                })),
+                "presented_frames": presented,
+                "elapsed_wall_ms": elapsed_wall_ms,
+                "scene_info": extra_receipt,
+            })
+        );
+        Ok(())
     }
 
     unsafe extern "system" fn window_proc(
