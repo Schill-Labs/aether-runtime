@@ -147,16 +147,21 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
         }
     }
 
-    // Optional normal/roughness/depth/luma edge-preserving 3x3 bilateral spatial denoiser for low-spp RT GI.
+    // Fused 3x3 normal/roughness/depth/luma bilateral RT denoiser + Salvi variance moments (m1, m2).
+    // Sharing the 3x3 neighborhood eliminates 9 redundant RGBA16F texture loads per pixel at 4K.
+    var m1 = center_sample.rgb;
+    var m2 = center_sample.rgb * center_sample.rgb;
+    var have_moments = false;
     if settings.denoise_strength > 0.001 && center_depth < 1.0 {
         let c_luma = luma(current_rgb);
         // Protect bright emissive surfaces and sharp specular glints from bleeding onto thin dark mullions.
         if c_luma <= 0.65 {
+            have_moments = true;
             let c_aux = textureLoad(current_aux, r_pixel, 0);
             let c_n = normalize(c_aux.xyz * 2.0 - vec3f(1.0));
             let c_r = c_aux.w;
-            let depth_sigma = max(0.01 * eye_depth, 0.005);
-            let luma_sigma = max(0.10 * c_luma + 0.015, 0.015);
+            let inv_depth_sigma = 1.0 / max(0.01 * eye_depth, 0.005);
+            let inv_luma_sigma = 1.0 / max(0.10 * c_luma + 0.015, 0.015);
             var d_sum = current_rgb;
             var d_weight = 1.0;
             for (var dy = -1; dy <= 1; dy += 1) {
@@ -165,25 +170,38 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                         continue;
                     }
                     let tap = clamp(r_pixel + vec2i(dx, dy), vec2i(0), render_extent_i - vec2i(1));
+                    let tc = textureLoad(current_color, tap, 0).rgb;
+                    m1 += tc;
+                    m2 += tc * tc;
                     let td = textureLoad(current_depth, tap, 0);
                     if td >= 1.0 {
                         continue;
                     }
-                    let tc = textureLoad(current_color, tap, 0).rgb;
                     let t_luma = luma(tc);
                     if t_luma > 0.65 {
                         continue;
                     }
+                    let luma_d = abs(t_luma - c_luma) * inv_luma_sigma;
+                    if luma_d > 4.0 {
+                        continue;
+                    }
                     let te = linear_eye_depth(td);
+                    let depth_d = abs(te - eye_depth) * inv_depth_sigma;
+                    if depth_d > 4.0 {
+                        continue;
+                    }
                     let t_aux = textureLoad(current_aux, tap, 0);
                     let t_n = normalize(t_aux.xyz * 2.0 - vec3f(1.0));
-                    let t_r = t_aux.w;
-                    let w_normal = pow(max(dot(c_n, t_n), 0.0), 32.0);
-                    let w_rough = exp(-abs(t_r - c_r) / 0.12);
-                    let w_depth = exp(-abs(te - eye_depth) / depth_sigma);
-                    let w_luma = exp(-abs(t_luma - c_luma) / luma_sigma);
+                    let dn = max(dot(c_n, t_n), 0.0);
+                    let dn2 = dn * dn;
+                    let dn4 = dn2 * dn2;
+                    let dn8 = dn4 * dn4;
+                    let dn16 = dn8 * dn8;
+                    let w_normal = dn16 * dn16;
+                    let rough_d = abs(t_aux.w - c_r) * (1.0 / 0.12);
+                    let w_exp = exp(-(rough_d + depth_d + luma_d));
                     let w_spatial = select(0.5, 0.75, dx == 0 || dy == 0);
-                    let w = w_normal * w_rough * w_depth * w_luma * w_spatial * settings.denoise_strength;
+                    let w = w_normal * w_exp * w_spatial * settings.denoise_strength;
                     d_sum += tc * w;
                     d_weight += w;
                 }
@@ -206,17 +224,28 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
             var sum = vec3f(0.0);
             var weight = 0.0;
             var valid_taps = 0u;
-            for (var y = 0; y <= 1; y += 1) {
-                for (var x = 0; x <= 1; x += 1) {
-                    let tap = origin + vec2i(x, y);
-                    if all(tap >= vec2i(0)) && all(tap < output_extent_i) {
-                        let old_depth = textureLoad(previous_depth, tap, 0).r;
-                        if old_depth > 0.0 && abs(old_depth - expected) <= tolerance {
-                            let blend = vec2f(1.0) - abs(subpixel - vec2f(f32(x), f32(y)));
-                            let w = blend.x * blend.y;
-                            sum += w * textureLoad(previous_color, tap, 0).rgb;
-                            weight += w;
-                            valid_taps += 1u;
+            if all(abs(subpixel) < vec2f(1.0e-4)) {
+                if all(origin >= vec2i(0)) && all(origin < output_extent_i) {
+                    let old_depth = textureLoad(previous_depth, origin, 0).r;
+                    if old_depth > 0.0 && abs(old_depth - expected) <= tolerance {
+                        sum = textureLoad(previous_color, origin, 0).rgb;
+                        weight = 1.0;
+                        valid_taps = 1u;
+                    }
+                }
+            } else {
+                for (var y = 0; y <= 1; y += 1) {
+                    for (var x = 0; x <= 1; x += 1) {
+                        let tap = origin + vec2i(x, y);
+                        if all(tap >= vec2i(0)) && all(tap < output_extent_i) {
+                            let old_depth = textureLoad(previous_depth, tap, 0).r;
+                            if old_depth > 0.0 && abs(old_depth - expected) <= tolerance {
+                                let blend = vec2f(1.0) - abs(subpixel - vec2f(f32(x), f32(y)));
+                                let w = blend.x * blend.y;
+                                sum += w * textureLoad(previous_color, tap, 0).rgb;
+                                weight += w;
+                                valid_taps += 1u;
+                            }
                         }
                     }
                 }
@@ -225,14 +254,17 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                 // Salvi (2016) variance-clipped progressive temporal accumulation:
                 // tight 1.25-sigma clamp on moving pixels (zero ghosting), wide 3.5-sigma + 0.975 blend
                 // on settled pixels for unbiased multi-frame RT convergence.
-                var m1 = vec3f(0.0);
-                var m2 = vec3f(0.0);
-                for (var y = -1; y <= 1; y += 1) {
-                    for (var x = -1; x <= 1; x += 1) {
-                        let tap = clamp(r_pixel + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
-                        let color = textureLoad(current_color, tap, 0).rgb;
-                        m1 += color;
-                        m2 += color * color;
+                if !have_moments {
+                    for (var y = -1; y <= 1; y += 1) {
+                        for (var x = -1; x <= 1; x += 1) {
+                            if x == 0 && y == 0 {
+                                continue;
+                            }
+                            let tap = clamp(r_pixel + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
+                            let color = textureLoad(current_color, tap, 0).rgb;
+                            m1 += color;
+                            m2 += color * color;
+                        }
                     }
                 }
                 m1 /= 9.0;

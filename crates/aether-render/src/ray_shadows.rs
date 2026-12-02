@@ -65,7 +65,7 @@ fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: v
 fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f, env_spec: vec3f) -> vec3f {
     return env_spec;
 }
-fn specular_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, f0: vec3f, roughness: f32, screen_xy: vec2f, base_spec: vec3f, base_f: f32) -> vec4f {
+fn specular_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, f0: vec3f, roughness: f32, screen_xy: vec2f, base_spec: vec3f, base_f: f32, ess: f32) -> vec4f {
     return vec4f(base_spec, base_f);
 }
 
@@ -90,7 +90,7 @@ struct BounceTriangle {
 
 fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.001, 1e5, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
 }
@@ -102,14 +102,14 @@ fn nee_visibility(origin: vec3f, direction: vec3f) -> f32 {
 fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
     let t_max = max(max_dist - 0.02, 0.01);
     var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.01, t_max, origin, direction));
+    rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.01, t_max, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
 }
 
 fn trace_closest_hit(origin: vec3<f32>, direction: vec3<f32>) -> RayIntersection {
     var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryInitialize(&ray, occluders, RayDesc(1u, 0xffu, 0.001, 1e5, origin, direction));
     rayQueryProceed(&ray);
     return rayQueryGetCommittedIntersection(&ray);
 }
@@ -307,7 +307,11 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
     let ph = hash_phase3(screen_xy, frame.rt_params.z, 1u);
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
     let phi_offset = ph.y * 6.2831853;
-    let eff_count = select(count, min(count, 3u), env_lights.count_pad.x > 0u);
+    let eff_count = select(
+        select(count, min(count, 2u), env_lights.count_pad.x > 0u),
+        1u,
+        env_lights.count_pad.x > 0u && frame.rt_params.z != 0.0,
+    );
     let sky_mip = select(clamp(1.2 - 0.3 * log2(f32(eff_count)), 0.0, 1.0), 0.0, count >= 8u);
     var diff_accum = vec3f(0.0);
     for (var i = 0u; i < eff_count; i++) {
@@ -452,6 +456,16 @@ fn lambda_ggx_rt(cos_t: f32, a2: f32) -> f32 {
     return 0.5 * (sqrt(1.0 + a2 * (1.0 - c2) / c2) - 1.0);
 }
 
+fn sample_ggx_vndf_basis(vh: vec3f, t1: vec3f, t2: vec3f, s: f32, alpha: f32, u1: f32, u2: f32) -> vec3f {
+    let r = sqrt(clamp(u1, 0.0, 0.9999));
+    let phi = 6.2831853 * u2;
+    let p1 = r * cos(phi);
+    var p2 = r * sin(phi);
+    p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * p2;
+    let nh = p1 * t1 + p2 * t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
+    return normalize(vec3f(alpha * nh.x, alpha * nh.y, max(nh.z, 0.0)));
+}
+
 // Direct unbiased Heitz 2018 GGX VNDF microfacet path-traced specular radiance (rgb) + directional Fresnel albedo (a).
 // Smoothly transitions to zero-variance additive control variate on rough surfaces (roughness > 0.35),
 // eliminating unoccluded sky Monte Carlo grain while preserving exact ray-traced specular occlusion and 2-bounce hits.
@@ -465,6 +479,7 @@ fn specular_gi_radiance(
     screen_xy: vec2f,
     base_spec: vec3f,
     base_f: f32,
+    ess: f32,
 ) -> vec4f {
     let count = u32(frame.rt_params.y);
     if count == 0u || frame.rt_params.w <= 0.5 {
@@ -483,46 +498,55 @@ fn specular_gi_radiance(
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
     let eff_count = select(count, min(count, 1u), env_lights.count_pad.x > 0u);
     let fis_mip = clamp(roughness * 3.4, 0.0, 3.2);
+    // Exact noise-free Turquin multi-scatter factor from the 64x64 GPU BRDF LUT.
+    let w_ms = vec3f(1.0) + f0 * (max(1.0 - ess, 0.0) / max(ess, 1.0e-4));
 
-    // Loop 1: Zero-ray L1-cached upper-hemisphere Heitz 2018 GGX VNDF sky base (8 taps when count >= 4).
-    // Eliminates V=N split-sum lower-hemisphere dark bleed while keeping floor horizon glass-smooth.
+    // Hoist loop-invariant Heitz 2018 VNDF stretched-view basis outside both loops.
+    let vh = normalize(vec3f(a * v_local.x, a * v_local.y, max(v_local.z, 1.0e-4)));
+    let vh_lensq = vh.x * vh.x + vh.y * vh.y;
+    let vh_t1 = select(vec3f(1.0, 0.0, 0.0), vec3f(-vh.y, vh.x, 0.0) * inverseSqrt(vh_lensq), vh_lensq > 1.0e-7);
+    let vh_t2 = cross(vh, vh_t1);
+    let vh_s = 0.5 * (1.0 + vh.z);
+
+    // Loop 1: Zero-ray 5-tap golden-angle incremental-rotation VNDF sky base on smooth L_residual.
+    // Single cos/sin per pixel + 4 FMAs per tap + exact BRDF LUT w_ms/base_f -> unbiased & low-cost.
+    let one_plus_lv = 1.0 + lambda_v;
+    let has_env = frame.environment.w != 0.0;
     var chosen_base = base_spec;
-    var chosen_f = base_f;
-    var w_ms = vec3f(1.0);
     if count >= 4u {
+        let phi0 = ph.y * 6.2831853;
+        var cx = cos(phi0);
+        var sy = sin(phi0);
         var sky_spec_accum = vec3f(0.0);
-        var sky_f_accum = 0.0;
-        var sky_ess_accum = 0.0;
-        for (var s = 0u; s < 8u; s++) {
-            let u1 = clamp((f32(s) + radial_offset) / 8.0, 0.001, 0.995);
-            let u2 = fract(f32(s) * 0.61803399 + ph.y);
-            let h_local = sample_ggx_vndf(v_local, a, u1, u2);
-            let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
+        for (var s = 0u; s < 5u; s++) {
+            let r = sqrt(clamp((f32(s) + radial_offset) * 0.2, 0.001, 0.995));
+            let p1 = r * cx;
+            let p2 = (1.0 - vh_s) * sqrt(max(1.0 - p1 * p1, 0.0)) + vh_s * (r * sy);
+            let nh = p1 * vh_t1 + p2 * vh_t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
+            let h_local = normalize(vec3f(a * nh.x, a * nh.y, max(nh.z, 0.0)));
+            let half_v = h_local.x * tangent + h_local.y * bitangent + h_local.z * normal;
             let dir = reflect(-view, half_v);
             let no_l = dot(normal, dir);
             if no_l > 1.0e-4 {
-                let vo_h = clamp(dot(view, half_v), 0.0, 1.0);
-                let fresnel = f0 + (vec3f(1.0) - f0) * pow(1.0 - vo_h, 5.0);
+                let omv = clamp(1.0 - dot(view, half_v), 0.0, 1.0);
+                let omv2 = omv * omv;
+                let fresnel = f0 + (vec3f(1.0) - f0) * (omv2 * omv2 * omv);
                 let lambda_l = lambda_ggx_rt(no_l, a2);
-                let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
-                let w_spec = fresnel * g_ratio;
-                sky_ess_accum += g_ratio;
-                sky_f_accum += dot(w_spec, vec3f(0.2126, 0.7152, 0.0722));
+                let g_ratio = one_plus_lv / (one_plus_lv + lambda_l);
                 var sky_rad: vec3f;
-                if frame.environment.w != 0.0 {
+                if has_env {
                     let lookup = panorama_direction(dir);
                     sky_rad = textureSampleLevel(environment_reflection, environment_sampler, lookup, fis_mip).rgb;
                 } else {
                     sky_rad = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
                 }
-                sky_spec_accum += w_spec * sky_rad;
+                sky_spec_accum += (fresnel * g_ratio) * sky_rad;
             }
+            let next_cx = cx * -0.73736888 - sy * 0.67549029;
+            sy = cx * 0.67549029 + sy * -0.73736888;
+            cx = next_cx;
         }
-        let inv_sky = 1.0 / 8.0;
-        let ess_est = clamp(sky_ess_accum * inv_sky, 0.05, 1.0);
-        w_ms = vec3f(1.0) + f0 * ((1.0 - ess_est) / ess_est);
-        chosen_base = max(sky_spec_accum * inv_sky, vec3f(0.0)) * w_ms;
-        chosen_f = clamp(sky_f_accum * inv_sky * dot(w_ms, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        chosen_base = max(sky_spec_accum * 0.2, vec3f(0.0)) * w_ms;
     }
 
     // Loop 2: Hardware ray-traced additive control variate for exact specular occlusion & 2-bounce hits.
@@ -530,17 +554,18 @@ fn specular_gi_radiance(
     for (var i = 0u; i < eff_count; i++) {
         let u1 = clamp((f32(i) + radial_offset) / f32(eff_count), 0.001, 0.995);
         let u2 = fract(f32(i) * 0.56984029 + ph.z);
-        let h_local = sample_ggx_vndf(v_local, a, u1, u2);
-        let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
+        let h_local = sample_ggx_vndf_basis(vh, vh_t1, vh_t2, vh_s, a, u1, u2);
+        let half_v = h_local.x * tangent + h_local.y * bitangent + h_local.z * normal;
         let dir = reflect(-view, half_v);
         let no_l = dot(normal, dir);
         if no_l > 1.0e-4 && dot(dir, geometric) > 0.0 {
             let hit = trace_closest_hit(origin, dir);
             if hit.kind != RAY_QUERY_INTERSECTION_NONE {
-                let vo_h = clamp(dot(view, half_v), 0.0, 1.0);
-                let fresnel = f0 + (vec3f(1.0) - f0) * pow(1.0 - vo_h, 5.0);
+                let omv = clamp(1.0 - dot(view, half_v), 0.0, 1.0);
+                let omv2 = omv * omv;
+                let fresnel = f0 + (vec3f(1.0) - f0) * (omv2 * omv2 * omv);
                 let lambda_l = lambda_ggx_rt(no_l, a2);
-                let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
+                let g_ratio = one_plus_lv / (one_plus_lv + lambda_l);
                 let w_spec = fresnel * g_ratio;
                 var sky_rad_mip0: vec3f;
                 if frame.environment.w != 0.0 {
@@ -563,7 +588,7 @@ fn specular_gi_radiance(
     }
     let inv_n = 1.0 / f32(eff_count);
     let spec_out = max(chosen_base + cv_delta * inv_n * w_ms, vec3f(0.0));
-    return vec4f(spec_out, chosen_f);
+    return vec4f(spec_out, base_f);
 }
 
 ";
