@@ -9,11 +9,16 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn bench_studio_resolution(out_dir: &Path, width: u32, height: u32) -> Result<Value, String> {
+fn bench_studio_resolution(
+    out_dir: &Path,
+    backend: wgpu::Backends,
+    width: u32,
+    height: u32,
+) -> Result<Value, String> {
     let mut session = NativeAgentSession::open(AppConfig {
         width,
         height,
-        backend: wgpu::Backends::VULKAN,
+        backend,
         ray_traced_shadows: true,
         taa: true,
     })?;
@@ -116,6 +121,46 @@ fn bench_studio_resolution(out_dir: &Path, width: u32, height: u32) -> Result<Va
             "quality": p_cap["quality"],
             "png": p_png.display().to_string(),
         });
+
+        // Native 4K Path-Tracer-Parity RT (12 diffuse + 6 VNDF CV, exact Unreal holdout-beating preset)
+        session.call(
+            "native_render_config",
+            json!({
+                "skylight_samples": 12,
+                "reflection_samples": 6,
+                "rt_gi": true,
+                "rt_denoise": 0.20,
+                "render_scale": 1.0,
+                "rcas_sharpness": 0.0,
+                "tone_map": "aces",
+                "exposure": 1.0,
+                "reset_history": true
+            }),
+        )?;
+        let parity_prof = session.call("native_profile_gpu", json!({ "warmup": 12, "frames": 48 }))?;
+        let parity_png = out_dir.join(format!("studio_{width}x{height}_rt_gi_12x6.png"));
+        let parity_cap = session.call(
+            "native_capture_png",
+            json!({ "frames": 16, "path": parity_png.display().to_string() }),
+        )?;
+        entry["hw_rt_gi_12x6_parity_4k"] = json!({
+            "render_extent": [width, height],
+            "profile": parity_prof,
+            "quality": parity_cap["quality"],
+            "png": parity_png.display().to_string(),
+        });
+
+        // 4K AetherSR Perf (50%) Path-Tracer-Parity RT (12 diffuse + 6 VNDF CV + RCAS)
+        session.call(
+            "native_set_render_scale",
+            json!({ "render_scale": 0.50, "rcas_sharpness": 0.45, "rt_denoise": 0.20 }),
+        )?;
+        let parity_sr_prof = session.call("native_profile_gpu", json!({ "warmup": 12, "frames": 48 }))?;
+        let parity_sr_status = session.call("native_render_status", json!({}))?;
+        entry["aethersr_perf_50_12x6_parity_4k"] = json!({
+            "render_extent": parity_sr_status["render_extent"],
+            "profile": parity_sr_prof,
+        });
     }
 
     Ok(entry)
@@ -123,6 +168,7 @@ fn bench_studio_resolution(out_dir: &Path, width: u32, height: u32) -> Result<Va
 
 fn bench_sponza_resolution(
     out_dir: &Path,
+    backend: wgpu::Backends,
     sponza_path: &Path,
     width: u32,
     height: u32,
@@ -130,7 +176,7 @@ fn bench_sponza_resolution(
     let mut session = NativeAgentSession::open(AppConfig {
         width,
         height,
-        backend: wgpu::Backends::VULKAN,
+        backend,
         ray_traced_shadows: true,
         taa: true,
     })?;
@@ -242,6 +288,34 @@ fn bench_sponza_resolution(
             "profile": sr_p_prof,
             "quality": sr_p_cap["quality"],
             "png": sr_p_png.display().to_string(),
+        });
+
+        // 4K AetherSR Perf (50%) Full AAA VFX (RT GI + 4 RT Lights + Fog + God-Rays + Bloom + 256 Embers + RCAS)
+        session.call(
+            "native_set_atmosphere",
+            json!({
+                "fog_density": 0.014,
+                "fog_height_falloff": 0.14,
+                "fog_color": [0.68, 0.76, 0.88],
+                "bloom_intensity": 0.28,
+                "godray_strength": 0.30
+            }),
+        )?;
+        session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [-4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
+        let vfx4k_prof = session.call("native_profile_gpu", json!({ "warmup": 12, "frames": 48 }))?;
+        let vfx4k_png = out_dir.join("sponza_3840x2160_aaa_vfx.png");
+        let vfx4k_cap = session.call(
+            "native_capture_png",
+            json!({ "frames": 8, "path": vfx4k_png.display().to_string() }),
+        )?;
+        entry["aaa_vfx_4k_aethersr_perf_50"] = json!({
+            "render_extent": sr_p_status["render_extent"],
+            "profile": vfx4k_prof,
+            "quality": vfx4k_cap["quality"],
+            "png": vfx4k_png.display().to_string(),
         });
     }
 
@@ -384,11 +458,11 @@ fn bench_cpu_subsystems() -> Result<Value, String> {
     }))
 }
 
-fn bench_framegen_1080p() -> Result<Value, String> {
+fn bench_framegen(backend: wgpu::Backends, width: u32, height: u32) -> Result<Value, String> {
     let mut session = NativeAgentSession::open(AppConfig {
-        width: 1920,
-        height: 1080,
-        backend: wgpu::Backends::VULKAN,
+        width,
+        height,
+        backend,
         ray_traced_shadows: false,
         taa: true,
     })?;
@@ -397,37 +471,94 @@ fn bench_framegen_1080p() -> Result<Value, String> {
 }
 
 fn main() -> Result<(), String> {
-    let out_dir = std::env::args()
-        .nth(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\native-benchmarks"));
+    let mut args = std::env::args().skip(1);
+    let mut backend = wgpu::Backends::DX12;
+    let mut backend_label = "dx12";
+    let mut only_4k = false;
+    let mut out_dir_arg: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--backend" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "expected dx12 or vulkan after --backend".to_string())?;
+                match val.to_ascii_lowercase().as_str() {
+                    "dx12" => {
+                        backend = wgpu::Backends::DX12;
+                        backend_label = "dx12";
+                    }
+                    "vulkan" => {
+                        backend = wgpu::Backends::VULKAN;
+                        backend_label = "vulkan";
+                    }
+                    other => return Err(format!("unsupported backend: {other}")),
+                }
+            }
+            "--4k-only" => only_4k = true,
+            _ => out_dir_arg = Some(PathBuf::from(arg)),
+        }
+    }
+    let out_dir = out_dir_arg.unwrap_or_else(|| {
+        if only_4k {
+            PathBuf::from(format!(
+                r"C:\Users\mikes\Projects\AetherEngine\evidence\benchmarks-4k-{backend_label}"
+            ))
+        } else {
+            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\native-benchmarks")
+        }
+    });
     fs::create_dir_all(&out_dir).map_err(|e| format!("create out dir: {e}"))?;
 
+    let studio_extents: &[(u32, u32)] = if only_4k {
+        &[(3840, 2160)]
+    } else {
+        &[(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)]
+    };
     let mut studio_results = Vec::new();
-    for (w, h) in [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)] {
-        eprintln!("benchmarking Studio {w}x{h}...");
-        studio_results.push(bench_studio_resolution(&out_dir, w, h)?);
+    for &(w, h) in studio_extents {
+        eprintln!("benchmarking Studio {w}x{h} ({backend_label})...");
+        studio_results.push(bench_studio_resolution(&out_dir, backend, w, h)?);
     }
 
     let sponza_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../evidence/sponza-source/Sponza.gltf");
+    let sponza_extents: &[(u32, u32)] = if only_4k {
+        &[(3840, 2160)]
+    } else {
+        &[(1920, 1080), (3840, 2160)]
+    };
     let mut sponza_results = Vec::new();
     if sponza_path.exists() {
-        for (w, h) in [(1920, 1080), (3840, 2160)] {
-            eprintln!("benchmarking Khronos Sponza (262k tris, 4 RT point lights) {w}x{h}...");
-            sponza_results.push(bench_sponza_resolution(&out_dir, &sponza_path, w, h)?);
+        for &(w, h) in sponza_extents {
+            eprintln!(
+                "benchmarking Khronos Sponza (262k tris, 4 RT point lights) {w}x{h} ({backend_label})..."
+            );
+            sponza_results.push(bench_sponza_resolution(&out_dir, backend, &sponza_path, w, h)?);
         }
     }
 
-    eprintln!("benchmarking Aether Compute Multi-FrameGen 2x/4x at 1920x1080...");
-    let framegen_1080p = bench_framegen_1080p()?;
-    eprintln!("benchmarking pure-Rust CPU AAA subsystems (physics, skinning, spatial audio, LOD)...");
-    let cpu_subsystems = bench_cpu_subsystems()?;
+    let (fg_w, fg_h) = if only_4k { (3840, 2160) } else { (1920, 1080) };
+    eprintln!("benchmarking Aether Compute Multi-FrameGen 2x/4x at {fg_w}x{fg_h} ({backend_label})...");
+    let framegen = bench_framegen(backend, fg_w, fg_h)?;
+    let cpu_subsystems = if only_4k {
+        json!(null)
+    } else {
+        eprintln!("benchmarking pure-Rust CPU AAA subsystems (physics, skinning, spatial audio, LOD)...");
+        bench_cpu_subsystems()?
+    };
 
     let summary = json!({
+        "backend": backend_label,
+        "only_4k": only_4k,
+        "unreal_584_4k_baseline": {
+            "native_4k_p50_ms": 9.398,
+            "native_4k_fps": 1000.0 / 9.398,
+            "tsr_50_4k_p50_ms": 5.095,
+            "tsr_50_4k_fps": 1000.0 / 5.095,
+        },
         "studio": studio_results,
         "sponza_262k": sponza_results,
-        "aether_framegen_1080p": framegen_1080p,
+        "aether_framegen": framegen,
         "cpu_aaa_subsystems": cpu_subsystems,
     });
     let json_text = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;

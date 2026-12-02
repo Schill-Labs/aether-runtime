@@ -308,6 +308,32 @@ Upgraded pure-Rust + WGSL hardware ray-tracing pipeline running natively on **bo
 
 *Notes: (1) On **native DirectX 12 (DXR 1.1)**, Aether runs **2.53× faster** than Unreal Engine 5.8.4 Hardware Lumen (`1.348 ms` / `741.7 FPS` vs `3.405 ms` / `293.7 FPS`) and **beats Unreal 5.8.4 HW Lumen on every single quality metric** on the 60°-rotated holdout camera (`0.9690` vs `0.9636` SSIM, `0.03306` vs `0.04027` HDR RMSE, `0.02285` vs `0.03062` HDR MAE, `0.11731` vs `0.12659` HDR p99, `0.04734` vs `0.05793` Display RMSE, `26.49 dB` vs `24.74 dB` PSNR, and `209` vs `12` specular highlights > 1.0). DX12 and Vulkan produce identical results to 5 decimal places. (2) `PathConverged.0000.exr` and `Lumen.0000.exr` include Unreal's default `CineCamera` optical vignette (`VignetteIntensity = 0.4`, ~20% corner darkening); Aether applies zero vignette hack to preserve pure physical radiance, and on `unvignetted_center_50pct` reaches `0.9785` SSIM and beats Unreal Lumen on worst-case `hdr_p99` (`0.03088` vs `0.03467`, **-10.9%**). (3) `dx12_present --sponza --ray-shadows --rt-gi --taa --aces --render-scale 0.67 --fog 0.015 --bloom 0.25 --frames 20` also runs natively on `"backend":"Dx12"` with `"ray_traced_gi":true` (262,267 triangles, 115.7 FPS wall-clock).*
 
+### 4K (3840×2160) Benchmarks — Native DirectX 12 (DXR 1.1) vs Vulkan vs Unreal 5.8.4 Hardware Lumen (`native_benchmark --4k-only`, RTX 5060 Ti)
+
+Reproduce with `cargo run --locked --release -p aether-host --all-features --example native_benchmark -- --backend <dx12|vulkan> --4k-only`. Verified 4K renders: `evidence/benchmarks-4k-dx12/studio_3840x2160_rt_gi_12x6.png` and `evidence/benchmarks-4k-dx12/sponza_3840x2160_aaa_vfx.png`.
+
+#### 4K Photoreal Studio (3840×2160) vs Unreal Engine 5.8.4 Hardware Lumen
+| Mode | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Speedup vs UE 5.8.4 4K |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4K Native Raster + TAA + ACES | 3840×2160 | **1.494** / 3.120 | **669.5** | 2.031 / 2.074 | 492.5 | — |
+| **4K Native 4-ray 2-Bounce RT GI + 1-ray VNDF CV** | 3840×2160 | **4.499** / 7.690 | **222.3** | 5.992 / 7.481 | 166.9 | **2.09× faster** (DX12) / **1.57×** (VK) vs UE 4K Native `9.398 ms` |
+| **4K Native 12×6 Path-Tracer-Parity RT GI** (18 rays/px) | 3840×2160 | **11.655** / 14.780 | **85.8** | 14.863 / 19.150 | 67.3 | 0.81× (18-ray parity preset) |
+| **4K AetherSR Quality (67%)** + 4-ray RT GI + RCAS | 2572×1446 | **3.001** / 5.283 | **333.2** | 3.930 / 6.497 | 254.4 | — |
+| **4K AetherSR Perf (50%)** + 4-ray RT GI + RCAS | 1920×1080 | **2.400** / 4.325 | **416.7** | 2.913 / 5.168 | 343.2 | **2.12× faster** (DX12) / **1.75×** (VK) vs UE 4K TSR 50% `5.095 ms` |
+| **4K AetherSR Perf (50%)** + **12×6 Parity RT GI** + RCAS | 1920×1080 | **4.374** / 6.880 | **228.6** | 5.223 / 5.250 | 191.5 | **1.16× faster** (DX12) vs UE 4K TSR 50% `5.095 ms` |
+| Unreal Engine 5.8.4 HW Lumen — 4K Native (100% scale) | 3840×2160 | 9.398 / 9.746 | 106.4 | — | — | 1.00× baseline |
+| Unreal Engine 5.8.4 HW Lumen — 4K High + TSR 50% | 1920×1080 | 5.095 / 5.441 | 196.3 | — | — | 1.00× baseline |
+
+#### 4K Khronos Sponza Atrium (262,267 Triangles, 4 RT Point Lights, 2-Bounce HW RT GI) & 4K Compute Multi-FrameGen
+| Workload (3840×2160 Output) | Render Extent | DX12 (DXR 1.1) p50 / p95 (ms) | DX12 FPS | Vulkan p50 / p95 (ms) | Vulkan FPS | Quality Gates |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Sponza 262k — 4K Native Raster + 4 RT Point Lights | 3840×2160 | **17.603** / 19.449 | **56.8** | 18.790 / 20.560 | 53.2 | Pass |
+| Sponza 262k — 4K Native 2-ray 2-Bounce RT GI + 4 RT Lights | 3840×2160 | **57.298** / 60.301 | **17.5** | 60.117 / 62.315 | 16.6 | Pass |
+| Sponza 262k — 4K AetherSR Quality (67%) + RT GI + 4 RT Lights | 2572×1446 | **30.473** / 30.981 | **32.8** | 32.101 / 32.777 | 31.2 | Pass |
+| Sponza 262k — 4K AetherSR Perf (50%) + RT GI + 4 RT Lights | 1920×1080 | **17.898** / 21.239 | **55.9** | 18.088 / 21.886 | 55.3 | Pass |
+| Sponza 262k — **4K AetherSR Perf (50%) Full AAA VFX** (RT GI + 4 RT Lights + Fog + God-Rays + Bloom + 256 Embers) | 1920×1080 | **17.390** / 21.283 | **57.5** | 18.523 / 22.122 | 54.0 | Pass (`sponza_3840x2160_aaa_vfx.png`) |
+| **4K Aether Compute Multi-FrameGen** (2× / 4× per interp) | 3840×2160 | 6.743 (2×) / 6.748 (4×) | — | **6.243** (2×) / **6.117** (4×) | — | Pass |
+
 ### Updated Studio 4K & Sponza 262k AAA VFX (`native_benchmark`, RTX 5060 Ti Vulkan)
 
 | Scene & Mode | Output / Render Extent | GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
