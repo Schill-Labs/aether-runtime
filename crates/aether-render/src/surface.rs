@@ -1,7 +1,7 @@
 use crate::{
     Camera, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, Light, MeshInstance,
-    OpaqueBaseColor, PbrTextureSet, RenderError, Renderer, TemporalFrame, TemporalInstance,
-    ToneMap,
+    OpaqueBaseColor, PbrTextureSet, PointLight, RenderError, Renderer, TemporalFrame,
+    TemporalInstance, ToneMap,
 };
 
 /// Fixed-size surface driven by the same device and queue as the PBR passes.
@@ -62,6 +62,26 @@ impl<'window> SurfaceRenderer<'window> {
         .await?;
         presentation.set_temporal_aa(true)?;
         Ok(presentation)
+    }
+
+    /// Open a temporal PBR surface renderer (with optional hardware ray queries) for custom compositors like AetherFrameGen.
+    pub async fn open_temporal_pbr(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+        ray_traced_shadows: bool,
+    ) -> Result<Self, RenderError> {
+        Self::open_inner(
+            instance,
+            surface,
+            [width, height],
+            true,
+            ray_traced_shadows,
+            |_, _, output| Ok((output, ())),
+        )
+        .await
+        .map(|(renderer, ())| renderer)
     }
 
     /// Open a temporal renderer with independent render and presentation dimensions.
@@ -161,6 +181,34 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn set_light(&mut self, light: Light) {
         self.renderer.set_light(light);
+    }
+
+    pub fn set_point_lights(&mut self, lights: &[PointLight]) {
+        self.renderer.set_point_lights(lights);
+    }
+
+    pub fn point_lights(&self) -> &[PointLight] {
+        self.renderer.point_lights()
+    }
+
+    pub fn set_render_scale(&mut self, scale: f32) -> Result<(), RenderError> {
+        self.renderer.set_render_scale(scale)
+    }
+
+    pub fn render_scale(&self) -> f32 {
+        self.renderer.render_scale()
+    }
+
+    pub fn render_size(&self) -> (u32, u32) {
+        self.renderer.render_size()
+    }
+
+    pub fn set_rcas_sharpness(&mut self, sharpness: f32) {
+        self.renderer.set_rcas_sharpness(sharpness);
+    }
+
+    pub fn set_rt_denoise(&mut self, strength: f32) {
+        self.renderer.set_rt_denoise(strength);
     }
 
     pub fn set_sun_angular_radius(&mut self, degrees: f32) -> Result<(), RenderError> {

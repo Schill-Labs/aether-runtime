@@ -1,8 +1,12 @@
 struct Resolve {
     depth_range: vec2f,
     jitter_delta: vec2f,
+    render_extent: vec2f,
+    output_extent: vec2f,
     history_valid: u32,
     tone_map_exposure: f32,
+    denoise_strength: f32,
+    _padding: u32,
 };
 
 @group(0) @binding(0) var current_color: texture_2d<f32>;
@@ -24,25 +28,120 @@ struct Resolved {
     @location(2) mapped: vec4f,
 };
 
-@fragment
-fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
-    let pixel = vec2i(screen.xy);
-    let extent = vec2i(textureDimensions(current_color));
-    let current = textureLoad(current_color, pixel, 0);
-    let depth = textureLoad(current_depth, pixel, 0);
-    if depth >= 1.0 {
-        // The authored background is already in display-linear space.
-        return Resolved(vec4f(current.rgb, 1.0), 0.0, vec4f(current.rgb, 1.0));
-    }
+fn linear_eye_depth(d: f32) -> f32 {
     let near = settings.depth_range.x;
     let far = settings.depth_range.y;
-    let eye_depth = near * far / (far - depth * (far - near));
-    var result = current.rgb;
-    let expected = current.a;
+    return near * far / max(far - d * (far - near), 1.0e-5);
+}
+
+fn luma(c: vec3f) -> f32 {
+    return dot(max(c, vec3f(0.0)), vec3f(0.2126, 0.7152, 0.0722));
+}
+
+@fragment
+fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
+    let out_pixel = vec2i(screen.xy);
+    let render_extent_i = vec2i(textureDimensions(current_color));
+    let output_extent_i = vec2i(textureDimensions(previous_color));
+    let scale_to_render = settings.render_extent / max(settings.output_extent, vec2f(1.0));
+    let scale_to_output = settings.output_extent / max(settings.render_extent, vec2f(1.0));
+    let upscaling = any(render_extent_i != output_extent_i);
+
+    let r_pos = select(screen.xy, screen.xy * scale_to_render, upscaling);
+    let r_pixel = clamp(vec2i(r_pos), vec2i(0), render_extent_i - vec2i(1));
+
+    let center_sample = textureLoad(current_color, r_pixel, 0);
+    let center_depth = textureLoad(current_depth, r_pixel, 0);
+
+    // Closest-depth pixel in 3x3 render neighborhood for crisp silhouette velocity dilation during upscaling.
+    var vel_pixel = r_pixel;
+    var best_depth = center_depth;
+    if upscaling {
+        for (var dy = -1; dy <= 1; dy += 1) {
+            for (var dx = -1; dx <= 1; dx += 1) {
+                let tap = clamp(r_pixel + vec2i(dx, dy), vec2i(0), render_extent_i - vec2i(1));
+                let td = textureLoad(current_depth, tap, 0);
+                if td < best_depth {
+                    best_depth = td;
+                    vel_pixel = tap;
+                }
+            }
+        }
+    }
+
+    if center_depth >= 1.0 && best_depth >= 1.0 {
+        // The authored background is already in display-linear space.
+        return Resolved(vec4f(center_sample.rgb, 1.0), 0.0, vec4f(center_sample.rgb, 1.0));
+    }
+
+    let eye_depth = linear_eye_depth(select(center_depth, best_depth, upscaling && center_depth >= 1.0));
+
+    // Reconstruct current color (depth-aware bilinear when upscaling, exact load at native scale).
+    var current_rgb = center_sample.rgb;
+    var expected = select(center_sample.a, textureLoad(current_color, vel_pixel, 0).a, upscaling);
+    if upscaling {
+        let coord = r_pos - 0.5;
+        let origin = vec2i(floor(coord));
+        let sub = fract(coord);
+        var accum = vec3f(0.0);
+        var w_sum = 0.0;
+        let depth_tol = max(0.06, 0.04 * eye_depth);
+        for (var y = 0; y <= 1; y += 1) {
+            for (var x = 0; x <= 1; x += 1) {
+                let tap = clamp(origin + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
+                let td = textureLoad(current_depth, tap, 0);
+                if td < 1.0 {
+                    let te = linear_eye_depth(td);
+                    let dw = exp(-abs(te - eye_depth) / depth_tol);
+                    let b = vec2f(1.0) - abs(sub - vec2f(f32(x), f32(y)));
+                    let w = max(b.x * b.y, 1.0e-4) * dw;
+                    accum += textureLoad(current_color, tap, 0).rgb * w;
+                    w_sum += w;
+                }
+            }
+        }
+        if w_sum > 1.0e-4 {
+            current_rgb = accum / w_sum;
+        }
+    }
+
+    // Optional edge-preserving 3x3 bilateral spatial denoiser for low-spp RT GI/reflections.
+    if settings.denoise_strength > 0.001 && center_depth < 1.0 {
+        let c_luma = luma(current_rgb);
+        let depth_sigma = max(0.04 * eye_depth, 0.02);
+        let luma_sigma = max(0.28 * c_luma + 0.08, 0.08);
+        var d_sum = current_rgb;
+        var d_weight = 1.0;
+        for (var dy = -1; dy <= 1; dy += 1) {
+            for (var dx = -1; dx <= 1; dx += 1) {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let tap = clamp(r_pixel + vec2i(dx, dy), vec2i(0), render_extent_i - vec2i(1));
+                let td = textureLoad(current_depth, tap, 0);
+                if td >= 1.0 {
+                    continue;
+                }
+                let te = linear_eye_depth(td);
+                let tc = textureLoad(current_color, tap, 0).rgb;
+                let w_depth = exp(-abs(te - eye_depth) / depth_sigma);
+                let w_luma = exp(-abs(luma(tc) - c_luma) / luma_sigma);
+                let w_spatial = select(0.5, 0.75, dx == 0 || dy == 0);
+                let w = w_depth * w_luma * w_spatial * settings.denoise_strength;
+                d_sum += tc * w;
+                d_weight += w;
+            }
+        }
+        current_rgb = d_sum / d_weight;
+    }
+
+    var result = current_rgb;
     if settings.history_valid != 0u && expected > 0.0 {
         // Motion is unjittered previous minus current in render-pixel coordinates.
-        let coord = screen.xy + textureLoad(motion, pixel, 0).xy + settings.jitter_delta - 0.5;
-        if all(coord >= vec2f(-0.5)) && all(coord < vec2f(extent) - 0.5) {
+        let mv_render = textureLoad(motion, vel_pixel, 0).xy + settings.jitter_delta;
+        let mv_out = select(mv_render, mv_render * scale_to_output, upscaling);
+        let coord = screen.xy + mv_out - 0.5;
+        if all(coord >= vec2f(-0.5)) && all(coord < vec2f(output_extent_i) - 0.5) {
             let origin = vec2i(floor(coord));
             let subpixel = fract(coord);
             let tolerance = max(0.02, 0.015 * expected);
@@ -51,7 +150,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
             for (var y = 0; y <= 1; y += 1) {
                 for (var x = 0; x <= 1; x += 1) {
                     let tap = origin + vec2i(x, y);
-                    if all(tap >= vec2i(0)) && all(tap < extent) {
+                    if all(tap >= vec2i(0)) && all(tap < output_extent_i) {
                         let old_depth = textureLoad(previous_depth, tap, 0).r;
                         if old_depth > 0.0 && abs(old_depth - expected) <= tolerance {
                             let blend = vec2f(1.0) - abs(subpixel - vec2f(f32(x), f32(y)));
@@ -63,21 +162,23 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                 }
             }
             if weight > 0.0 {
-                var low = current.rgb;
-                var high = current.rgb;
+                var low = current_rgb;
+                var high = current_rgb;
                 for (var y = -1; y <= 1; y += 1) {
                     for (var x = -1; x <= 1; x += 1) {
-                        let tap = clamp(pixel + vec2i(x, y), vec2i(0), extent - vec2i(1));
+                        let tap = clamp(r_pixel + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
                         let color = textureLoad(current_color, tap, 0).rgb;
                         low = min(low, color);
                         high = max(high, color);
                     }
                 }
                 let history = clamp(sum / weight, low, high);
-                result = mix(current.rgb, history, 0.875 * weight);
+                let blend_cap = select(0.875, 0.915, upscaling);
+                result = mix(current_rgb, history, blend_cap * weight);
             }
         }
     }
+
     let c = max(result, vec3f(0.0)) * abs(settings.tone_map_exposure);
     var mapped: vec3f;
     if settings.tone_map_exposure < 0.0 {

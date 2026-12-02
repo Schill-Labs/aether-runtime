@@ -15,6 +15,8 @@ pub struct PostUniformsV2 {
     pub params: [f32; 4],
     /// x = ssr_max_steps, y = ssr_stride_px, z = bounce_radius_px, w = bounce_strength
     pub tune: [f32; 4],
+    /// x = rcas_sharpness (0.0..=1.0), yzw = reserved
+    pub rcas: [f32; 4],
 }
 
 pub const POST_WGSL_V2: &str = r#"
@@ -24,6 +26,7 @@ struct PostUniforms {
     camera_pos: vec4<f32>,
     params: vec4<f32>,
     tune: vec4<f32>,
+    rcas: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: PostUniforms;
@@ -59,10 +62,11 @@ fn world_from_uv_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(post.params.xy);
+    let depth_dims = vec2<f32>(textureDimensions(scene_depth));
     let uv = in.uv;
     let base = textureSampleLevel(scene_color, samp, uv, 0.0);
     let aux = textureSampleLevel(scene_aux, samp, uv, 0.0);
-    let depth = textureLoad(scene_depth, vec2<i32>(clamp(uv * dims, vec2<f32>(0.0), dims - 1.0)), 0);
+    let depth = textureLoad(scene_depth, vec2<i32>(clamp(uv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
 
     if (depth >= 0.9999) {
         return base;
@@ -95,7 +99,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         for (var i = 0; i < 8; i++) {
             let nuv = uv + taps[i] * radius / dims;
             if (nuv.x < 0.0 || nuv.x > 1.0 || nuv.y < 0.0 || nuv.y > 1.0) { continue; }
-            let nd = textureLoad(scene_depth, vec2<i32>(nuv * dims), 0);
+            let nd = textureLoad(scene_depth, vec2<i32>(clamp(nuv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
             if (nd >= 0.9999) { continue; }
             let sample = textureSampleLevel(scene_color, samp, nuv, 0.0).rgb;
             let w = 1.0 / (1.0 + abs(nd - depth) * 40.0);
@@ -129,7 +133,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             for (var s = 0; s < max_steps; s++) {
                 uv_m += duv;
                 if (uv_m.x <= 0.0 || uv_m.x >= 1.0 || uv_m.y <= 0.0 || uv_m.y >= 1.0) { break; }
-                let dz = textureLoad(scene_depth, vec2<i32>(uv_m * dims), 0);
+                let dz = textureLoad(scene_depth, vec2<i32>(clamp(uv_m * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
                 if (dz < 0.9999 && dz < prev_z - 0.00015) {
                     let refl = textureSampleLevel(scene_color, samp, uv_m, 0.0).rgb;
                     let fade = clamp(1.0 - roughness * 1.7, 0.0, 1.0);
@@ -147,7 +151,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     // ContactShade — lean depth-neighbor contact darkening (not hw AO / Lumen).
     {
-        let px = 1.0 / dims;
+        let px = 1.0 / depth_dims;
         var occl = 0.0;
         var ow = 0.0;
         let taps = array<vec2<f32>, 4>(
@@ -159,7 +163,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         for (var i = 0; i < 4; i++) {
             let nuv = uv + taps[i] * px * 2.0;
             if (nuv.x < 0.0 || nuv.x > 1.0 || nuv.y < 0.0 || nuv.y > 1.0) { continue; }
-            let nd = textureLoad(scene_depth, vec2<i32>(nuv * dims), 0);
+            let nd = textureLoad(scene_depth, vec2<i32>(clamp(nuv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
             if (nd >= 0.9999) { continue; }
             let dz = nd - depth;
             // Neighbor closer in depth → contact shade (crevice darkening).
@@ -172,6 +176,23 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let shade = clamp(1.0 - (occl / ow) * 0.35, 0.55, 1.0);
             color *= shade;
         }
+    }
+
+    // RCAS (Robust Contrast-Adaptive Sharpening) for crisp upscaled/TAA edges without ringing halos.
+    let sharpness = clamp(post.rcas.x, 0.0, 1.0);
+    if (sharpness > 0.001) {
+        let color_dims = vec2<f32>(textureDimensions(scene_color));
+        let inv_c = 1.0 / max(color_dims, vec2<f32>(1.0));
+        let cn = textureSampleLevel(scene_color, samp, clamp(uv + vec2<f32>(0.0, -inv_c.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let cs = textureSampleLevel(scene_color, samp, clamp(uv + vec2<f32>(0.0,  inv_c.y), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let cw = textureSampleLevel(scene_color, samp, clamp(uv + vec2<f32>(-inv_c.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let ce = textureSampleLevel(scene_color, samp, clamp(uv + vec2<f32>( inv_c.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        let mn = min(color, min(min(cn, cs), min(cw, ce)));
+        let mx = max(color, max(max(cn, cs), max(cw, ce)));
+        let lobe_max = min(mn / max(mx, vec3<f32>(1.0e-4)), (vec3<f32>(1.0) - mx) / max(vec3<f32>(1.0) - mn, vec3<f32>(1.0e-4)));
+        let w_rcas = -clamp(min(lobe_max.r, min(lobe_max.g, lobe_max.b)), 0.0, 0.18) * sharpness;
+        let sharpened = (color + w_rcas * (cn + cs + cw + ce)) / (1.0 + 4.0 * w_rcas);
+        color = mix(color, clamp(sharpened, mn * 0.9, mx * 1.1 + 0.02), sharpness);
     }
 
     return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);

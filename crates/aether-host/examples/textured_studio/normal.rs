@@ -54,6 +54,8 @@ pub async fn run(
                 tangents: &tangents,
                 scale,
             }),
+            alpha_cutoff: 0.0,
+            double_sided: false,
         };
         renderer.set_indexed_materials(&[card(Vec3::Z)], &[Some(material)])?;
         let mapped = center(&capture(renderer).await?);

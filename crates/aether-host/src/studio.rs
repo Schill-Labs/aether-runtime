@@ -324,6 +324,8 @@ impl StudioScene {
                     tangents: &self.tangents,
                     scale: self.normal_scale,
                 }),
+            alpha_cutoff: 0.0,
+            double_sided: false,
         }
     }
 

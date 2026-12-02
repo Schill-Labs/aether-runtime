@@ -59,11 +59,15 @@ pub struct TangentNormalMap<'a> {
     pub scale: f32,
 }
 
-/// Indexed PBR material with optional glTF tangent-space normals.
+/// Indexed PBR material with optional glTF tangent-space normals, alpha mask cutoff, and double-sided flag.
 #[derive(Clone, Copy)]
 pub struct IndexedMaterial<'a> {
     pub textures: PbrTextureSet<'a>,
     pub normal_map: Option<TangentNormalMap<'a>>,
+    /// Alpha mask cutoff in `(0.0, 1.0]` (`0.0` disables alpha cutout / opaque).
+    pub alpha_cutoff: f32,
+    /// Disable back-face culling and flip geometric normals on back faces.
+    pub double_sided: bool,
 }
 
 impl<'a> From<PbrTextureSet<'a>> for IndexedMaterial<'a> {
@@ -71,6 +75,8 @@ impl<'a> From<PbrTextureSet<'a>> for IndexedMaterial<'a> {
         Self {
             textures,
             normal_map: None,
+            alpha_cutoff: 0.0,
+            double_sided: false,
         }
     }
 }
@@ -78,6 +84,11 @@ impl<'a> From<PbrTextureSet<'a>> for IndexedMaterial<'a> {
 impl IndexedMaterial<'_> {
     pub(crate) fn validate(self, vertices: usize, max: u32) -> Result<(), RenderError> {
         self.textures.validate(vertices, max)?;
+        if !self.alpha_cutoff.is_finite() || !(0.0..=1.0).contains(&self.alpha_cutoff) {
+            return Err(RenderError::Geometry(
+                "alpha_cutoff must be finite and in [0.0, 1.0]",
+            ));
+        }
         if let Some(normal) = self.normal_map {
             normal.map.validate(max)?;
             if !normal.scale.is_finite()
@@ -204,7 +215,7 @@ impl MaterialGpu {
             },
             wgpu::TextureFormat::Rgba8Unorm,
         );
-        let default_normal_scale = normal_scale_buffer(device, 1.0);
+        let default_normal_scale = material_settings_buffer(device, 1.0, 0.0, false);
         let white = bind_material(
             device,
             &layout,
@@ -255,15 +266,24 @@ impl MaterialGpu {
             &self.linear_mips,
             &self.neutral_normal,
         );
-        let scale = material
-            .normal_map
-            .map(|normal| normal_scale_buffer(device, normal.scale));
+        let normal_scale = material.normal_map.map_or(1.0, |normal| normal.scale);
+        let custom_settings = material.normal_map.is_some()
+            || material.alpha_cutoff > 0.0
+            || material.double_sided;
+        let settings_buf = custom_settings.then(|| {
+            material_settings_buffer(
+                device,
+                normal_scale,
+                material.alpha_cutoff,
+                material.double_sided,
+            )
+        });
         bind_material(
             device,
             &self.layout,
             &self.sampler,
             [&base, &mr, &emissive, &normal],
-            scale.as_ref().unwrap_or(&self.default_normal_scale),
+            settings_buf.as_ref().unwrap_or(&self.default_normal_scale),
         )
     }
 }
@@ -299,10 +319,20 @@ fn bind_material(
     })
 }
 
-fn normal_scale_buffer(device: &wgpu::Device, scale: f32) -> wgpu::Buffer {
+fn material_settings_buffer(
+    device: &wgpu::Device,
+    normal_scale: f32,
+    alpha_cutoff: f32,
+    double_sided: bool,
+) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("aether-normal-map-scale"),
-        contents: bytemuck::bytes_of(&[scale, 0.0, 0.0, 0.0]),
+        label: Some("aether-material-settings"),
+        contents: bytemuck::bytes_of(&[
+            normal_scale,
+            alpha_cutoff,
+            if double_sided { 1.0 } else { 0.0 },
+            0.0,
+        ]),
         usage: wgpu::BufferUsages::UNIFORM,
     })
 }
@@ -594,6 +624,8 @@ mod tests {
                 tangents: &[[1.0, 0.0, 0.0, -1.0]; 3],
                 scale: 1.0,
             }),
+            alpha_cutoff: 0.0,
+            double_sided: false,
         };
         assert!(material.validate(3, 2048).is_ok());
         let normal = material.normal_map.unwrap();

@@ -54,7 +54,10 @@ pub use environment::HdrEnvironment;
 pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
 
-pub use pbr::{neon_grid, reflection_scene, Camera, Light, MeshInstance, Vertex, MAX_INSTANCES};
+pub use pbr::{
+    neon_grid, reflection_scene, Camera, Light, MeshInstance, PointLight, Vertex, MAX_INSTANCES,
+    MAX_POINT_LIGHTS,
+};
 pub use quality::{
     measure_capture_quality, photoreal_index, CaptureQuality, PhotorealFeatures,
     PHOTOREAL_INDEX_GGX_ONLY, PHOTOREAL_INDEX_MEASURED,
@@ -70,7 +73,7 @@ use bytemuck::{cast_slice, Pod};
 use environment::EnvironmentGpu;
 use pbr::{
     ground_plane, instance_layout, unit_cube, vertex_layout, DrawVertex, FrameUniforms, InstanceGpu,
-    PBR_WGSL,
+    PointLightBlockGpu, PBR_WGSL,
 };
 use post::{PostUniformsV2, POST_WGSL_V2};
 use ray_shadows::{RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
@@ -186,14 +189,17 @@ struct IndexedDraw {
     indices: std::ops::Range<u32>,
     emission: [f32; 3],
     material: Option<wgpu::BindGroup>,
+    double_sided: bool,
 }
 
 struct PbrGpu {
     pipeline: wgpu::RenderPipeline,
+    pipeline_double_sided: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     material: MaterialGpu,
     environment: EnvironmentGpu,
     uniform_buf: wgpu::Buffer,
+    point_lights_buf: wgpu::Buffer,
     vertex_buf: wgpu::Buffer,
     vertex_count: u32,
     ground_buf: wgpu::Buffer,
@@ -207,15 +213,19 @@ struct PbrGpu {
     depth_view: wgpu::TextureView,
     _scene_color: wgpu::Texture,
     scene_color_view: wgpu::TextureView,
+    _resolved_color: wgpu::Texture,
+    resolved_color_view: wgpu::TextureView,
     _scene_aux: wgpu::Texture,
     scene_aux_view: wgpu::TextureView,
 }
 
 struct PostGpu {
     pipeline: wgpu::RenderPipeline,
-    bind_group: wgpu::BindGroup,
+    bgl: wgpu::BindGroupLayout,
+    bind_group_pbr: wgpu::BindGroup,
+    bind_group_taa: wgpu::BindGroup,
     uniform_buf: wgpu::Buffer,
-    _sampler: wgpu::Sampler,
+    sampler: wgpu::Sampler,
 }
 
 struct GpuState {
@@ -237,9 +247,13 @@ pub struct Renderer {
     backend: RenderBackend,
     width: u32,
     height: u32,
+    render_width: u32,
+    render_height: u32,
+    render_scale: f32,
     clear: ClearColor,
     camera: Camera,
     light: Light,
+    point_lights: Vec<PointLight>,
     instances: Vec<MeshInstance>,
     ssr_enabled: bool,
     bounce_enabled: bool,
@@ -250,6 +264,8 @@ pub struct Renderer {
     ray_traced_gi: bool,
     tone_map: ToneMap,
     exposure: f32,
+    rcas_sharpness: f32,
+    rt_denoise: f32,
     taa_enabled: bool,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
@@ -269,9 +285,13 @@ impl Renderer {
             backend: RenderBackend::Stub,
             width,
             height,
+            render_width: width.max(1),
+            render_height: height.max(1),
+            render_scale: 1.0,
             clear: ClearColor::BLACK,
             camera: Camera::default(),
             light: Light::default(),
+            point_lights: Vec::new(),
             instances: Vec::new(),
             ssr_enabled: true,
             bounce_enabled: true,
@@ -282,6 +302,8 @@ impl Renderer {
             ray_traced_gi: false,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
+            rcas_sharpness: 0.0,
+            rt_denoise: 0.0,
             taa_enabled: false,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
@@ -462,6 +484,19 @@ impl Renderer {
         });
         let scene_color_view = scene_color.create_view(&wgpu::TextureViewDescriptor::default());
 
+        let resolved_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-resolved-color"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let resolved_color_view =
+            resolved_color.create_view(&wgpu::TextureViewDescriptor::default());
+
         let scene_aux = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("aether-scene-aux"),
             size: extent,
@@ -520,28 +555,51 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let point_lights_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("aether-point-lights"),
+            contents: bytes_of(&PointLightBlockGpu::from_slice(&[])),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
 
         let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aether-pbr-bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
 
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aether-pbr-bg"),
             layout: &bind_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: point_lights_buf.as_entire_binding(),
+                },
+            ],
         });
 
         let material = MaterialGpu::new(&device, &queue);
@@ -573,46 +631,50 @@ impl Renderer {
             vertex_buffers.push(Some(prior_instance_layout()));
             color_targets.extend([target(HDR_FORMAT), target(MOTION_FORMAT)]);
         }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("aether-pbr-ibl-pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(if temporal_enabled {
-                    "vs_temporal"
-                } else {
-                    "vs_main"
+        let make_pbr_pipeline = |label: &str, cull_mode: Option<wgpu::Face>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(if temporal_enabled {
+                        "vs_temporal"
+                    } else {
+                        "vs_main"
+                    }),
+                    compilation_options: Default::default(),
+                    buffers: &vertex_buffers,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if temporal_enabled {
+                        "fs_temporal"
+                    } else {
+                        "fs_main"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: &color_targets,
                 }),
-                compilation_options: Default::default(),
-                buffers: &vertex_buffers,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(if temporal_enabled {
-                    "fs_temporal"
-                } else {
-                    "fs_main"
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
                 }),
-                compilation_options: Default::default(),
-                targets: &color_targets,
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make_pbr_pipeline("aether-pbr-ibl-pipeline", Some(wgpu::Face::Back));
+        let pipeline_double_sided = make_pbr_pipeline("aether-pbr-ibl-pipeline-ds", None);
 
         let mesh: Vec<_> = unit_cube().into_iter().map(DrawVertex::from).collect();
         let vertex_count = mesh.len() as u32;
@@ -731,32 +793,24 @@ impl Renderer {
                 },
             ],
         });
-        let post_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("aether-post-bg"),
-            layout: &post_bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: post_uniform_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&scene_color_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&scene_aux_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let post_bind_group_pbr = create_post_bind_group(
+            &device,
+            &post_bgl,
+            &post_uniform_buf,
+            &scene_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &sampler,
+        );
+        let post_bind_group_taa = create_post_bind_group(
+            &device,
+            &post_bgl,
+            &post_uniform_buf,
+            &resolved_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &sampler,
+        );
         let post_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aether-post-pl"),
             bind_group_layouts: &[Some(&post_bgl)],
@@ -795,9 +849,13 @@ impl Renderer {
             backend: RenderBackend::Wgpu,
             width,
             height,
+            render_width: width,
+            render_height: height,
+            render_scale: 1.0,
             clear: ClearColor::NEON,
             camera: Camera::default(),
             light: Light::default(),
+            point_lights: Vec::new(),
             instances: Vec::new(),
             ssr_enabled: true,
             bounce_enabled: true,
@@ -808,6 +866,8 @@ impl Renderer {
             ray_traced_gi: false,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
+            rcas_sharpness: 0.0,
+            rt_denoise: 0.0,
             taa_enabled: false,
             gpu: Some(GpuState {
                 device,
@@ -818,10 +878,12 @@ impl Renderer {
                 bytes_per_row,
                 pbr: PbrGpu {
                     pipeline,
+                    pipeline_double_sided,
                     bind_group,
                     material,
                     environment,
                     uniform_buf,
+                    point_lights_buf,
                     vertex_buf,
                     vertex_count,
                     ground_buf,
@@ -835,14 +897,18 @@ impl Renderer {
                     depth_view,
                     _scene_color: scene_color,
                     scene_color_view,
+                    _resolved_color: resolved_color,
+                    resolved_color_view,
                     _scene_aux: scene_aux,
                     scene_aux_view,
                 },
                 post: PostGpu {
                     pipeline: post_pipeline,
-                    bind_group: post_bind_group,
+                    bgl: post_bgl,
+                    bind_group_pbr: post_bind_group_pbr,
+                    bind_group_taa: post_bind_group_taa,
                     uniform_buf: post_uniform_buf,
-                    _sampler: sampler,
+                    sampler,
                 },
                 temporal,
                 taa: None,
@@ -979,8 +1045,8 @@ impl Renderer {
             color: &inputs.color,
             depth: &gpu.pbr.depth_tex,
             motion_vectors: &inputs.motion,
-            width: self.width,
-            height: self.height,
+            width: self.render_width,
+            height: self.render_height,
             camera: self.camera,
             jitter: inputs.jitter,
             reset: inputs.reset,
@@ -1031,6 +1097,170 @@ impl Renderer {
 
     pub fn set_light(&mut self, light: Light) {
         self.light = light;
+    }
+
+    /// Replace active dynamic local point lights (up to `MAX_POINT_LIGHTS`).
+    pub fn set_point_lights(&mut self, lights: &[PointLight]) {
+        self.point_lights.clear();
+        self.point_lights
+            .extend(lights.iter().copied().take(MAX_POINT_LIGHTS));
+    }
+
+    pub fn point_lights(&self) -> &[PointLight] {
+        &self.point_lights
+    }
+
+    /// Configure AetherSR internal render scale (`0.5..=1.0`). Scales below `1.0` enable temporal upscaling to full output resolution.
+    pub fn set_render_scale(&mut self, scale: f32) -> Result<(), RenderError> {
+        if !scale.is_finite() || !(0.5..=1.0).contains(&scale) {
+            return Err(RenderError::Temporal(
+                "render scale must be finite and in [0.5, 1.0]".into(),
+            ));
+        }
+        let target_w = if (scale - 1.0).abs() < 1e-3 {
+            self.width
+        } else {
+            (((self.width as f32 * scale).round() as u32) & !1).clamp(64.min(self.width), self.width)
+        };
+        let target_h = if (scale - 1.0).abs() < 1e-3 {
+            self.height
+        } else {
+            (((self.height as f32 * scale).round() as u32) & !1)
+                .clamp(64.min(self.height), self.height)
+        };
+        let target_scale = if target_w == self.width && target_h == self.height {
+            1.0
+        } else {
+            scale
+        };
+        if target_w == self.render_width && target_h == self.render_height {
+            self.render_scale = target_scale;
+            if target_scale < 1.0 && !self.taa_enabled {
+                self.set_temporal_aa(true)?;
+            }
+            return Ok(());
+        }
+        let gpu = self.gpu.as_mut().ok_or_else(temporal::disabled)?;
+        if gpu.temporal.is_none() {
+            return Err(temporal::disabled());
+        }
+        let render_extent = wgpu::Extent3d {
+            width: target_w,
+            height: target_h,
+            depth_or_array_layers: 1,
+        };
+        let scene_color = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-color"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let scene_color_view = scene_color.create_view(&wgpu::TextureViewDescriptor::default());
+        let scene_aux = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-scene-aux"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let scene_aux_view = scene_aux.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-depth"),
+            size: render_extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let new_temporal = TemporalGpu::new(&gpu.device, render_extent);
+
+        gpu.post.bind_group_pbr = create_post_bind_group(
+            &gpu.device,
+            &gpu.post.bgl,
+            &gpu.post.uniform_buf,
+            &scene_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &gpu.post.sampler,
+        );
+        gpu.post.bind_group_taa = create_post_bind_group(
+            &gpu.device,
+            &gpu.post.bgl,
+            &gpu.post.uniform_buf,
+            &gpu.pbr.resolved_color_view,
+            &scene_aux_view,
+            &depth_view,
+            &gpu.post.sampler,
+        );
+        if let Some(taa) = &mut gpu.taa {
+            taa.rebind_inputs(
+                &gpu.device,
+                &new_temporal.color_view,
+                &depth_view,
+                &new_temporal.motion_view,
+            );
+        }
+        gpu.pbr._scene_color = scene_color;
+        gpu.pbr.scene_color_view = scene_color_view;
+        gpu.pbr._scene_aux = scene_aux;
+        gpu.pbr.scene_aux_view = scene_aux_view;
+        gpu.pbr.depth_tex = depth_tex;
+        gpu.pbr.depth_view = depth_view;
+        gpu.temporal = Some(new_temporal);
+
+        self.render_width = target_w;
+        self.render_height = target_h;
+        self.render_scale = target_scale;
+        if target_scale < 1.0 && !self.taa_enabled {
+            self.set_temporal_aa(true)?;
+        }
+        Ok(())
+    }
+
+    pub fn render_scale(&self) -> f32 {
+        self.render_scale
+    }
+
+    pub fn render_size(&self) -> (u32, u32) {
+        (self.render_width, self.render_height)
+    }
+
+    /// Set RCAS contrast-adaptive sharpening strength in `[0.0, 1.0]` (`0.0` disables).
+    pub fn set_rcas_sharpness(&mut self, sharpness: f32) {
+        self.rcas_sharpness = if sharpness.is_finite() {
+            sharpness.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub fn rcas_sharpness(&self) -> f32 {
+        self.rcas_sharpness
+    }
+
+    /// Set edge-preserving bilateral RT denoiser strength in `[0.0, 1.0]` (`0.0` disables).
+    pub fn set_rt_denoise(&mut self, strength: f32) {
+        self.rt_denoise = if strength.is_finite() {
+            strength.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub fn rt_denoise(&self) -> f32 {
+        self.rt_denoise
     }
 
     /// Configure the angular radius of the ray-traced sun. Zero uses one hard-shadow ray.
@@ -1285,6 +1515,7 @@ impl Renderer {
                 material: material.map(|maps| {
                     gpu.pbr.material.upload(&gpu.device, &gpu.queue, &mut uploaded_maps, maps)
                 }),
+                double_sided: material.is_some_and(|m| m.double_sided),
             });
             indices.extend_from_slice(&mesh.indices);
             vertices.extend(mesh.vertices.iter().copied().enumerate().map(|(i, vertex)| {
@@ -1460,7 +1691,7 @@ impl Renderer {
             if temporal.previous_view_proj.is_none() {
                 taa.reset();
             }
-            let jitter = taa.jitter();
+            let jitter = taa.jitter_for_scale(self.render_scale);
             temporal.jitter = jitter;
             (temporal.previous_view_proj.unwrap_or(unjittered), jitter)
         } else {
@@ -1477,8 +1708,8 @@ impl Renderer {
             unjittered
         } else {
             glam::Mat4::from_translation(glam::Vec3::new(
-                2.0 * jitter[0] / self.width as f32,
-                -2.0 * jitter[1] / self.height as f32,
+                2.0 * jitter[0] / self.render_width as f32,
+                -2.0 * jitter[1] / self.render_height as f32,
                 0.0,
             )) * unjittered
         };
@@ -1516,7 +1747,12 @@ impl Renderer {
             ibl_ground: [0.18, 0.14, 0.10, tone_map_exposure],
             environment: gpu.pbr.environment.uniforms(),
             previous_view_proj: previous.to_cols_array_2d(),
-            viewport_jitter: [self.width as f32, self.height as f32, jitter[0], jitter[1]],
+            viewport_jitter: [
+                self.render_width as f32,
+                self.render_height as f32,
+                jitter[0],
+                jitter[1],
+            ],
             rt_params: [
                 self.ray_traced_skylight_samples as f32,
                 self.ray_traced_reflection_samples as f32,
@@ -1536,10 +1772,14 @@ impl Renderer {
                 if self.bounce_enabled { 1.0 } else { 0.0 },
             ],
             tune: [48.0, 2.0, 12.0, 0.28],
+            rcas: [self.rcas_sharpness, 0.0, 0.0, 0.0],
         };
 
+        let point_block = PointLightBlockGpu::from_slice(&self.point_lights);
         gpu.queue
             .write_buffer(&gpu.pbr.uniform_buf, 0, bytes_of(&uniforms));
+        gpu.queue
+            .write_buffer(&gpu.pbr.point_lights_buf, 0, bytes_of(&point_block));
         gpu.queue
             .write_buffer(&gpu.post.uniform_buf, 0, bytes_of(&post_u));
 
@@ -1661,7 +1901,16 @@ impl Renderer {
                     pass.set_vertex_buffer(0, indexed.vertices.slice(..));
                     pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
                     let mut textured = false;
+                    let mut current_double_sided = false;
                     for (i, draw) in (0..count).zip(&indexed.draws) {
+                        if draw.double_sided != current_double_sided {
+                            pass.set_pipeline(if draw.double_sided {
+                                &gpu.pbr.pipeline_double_sided
+                            } else {
+                                &gpu.pbr.pipeline
+                            });
+                            current_double_sided = draw.double_sided;
+                        }
                         if let Some(material) = &draw.material {
                             pass.set_bind_group(1, material, &[]);
                             textured = true;
@@ -1687,10 +1936,13 @@ impl Renderer {
                 taa.resolve(
                     &gpu.queue,
                     &mut encoder,
-                    &gpu.pbr.scene_color_view,
+                    &gpu.pbr.resolved_color_view,
                     [self.camera.znear, self.camera.zfar],
+                    [self.render_width as f32, self.render_height as f32],
+                    [self.width as f32, self.height as f32],
                     jitter,
                     tone_map_exposure,
+                    self.rt_denoise,
                 );
             }
         }
@@ -1719,7 +1971,15 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&gpu.post.pipeline);
-            pass.set_bind_group(0, &gpu.post.bind_group, &[]);
+            pass.set_bind_group(
+                0,
+                if self.taa_enabled {
+                    &gpu.post.bind_group_taa
+                } else {
+                    &gpu.post.bind_group_pbr
+                },
+                &[],
+            );
             pass.draw(0..3, 0..1);
         }
 
@@ -1817,6 +2077,43 @@ impl Renderer {
     pub fn adapter_info_hint() -> &'static str {
         "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX instances (no Lumen/Nanite/hw-RT)"
     }
+}
+
+fn create_post_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform_buf: &wgpu::Buffer,
+    color_view: &wgpu::TextureView,
+    aux_view: &wgpu::TextureView,
+    depth_view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-post-bg"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(color_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(aux_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(depth_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
 }
 
 fn bytes_of<T: Pod>(t: &T) -> &[u8] {
@@ -2003,5 +2300,119 @@ mod tests {
                 "stub index should remain below the full renderer feature score"
             );
         }
+    }
+
+    #[test]
+    fn alpha_cutout_double_sided_point_lights_and_aethersr_gpu() {
+        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        instance_desc.backends = wgpu::Backends::PRIMARY;
+        let instance = wgpu::Instance::new(instance_desc);
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+
+        // 1. Alpha-cutout discard + double-sided back-face shading + dynamic point light.
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            128, 128, &adapter, false,
+        ))
+        .expect("open temporal renderer");
+        r.set_clear(ClearColor {
+            r: 0.0,
+            g: 0.0,
+            b: 0.9,
+            a: 1.0,
+        });
+        r.set_light(Light {
+            intensity: 0.0,
+            ..Light::default()
+        });
+        r.set_ibl_intensity(0.0);
+        r.set_ssr(false);
+        r.set_bounce_field(false);
+
+        // Quad facing -Z while camera looks from +Z -> back face tests double_sided!
+        let quad = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-1.5, -1.5, 0.0], normal: [0.0, 0.0, -1.0] },
+                Vertex { position: [-1.5,  1.5, 0.0], normal: [0.0, 0.0, -1.0] },
+                Vertex { position: [ 1.5,  1.5, 0.0], normal: [0.0, 0.0, -1.0] },
+                Vertex { position: [ 1.5, -1.5, 0.0], normal: [0.0, 0.0, -1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        // 2x1 texture: left texel transparent (a=0), right texel opaque white (a=255).
+        let tex_rgba = [255, 255, 255, 0, 255, 255, 255, 255];
+        let uvs = [[0.0, 0.5], [0.0, 0.5], [1.0, 0.5], [1.0, 0.5]];
+        let mat = IndexedMaterial {
+            textures: PbrTextureSet {
+                texcoords: &uvs,
+                base_color: Some(RgbaMap {
+                    width: 2,
+                    height: 1,
+                    rgba: &tex_rgba,
+                }),
+                metallic_roughness: None,
+                emissive: None,
+            },
+            normal_map: None,
+            alpha_cutoff: 0.5,
+            double_sided: true,
+        };
+        r.set_indexed_materials(&[quad], &[Some(mat)])
+            .expect("upload alpha-cutout double-sided quad");
+        r.set_point_lights(&[PointLight {
+            position: [0.5, 0.0, 1.5],
+            color: [1.0, 0.3, 0.1],
+            intensity: 16.0,
+            radius: 10.0,
+            cast_shadows: false,
+        }]);
+        assert_eq!(r.point_lights().len(), 1);
+
+        let cam = Camera {
+            eye: [0.0, 0.0, 3.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 50.0,
+        };
+        let inst = [TemporalInstance {
+            id: 1,
+            mesh: MeshInstance::dielectric([0.0; 3], 1.0, [1.0; 3], 0.6),
+        }];
+        r.set_temporal_scene(cam, &inst).expect("scene");
+        r.set_render_scale(0.67).expect("set AetherSR scale");
+        r.set_rcas_sharpness(0.35);
+        r.set_rt_denoise(0.5);
+        assert!(r.render_scale() < 0.7);
+        let (rw, rh) = r.render_size();
+        assert!(rw < 128 && rh < 128);
+        for _ in 0..4 {
+            r.set_temporal_scene(cam, &inst).expect("scene");
+            r.frame();
+        }
+        let px = pollster::block_on(r.capture_rgba()).expect("capture");
+        assert_eq!(px.len(), 128 * 128 * 4);
+        // Left side of quad (x=36, y=64) should be alpha-discarded -> blue clear background.
+        let left_idx = (64 * 128 + 36) * 4;
+        assert!(
+            px[left_idx + 2] > 180 && px[left_idx] < 40,
+            "expected alpha-discarded blue background on left, got {:?}",
+            &px[left_idx..left_idx + 4]
+        );
+        // Right side of quad (x=92, y=64) should be double-sided + lit orange-red by point light!
+        let right_idx = (64 * 128 + 92) * 4;
+        assert!(
+            px[right_idx] > 120 && px[right_idx] > px[right_idx + 2] + 60,
+            "expected warm point-lit double-sided quad on right, got {:?}",
+            &px[right_idx..right_idx + 4]
+        );
     }
 }

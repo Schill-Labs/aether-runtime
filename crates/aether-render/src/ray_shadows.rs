@@ -23,6 +23,9 @@ pub(crate) const SUN_VISIBILITY: &str = "
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
     return 1.0;
 }
+fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
+    return 1.0;
+}
 fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
     return vec3f(1.0);
 }
@@ -50,6 +53,14 @@ struct BounceMaterial {
 fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     var ray: ray_query;
     rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryProceed(&ray);
+    return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+
+fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
+    let t_max = max(max_dist - 0.02, 0.01);
+    var ray: ray_query;
+    rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.01, t_max, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
 }

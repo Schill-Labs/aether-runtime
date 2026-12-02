@@ -185,6 +185,8 @@ impl ImportedScene {
             materials.push(Some(IndexedMaterial {
                 textures: tex,
                 normal_map,
+                alpha_cutoff: 0.0,
+                double_sided: false,
             }));
             instances.push(TemporalInstance {
                 id: (idx + 1) as u64,

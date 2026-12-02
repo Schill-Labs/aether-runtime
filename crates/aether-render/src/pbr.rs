@@ -8,6 +8,73 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 pub const MAX_INSTANCES: u32 = 8192;
+pub const MAX_POINT_LIGHTS: usize = 32;
+
+/// Dynamic local point light with smooth windowed inverse-square attenuation and optional HW RT shadow ray.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointLight {
+    pub position: [f32; 3],
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub radius: f32,
+    pub cast_shadows: bool,
+}
+
+impl Default for PointLight {
+    fn default() -> Self {
+        Self {
+            position: [0.0, 2.0, 0.0],
+            color: [1.0, 0.85, 0.65],
+            intensity: 8.0,
+            radius: 12.0,
+            cast_shadows: false,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct PointLightGpu {
+    pub position_radius: [f32; 4],
+    pub color_intensity: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct PointLightBlockGpu {
+    /// x = active count (0..=MAX_POINT_LIGHTS), y = 32-bit RT shadow-caster bitmask.
+    pub count_flags: [u32; 4],
+    pub lights: [PointLightGpu; MAX_POINT_LIGHTS],
+}
+
+impl PointLightBlockGpu {
+    pub fn from_slice(lights: &[PointLight]) -> Self {
+        let mut block = Self::zeroed();
+        let count = lights.len().min(MAX_POINT_LIGHTS);
+        let mut shadow_mask = 0u32;
+        for (i, light) in lights.iter().take(count).enumerate() {
+            block.lights[i] = PointLightGpu {
+                position_radius: [
+                    light.position[0],
+                    light.position[1],
+                    light.position[2],
+                    light.radius.max(0.05),
+                ],
+                color_intensity: [
+                    light.color[0].max(0.0),
+                    light.color[1].max(0.0),
+                    light.color[2].max(0.0),
+                    light.intensity.max(0.0),
+                ],
+            };
+            if light.cast_shadows {
+                shadow_mask |= 1u32 << i;
+            }
+        }
+        block.count_flags = [count as u32, shadow_mask, 0, 0];
+        block
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -346,7 +413,18 @@ struct FrameUniforms {
     rt_params: vec4<f32>,
 };
 
+struct PointLightGpu {
+    position_radius: vec4<f32>,
+    color_intensity: vec4<f32>,
+};
+
+struct PointLightBlock {
+    count_flags: vec4<u32>,
+    lights: array<PointLightGpu, 32>,
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(0) @binding(1) var<uniform> point_lights: PointLightBlock;
 @group(1) @binding(0) var base_color_map: texture_2d<f32>;
 @group(1) @binding(1) var material_sampler: sampler;
 @group(1) @binding(2) var metallic_roughness_map: texture_2d<f32>;
@@ -542,18 +620,28 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     return diffuse_ibl + specular_ibl;
 }
 
-fn shade(in: VsOut) -> TemporalOut {
-    let geometric = normalize(in.normal);
-    var n = geometric;
+fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
     let uv_dx = dpdx(in.uv);
     let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if normal_settings.y > 0.0 && base_sample.a < normal_settings.y {
+        discard;
+    }
+    let mr = textureSampleGrad(metallic_roughness_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let emissive_sample = textureSampleGrad(emissive_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let encoded_normal = textureSampleGrad(normal_map, material_sampler, in.uv, uv_dx, uv_dy).xyz;
+
+    var geometric = normalize(in.normal);
+    if !front_facing {
+        geometric = -geometric;
+    }
+    var n = geometric;
     if in.tangent_sign != 0.0 {
         let t = in.tangent - geometric * dot(in.tangent, geometric);
         if dot(t, t) > 1.0e-12 {
             let tangent = normalize(t);
             let bitangent = cross(geometric, tangent) * in.tangent_sign;
-            let encoded = textureSampleGrad(normal_map, material_sampler, in.uv, uv_dx, uv_dy).xyz;
-            let local = encoded * 2.0 - vec3f(1.0);
+            let local = encoded_normal * 2.0 - vec3f(1.0);
             let scale = normal_settings.x;
             let divisor = max(1.0, abs(scale));
             let mapped = (tangent * local.x + bitangent * local.y) * (scale / divisor)
@@ -571,9 +659,8 @@ fn shade(in: VsOut) -> TemporalOut {
     let NoH = max(dot(n, h), 0.0);
     let VoH = max(dot(v, h), 0.0);
 
-    // Opaque albedo consumes RGB. The sRGB view decodes it before lighting.
-    let albedo = in.albedo_metallic.xyz * textureSample(base_color_map, material_sampler, in.uv).rgb;
-    let mr = textureSample(metallic_roughness_map, material_sampler, in.uv);
+    // Base color consumes sRGB RGB (alpha already handled by MASK cutoff above).
+    let albedo = in.albedo_metallic.xyz * base_sample.rgb;
     let metallic = clamp(in.albedo_metallic.w * mr.b, 0.0, 1.0);
     let roughness = max(in.roughness * mr.g, 0.04);
 
@@ -589,8 +676,50 @@ fn shade(in: VsOut) -> TemporalOut {
     if frame.light_dir.w != 0.0 && NoL > 0.0 {
         direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l);
     }
+
+    // Dynamic local point lights (Cook-Torrance GGX + windowed inverse-square falloff + optional HW RT shadows).
+    let light_count = min(point_lights.count_flags.x, 32u);
+    let shadow_mask = point_lights.count_flags.y;
+    for (var li = 0u; li < light_count; li += 1u) {
+        let pl = point_lights.lights[li];
+        let to_light = pl.position_radius.xyz - in.world_pos;
+        let dist_sq = dot(to_light, to_light);
+        let radius = pl.position_radius.w;
+        if dist_sq >= radius * radius || dist_sq < 1.0e-6 {
+            continue;
+        }
+        let dist = sqrt(dist_sq);
+        let l_p = to_light / dist;
+        let NoL_p = max(dot(n, l_p), 0.0);
+        if NoL_p <= 0.0 {
+            continue;
+        }
+        let ratio = dist / radius;
+        let r2 = ratio * ratio;
+        let window = max(1.0 - r2 * r2, 0.0);
+        let atten = (window * window) / (dist_sq + 0.25);
+        var vis_p = 1.0;
+        if ((shadow_mask >> li) & 1u) != 0u {
+            vis_p = point_visibility(in.world_pos + 0.01 * geometric, l_p, dist);
+            if vis_p <= 0.0 {
+                continue;
+            }
+        }
+        let h_p = normalize(v + l_p);
+        let NoH_p = max(dot(n, h_p), 0.0);
+        let VoH_p = max(dot(v, h_p), 0.0);
+        let D_p = D_GGX(NoH_p, roughness);
+        let G_p = G_Smith(NoV, NoL_p, roughness);
+        let F_p = F_Schlick(VoH_p, f0);
+        let spec_p = (D_p * G_p * F_p) / (4.0 * NoV * NoL_p + 1e-7);
+        let kd_p = (vec3<f32>(1.0) - F_p) * (1.0 - metallic);
+        let diff_p = kd_p * albedo / PI;
+        let rad_p = pl.color_intensity.rgb * pl.color_intensity.w * atten * vis_p;
+        direct += (diff_p + spec_p) * rad_p * NoL_p;
+    }
+
     let ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness, in.clip.xy);
-    let emission = in.emission * textureSample(emissive_map, material_sampler, in.uv).rgb;
+    let emission = in.emission * emissive_sample.rgb;
     let color = direct + ibl + emission;
     let mapped = tone_map(color, frame.ibl_ground.w);
 
@@ -604,14 +733,14 @@ fn shade(in: VsOut) -> TemporalOut {
 }
 
 @fragment
-fn fs_main(in: VsOut) -> FsOut {
-    let shaded = shade(in);
+fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
+    let shaded = shade(in, front_facing);
     return FsOut(shaded.color, shaded.aux);
 }
 
 @fragment
-fn fs_temporal(in: VsOut) -> TemporalOut {
-    var out = shade(in);
+fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> TemporalOut {
+    var out = shade(in, front_facing);
     if (in.history_valid > 0.5 && in.previous_clip.w > 1e-4) {
         let previous_ndc = in.previous_clip.xy / in.previous_clip.w;
         let previous_px = (previous_ndc * vec2<f32>(0.5, -0.5) + 0.5) * frame.viewport_jitter.xy;

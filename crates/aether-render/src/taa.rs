@@ -9,9 +9,12 @@ const DEPTH_HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 struct ResolveUniforms {
     depth_range: [f32; 2],
     jitter_delta: [f32; 2],
+    render_extent: [f32; 2],
+    output_extent: [f32; 2],
     history_valid: u32,
     tone_map_exposure: f32,
-    _padding: [u32; 2],
+    denoise_strength: f32,
+    _padding: u32,
 }
 
 pub(crate) struct TaaGpu {
@@ -82,6 +85,38 @@ impl TaaGpu {
         Self { pipeline, uniform, history, groups, read: 0, frame: 0, previous_jitter: [0.0; 2] }
     }
 
+    pub fn rebind_inputs(
+        &mut self,
+        device: &wgpu::Device,
+        current: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        motion: &wgpu::TextureView,
+    ) {
+        let layout = self.pipeline.get_bind_group_layout(0);
+        self.groups = std::array::from_fn(|slot| {
+            let view = |binding, texture| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(texture),
+            };
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aether-taa-inputs"),
+                layout: &layout,
+                entries: &[
+                    view(0, current),
+                    view(1, depth),
+                    view(2, motion),
+                    view(3, &self.history[slot].color),
+                    view(4, &self.history[slot].depth),
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: self.uniform.as_entire_binding(),
+                    },
+                ],
+            })
+        });
+        self.reset();
+    }
+
     pub fn reset(&mut self) {
         self.frame = 0;
         self.previous_jitter = [0.0; 2];
@@ -91,26 +126,40 @@ impl TaaGpu {
         self.frame
     }
 
-    pub fn jitter(&self) -> [f32; 2] {
+    pub fn jitter_for_scale(&self, render_scale: f32) -> [f32; 2] {
         if self.frame == 0 {
             [0.0; 2]
         } else {
-            let i = (self.frame - 1) % 8 + 1;
+            let period = if render_scale < 0.99 { 16 } else { 8 };
+            let i = (self.frame - 1) % period + 1;
             [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
         }
     }
 
     pub fn resolve(
-        &mut self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder,
-        scene_color: &wgpu::TextureView, depth_range: [f32; 2], jitter: [f32; 2],
+        &mut self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        scene_color: &wgpu::TextureView,
+        depth_range: [f32; 2],
+        render_extent: [f32; 2],
+        output_extent: [f32; 2],
+        jitter: [f32; 2],
         tone_map_exposure: f32,
+        denoise_strength: f32,
     ) {
         let uniform = ResolveUniforms {
             depth_range,
-            jitter_delta: [self.previous_jitter[0] - jitter[0], self.previous_jitter[1] - jitter[1]],
+            jitter_delta: [
+                self.previous_jitter[0] - jitter[0],
+                self.previous_jitter[1] - jitter[1],
+            ],
+            render_extent,
+            output_extent,
             history_valid: u32::from(self.frame != 0),
             tone_map_exposure,
-            _padding: [0; 2],
+            denoise_strength: denoise_strength.clamp(0.0, 1.0),
+            _padding: 0,
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let write = 1 - self.read;
