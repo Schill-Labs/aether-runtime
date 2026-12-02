@@ -280,6 +280,20 @@
       <input id="tool-name" type="text" value="native_list_providers">
       <textarea id="tool-args">{}</textarea>
       <button class="accent" onclick="runCustomTool()">Invoke Tool</button>
+
+      <h3>Atmosphere &amp; AAA Subsystems</h3>
+      <label>Fog Density <span id="fog-val">0.000</span></label>
+      <input id="fog-slider" type="range" min="0" max="0.08" step="0.002" value="0" oninput="setAtmosphere()">
+      <label>HDR Bloom <span id="bloom-val">0.00</span></label>
+      <input id="bloom-slider" type="range" min="0" max="0.8" step="0.05" value="0" oninput="setAtmosphere()">
+      <div class="btn-row">
+        <button onclick="spawnFireEmbers()">Spawn Fire Embers</button>
+        <button onclick="testPhysicsRaycast()">Physics Drop + Raycast</button>
+      </div>
+      <div class="btn-row">
+        <button onclick="testAudioMix()">3D Spatial Audio</button>
+        <button onclick="generateLod40()">Generate 40% LOD</button>
+      </div>
       <pre id="console-out">Ready.</pre>
     </aside>
   </main>
@@ -418,6 +432,35 @@
 
     async function benchFrameGen() {
       await callTool('native_framegen_benchmark', { frames: 12 });
+    }
+
+    async function setAtmosphere() {
+      const fog = parseFloat(document.getElementById('fog-slider').value);
+      const bloom = parseFloat(document.getElementById('bloom-slider').value);
+      document.getElementById('fog-val').textContent = fog.toFixed(3);
+      document.getElementById('bloom-val').textContent = bloom.toFixed(2);
+      await callTool('native_set_atmosphere', { fog_density: fog, bloom_intensity: bloom, godray_strength: fog > 0 ? 0.35 : 0.0 });
+      refreshFrame();
+    }
+
+    async function spawnFireEmbers() {
+      await callTool('native_spawn_particles', { origin: [0.0, 1.0, 0.0], count: 128, step_dt: 0.15 });
+      refreshFrame();
+    }
+
+    async function testPhysicsRaycast() {
+      await callTool('native_physics_step', { reset: true, steps: 30, spawn_bodies: [{ position: [0.0, 3.0, 0.0], radius: 0.5 }] });
+      await callTool('native_raycast', { origin: [0.0, 10.0, 0.0], direction: [0.0, -1.0, 0.0], max_dist: 50.0 });
+    }
+
+    async function testAudioMix() {
+      await callTool('native_audio_mix', { preset: 'chime', source_pos: [3.0, 0.0, -2.0], frames: 1024 });
+    }
+
+    async function generateLod40() {
+      await callTool('native_generate_lod', { target_ratio: 0.4 });
+      await refreshStatus();
+      refreshFrame();
     }
 
     async function saveProject() {

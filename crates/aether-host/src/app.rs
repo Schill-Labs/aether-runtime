@@ -66,6 +66,10 @@ pub struct NativeAgentSession {
     active_light: Light,
     point_lights: Vec<PointLight>,
     last_gpu_ms: Option<(f64, f64)>,
+    physics: aether_core::PhysicsWorld,
+    audio: aether_core::AudioEngine,
+    particles: aether_render::ParticleSystem,
+    world_partition: aether_core::WorldPartition,
 }
 
 impl NativeAgentSession {
@@ -111,6 +115,15 @@ impl NativeAgentSession {
             None => (Renderer::stub(config.width, config.height), None),
         };
 
+        let mut physics = aether_core::PhysicsWorld::default();
+        physics.add_body(aether_core::RigidBody::static_body(
+            0,
+            [0.0, 0.0, 0.0],
+            aether_core::Collider::Plane {
+                normal: [0.0, 1.0, 0.0],
+                offset: 0.0,
+            },
+        ));
         Ok(Self {
             runtime: ToolRuntime::new(),
             renderer,
@@ -123,6 +136,10 @@ impl NativeAgentSession {
             active_light: Light::default(),
             point_lights: Vec::new(),
             last_gpu_ms: None,
+            physics,
+            audio: aether_core::AudioEngine::new(48_000),
+            particles: aether_render::ParticleSystem::new(),
+            world_partition: aether_core::WorldPartition::new(16.0, 32.0, 48.0),
         })
     }
 
@@ -156,7 +173,14 @@ impl NativeAgentSession {
                     "native_import_pack",
                     "native_port_game",
                     "native_save_project",
-                    "native_load_project"
+                    "native_load_project",
+                    "native_set_atmosphere",
+                    "native_set_spot_lights",
+                    "native_physics_step",
+                    "native_raycast",
+                    "native_audio_mix",
+                    "native_spawn_particles",
+                    "native_generate_lod"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -176,6 +200,13 @@ impl NativeAgentSession {
             "native_port_game" => self.port_game_cmd(&args),
             "native_save_project" => self.save_project_cmd(&args),
             "native_load_project" => self.load_project_cmd(&args),
+            "native_set_atmosphere" => self.set_atmosphere_cmd(&args),
+            "native_set_spot_lights" => self.set_spot_lights_cmd(&args),
+            "native_physics_step" => self.physics_step_cmd(&args),
+            "native_raycast" => self.raycast_cmd(&args),
+            "native_audio_mix" => self.audio_mix_cmd(&args),
+            "native_spawn_particles" => self.spawn_particles_cmd(&args),
+            "native_generate_lod" => self.generate_lod_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -1044,6 +1075,247 @@ impl NativeAgentSession {
         Ok(self.status_json())
     }
 
+    fn set_atmosphere_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let fog_density = args["fog_density"].as_f64().unwrap_or(0.0) as f32;
+        let fog_height_falloff = args["fog_height_falloff"].as_f64().unwrap_or(0.15) as f32;
+        let fog_color = args["fog_color"]
+            .as_array()
+            .and_then(|a| {
+                Some([
+                    a.first()?.as_f64()? as f32,
+                    a.get(1)?.as_f64()? as f32,
+                    a.get(2)?.as_f64()? as f32,
+                ])
+            })
+            .unwrap_or([0.68, 0.76, 0.86]);
+        let bloom_intensity = args["bloom_intensity"].as_f64().unwrap_or(0.0) as f32;
+        let godray_strength = args["godray_strength"].as_f64().unwrap_or(0.0) as f32;
+        self.renderer.set_atmosphere(
+            fog_density,
+            fog_height_falloff,
+            fog_color,
+            bloom_intensity,
+            godray_strength,
+        );
+        Ok(json!({
+            "fog_density": fog_density,
+            "fog_height_falloff": fog_height_falloff,
+            "fog_color": fog_color,
+            "bloom_intensity": bloom_intensity,
+            "godray_strength": godray_strength
+        }))
+    }
+
+    fn set_spot_lights_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let arr = args["lights"]
+            .as_array()
+            .ok_or("native_set_spot_lights requires a 'lights' array")?;
+        let mut spots = Vec::with_capacity(arr.len());
+        for item in arr {
+            let pos = parse_vec3_opt(&item["position"]).unwrap_or([0.0, 4.0, 0.0]);
+            let dir = parse_vec3_opt(&item["direction"]).unwrap_or([0.0, -1.0, 0.0]);
+            let cone = item["outer_cone_deg"].as_f64().unwrap_or(35.0) as f32;
+            let color = parse_vec3_opt(&item["color"]).unwrap_or([1.0, 0.95, 0.85]);
+            let intensity = item["intensity"].as_f64().unwrap_or(24.0) as f32;
+            let radius = item["radius"].as_f64().unwrap_or(16.0) as f32;
+            let cast_shadows = item["cast_shadows"].as_bool().unwrap_or(true);
+            spots.push(PointLight::spot(
+                pos,
+                dir,
+                cone,
+                color,
+                intensity,
+                radius,
+                cast_shadows,
+            ));
+        }
+        self.point_lights = spots;
+        self.renderer.set_point_lights(&self.point_lights);
+        Ok(json!({ "spot_light_count": self.point_lights.len() }))
+    }
+
+    fn physics_step_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if args["reset"].as_bool().unwrap_or(false) {
+            self.physics.clear();
+            self.physics.add_body(aether_core::RigidBody::static_body(
+                0,
+                [0.0, 0.0, 0.0],
+                aether_core::Collider::Plane {
+                    normal: [0.0, 1.0, 0.0],
+                    offset: 0.0,
+                },
+            ));
+        }
+        if let Some(spawn) = args["spawn_bodies"].as_array() {
+            let mut next_id = self.physics.bodies().len() as u32 + 1;
+            for b in spawn {
+                let pos = parse_vec3_opt(&b["position"]).unwrap_or([0.0, 3.0, 0.0]);
+                let mass = b["mass"].as_f64().unwrap_or(1.0) as f32;
+                let radius = b["radius"].as_f64().unwrap_or(0.5) as f32;
+                let mut rb = aether_core::RigidBody::dynamic(
+                    next_id,
+                    pos,
+                    mass,
+                    aether_core::Collider::Sphere { radius },
+                );
+                if let Some(vel) = parse_vec3_opt(&b["velocity"]) {
+                    rb.velocity = vel;
+                }
+                self.world_partition.register_entity(next_id, pos);
+                self.physics.add_body(rb);
+                next_id += 1;
+            }
+        }
+        let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+        let steps = args["steps"].as_u64().unwrap_or(1).clamp(1, 240);
+        for _ in 0..steps {
+            self.physics.step(dt);
+        }
+        let bodies: Vec<Value> = self
+            .physics
+            .bodies()
+            .iter()
+            .take(64)
+            .map(|b| {
+                json!({
+                    "id": b.id,
+                    "position": b.position,
+                    "velocity": b.velocity
+                })
+            })
+            .collect();
+        let cam_pos = self.camera_override.map_or([0.0; 3], |c| c.eye);
+        let wp = self.world_partition.update(cam_pos);
+        Ok(json!({
+            "steps": steps,
+            "body_count": self.physics.bodies().len(),
+            "contacts": self.physics.last_contacts(),
+            "trigger_events": self.physics.trigger_events().len(),
+            "world_partition_loaded_cells": self.world_partition.loaded_cell_count(),
+            "world_partition_newly_loaded": wp.loaded_cells.len(),
+            "bodies": bodies
+        }))
+    }
+
+    fn raycast_cmd(&self, args: &Value) -> Result<Value, String> {
+        let origin = parse_vec3_opt(&args["origin"]).unwrap_or([0.0, 5.0, 0.0]);
+        let direction = parse_vec3_opt(&args["direction"]).unwrap_or([0.0, -1.0, 0.0]);
+        let max_dist = args["max_dist"].as_f64().unwrap_or(100.0) as f32;
+        match self.physics.raycast(origin, direction, max_dist) {
+            Some(hit) => Ok(json!({
+                "hit": true,
+                "body_id": hit.body_id,
+                "distance": hit.distance,
+                "point": hit.point,
+                "normal": hit.normal
+            })),
+            None => Ok(json!({ "hit": false })),
+        }
+    }
+
+    fn audio_mix_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(lp) = parse_vec3_opt(&args["listener_pos"]) {
+            self.audio.listener.position = lp;
+        }
+        if let Some(preset_str) = args["preset"].as_str() {
+            let preset = match preset_str.to_ascii_lowercase().as_str() {
+                "fire" | "fire_crackle" => aether_core::SfxPreset::FireCrackle,
+                "chime" => aether_core::SfxPreset::Chime,
+                "whoosh" => aether_core::SfxPreset::Whoosh,
+                "footstep" => aether_core::SfxPreset::Footstep,
+                _ => aether_core::SfxPreset::Impact,
+            };
+            let pos = parse_vec3_opt(&args["source_pos"]).unwrap_or([2.0, 0.0, -1.0]);
+            let samples = aether_core::synth_sfx(preset, self.audio.sample_rate);
+            let id = self.audio.sources().len() as u32 + 1;
+            self.audio.add_source(aether_core::AudioSource::new(
+                id,
+                pos,
+                samples,
+                self.audio.sample_rate,
+            ));
+        }
+        let frames = args["frames"].as_u64().unwrap_or(512).clamp(64, 48_000) as usize;
+        let stereo = self.audio.mix_stereo(frames);
+        let peak_l = stereo
+            .iter()
+            .step_by(2)
+            .fold(0.0f32, |m, &v| m.max(v.abs()));
+        let peak_r = stereo
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .fold(0.0f32, |m, &v| m.max(v.abs()));
+        let wav = aether_core::encode_wav(&stereo, self.audio.sample_rate);
+        Ok(json!({
+            "frames": frames,
+            "sample_rate": self.audio.sample_rate,
+            "active_sources": self.audio.sources().len(),
+            "peak_l": peak_l,
+            "peak_r": peak_r,
+            "wav_bytes": wav.len()
+        }))
+    }
+
+    fn spawn_particles_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if args["clear"].as_bool().unwrap_or(false) {
+            self.particles.clear();
+        }
+        let origin = parse_vec3_opt(&args["origin"]).unwrap_or([0.0, 1.0, 0.0]);
+        let count = args["count"].as_u64().unwrap_or(64).clamp(1, 2048) as usize;
+        let emitter = aether_render::ParticleEmitter::fire_embers(origin);
+        self.particles.spawn_burst(&emitter, count);
+        let step_dt = args["step_dt"].as_f64().unwrap_or(0.05) as f32;
+        if step_dt > 0.0 {
+            self.particles.step(step_dt);
+        }
+        self.renderer.set_particles(self.particles.gpu_particles());
+        Ok(json!({
+            "active_particles": self.particles.len(),
+            "origin": origin
+        }))
+    }
+
+    fn generate_lod_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let ratio = args["target_ratio"].as_f64().unwrap_or(0.4) as f32;
+        let (scene, _) = self
+            .imported_scene
+            .as_ref()
+            .ok_or("no imported scene is currently loaded; import an asset or load Sponza first")?;
+        let before = scene.total_triangles;
+        let lod = crate::asset_import::generate_lod_for_scene(scene, ratio);
+        let after = lod.total_triangles;
+        let (meshes, materials, instances) = lod.gpu_materials();
+        self.renderer
+            .set_indexed_materials(&meshes, &materials)
+            .map_err(|e| format!("set_indexed_materials: {e}"))?;
+        self.imported_scene = Some((lod, instances));
+        self.sync_scene()?;
+        let reduction_pct = if before > 0 {
+            100.0 * (1.0 - (after as f64 / before as f64))
+        } else {
+            0.0
+        };
+        Ok(json!({
+            "before_triangles": before,
+            "after_triangles": after,
+            "reduction_pct": reduction_pct,
+            "target_ratio": ratio
+        }))
+    }
+}
+
+fn parse_vec3_opt(v: &Value) -> Option<[f32; 3]> {
+    let a = v.as_array()?;
+    Some([
+        a.first()?.as_f64()? as f32,
+        a.get(1)?.as_f64()? as f32,
+        a.get(2)?.as_f64()? as f32,
+    ])
+}
+
+impl NativeAgentSession {
+
     pub fn providers_json(&self) -> Value {
         let gpu_rt = self.renderer.ray_traced_skylight() || self.renderer.ray_traced_gi();
         json!({
@@ -1375,6 +1647,88 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": { "path": { "type": "string" } },
                 "required": ["path"]
+            }
+        }),
+        json!({
+            "name": "native_set_atmosphere",
+            "description": "Configure volumetric exponential height fog, Henyey-Greenstein sun god-rays, and thresholded HDR bloom.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "fog_density": { "type": "number" },
+                    "fog_height_falloff": { "type": "number" },
+                    "fog_color": { "type": "array", "items": { "type": "number" } },
+                    "bloom_intensity": { "type": "number" },
+                    "godray_strength": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_set_spot_lights",
+            "description": "Configure up to 128 dynamic Cook-Torrance GGX spotlights with cone falloff and ReSTIR-budget HW RT shadows.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "lights": { "type": "array" } },
+                "required": ["lights"]
+            }
+        }),
+        json!({
+            "name": "native_physics_step",
+            "description": "Step the pure-Rust 3D rigid-body physics world (sphere/box/capsule/plane, impulse restitution/friction) and World Partition streamer.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt": { "type": "number" },
+                    "steps": { "type": "integer" },
+                    "reset": { "type": "boolean" },
+                    "spawn_bodies": { "type": "array" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_raycast",
+            "description": "Cast an exact analytic 3D ray against the physics world and return the closest hit body, distance, point, and normal.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "origin": { "type": "array", "items": { "type": "number" } },
+                    "direction": { "type": "array", "items": { "type": "number" } },
+                    "max_dist": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_audio_mix",
+            "description": "Synthesize procedural 3D spatial SFX (impact/fire/chime/whoosh/footstep), mix equal-power panned Doppler stereo frames, and encode RIFF/WAV.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string" },
+                    "source_pos": { "type": "array", "items": { "type": "number" } },
+                    "listener_pos": { "type": "array", "items": { "type": "number" } },
+                    "frames": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_spawn_particles",
+            "description": "Spawn and step GPU instanced emissive billboard particles (up to 4,096) with turbulence and upload them to the live renderer.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "origin": { "type": "array", "items": { "type": "number" } },
+                    "count": { "type": "integer" },
+                    "step_dt": { "type": "number" },
+                    "clear": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_generate_lod",
+            "description": "Generate a simplified mesh LOD of the currently loaded scene using pure-Rust spatial vertex clustering and upload to GPU.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "target_ratio": { "type": "number" } }
             }
         }),
         json!({
@@ -2040,5 +2394,91 @@ End Actor"#,
             .unwrap();
         assert_eq!(fg_bench["ok"], true);
         assert_eq!(fg_bench["measured_pairs"], 6);
+    }
+
+    #[test]
+    fn aaa_subsystems_mcp_tools_work_end_to_end() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 256,
+            height: 144,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: false,
+            taa: true,
+        })
+        .expect("open session");
+
+        let tools = mcp_tool_definitions();
+        assert_eq!(tools.len(), 27, "expected 27 MCP tools");
+
+        let atmo = session
+            .call(
+                "native_set_atmosphere",
+                json!({ "fog_density": 0.02, "bloom_intensity": 0.3, "godray_strength": 0.25 }),
+            )
+            .unwrap();
+        assert!(atmo["fog_density"].as_f64().unwrap() > 0.01);
+
+        let spots = session
+            .call(
+                "native_set_spot_lights",
+                json!({
+                    "lights": [{
+                        "position": [0.0, 4.0, 2.0],
+                        "direction": [0.0, -1.0, -0.5],
+                        "outer_cone_deg": 35.0,
+                        "color": [1.0, 0.9, 0.75],
+                        "intensity": 20.0,
+                        "radius": 14.0,
+                        "cast_shadows": false
+                    }]
+                }),
+            )
+            .unwrap();
+        assert_eq!(spots["spot_light_count"], 1);
+
+        let phys = session
+            .call(
+                "native_physics_step",
+                json!({
+                    "reset": true,
+                    "steps": 30,
+                    "spawn_bodies": [{ "position": [0.0, 3.0, 0.0], "radius": 0.5 }]
+                }),
+            )
+            .unwrap();
+        assert_eq!(phys["body_count"], 2);
+        let ray = session
+            .call(
+                "native_raycast",
+                json!({ "origin": [0.0, 10.0, 0.0], "direction": [0.0, -1.0, 0.0], "max_dist": 30.0 }),
+            )
+            .unwrap();
+        assert_eq!(ray["hit"], true);
+
+        let audio = session
+            .call(
+                "native_audio_mix",
+                json!({ "preset": "chime", "source_pos": [3.0, 0.0, -1.0], "frames": 512 }),
+            )
+            .unwrap();
+        assert!(audio["wav_bytes"].as_u64().unwrap() > 44);
+
+        let parts = session
+            .call(
+                "native_spawn_particles",
+                json!({ "origin": [0.0, 1.0, 0.0], "count": 48, "step_dt": 0.1 }),
+            )
+            .unwrap();
+        assert!(parts["active_particles"].as_u64().unwrap() > 0);
+
+        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        session
+            .call("native_import_asset", json!({ "path": lantern.display().to_string() }))
+            .unwrap();
+        let lod = session
+            .call("native_generate_lod", json!({ "target_ratio": 0.4 }))
+            .unwrap();
+        assert!(lod["after_triangles"].as_u64().unwrap() < lod["before_triangles"].as_u64().unwrap());
     }
 }

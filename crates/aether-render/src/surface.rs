@@ -187,6 +187,10 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_point_lights(lights);
     }
 
+    pub fn set_particles(&mut self, particles: &[crate::ParticleGpu]) {
+        self.renderer.set_particles(particles);
+    }
+
     pub fn point_lights(&self) -> &[PointLight] {
         self.renderer.point_lights()
     }

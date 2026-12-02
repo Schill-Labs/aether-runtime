@@ -109,6 +109,8 @@ mod win {
         vulkan: bool,
         aether_framegen: Option<u32>,
         render_scale: Option<f32>,
+        fog: f32,
+        bloom: f32,
         frames: Option<u32>,
         provider: Option<(Provider, PathBuf)>,
         framegen: Option<PathBuf>,
@@ -207,6 +209,22 @@ mod win {
                         }
                         options.render_scale = Some(scale);
                         options.taa = true;
+                    }
+                    Some("--fog") => {
+                        let density: f32 = args
+                            .next()
+                            .and_then(|v| v.into_string().ok())
+                            .ok_or("--fog requires a non-negative float density")?
+                            .parse()?;
+                        options.fog = density.max(0.0);
+                    }
+                    Some("--bloom") => {
+                        let intensity: f32 = args
+                            .next()
+                            .and_then(|v| v.into_string().ok())
+                            .ok_or("--bloom requires a non-negative float intensity")?
+                            .parse()?;
+                        options.bloom = intensity.max(0.0);
                     }
                     Some("--environment-yaw-deg") if options.environment_yaw.is_none() => {
                         let degrees = args.next().and_then(|v| v.into_string().ok())
@@ -1246,6 +1264,31 @@ mod win {
             renderer.set_ray_traced_reflections(1)?;
             renderer.set_ray_traced_gi(options.rt_gi)?;
         }
+        if options.fog > 0.0 || options.bloom > 0.0 {
+            renderer.set_atmosphere(
+                options.fog,
+                0.14,
+                [0.62, 0.72, 0.85],
+                options.bloom,
+                if options.fog > 0.0 { 0.35 } else { 0.0 },
+            );
+        }
+        let mut ember_particles = if options.sponza {
+            let mut ps = aether_render::ParticleSystem::new();
+            for origin in [
+                [-4.85, 1.35, -1.65],
+                [4.85, 1.35, -1.65],
+                [-4.85, 1.35, 1.65],
+                [4.85, 1.35, 1.65],
+            ] {
+                let em = aether_render::ParticleEmitter::fire_embers(origin);
+                ps.spawn_burst(&em, 32);
+                ps.add_emitter(em);
+            }
+            Some(ps)
+        } else {
+            None
+        };
 
         let mut fly = FreeFlyCamera::from_camera(initial_camera);
         let plain_meshes: Vec<MeshInstance> = instances.iter().map(|i| i.mesh).collect();
@@ -1322,7 +1365,11 @@ mod win {
             let dt = now.duration_since(last_frame).as_secs_f32().min(0.1);
             last_frame = now;
             if fly.update(window.fly_keys(), dt) {
-                if use_temporal {
+                if let Some(ps) = &mut ember_particles {
+                ps.step(1.0 / 60.0);
+                renderer.set_particles(ps.gpu_particles());
+            }
+            if use_temporal {
                     renderer.set_temporal_scene(fly.camera(), &instances)?;
                 } else {
                     renderer.set_scene(fly.camera(), &plain_meshes);
