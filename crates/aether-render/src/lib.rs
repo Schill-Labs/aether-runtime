@@ -10,6 +10,8 @@ pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
 mod density;
+#[cfg(all(windows, any(feature = "intel-xess", feature = "intel-xess-framegen")))]
+mod dx12_com;
 #[cfg(all(
     windows,
     any(
