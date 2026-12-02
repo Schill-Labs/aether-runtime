@@ -7,7 +7,6 @@ fn main() {
     println!("cargo:rerun-if-changed=native/nvidia_framegen_dx12.cpp");
     println!("cargo:rerun-if-changed=native/nvidia_dlss_dx12.cpp");
     println!("cargo:rerun-if-env-changed=AETHER_INTEL_XESS_SDK");
-    println!("cargo:rerun-if-changed=native/intel_framegen_dx12.cpp");
     #[cfg(all(windows, feature = "amd-fsr"))]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let root = std::path::PathBuf::from(
@@ -108,27 +107,6 @@ fn main() {
     }
     #[cfg(all(windows, feature = "intel-xess-framegen"))]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        assert_eq!(
-            std::env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
-            Ok("x86_64"),
-            "XeFG SDK path requires Windows x64"
-        );
-        assert_eq!(
-            std::env::var("CARGO_CFG_TARGET_ENV").as_deref(),
-            Ok("msvc"),
-            "XeFG SDK requires MSVC"
-        );
-        let sdk = std::path::PathBuf::from(
-            std::env::var_os("AETHER_INTEL_XESS_SDK")
-                .expect("set AETHER_INTEL_XESS_SDK to the Intel XeSS SDK 3.0.2 root"),
-        );
-        cc::Build::new()
-            .cpp(true)
-            .std("c++17")
-            .warnings(false)
-            .include(sdk.join("inc"))
-            .file("native/intel_framegen_dx12.cpp")
-            .compile("aether_intel_framegen_dx12");
         println!("cargo:rustc-link-lib=dxgi");
     }
 }
