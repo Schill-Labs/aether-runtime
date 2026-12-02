@@ -55,7 +55,16 @@ Native provider work starts with motion vectors for both the camera and moving o
 
 The engine targets real-time photorealistic AAA games. The comparison with Unreal uses the same textured model, material maps, scene scale, light distribution, camera, exposure, and output resolution. A path-traced reference can reveal errors in shadows, reflections and indirect light. Real-time captures and GPU timings then show the quality and cost of each engine's game rendering settings. Orb Rush covers geometry, gameplay and provider integration. [Epic's Path Tracer reference workflow](https://dev.epicgames.com/documentation/en-us/unreal-engine/path-tracer-in-unreal-engine)
 
-To score a pair of matching opaque SDR captures, install `scripts/bench-photoreal-reference/requirements.txt` in a benchmark Python environment and run `python scripts/bench-photoreal-reference/compare.py reference.png candidate.png`. It reports luminance-weighted SSIM on display values, RGB errors after decoding the sRGB transfer curve, image hashes, and an optional explicit crop. Generate both PNGs with the same exposure and tone mapping. Untagged inputs are interpreted as sRGB. The path-traced image must come from the same scene and camera. When captures contain transparent sky, pass the same binary grayscale PNG with `--mask MASK.png` for each candidate. The evaluator requires opaque input wherever selected, hashes the mask, and counts only SSIM windows wholly inside the mask and crop. [SSIM parameters](https://scikit-image.org/docs/stable/api/skimage.metrics.html#skimage.metrics.structural_similarity)
+To score a pair of matching opaque SDR PNGs or tightly-packed `.rgba16f` captures without Python dependencies, use the pure-Rust CLI:
+
+```sh
+cargo run --locked --release -p aether-host --bin aether-bench -- compare reference.png candidate.png
+cargo run --locked --release -p aether-host --bin aether-bench -- preflight contract.json left.json right.json
+cargo run --locked --release -p aether-host --bin aether-bench -- audit-retained ../evidence
+cargo run --locked --release -p aether-host --bin aether-bench -- fg-quality ../evidence/amd-fsr-framegen-quality/capture report.json
+```
+
+For OpenEXR (`.exr`) inputs or PNGs with embedded ICC profiles, use the Python fallback `scripts/bench-photoreal-reference/compare.py` (with `scripts/bench-photoreal-reference/requirements.txt`). Both tools report luminance-weighted 11×11 Gaussian SSIM on display values, RGB errors after decoding the sRGB transfer curve, image hashes, and optional `--crop` / `--mask`. Generate both PNGs with the same exposure and tone mapping. Untagged inputs are interpreted as sRGB. The path-traced image must come from the same scene and camera. When captures contain transparent sky, pass the same binary grayscale PNG with `--mask MASK.png` for each candidate. The evaluator requires opaque input wherever selected, hashes the mask, and counts only SSIM windows wholly inside the mask and crop. [SSIM parameters](https://scikit-image.org/docs/stable/api/skimage.metrics.html#skimage.metrics.structural_similarity)
 
 For scene-linear captures, add `--linear-rec709`. The inputs can be single-part RGB EXRs or top-down, tightly packed little-endian RGBA16F. Supply `--hdr-extent WIDTH HEIGHT` for raw buffers. Use the same scene units, radiometric scale, exposure and Rec.709 primaries. This mode measures linear RGB and log-luminance error before tone mapping, including highlights above 1.0. [OpenEXR Python image format](https://openexr.com/en/latest/python.html)
 

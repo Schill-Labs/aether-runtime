@@ -10,6 +10,10 @@ description = "Native host smoke binary for Aether Rust foundation"
 name = "aether-host"
 path = "src/main.rs"
 
+[[bin]]
+name = "aether-bench"
+path = "src/bin/aether-bench.rs"
+
 [dependencies]
 aether-core.workspace = true
 aether-agent.workspace = true
