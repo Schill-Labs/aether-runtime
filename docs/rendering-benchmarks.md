@@ -452,5 +452,21 @@ Measured strictly sequentially in isolated OS processes on NVIDIA GeForce RTX 50
 | **Sponza 262k + 1,024 Dynamic Lights HW RT ReSTIR + Exact Albedo MRT** | **Aether DX12 / Vulkan** | **1,688.2 / 1,654.4 MiB** | **1,688.2 / 1,641.6 MiB** | **1,003.6 / 737.2 MiB** | **30.590 / 36.004** | **32.7 / 27.8** | **1.84×–1.88× less VRAM** than UE Sponza *even with 1,024 RT lights!* |
 | **4K Mega-World Torture** (10.48M MicroMesh + 128² Terrain + 65k Foliage + 262k GPU Particles + 1,024 ReSTIR Lights + 3 OIT Glass + Clouds + DoF + Motion Blur) | **Aether DX12 / Vulkan** | **1,605.9 / 1,450.7 MiB** | **1,605.9 / 1,450.7 MiB** | **976.3 / 448.3 MiB** | **14.651 / 13.484** | **68.3 / 74.2** | **1.94×–3.70× less VRAM** than UE 5.8.4 while running 68–74 FPS at Native 4K! |
 
+### Physical Ray-Tracing Quality Push: Barycentric RT Texture Atlas, Smooth Octahedral Normals, Multi-Bounce ReSTIR Indirect GI & Specular-Preserving YCoCg TAA (RTX 5060 Ti)
+
+Upgrades integrated on top of `5d91847` (`ray_shadows.rs`, `lib.rs`, `restir.rs`, `restir.wgsl`, `taa.wgsl`) — verified sequentially on NVIDIA GeForce RTX 5060 Ti (`MIKETEST`, driver `596.49`, DX12 DXR 1.1 & Vulkan `VK_KHR_ray_query`) with **118/118 unit+GPU tests** (`aether-core` 51, `aether-render` 43+1 ignored including `gpu_rt_bounce_atlas_samples_textured_secondary_hits` and `gpu_restir_indirect_gi_multi_bounce_illuminates_occluded_alcove`, `aether-host` 23), zero new clippy warnings, and all 4 runtime GPU smoke checks passing:
+
+- **Barycentric UV-Interpolated 2D RT Texture Atlas & Smooth Octahedral Vertex Normals**: `<= 2048×2048` `Rgba8UnormSrgb` deduplicated tile-packed atlas (max `16 MiB`, 1-px clamped border, `1×1` white fallback) + 80-byte `BounceTriangle` with octahedral vertex normals (`oct_encode_normal`/`oct_decode_normal`) sampled on every secondary GI and reflection ray hit.
+- **Full Multi-Bounce ReSTIR Indirect GI + 262,144-Cell Normal-Aware Decaying World Radiance Cache + Height-Correlated Smith GGX**: Half-resolution `(w+1)/2 × (h+1)/2` `GiReservoirGpu` (`126.6 MiB` at 4K, saving `759 MiB` VRAM) with secondary HW RT hemisphere bounce, temporal GI reuse, 4-neighbor spatial GI reuse with clamped Jacobian solid-angle determinant (`0.15..4.0`), 6-axis normal-hashed 262k radiance cache (`8 MiB`) with `cs_cache_decay` per-frame exponential decay, and exact `V_SmithGGXCorrelated` visibility.
+- **Roughness-Adaptive Specular-Preserving Denoiser & YCoCg Chromatic Variance Clipping**: `rough_denoise_w = smoothstep(0.06, 0.26, c_r)` preserves razor-sharp mirror/chrome reflections while suppressing rough-surface fireflies (`c_r >= 0.14`), paired with branchless YCoCg 3×3 variance clipping and 1-tap static-subpixel fast path.
+
+| Verified Workload (RTX 5060 Ti) | Resolution | Aether DX12 (DXR 1.1) | Aether Vulkan (`VK_KHR_ray_query`) | Comparison vs. UE 5.8.4 HW Lumen |
+| --- | --- | ---: | ---: | --- |
+| **Studio 720p Parity** (`unreal_parity_bench`) | 1280×720 | **0.710 ms** (**1,408.1 FPS**, **4.79×**) | **0.889 ms** (**1,124.5 FPS**, **3.83×**) | 60° Holdout RMSE **`-75.40%` / `-74.23%`**, SSIM **`0.9856` / `0.9858`** vs `0.9636`; Orig `full_frame` RMSE **`-25.16%` / `-27.95%`**, SSIM **`0.9874` / `0.9868`** vs `0.9844` |
+| **Studio 4K Native Parity (100%)** (`native_benchmark`) | 3840×2160 | **5.638 ms** (**177.4 FPS**, **`+66.7%`**) | **6.976 ms** (**143.4 FPS**, **`+34.7%`**) | Beats UE 5.8.4 4K Native (`9.398 ms` / `106.4 FPS`) on both APIs |
+| **Sponza 262k 4K AetherSR Perf 50% AAA VFX** | 3840×2160 | **10.670 ms** (**93.7 FPS**) | — | Full sunlit courtyard + 4 RT braziers + RT Texture Atlas + smooth RT normals |
+| **Sponza 262k 4K Native RT GI + Dedicated VRAM** | 3840×2160 | **25.36 ms** (**39.4 FPS**), **1,116.7 MiB VRAM** | **31.51 ms** (**31.7 FPS**), **1,087.3 MiB VRAM** | **2.79×–2.86× less peak VRAM** than UE 5.8.4 Sponza (`3,110.8 MiB`) |
+| **Sponza 262k 4K Native + 1,024-Light ReSTIR DI/GI + 262k Cache + RT Atlas** | 3840×2160 | **41.99 ms** (**23.8 FPS**), **2,005.3 MiB VRAM** | **44.54 ms** (**22.5 FPS**), **1,958.7 MiB VRAM** | **1.55×–1.59× less peak VRAM** than UE Sponza *with 1,024 dynamic RT lights + multi-bounce ReSTIR GI!* |
+
 
 

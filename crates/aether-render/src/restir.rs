@@ -2,7 +2,9 @@
 //!
 //! Handles up to 4,096 arbitrary dynamic point/spot/emissive emitters in O(1) rays per pixel
 //! using Resampled Importance Sampling (RIS), Temporal Reservoir Reuse (M<=20), Spatial
-//! 4-Neighbor Reservoir Reuse, and a 65,536-cell 4-cascade World-Space Spatial Hash Radiance Cache.
+//! 4-Neighbor Reservoir Reuse, Full Multi-Bounce ReSTIR Indirect GI (`GiReservoirGpu` with
+//! secondary HW RT hemisphere bounce + Jacobian solid-angle resampling), and a 262,144-cell
+//! decaying normal-aware 4-cascade World-Space Spatial Hash Radiance Cache.
 
 use crate::{temporal::HDR_FORMAT, RenderError};
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
@@ -10,13 +12,16 @@ use glam::Mat4;
 use wgpu::util::DeviceExt;
 
 pub const MAX_DYNAMIC_LIGHTS: usize = 4096;
-pub const RADIANCE_CACHE_CELLS: usize = 65_536;
+pub const RADIANCE_CACHE_CELLS: usize = 262_144;
 
 const RESTIR_WGSL: &str = include_str!("restir.wgsl");
 
 const RESTIR_VIS_STUB: &str = r#"
 fn restir_visibility(origin: vec3<f32>, dir: vec3<f32>, max_dist: f32) -> f32 {
     return 1.0;
+}
+fn restir_trace_bounce(origin: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, -1.0);
 }
 "#;
 
@@ -28,6 +33,16 @@ fn restir_visibility(origin: vec3<f32>, dir: vec3<f32>, max_dist: f32) -> f32 {
     rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.015, t_max, origin, dir));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+fn restir_trace_bounce(origin: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
+    var ray: ray_query;
+    rayQueryInitialize(&ray, occluders, RayDesc(1u, 0xffu, 0.02, 80.0, origin, dir));
+    rayQueryProceed(&ray);
+    let hit = rayQueryGetCommittedIntersection(&ray);
+    if hit.kind == RAY_QUERY_INTERSECTION_NONE {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    return vec4<f32>(origin + dir * hit.t, hit.t);
 }
 "#;
 
@@ -57,6 +72,13 @@ struct ReservoirGpu {
     pos_z: f32,
 };
 
+struct GiReservoirGpu {
+    hit_pos_dist: vec4<f32>,
+    hit_normal_m: vec4<f32>,
+    radiance_wsum: vec4<f32>,
+    wout_pdf_vis: vec4<f32>,
+};
+
 struct RadianceCellGpu {
     key_hash: atomic<u32>,
     rad_r: atomic<u32>,
@@ -68,7 +90,8 @@ struct RadianceCellGpu {
     pad2: u32,
 };
 
-const CACHE_MASK: u32 = 65535u;
+const CACHE_SIZE: u32 = 262144u;
+const CACHE_MASK: u32 = 262143u;
 const PI: f32 = 3.14159265359;
 
 @group(0) @binding(0) var<uniform> u: RestirScreenUniforms;
@@ -80,6 +103,8 @@ const PI: f32 = 3.14159265359;
 @group(0) @binding(6) var<storage, read_write> radiance_cache: array<RadianceCellGpu>;
 @group(0) @binding(7) var out_tex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var scene_albedo: texture_2d<f32>;
+@group(0) @binding(9) var<storage, read> prev_gi_reservoirs: array<GiReservoirGpu>;
+@group(0) @binding(10) var<storage, read_write> curr_gi_reservoirs: array<GiReservoirGpu>;
 
 fn pcg_hash(v_in: u32) -> u32 {
     var state = v_in * 747796405u + 2891336453u;
@@ -149,7 +174,12 @@ fn eval_screen_light(
     let om = clamp(1.0 - max(dot(v, h), 0.0), 0.0, 1.0);
     let F = f0 + (vec3<f32>(1.0) - f0) * (om * om * om * om * om);
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
-    let brdf = kd * (albedo / PI) + F * (D * 0.25);
+    let nov = max(dot(n, v), 1.0e-4);
+    let ggx_v = ndl * sqrt(nov * nov * (1.0 - a2) + a2);
+    let ggx_l = nov * sqrt(ndl * ndl * (1.0 - a2) + a2);
+    let vis_smith = 0.5 / max(ggx_v + ggx_l, 1.0e-5);
+    let spec = F * (D * vis_smith);
+    let brdf = kd * (albedo / PI) + spec;
     return brdf * light.color_intensity.rgb * light.color_intensity.w * atten * ndl;
 }
 
@@ -168,12 +198,50 @@ fn spatial_cache_key(pos: vec3<f32>, normal: vec3<f32>) -> vec2<u32> {
         cell_size = 1.0;
     }
     let q = vec3<i32>(floor(pos / cell_size));
-    let n_oct = (select(0u, 1u, normal.x >= 0.0))
-        | (select(0u, 2u, normal.y >= 0.0))
-        | (select(0u, 4u, normal.z >= 0.0));
-    let h1 = pcg_hash(bitcast<u32>(q.x) ^ (bitcast<u32>(q.y) * 73856093u) ^ (bitcast<u32>(q.z) * 19349663u) ^ (cascade << 24u) ^ (n_oct << 27u));
+    let an = abs(normal);
+    var n_axis = 0u;
+    if an.x >= an.y && an.x >= an.z {
+        n_axis = select(1u, 0u, normal.x >= 0.0);
+    } else if an.y >= an.z {
+        n_axis = select(3u, 2u, normal.y >= 0.0);
+    } else {
+        n_axis = select(5u, 4u, normal.z >= 0.0);
+    }
+    let h1 = pcg_hash(bitcast<u32>(q.x) ^ (bitcast<u32>(q.y) * 73856093u) ^ (bitcast<u32>(q.z) * 19349663u) ^ (cascade << 24u) ^ (n_axis << 27u));
     let sig = max(pcg_hash(h1 ^ 0x9E3779B9u), 1u);
     return vec2<u32>(h1 & CACHE_MASK, sig);
+}
+
+fn decay_u32(val: u32) -> u32 {
+    return ((val >> 8u) * 224u) + (((val & 255u) * 224u) >> 8u);
+}
+
+@compute @workgroup_size(256, 1, 1)
+fn cs_cache_decay(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let idx = gid.x;
+    if idx >= CACHE_SIZE {
+        return;
+    }
+    let cnt = atomicLoad(&radiance_cache[idx].sample_count);
+    if cnt == 0u {
+        return;
+    }
+    let new_cnt = (cnt >> 8u) * 224u + (((cnt & 255u) * 224u) >> 8u);
+    if new_cnt <= 2u {
+        atomicStore(&radiance_cache[idx].key_hash, 0u);
+        atomicStore(&radiance_cache[idx].rad_r, 0u);
+        atomicStore(&radiance_cache[idx].rad_g, 0u);
+        atomicStore(&radiance_cache[idx].rad_b, 0u);
+        atomicStore(&radiance_cache[idx].sample_count, 0u);
+    } else {
+        let r_val = atomicLoad(&radiance_cache[idx].rad_r);
+        let g_val = atomicLoad(&radiance_cache[idx].rad_g);
+        let b_val = atomicLoad(&radiance_cache[idx].rad_b);
+        atomicStore(&radiance_cache[idx].rad_r, (r_val >> 8u) * 196u + (((r_val & 255u) * 196u) >> 8u));
+        atomicStore(&radiance_cache[idx].rad_g, (g_val >> 8u) * 196u + (((g_val & 255u) * 196u) >> 8u));
+        atomicStore(&radiance_cache[idx].rad_b, (b_val >> 8u) * 196u + (((b_val & 255u) * 196u) >> 8u));
+        atomicStore(&radiance_cache[idx].sample_count, new_cnt);
+    }
 }
 
 fn cache_inject(pos: vec3<f32>, normal: vec3<f32>, rad: vec3<f32>) {
@@ -234,6 +302,48 @@ fn update_reservoir(
     }
 }
 
+fn cosine_hemisphere(n: vec3<f32>, u1: f32, u2: f32) -> vec3<f32> {
+    let r = sqrt(max(u1, 0.0));
+    let phi = 6.2831853 * u2;
+    let x = r * cos(phi);
+    let y = r * sin(phi);
+    let z = sqrt(max(1.0 - u1, 0.0));
+    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+    let t = normalize(cross(up, n));
+    let b = cross(n, t);
+    return normalize(t * x + b * y + n * z);
+}
+
+fn empty_gi_reservoir() -> GiReservoirGpu {
+    return GiReservoirGpu(
+        vec4<f32>(0.0, 0.0, 0.0, -1.0),
+        vec4<f32>(0.0, 1.0, 0.0, 0.0),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
+}
+
+fn update_gi_reservoir(
+    r: ptr<function, GiReservoirGpu>,
+    hit_pos: vec3<f32>,
+    hit_dist: f32,
+    hit_normal: vec3<f32>,
+    radiance: vec3<f32>,
+    weight: f32,
+    target_pdf: f32,
+    m_add: f32,
+    seed: ptr<function, u32>,
+) {
+    (*r).radiance_wsum.w += weight;
+    (*r).hit_normal_m.w += m_add;
+    if weight > 0.0 && rand01(seed) * (*r).radiance_wsum.w < weight {
+        (*r).hit_pos_dist = vec4<f32>(hit_pos, hit_dist);
+        (*r).hit_normal_m = vec4<f32>(hit_normal, (*r).hit_normal_m.w);
+        (*r).radiance_wsum = vec4<f32>(radiance, (*r).radiance_wsum.w);
+        (*r).wout_pdf_vis.y = target_pdf;
+    }
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     let w = u.extent_counts.x;
@@ -242,10 +352,16 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let px = gid.y * w + gid.x;
+    let gi_w = (w + 1u) >> 1u;
+    let gi_px = (gid.y >> 1u) * gi_w + (gid.x >> 1u);
+    let gi_owner = ((gid.x & 1u) == 0u) && ((gid.y & 1u) == 0u);
     let coord = vec2<i32>(i32(gid.x), i32(gid.y));
     let depth = textureLoad(scene_depth, coord, 0);
     if depth >= 0.9999 {
         curr_reservoirs[px] = ReservoirGpu(0u, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        if gi_owner {
+            curr_gi_reservoirs[gi_px] = empty_gi_reservoir();
+        }
         return;
     }
     let aux = textureLoad(scene_aux, coord, 0);
@@ -271,7 +387,49 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    // Reprojected temporal reservoir reuse.
+    // Secondary HW RT cosine-weighted hemisphere bounce for Multi-Bounce ReSTIR Indirect GI.
+    var gi_r = empty_gi_reservoir();
+    let bounce_dir = cosine_hemisphere(n, rand01(&seed), rand01(&seed));
+    let bounce_hit = restir_trace_bounce(world_pos + n * 0.02, bounce_dir);
+    if bounce_hit.w > 0.0 {
+        let hit_pos = bounce_hit.xyz;
+        let hit_n = normalize(-bounce_dir);
+        var bounce_rad = cache_query(hit_pos, hit_n);
+        // 1-candidate direct light bounce check for immediate 1st-frame responsiveness.
+        if light_count > 0u {
+            let bli = min(u32(rand01(&seed) * f32(light_count)), light_count - 1u);
+            let bl = lights[bli];
+            let b_to_l = bl.position_radius.xyz - hit_pos;
+            let b_d_sq = dot(b_to_l, b_to_l);
+            let b_rad = max(bl.position_radius.w, 0.05);
+            if b_d_sq < b_rad * b_rad && b_d_sq > 1.0e-5 {
+                let b_d = sqrt(b_d_sq);
+                let b_ldir = b_to_l / b_d;
+                let b_ndl = max(dot(hit_n, b_ldir), 0.0);
+                if b_ndl > 0.0 {
+                    var b_emit = 1.0;
+                    if bl.normal_area.w > 0.0 {
+                        b_emit = max(dot(normalize(bl.normal_area.xyz), -b_ldir), 0.0);
+                    }
+                    if b_emit > 0.0 {
+                        let b_vis = restir_visibility(hit_pos + hit_n * 0.02, b_ldir, b_d);
+                        if b_vis > 0.0 {
+                            let b_ratio = b_d / b_rad;
+                            let b_r2 = b_ratio * b_ratio;
+                            let b_win = max(1.0 - b_r2 * b_r2, 0.0);
+                            let b_atten = (b_win * b_win) / (b_d_sq + 0.25) * b_emit;
+                            let b_direct = bl.color_intensity.rgb * bl.color_intensity.w * b_atten * b_ndl * (0.65 / PI) * f32(light_count);
+                            bounce_rad = max(bounce_rad, b_direct);
+                        }
+                    }
+                }
+            }
+        }
+        let p_hat_gi = luma(bounce_rad) * max(dot(n, bounce_dir), 0.0);
+        update_gi_reservoir(&gi_r, hit_pos, bounce_hit.w, hit_n, bounce_rad, p_hat_gi * PI, p_hat_gi, 1.0, &seed);
+    }
+
+    // Reprojected temporal reservoir reuse (Direct DI + Indirect GI).
     if u.params.w > 0.5 && u.camera_pos_time.w > 0.5 && light_count > 0u {
         let prev_clip = u.prev_view_proj * vec4<f32>(world_pos, 1.0);
         if prev_clip.w > 1.0e-4 {
@@ -280,13 +438,36 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if p_uv.x >= 0.0 && p_uv.x < 1.0 && p_uv.y >= 0.0 && p_uv.y < 1.0 {
                 let pxi = u32(clamp(p_uv.x * f32(w), 0.0, f32(w - 1u)));
                 let pyi = u32(clamp(p_uv.y * f32(h), 0.0, f32(h - 1u)));
-                let prev = prev_reservoirs[pyi * w + pxi];
-                if prev.m_count > 0.0 && prev.w_out > 0.0 && prev.sample_idx < light_count {
-                    let prev_pos = vec3<f32>(prev.pos_x, prev.pos_y, prev.pos_z);
-                    if length(prev_pos - world_pos) < 0.35 {
-                        let m_clamped = min(prev.m_count, max(u.params.x, 1.0));
-                        let p_hat_curr = luma(eval_screen_light(world_pos, n, roughness, albedo, metallic, prev.sample_idx));
-                        update_reservoir(&r, prev.sample_idx, p_hat_curr * prev.w_out * m_clamped, p_hat_curr, m_clamped, &seed);
+                let prev_px = pyi * w + pxi;
+                let prev = prev_reservoirs[prev_px];
+                let prev_pos = vec3<f32>(prev.pos_x, prev.pos_y, prev.pos_z);
+                let pos_match = length(prev_pos - world_pos) < 0.35;
+                if pos_match && prev.m_count > 0.0 && prev.w_out > 0.0 && prev.sample_idx < light_count {
+                    let m_clamped = min(prev.m_count, max(u.params.x, 1.0));
+                    let p_hat_curr = luma(eval_screen_light(world_pos, n, roughness, albedo, metallic, prev.sample_idx));
+                    update_reservoir(&r, prev.sample_idx, p_hat_curr * prev.w_out * m_clamped, p_hat_curr, m_clamped, &seed);
+                }
+                let prev_gi_px = (pyi >> 1u) * gi_w + (pxi >> 1u);
+                let prev_gi = prev_gi_reservoirs[prev_gi_px];
+                if gi_owner && pos_match && prev_gi.wout_pdf_vis.z > 0.5 && prev_gi.hit_normal_m.w > 0.0 && prev_gi.wout_pdf_vis.x > 0.0 && prev_gi.hit_pos_dist.w > 0.0 {
+                    let gi_m_clamped = min(prev_gi.hit_normal_m.w, 16.0);
+                    let to_prev = prev_gi.hit_pos_dist.xyz - world_pos;
+                    let d_prev = length(to_prev);
+                    if d_prev > 1.0e-3 {
+                        let cos_prev = max(dot(to_prev / d_prev, n), 0.0);
+                        let p_hat_prev = luma(prev_gi.radiance_wsum.rgb) * cos_prev;
+                        let w_prev = p_hat_prev * prev_gi.wout_pdf_vis.x * gi_m_clamped;
+                        update_gi_reservoir(
+                            &gi_r,
+                            prev_gi.hit_pos_dist.xyz,
+                            d_prev,
+                            prev_gi.hit_normal_m.xyz,
+                            prev_gi.radiance_wsum.rgb,
+                            w_prev,
+                            p_hat_prev,
+                            gi_m_clamped,
+                            &seed,
+                        );
                     }
                 }
             }
@@ -300,6 +481,16 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     curr_reservoirs[px] = r;
 
+    if gi_owner {
+        if gi_r.wout_pdf_vis.y > 1.0e-6 && gi_r.hit_normal_m.w > 0.0 {
+            gi_r.wout_pdf_vis.x = min(gi_r.radiance_wsum.w / (gi_r.hit_normal_m.w * gi_r.wout_pdf_vis.y), 16.0);
+        } else {
+            gi_r.wout_pdf_vis.x = 0.0;
+        }
+        gi_r.wout_pdf_vis.z = 1.0;
+        curr_gi_reservoirs[gi_px] = gi_r;
+    }
+
     if r.w_out > 0.0 && light_count > 0u {
         let light = lights[r.sample_idx];
         let to_l = light.position_radius.xyz - world_pos;
@@ -308,6 +499,12 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if vis > 0.0 {
             let direct_est = eval_screen_light(world_pos, n, roughness, albedo, metallic, r.sample_idx) * (r.w_out * vis);
             cache_inject(world_pos, n, direct_est);
+        }
+    }
+    if gi_r.hit_pos_dist.w > 0.0 && gi_r.wout_pdf_vis.x > 0.0 {
+        let bounce_est = albedo * (1.0 - metallic) * (gi_r.radiance_wsum.rgb * gi_r.wout_pdf_vis.x / PI) * 0.75;
+        if luma(bounce_est) > 1.0e-4 {
+            cache_inject(world_pos, n, bounce_est);
         }
     }
 }
@@ -320,9 +517,15 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let px = gid.y * w + gid.x;
+    let gi_w = (w + 1u) >> 1u;
+    let gi_px = (gid.y >> 1u) * gi_w + (gid.x >> 1u);
+    let gi_owner = ((gid.x & 1u) == 0u) && ((gid.y & 1u) == 0u);
     let coord = vec2<i32>(i32(gid.x), i32(gid.y));
     let depth = textureLoad(scene_depth, coord, 0);
     if depth >= 0.9999 {
+        if gi_owner {
+            curr_gi_reservoirs[gi_px] = empty_gi_reservoir();
+        }
         textureStore(out_tex, coord, vec4<f32>(0.0));
         return;
     }
@@ -338,12 +541,14 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let center_r = prev_reservoirs[px];
     var combined = ReservoirGpu(0u, 0.0, 0.0, 0.0, 0.0, world_pos.x, world_pos.y, world_pos.z);
+    let center_gi = prev_gi_reservoirs[gi_px];
+    var gi_combined = empty_gi_reservoir();
     let radius = max(u.params.y, 1.0);
     let m_c = max(center_r.m_count, 0.0);
     var c_mis_sum = 0.0;
     var valid_neighbors = 0.0;
 
-    if u.params.w > 0.5 && light_count > 0u && m_c > 0.0 {
+    if u.params.w > 0.5 && light_count > 0u && (m_c > 0.0 || center_gi.hit_normal_m.w > 0.0) {
         let offsets = array<vec2<f32>, 4>(
             vec2<f32>( 1.0,  0.3),
             vec2<f32>(-1.0, -0.3),
@@ -372,8 +577,39 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
             if dot(n, n_norm) < 0.85 {
                 continue;
             }
+
+            // Spatial GI reservoir reuse with clamped Jacobian solid-angle determinant.
+            let n_gi_px = (u32(ny) >> 1u) * gi_w + (u32(nx) >> 1u);
+            let n_gi = prev_gi_reservoirs[n_gi_px];
+            if n_gi.hit_normal_m.w > 0.0 && n_gi.wout_pdf_vis.x > 0.0 && n_gi.hit_pos_dist.w > 0.0 {
+                let to_q = n_gi.hit_pos_dist.xyz - world_pos;
+                let d_q_sq = max(dot(to_q, to_q), 0.04);
+                let d_q = sqrt(d_q_sq);
+                let dir_q = to_q / d_q;
+                let cos_q = max(dot(dir_q, n), 0.0);
+                if cos_q > 1.0e-4 {
+                    let cos_hit_q = max(dot(-dir_q, n_gi.hit_normal_m.xyz), 0.05);
+                    let d_r_sq = max(n_gi.hit_pos_dist.w * n_gi.hit_pos_dist.w, 0.04);
+                    let jacobian = clamp((cos_hit_q * d_r_sq) / max(d_q_sq, 0.04), 0.15, 4.0);
+                    let p_hat_q = luma(n_gi.radiance_wsum.rgb) * cos_q;
+                    let m_gi_n = min(n_gi.hit_normal_m.w, 16.0);
+                    let w_gi_n = p_hat_q * jacobian * n_gi.wout_pdf_vis.x * m_gi_n;
+                    update_gi_reservoir(
+                        &gi_combined,
+                        n_gi.hit_pos_dist.xyz,
+                        d_q,
+                        n_gi.hit_normal_m.xyz,
+                        n_gi.radiance_wsum.rgb,
+                        w_gi_n,
+                        p_hat_q,
+                        m_gi_n,
+                        &seed,
+                    );
+                }
+            }
+
             let nr = prev_reservoirs[npx];
-            if nr.m_count <= 0.0 || nr.sample_idx >= light_count {
+            if m_c <= 0.0 || nr.m_count <= 0.0 || nr.sample_idx >= light_count {
                 continue;
             }
             let n_world = reconstruct_world(u32(nx), u32(ny), nd);
@@ -419,6 +655,34 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     curr_reservoirs[px] = combined;
 
+    if center_gi.hit_normal_m.w > 0.0 && center_gi.wout_pdf_vis.x > 0.0 && center_gi.hit_pos_dist.w > 0.0 {
+        let m_gi_c = min(center_gi.hit_normal_m.w, 16.0);
+        let w_gi_c = center_gi.wout_pdf_vis.y * center_gi.wout_pdf_vis.x * m_gi_c;
+        update_gi_reservoir(
+            &gi_combined,
+            center_gi.hit_pos_dist.xyz,
+            center_gi.hit_pos_dist.w,
+            center_gi.hit_normal_m.xyz,
+            center_gi.radiance_wsum.rgb,
+            w_gi_c,
+            center_gi.wout_pdf_vis.y,
+            m_gi_c,
+            &seed,
+        );
+    }
+    if gi_combined.wout_pdf_vis.y > 1.0e-6 && gi_combined.hit_normal_m.w > 0.0 {
+        gi_combined.wout_pdf_vis.x = min(
+            gi_combined.radiance_wsum.w / (gi_combined.hit_normal_m.w * gi_combined.wout_pdf_vis.y),
+            16.0,
+        );
+    } else {
+        gi_combined.wout_pdf_vis.x = 0.0;
+    }
+    gi_combined.wout_pdf_vis.z = 1.0;
+    if gi_owner {
+        curr_gi_reservoirs[gi_px] = gi_combined;
+    }
+
     var direct = vec3<f32>(0.0);
     if combined.w_out > 0.0 && light_count > 0u {
         let light = lights[combined.sample_idx];
@@ -431,8 +695,8 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
     }
-    // Multi-bounce indirect GI from 4-cascade World-Space Spatial Hash Radiance Cache
-    // with stochastic tangent-plane cell jitter (eliminates hard voxel cell boundaries).
+    // Multi-bounce indirect GI: Full ReSTIR Indirect GI (secondary HW RT bounce + Jacobian resampling)
+    // with stochastic tangent-plane 4-cascade World Radiance Cache fallback when no secondary hit occurred.
     let cam_dist = length(world_pos - u.camera_pos_time.xyz);
     var cell_sz = 0.25;
     if cam_dist > 48.0 {
@@ -447,7 +711,13 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
     let j_b = cross(n, j_t);
     let jitter_pos = world_pos + (j_t * (rand01(&seed) - 0.5) + j_b * (rand01(&seed) - 0.5)) * (cell_sz * 0.95);
     let cache_irrad = cache_query(jitter_pos, n);
-    let indirect_gi = albedo * (1.0 - metallic) * cache_irrad * 0.35;
+    var indirect_gi = vec3<f32>(0.0);
+    if gi_combined.hit_pos_dist.w > 0.0 && gi_combined.wout_pdf_vis.x > 0.0 {
+        let gi_rad = gi_combined.radiance_wsum.rgb * gi_combined.wout_pdf_vis.x;
+        indirect_gi = albedo * (1.0 - metallic) * (gi_rad / PI);
+    } else {
+        indirect_gi = albedo * (1.0 - metallic) * cache_irrad * 0.35;
+    }
     let total = min(direct + indirect_gi, vec3<f32>(24.0));
     textureStore(out_tex, coord, vec4<f32>(total, 0.0));
 }
@@ -575,6 +845,19 @@ struct ReservoirGpu {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+struct GiReservoirGpu {
+    /// xyz = secondary hit world pos, w = hit distance (> 0 if valid hit).
+    hit_pos_dist: [f32; 4],
+    /// xyz = secondary hit normal, w = m_count.
+    hit_normal_m: [f32; 4],
+    /// rgb = incoming radiance at secondary hit, w = w_sum.
+    radiance_wsum: [f32; 4],
+    /// x = w_out, y = target_pdf, z = primary world pos hash/validity, w = reserved.
+    wout_pdf_vis: [f32; 4],
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct RestirUniformsGpu {
     camera_pos_time: [f32; 4],
@@ -585,6 +868,7 @@ struct RestirUniformsGpu {
 
 /// GPU-executed ReSTIR DI/GI + World Radiance Cache compute engine.
 pub struct RestirGiEngine {
+    decay_pipe: wgpu::ComputePipeline,
     init_temporal_pipe: wgpu::ComputePipeline,
     spatial_resolve_pipe: wgpu::ComputePipeline,
     uniform_buf: wgpu::Buffer,
@@ -783,6 +1067,14 @@ impl RestirGiEngine {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
+        let decay_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("aether-restir-cache-decay"),
+            layout: Some(&pl),
+            module: &shader,
+            entry_point: Some("cs_cache_decay"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let init_temporal_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-init-temporal"),
             layout: Some(&pl),
@@ -801,6 +1093,7 @@ impl RestirGiEngine {
         });
 
         Ok(Self {
+            decay_pipe,
             init_temporal_pipe,
             spatial_resolve_pipe,
             uniform_buf,
@@ -855,6 +1148,16 @@ impl RestirGiEngine {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("aether-restir-enc"),
         });
+        {
+            // Pass 0: Exponential decay of 262,144-cell World Radiance Cache (224/256 per frame).
+            let mut c0 = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("aether-restir-cache-decay"),
+                timestamp_writes: None,
+            });
+            c0.set_pipeline(&self.decay_pipe);
+            c0.set_bind_group(0, &self.bg_a_to_b, &[]);
+            c0.dispatch_workgroups((RADIANCE_CACHE_CELLS as u32) / 256, 1, 1);
+        }
         {
             // Pass 1: prev=A -> curr=B (Initial RIS + Temporal Reuse + Radiance Cache Injection)
             let mut c1 = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -920,6 +1223,7 @@ impl RestirGiEngine {
 /// `Renderer::draw_timed` with optional Hardware RT `ray_query` visibility rays and additive
 /// HDR/sRGB compositing into `Renderer`'s PBR/TAA pipeline.
 pub(crate) struct RestirScreenPass {
+    decay_pipe: wgpu::ComputePipeline,
     init_pipe: wgpu::ComputePipeline,
     spatial_pipe: wgpu::ComputePipeline,
     composite_hdr_pipe: wgpu::RenderPipeline,
@@ -933,6 +1237,8 @@ pub(crate) struct RestirScreenPass {
     lights_buf: wgpu::Buffer,
     reservoir_a: wgpu::Buffer,
     reservoir_b: wgpu::Buffer,
+    gi_reservoirs_a: wgpu::Buffer,
+    gi_reservoirs_b: wgpu::Buffer,
     radiance_cache_buf: wgpu::Buffer,
     _out_tex: wgpu::Texture,
     out_view: wgpu::TextureView,
@@ -982,6 +1288,20 @@ impl RestirScreenPass {
         let reservoir_b = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-restir-scr-res-b"),
             size: res_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gi_pixels = (w.div_ceil(2) as usize) * (h.div_ceil(2) as usize);
+        let gi_res_bytes = (gi_pixels.max(1) * std::mem::size_of::<GiReservoirGpu>()) as u64;
+        let gi_reservoirs_a = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-restir-scr-gi-res-a"),
+            size: gi_res_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gi_reservoirs_b = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-restir-scr-gi-res-b"),
+            size: gi_res_bytes,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1100,6 +1420,26 @@ impl RestirScreenPass {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 9,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -1140,6 +1480,14 @@ impl RestirScreenPass {
             bind_group_layouts: &layouts,
             immediate_size: 0,
         });
+        let decay_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("aether-restir-scr-decay"),
+            layout: Some(&pl),
+            module: &shader,
+            entry_point: Some("cs_cache_decay"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let init_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("aether-restir-scr-init"),
             layout: Some(&pl),
@@ -1167,6 +1515,8 @@ impl RestirScreenPass {
             albedo_view,
             &reservoir_a,
             &reservoir_b,
+            &gi_reservoirs_a,
+            &gi_reservoirs_b,
             &radiance_cache_buf,
             &out_view,
         );
@@ -1276,6 +1626,7 @@ impl RestirScreenPass {
         });
 
         Self {
+            decay_pipe,
             init_pipe,
             spatial_pipe,
             composite_hdr_pipe,
@@ -1289,6 +1640,8 @@ impl RestirScreenPass {
             lights_buf,
             reservoir_a,
             reservoir_b,
+            gi_reservoirs_a,
+            gi_reservoirs_b,
             radiance_cache_buf,
             _out_tex: out_tex,
             out_view,
@@ -1314,10 +1667,16 @@ impl RestirScreenPass {
         albedo_view: &wgpu::TextureView,
         res_a: &wgpu::Buffer,
         res_b: &wgpu::Buffer,
+        gi_a: &wgpu::Buffer,
+        gi_b: &wgpu::Buffer,
         cache_buf: &wgpu::Buffer,
         out_view: &wgpu::TextureView,
     ) -> (wgpu::BindGroup, wgpu::BindGroup) {
-        let make = |prev: &wgpu::Buffer, curr: &wgpu::Buffer, label: &str| {
+        let make = |prev: &wgpu::Buffer,
+                    curr: &wgpu::Buffer,
+                    prev_gi: &wgpu::Buffer,
+                    curr_gi: &wgpu::Buffer,
+                    label: &str| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: bgl,
@@ -1331,12 +1690,14 @@ impl RestirScreenPass {
                     wgpu::BindGroupEntry { binding: 6, resource: cache_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(out_view) },
                     wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(albedo_view) },
+                    wgpu::BindGroupEntry { binding: 9, resource: prev_gi.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 10, resource: curr_gi.as_entire_binding() },
                 ],
             })
         };
         (
-            make(res_a, res_b, "aether-restir-scr-a2b"),
-            make(res_b, res_a, "aether-restir-scr-b2a"),
+            make(res_a, res_b, gi_a, gi_b, "aether-restir-scr-a2b"),
+            make(res_b, res_a, gi_b, gi_a, "aether-restir-scr-b2a"),
         )
     }
 
@@ -1363,6 +1724,20 @@ impl RestirScreenPass {
             self.reservoir_b = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("aether-restir-scr-res-b"),
                 size: res_bytes,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let gi_pixels = (w.div_ceil(2) as usize) * (h.div_ceil(2) as usize);
+        let gi_res_bytes = (gi_pixels.max(1) * std::mem::size_of::<GiReservoirGpu>()) as u64;
+            self.gi_reservoirs_a = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("aether-restir-scr-gi-res-a"),
+                size: gi_res_bytes,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.gi_reservoirs_b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("aether-restir-scr-gi-res-b"),
+                size: gi_res_bytes,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
@@ -1413,6 +1788,8 @@ impl RestirScreenPass {
             albedo_view,
             &self.reservoir_a,
             &self.reservoir_b,
+            &self.gi_reservoirs_a,
+            &self.gi_reservoirs_b,
             &self.radiance_cache_buf,
             &self.out_view,
         );
@@ -1486,6 +1863,18 @@ impl RestirScreenPass {
 
         let wg_x = self.width.div_ceil(8);
         let wg_y = self.height.div_ceil(8);
+        {
+            let mut c0 = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("aether-restir-scr-decay"),
+                timestamp_writes: None,
+            });
+            c0.set_pipeline(&self.decay_pipe);
+            c0.set_bind_group(0, &self.bg_a_to_b, &[]);
+            if let Some(ref rt_bg) = self.rt_bg {
+                c0.set_bind_group(1, rt_bg, &[]);
+            }
+            c0.dispatch_workgroups((RADIANCE_CACHE_CELLS as u32) / 256, 1, 1);
+        }
         {
             let mut c1 = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("aether-restir-scr-pass1"),
@@ -1599,7 +1988,12 @@ mod tests {
             let om = (1.0 - v.dot(h).clamp(0.0, 1.0)).clamp(0.0, 1.0);
             let f = f0 + (Vec3::ONE - f0) * om.powi(5);
             let kd = (Vec3::ONE - f) * (1.0 - met);
-            let brdf = kd * alb / std::f32::consts::PI + f * (d_ggx * 0.25);
+            let nov = n.dot(v).max(1.0e-4);
+            let ggx_v = ndl * (nov * nov * (1.0 - a2) + a2).sqrt();
+            let ggx_l = nov * (ndl * ndl * (1.0 - a2) + a2).sqrt();
+            let vis_smith = 0.5 / (ggx_v + ggx_l).max(1.0e-5);
+            let spec = f * (d_ggx * vis_smith);
+            let brdf = kd * (alb / std::f32::consts::PI) + spec;
             let col = Vec3::new(l.color_intensity[0], l.color_intensity[1], l.color_intensity[2]) * l.color_intensity[3];
             let c = brdf * col * (atten * ndl);
             sum[0] += c.x;
@@ -1719,6 +2113,379 @@ mod tests {
             cache_hits > surfaces.len() * 9 / 10,
             "World Radiance Cache must populate >90% of lit pixels: {cache_hits}/{}",
             surfaces.len()
+        );
+    }
+
+    #[test]
+    fn gpu_restir_indirect_gi_multi_bounce_illuminates_occluded_alcove() {
+        assert_eq!(RADIANCE_CACHE_CELLS, 262_144);
+        assert_eq!(std::mem::size_of::<GiReservoirGpu>(), 64);
+
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(
+            wgpu::Backends::VULKAN | wgpu::Backends::DX12,
+        ));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let has_hw_rt = adapter
+            .features()
+            .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let (features, limits, experimental_features) = if has_hw_rt {
+            (
+                wgpu::Features::EXPERIMENTAL_RAY_QUERY,
+                wgpu::Limits::default().using_minimum_supported_acceleration_structure_values(),
+                unsafe { wgpu::ExperimentalFeatures::enabled() },
+            )
+        } else {
+            (
+                wgpu::Features::empty(),
+                wgpu::Limits::default(),
+                wgpu::ExperimentalFeatures::default(),
+            )
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("aether-restir-gi-test"),
+            required_features: features,
+            required_limits: limits,
+            experimental_features,
+            memory_hints: Default::default(),
+            trace: Default::default(),
+        }))
+        .expect("device");
+
+        let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+        // 1) Verify 262,144-cell Normal-Aware Cache Isolation (no thin-wall leak) + Exponential Decay + Smith GGX.
+        let cam = [0.0, 2.0, 4.0];
+        let mut surfaces = Vec::with_capacity(64);
+        for i in 0..64 {
+            let is_top = i < 32;
+            surfaces.push(SurfaceSampleGpu {
+                // Exact same world position on both sides of a thin wall, opposite normals (+Y vs -Y).
+                pos_depth: [0.0, 0.0, 0.0, 4.0],
+                normal_roughness: [0.0, if is_top { 1.0 } else { -1.0 }, 0.0, 0.2],
+                albedo_metallic: [0.85, 0.82, 0.78, 0.0],
+            });
+        }
+        let bright_light = [DynamicLightGpu {
+            position_radius: [0.0, 1.8, 0.5, 10.0],
+            color_intensity: [1.0, 0.9, 0.75, 12.0],
+            normal_area: [0.0; 4],
+        }];
+        let mut eng = RestirGiEngine::new(&device, 8, 8, &bright_light, &surfaces).expect("engine");
+        for _ in 0..8 {
+            eng.step(&device, &queue, cam, 4, true);
+        }
+        let (direct_lit, gi_lit) = eng.readback_radiance(&device, &queue).expect("rb lit");
+
+        // Exact Height-Correlated Smith GGX match on glossy top surface.
+        let exact_top = cpu_exact_direct(&surfaces[0], Vec3::from_array(cam), &bright_light);
+        let top_direct_luma = luma([direct_lit[0][0], direct_lit[0][1], direct_lit[0][2]]);
+        let exact_top_luma = luma(exact_top);
+        let rel_err = (top_direct_luma - exact_top_luma).abs() / exact_top_luma.max(1e-4);
+        assert!(
+            rel_err < 0.05,
+            "Height-Correlated Smith GGX direct luminance must match analytical reference: gpu={top_direct_luma:.4} vs cpu={exact_top_luma:.4}"
+        );
+
+        let top_gi_lit = luma([gi_lit[0][0], gi_lit[0][1], gi_lit[0][2]]);
+        let bot_gi_lit = luma([gi_lit[32][0], gi_lit[32][1], gi_lit[32][2]]);
+        assert!(
+            top_gi_lit > 0.05,
+            "Lit side must populate 262k radiance cache: {top_gi_lit:.4}"
+        );
+        assert!(
+            bot_gi_lit < 1e-4,
+            "Opposite side of thin wall must NOT leak radiance across normal-aware cache: {bot_gi_lit:.6}"
+        );
+
+        // Turn off dynamic light and run 24 frames: 224/256 per-frame exponential decay must eliminate stale trails.
+        let off_light = [DynamicLightGpu {
+            position_radius: [0.0, 1.8, 0.5, 10.0],
+            color_intensity: [0.0, 0.0, 0.0, 0.0],
+            normal_area: [0.0; 4],
+        }];
+        eng.update_lights(&queue, &off_light);
+        for _ in 0..24 {
+            eng.step(&device, &queue, cam, 4, true);
+        }
+        let (_, gi_decayed) = eng.readback_radiance(&device, &queue).expect("rb decayed");
+        let top_gi_decayed = luma([gi_decayed[0][0], gi_decayed[0][1], gi_decayed[0][2]]);
+        assert!(
+            top_gi_decayed < top_gi_lit * 0.15,
+            "262k radiance cache decay must clear stale light: before={top_gi_lit:.4}, after={top_gi_decayed:.4}"
+        );
+
+        // 2) Multi-Bounce ReSTIR Indirect GI inside RestirScreenPass for an occluded alcove.
+        let w = 64u32;
+        let h = 64u32;
+        let extent = wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test-restir-depth"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&Default::default());
+        let aux_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test-restir-aux"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let aux_view = aux_tex.create_view(&Default::default());
+        let albedo_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test-restir-albedo"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let albedo_view = albedo_tex.create_view(&Default::default());
+        let srgb_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test-restir-srgb"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let srgb_view = srgb_tex.create_view(&Default::default());
+
+        // Populate flat alcove floor at y=1.0, normal=+Y (encoded [128, 255, 128, 200]), diffuse albedo [230, 230, 230, 0].
+        let aux_pixels: Vec<[u8; 4]> = vec![[128, 255, 128, 200]; (w * h) as usize];
+        let alb_pixels: Vec<[u8; 4]> = vec![[230, 230, 230, 0]; (w * h) as usize];
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * 4),
+            rows_per_image: Some(h),
+        };
+        queue.write_texture(
+            aux_tex.as_image_copy(),
+            cast_slice(&aux_pixels),
+            layout,
+            extent,
+        );
+        queue.write_texture(
+            albedo_tex.as_image_copy(),
+            cast_slice(&alb_pixels),
+            layout,
+            extent,
+        );
+        {
+            let mut enc = device.create_command_encoder(&Default::default());
+            let _rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test-restir-clear-depth"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.5),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                ..Default::default()
+            });
+            drop(_rp);
+            queue.submit(Some(enc.finish()));
+        }
+
+        // Optional HW RT TLAS: occluder wall at z=1.5 (y in [0.5, 2.6]) blocks 100% of direct rays
+        // from the alcove floor (y=1.0, x/z in [-1, 1]) to the light at (0, 2.5, 3.0), while the
+        // overhead reflector ceiling at y=3.8 receives direct light and bounces indirect GI into the alcove.
+        let tlas_holder = has_hw_rt.then(|| {
+            let verts: &[[f32; 3]] = &[
+                // Occluder wall at z = 1.5, x in [-4, 4], y in [0.5, 2.6]
+                [-4.0, 0.5, 1.5],
+                [4.0, 0.5, 1.5],
+                [4.0, 2.6, 1.5],
+                [-4.0, 2.6, 1.5],
+                // Overhead reflector ceiling at y = 3.8, x in [-6, 6], z in [-6, 6]
+                [-6.0, 3.8, -6.0],
+                [6.0, 3.8, -6.0],
+                [6.0, 3.8, 6.0],
+                [-6.0, 3.8, 6.0],
+            ];
+            let indices: &[u32] = &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+            let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("test-alcove-vb"),
+                contents: cast_slice(verts),
+                usage: wgpu::BufferUsages::BLAS_INPUT,
+            });
+            let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("test-alcove-ib"),
+                contents: cast_slice(indices),
+                usage: wgpu::BufferUsages::BLAS_INPUT,
+            });
+            let geom_size = wgpu::BlasTriangleGeometrySizeDescriptor {
+                vertex_format: wgpu::VertexFormat::Float32x3,
+                vertex_count: verts.len() as u32,
+                index_format: Some(wgpu::IndexFormat::Uint32),
+                index_count: Some(indices.len() as u32),
+                flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+            };
+            let blas = device.create_blas(
+                &wgpu::CreateBlasDescriptor {
+                    label: Some("test-alcove-blas"),
+                    flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                    update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                },
+                wgpu::BlasGeometrySizeDescriptors::Triangles {
+                    descriptors: vec![geom_size.clone()],
+                },
+            );
+            let mut tlas = device.create_tlas(&wgpu::CreateTlasDescriptor {
+                label: Some("test-alcove-tlas"),
+                flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                max_instances: 1,
+            });
+            let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+            tlas[0] = Some(wgpu::TlasInstance::new(&blas, identity, 0, 0xff));
+            let mut enc = device.create_command_encoder(&Default::default());
+            enc.build_acceleration_structures(
+                [&wgpu::BlasBuildEntry {
+                    blas: &blas,
+                    geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
+                        wgpu::BlasTriangleGeometry {
+                            size: &geom_size,
+                            vertex_buffer: &vbuf,
+                            first_vertex: 0,
+                            vertex_stride: 12,
+                            index_buffer: Some(&ibuf),
+                            first_index: Some(0),
+                            transform_buffer: None,
+                            transform_buffer_offset: None,
+                        },
+                    ]),
+                }],
+                [&tlas],
+            );
+            queue.submit(Some(enc.finish()));
+            (blas, tlas)
+        });
+
+        let mut screen_pass = RestirScreenPass::new(
+            &device,
+            w,
+            h,
+            &depth_view,
+            &aux_view,
+            &albedo_view,
+            has_hw_rt,
+        );
+        let alcove_light = [DynamicLightGpu {
+            position_radius: [0.0, 2.5, 3.0, 16.0],
+            color_intensity: [1.0, 0.85, 0.7, 60.0],
+            normal_area: [0.0; 4],
+        }];
+        screen_pass.update_lights(&queue, &alcove_light);
+
+        let vp = glam::camera::rh::proj::directx::orthographic(-1.0, 1.0, -1.0, 1.0, 0.0, 2.0)
+            * glam::camera::rh::view::look_at_mat4(
+                Vec3::new(0.0, 2.0, 0.0),
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(0.0, 0.0, -1.0),
+            );
+        let inv_vp = vp.inverse();
+
+        for _ in 0..6 {
+            let mut enc = device.create_command_encoder(&Default::default());
+            {
+                let _clear = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("test-restir-clear-srgb"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &srgb_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+            }
+            screen_pass.execute_and_composite(
+                &device,
+                &queue,
+                &mut enc,
+                vp,
+                inv_vp,
+                [0.0, 2.0, 0.0],
+                8,
+                tlas_holder.as_ref().map(|(_, t)| (t, 1)),
+                None,
+                Some(&srgb_view),
+            );
+            queue.submit(Some(enc.finish()));
+        }
+
+        let rb_bytes = (w * h * 4) as u64;
+        let rb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test-restir-srgb-rb"),
+            size: rb_bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            srgb_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &rb,
+                layout,
+            },
+            extent,
+        );
+        queue.submit(Some(enc.finish()));
+
+        let slice = rb.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv().expect("recv").expect("map");
+        let mapped = slice.get_mapped_range().expect("mapped");
+        let pixels: &[[u8; 4]] = cast_slice(&mapped);
+        let lit_pixels = pixels
+            .iter()
+            .filter(|p| p[0] > 4 || p[1] > 4 || p[2] > 4)
+            .count();
+        drop(mapped);
+        rb.unmap();
+        assert!(
+            lit_pixels > (w * h) as usize / 2,
+            "Multi-bounce ReSTIR Indirect GI must illuminate occluded alcove (>50% pixels lit): {lit_pixels}/{}",
+            w * h
         );
     }
 }

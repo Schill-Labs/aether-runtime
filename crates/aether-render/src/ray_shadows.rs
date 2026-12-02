@@ -1,5 +1,28 @@
 use crate::{pbr::DrawVertex, rt::instance_affine, IndexedGeometry, MeshInstance, MAX_INSTANCES};
 use bytemuck::{Pod, Zeroable};
+use std::collections::HashMap;
+
+/// Standard octahedral unit-vector encoding to `[-1, 1]^2`.
+pub fn oct_encode_normal(n: [f32; 3]) -> [f32; 2] {
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    let (nx, ny, nz) = if len > 1.0e-6 {
+        (n[0] / len, n[1] / len, n[2] / len)
+    } else {
+        (0.0, 1.0, 0.0)
+    };
+    let l1 = nx.abs() + ny.abs() + nz.abs();
+    let mut ox = nx / l1;
+    let mut oy = ny / l1;
+    if nz < 0.0 {
+        let sx = if ox >= 0.0 { 1.0 } else { -1.0 };
+        let sy = if oy >= 0.0 { 1.0 } else { -1.0 };
+        let nx_wrap = (1.0 - oy.abs()) * sx;
+        let ny_wrap = (1.0 - ox.abs()) * sy;
+        ox = nx_wrap;
+        oy = ny_wrap;
+    }
+    [ox, oy]
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -10,6 +33,8 @@ pub(crate) struct BounceMaterial {
     pub emissive_roughness: [f32; 4],
     /// x = first triangle index in `bounce_triangles`, y = triangle count, zw = reserved.
     pub meta: [u32; 4],
+    /// Atlas UV rect `[u0, v0, du, dv]`; `du == 0.0` means untextured fallback.
+    pub atlas_rect: [f32; 4],
 }
 
 impl Default for BounceMaterial {
@@ -18,6 +43,7 @@ impl Default for BounceMaterial {
             albedo_metallic: [0.5, 0.5, 0.5, 0.0],
             emissive_roughness: [0.0, 0.0, 0.0, 0.5],
             meta: [0, 0, 0, 0],
+            atlas_rect: [0.0; 4],
         }
     }
 }
@@ -29,16 +55,23 @@ pub(crate) struct BounceTriangle {
     pub albedo_metallic: [f32; 4],
     /// Centroid-sampled linear emissive RGB + roughness (w).
     pub emissive_roughness: [f32; 4],
-    /// Geometric triangle unit normal xyz + pad.
-    pub normal_pad: [f32; 4],
+    /// Vertex 0 & 1 UVs: `[u0, v0, u1, v1]`.
+    pub uv0_uv1: [f32; 4],
+    /// Vertex 2 UV & octahedral vertex 0 normal: `[u2, v2, n0_oct.x, n0_oct.y]`.
+    pub uv2_n0xy: [f32; 4],
+    /// Octahedral vertex 1 & 2 normals: `[n1_oct.x, n1_oct.y, n2_oct.x, n2_oct.y]`.
+    pub n1xy_n2xy: [f32; 4],
 }
 
 impl Default for BounceTriangle {
     fn default() -> Self {
+        let up = oct_encode_normal([0.0, 1.0, 0.0]);
         Self {
             albedo_metallic: [0.5, 0.5, 0.5, 0.0],
             emissive_roughness: [0.0, 0.0, 0.0, 0.5],
-            normal_pad: [0.0, 1.0, 0.0, 0.0],
+            uv0_uv1: [0.0; 4],
+            uv2_n0xy: [0.0, 0.0, up[0], up[1]],
+            n1xy_n2xy: [up[0], up[1], up[0], up[1]],
         }
     }
 }
@@ -76,17 +109,35 @@ struct BounceMaterial {
     albedo_metallic: vec4<f32>,
     emissive_roughness: vec4<f32>,
     tri_info: vec4<u32>,
+    atlas_rect: vec4<f32>,
 };
 
 struct BounceTriangle {
     albedo_metallic: vec4<f32>,
     emissive_roughness: vec4<f32>,
-    normal_pad: vec4<f32>,
+    uv0_uv1: vec4<f32>,
+    uv2_n0xy: vec4<f32>,
+    n1xy_n2xy: vec4<f32>,
 };
 
 @group(3) @binding(0) var occluders: acceleration_structure;
 @group(3) @binding(1) var<storage, read> bounce_materials: array<BounceMaterial>;
 @group(3) @binding(2) var<storage, read> bounce_triangles: array<BounceTriangle>;
+@group(3) @binding(3) var bounce_atlas: texture_2d<f32>;
+@group(3) @binding(4) var bounce_atlas_sampler: sampler;
+
+fn oct_decode_normal(e: vec2f) -> vec3f {
+    var v = vec3f(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+    if v.z < 0.0 {
+        let sx = select(-1.0, 1.0, v.x >= 0.0);
+        let sy = select(-1.0, 1.0, v.y >= 0.0);
+        let vx = (1.0 - abs(v.y)) * sx;
+        let vy = (1.0 - abs(v.x)) * sy;
+        v.x = vx;
+        v.y = vy;
+    }
+    return normalize(v);
+}
 
 fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     var ray: ray_query;
@@ -147,6 +198,7 @@ fn hash_phase3(screen_xy: vec2f, frame_index: f32, salt: u32) -> vec3f {
 fn shade_bounce_hit(
     instance_id: u32,
     primitive_index: u32,
+    bary: vec2f,
     hit_pos: vec3f,
     ray_dir: vec3f,
     phase: f32,
@@ -159,6 +211,7 @@ fn shade_bounce_hit(
     let mat_albedo_m = bounce_materials[instance_id].albedo_metallic;
     let mat_emissive_r = bounce_materials[instance_id].emissive_roughness;
     let mat_tri_info = bounce_materials[instance_id].tri_info;
+    let mat_atlas_rect = bounce_materials[instance_id].atlas_rect;
     var albedo = mat_albedo_m.rgb;
     var metallic = mat_albedo_m.w;
     var emissive = mat_emissive_r.rgb;
@@ -168,14 +221,32 @@ fn shade_bounce_hit(
     if primitive_index < mat_tri_info.y {
         let tri_idx = mat_tri_info.x + primitive_index;
         if tri_idx < tri_total {
-            let tri_albedo_m = bounce_triangles[tri_idx].albedo_metallic;
-            let tri_emissive_r = bounce_triangles[tri_idx].emissive_roughness;
-            let raw_n = bounce_triangles[tri_idx].normal_pad.xyz;
-            albedo = tri_albedo_m.rgb * mat_albedo_m.rgb;
+            let tri = bounce_triangles[tri_idx];
+            let tri_albedo_m = tri.albedo_metallic;
+            let tri_emissive_r = tri.emissive_roughness;
+            let w1 = bary.x;
+            let w2 = bary.y;
+            let w0 = max(1.0 - w1 - w2, 0.0);
+            if mat_atlas_rect.z > 0.0 {
+                let uv = fract(w0 * tri.uv0_uv1.xy + w1 * tri.uv0_uv1.zw + w2 * tri.uv2_n0xy.xy);
+                let tex_rgb = textureSampleLevel(
+                    bounce_atlas,
+                    bounce_atlas_sampler,
+                    mat_atlas_rect.xy + uv * mat_atlas_rect.zw,
+                    0.0,
+                ).rgb;
+                albedo = tex_rgb * mat_albedo_m.rgb;
+            } else {
+                albedo = tri_albedo_m.rgb * mat_albedo_m.rgb;
+            }
             metallic = clamp(tri_albedo_m.w, 0.0, 1.0);
             emissive = tri_emissive_r.rgb;
-            if dot(raw_n, raw_n) > 1.0e-6 {
-                let un = normalize(raw_n);
+            let n0 = oct_decode_normal(tri.uv2_n0xy.zw);
+            let n1 = oct_decode_normal(tri.n1xy_n2xy.xy);
+            let n2 = oct_decode_normal(tri.n1xy_n2xy.zw);
+            let n_sum = w0 * n0 + w1 * n1 + w2 * n2;
+            if dot(n_sum, n_sum) > 1.0e-6 {
+                let un = normalize(n_sum);
                 hit_n = select(un, -un, dot(un, ray_dir) > 0.0);
             }
         }
@@ -378,6 +449,7 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
                 let hit_rad = shade_bounce_hit(
                     hit.instance_custom_data,
                     hit.primitive_index,
+                    hit.barycentrics,
                     hit_pos,
                     direction,
                     fract(ph.z + f32(i) * 0.381966),
@@ -486,6 +558,7 @@ fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view:
                 accum += shade_bounce_hit(
                     hit.instance_custom_data,
                     hit.primitive_index,
+                    hit.barycentrics,
                     hit_pos,
                     dir,
                     fract(phase + f32(i) * 0.6180339),
@@ -629,6 +702,7 @@ fn specular_gi_radiance(
                 let hit_rad = shade_bounce_hit(
                     hit.instance_custom_data,
                     hit.primitive_index,
+                    hit.barycentrics,
                     hit_pos,
                     dir,
                     fract(ph.z + f32(i) * 0.6180339),
@@ -656,10 +730,14 @@ pub(crate) struct RayShadows {
     tlas_gen: u64,
     materials_buf: wgpu::Buffer,
     triangles_buf: wgpu::Buffer,
+    _atlas_texture: wgpu::Texture,
+    atlas_view: wgpu::TextureView,
+    atlas_sampler: wgpu::Sampler,
     meshes: Vec<wgpu::Blas>,
     mesh_albedos: Vec<[f32; 3]>,
     mesh_emissions: Vec<[f32; 3]>,
     mesh_tri_ranges: Vec<(u32, u32)>,
+    mesh_atlas_rects: Vec<[f32; 4]>,
     transforms: Vec<[f32; 12]>,
 }
 
@@ -696,6 +774,22 @@ impl RayShadows {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let materials_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -707,8 +801,27 @@ impl RayShadows {
         let default_mat = BounceMaterial::default();
         queue.write_buffer(&materials_buf, 0, bytemuck::bytes_of(&default_mat));
         let triangles_buf = create_triangles_buf(device, &[BounceTriangle::default()]);
+        let (atlas_texture, atlas_view, _) = build_bounce_atlas(device, queue, &[]);
+        let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aether-ray-bounce-atlas-sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
         let tlas = create_tlas(device, 1);
-        let bind_group = bind_tlas(device, &layout, &tlas, &materials_buf, &triangles_buf);
+        let bind_group = bind_tlas(
+            device,
+            &layout,
+            &tlas,
+            &materials_buf,
+            &triangles_buf,
+            &atlas_view,
+            &atlas_sampler,
+        );
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.build_acceleration_structures([], [&tlas]);
         queue.submit([encoder.finish()]);
@@ -719,10 +832,14 @@ impl RayShadows {
             tlas_gen: 1,
             materials_buf,
             triangles_buf,
+            _atlas_texture: atlas_texture,
+            atlas_view,
+            atlas_sampler,
             meshes: Vec::new(),
             mesh_albedos: Vec::new(),
             mesh_emissions: Vec::new(),
             mesh_tri_ranges: Vec::new(),
+            mesh_atlas_rects: Vec::new(),
             transforms: Vec::new(),
         }
     }
@@ -735,6 +852,7 @@ impl RayShadows {
         self.tlas_gen
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn replace(
         &mut self,
         device: &wgpu::Device,
@@ -744,6 +862,7 @@ impl RayShadows {
         emissions: Vec<[f32; 3]>,
         triangles: Vec<BounceTriangle>,
         tri_ranges: Vec<(u32, u32)>,
+        base_color_textures: &[Option<(&[u8], u32, u32)>],
     ) {
         let mut encoder = device.create_command_encoder(&Default::default());
         self.meshes.clear();
@@ -754,12 +873,19 @@ impl RayShadows {
         } else {
             create_triangles_buf(device, &triangles)
         };
+        let (atlas_texture, atlas_view, atlas_rects) =
+            build_bounce_atlas(device, queue, base_color_textures);
+        self._atlas_texture = atlas_texture;
+        self.atlas_view = atlas_view;
+        self.mesh_atlas_rects = atlas_rects;
         self.bind_group = bind_tlas(
             device,
             &self.layout,
             &self.tlas,
             &self.materials_buf,
             &self.triangles_buf,
+            &self.atlas_view,
+            &self.atlas_sampler,
         );
         self.tlas_gen = self.tlas_gen.wrapping_add(1);
         self.transforms.clear();
@@ -830,6 +956,7 @@ impl RayShadows {
                     let tex_alb = self.mesh_albedos.get(i).copied().unwrap_or([1.0; 3]);
                     let em = self.mesh_emissions.get(i).copied().unwrap_or([0.0; 3]);
                     let (tri_off, tri_cnt) = self.mesh_tri_ranges.get(i).copied().unwrap_or((0, 0));
+                    let atlas_rect = self.mesh_atlas_rects.get(i).copied().unwrap_or([0.0; 4]);
                     BounceMaterial {
                         albedo_metallic: [
                             inst.albedo[0] * if tri_cnt > 0 { 1.0 } else { tex_alb[0] },
@@ -839,6 +966,7 @@ impl RayShadows {
                         ],
                         emissive_roughness: [em[0], em[1], em[2], inst.roughness],
                         meta: [tri_off, tri_cnt, 0, 0],
+                        atlas_rect,
                     }
                 })
                 .collect();
@@ -862,6 +990,246 @@ impl RayShadows {
         }
         encoder.build_acceleration_structures([], [&self.tlas]);
     }
+}
+
+/// Pack unique mesh base-color RGBA8 textures into a single `<= 2048x2048` `Rgba8UnormSrgb` 2D atlas
+/// with a 1-pixel edge-clamped border per tile to eliminate cross-tile linear-filtering bleed.
+fn build_bounce_atlas(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    textures: &[Option<(&[u8], u32, u32)>],
+) -> (wgpu::Texture, wgpu::TextureView, Vec<[f32; 4]>) {
+    let mut unique_index: HashMap<(usize, usize, u32, u32), usize> = HashMap::new();
+    let mut unique_textures: Vec<(&[u8], u32, u32)> = Vec::new();
+    let mut mesh_to_tile: Vec<Option<usize>> = Vec::with_capacity(textures.len());
+
+    for tex in textures {
+        if let Some((bytes, w, h)) = *tex {
+            let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+            if w > 0 && h > 0 && expected > 0 && bytes.len() >= expected {
+                let key = (bytes.as_ptr() as usize, bytes.len(), w, h);
+                let idx = *unique_index.entry(key).or_insert_with(|| {
+                    let i = unique_textures.len();
+                    unique_textures.push((bytes, w, h));
+                    i
+                });
+                mesh_to_tile.push(Some(idx));
+                continue;
+            }
+        }
+        mesh_to_tile.push(None);
+    }
+
+    if unique_textures.is_empty() {
+        let size = wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-ray-bounce-atlas-white"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            &[255u8, 255, 255, 255],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: None,
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        return (texture, view, vec![[0.0; 4]; textures.len()]);
+    }
+
+    let unique_count = unique_textures.len() as u32;
+    let cols = (unique_count as f32).sqrt().ceil().max(1.0) as u32;
+    let tile_px = (2048 / cols.max(1)).clamp(32, 512);
+    let rows = unique_count.div_ceil(cols.max(1)).max(1);
+    let atlas_w = (cols * tile_px).min(2048);
+    let atlas_h = (rows * tile_px).min(2048);
+    let max_cols = (atlas_w / tile_px).max(1);
+    let max_rows = (atlas_h / tile_px).max(1);
+    let inner = tile_px - 2;
+
+    let mut atlas_rgba = vec![0u8; (atlas_w as usize) * (atlas_h as usize) * 4];
+    let mut tile_rects: Vec<[f32; 4]> = vec![[0.0; 4]; unique_textures.len()];
+
+    for (tile_idx, &(src, src_w, src_h)) in unique_textures.iter().enumerate() {
+        let col = (tile_idx as u32) % max_cols;
+        let row = (tile_idx as u32) / max_cols;
+        if row >= max_rows {
+            continue;
+        }
+        let tx = col * tile_px;
+        let ty = row * tile_px;
+
+        let downsample = src_w > inner || src_h > inner;
+        for iy in 0..inner {
+            let dst_y = (ty + 1 + iy) as usize;
+            let v0 = iy as f32 / inner as f32;
+            let v1 = (iy + 1) as f32 / inner as f32;
+            let vc = (iy as f32 + 0.5) / inner as f32;
+            for ix in 0..inner {
+                let dst_x = (tx + 1 + ix) as usize;
+                let u0 = ix as f32 / inner as f32;
+                let u1 = (ix + 1) as f32 / inner as f32;
+                let uc = (ix as f32 + 0.5) / inner as f32;
+                let px = if downsample {
+                    sample_box_rgba8(src, src_w, src_h, u0, v0, u1, v1)
+                } else {
+                    sample_bilinear_rgba8(src, src_w, src_h, uc, vc)
+                };
+                let dst_off = (dst_y * atlas_w as usize + dst_x) * 4;
+                atlas_rgba[dst_off..dst_off + 4].copy_from_slice(&px);
+            }
+        }
+
+        // 1-pixel edge-clamped border (zero bleed across tiles).
+        let x_start = (tx + 1) as usize;
+        let x_end = (tx + 1 + inner) as usize;
+        let top_dst = ty as usize;
+        let top_src = (ty + 1) as usize;
+        let bot_dst = (ty + tile_px - 1) as usize;
+        let bot_src = (ty + inner) as usize;
+        for x in x_start..x_end {
+            let ts = (top_src * atlas_w as usize + x) * 4;
+            let td = (top_dst * atlas_w as usize + x) * 4;
+            let top_px = [atlas_rgba[ts], atlas_rgba[ts + 1], atlas_rgba[ts + 2], atlas_rgba[ts + 3]];
+            atlas_rgba[td..td + 4].copy_from_slice(&top_px);
+
+            let bs = (bot_src * atlas_w as usize + x) * 4;
+            let bd = (bot_dst * atlas_w as usize + x) * 4;
+            let bot_px = [atlas_rgba[bs], atlas_rgba[bs + 1], atlas_rgba[bs + 2], atlas_rgba[bs + 3]];
+            atlas_rgba[bd..bd + 4].copy_from_slice(&bot_px);
+        }
+        let left_dst = tx as usize;
+        let left_src = (tx + 1) as usize;
+        let right_dst = (tx + tile_px - 1) as usize;
+        let right_src = (tx + inner) as usize;
+        for y in (ty as usize)..((ty + tile_px) as usize) {
+            let ls = (y * atlas_w as usize + left_src) * 4;
+            let ld = (y * atlas_w as usize + left_dst) * 4;
+            let l_px = [atlas_rgba[ls], atlas_rgba[ls + 1], atlas_rgba[ls + 2], atlas_rgba[ls + 3]];
+            atlas_rgba[ld..ld + 4].copy_from_slice(&l_px);
+
+            let rs = (y * atlas_w as usize + right_src) * 4;
+            let rd = (y * atlas_w as usize + right_dst) * 4;
+            let r_px = [atlas_rgba[rs], atlas_rgba[rs + 1], atlas_rgba[rs + 2], atlas_rgba[rs + 3]];
+            atlas_rgba[rd..rd + 4].copy_from_slice(&r_px);
+        }
+
+        tile_rects[tile_idx] = [
+            (tx as f32 + 1.0) / atlas_w as f32,
+            (ty as f32 + 1.0) / atlas_h as f32,
+            (tile_px as f32 - 2.0) / atlas_w as f32,
+            (tile_px as f32 - 2.0) / atlas_h as f32,
+        ];
+    }
+
+    let size = wgpu::Extent3d {
+        width: atlas_w,
+        height: atlas_h,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("aether-ray-bounce-atlas"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &atlas_rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(atlas_w * 4),
+            rows_per_image: None,
+        },
+        size,
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let rects = mesh_to_tile
+        .into_iter()
+        .map(|opt| opt.map_or([0.0; 4], |idx| tile_rects[idx]))
+        .collect();
+    (texture, view, rects)
+}
+
+fn sample_bilinear_rgba8(src: &[u8], w: u32, h: u32, u: f32, v: f32) -> [u8; 4] {
+    let fx = (u * w as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+    let fy = (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+    let x0 = fx.floor() as u32;
+    let y0 = fy.floor() as u32;
+    let x1 = (x0 + 1).min(w - 1);
+    let y1 = (y0 + 1).min(h - 1);
+    let tx = fx - x0 as f32;
+    let ty = fy - y0 as f32;
+    let fetch = |x: u32, y: u32| -> [f32; 4] {
+        let i = ((y as usize) * (w as usize) + (x as usize)) * 4;
+        [
+            f32::from(src[i]),
+            f32::from(src[i + 1]),
+            f32::from(src[i + 2]),
+            f32::from(src[i + 3]),
+        ]
+    };
+    let c00 = fetch(x0, y0);
+    let c10 = fetch(x1, y0);
+    let c01 = fetch(x0, y1);
+    let c11 = fetch(x1, y1);
+    let mut out = [0u8; 4];
+    for c in 0..4 {
+        let top = c00[c] + (c10[c] - c00[c]) * tx;
+        let bot = c01[c] + (c11[c] - c01[c]) * tx;
+        out[c] = (top + (bot - top) * ty).round().clamp(0.0, 255.0) as u8;
+    }
+    out
+}
+
+fn sample_box_rgba8(src: &[u8], w: u32, h: u32, u0: f32, v0: f32, u1: f32, v1: f32) -> [u8; 4] {
+    let sx0 = ((u0 * w as f32).floor() as u32).min(w - 1);
+    let sx1 = ((u1 * w as f32).ceil() as u32).max(sx0 + 1).min(w);
+    let sy0 = ((v0 * h as f32).floor() as u32).min(h - 1);
+    let sy1 = ((v1 * h as f32).ceil() as u32).max(sy0 + 1).min(h);
+    let step_x = ((sx1 - sx0) / 4).max(1) as usize;
+    let step_y = ((sy1 - sy0) / 4).max(1) as usize;
+    let mut sum = [0u32; 4];
+    let mut count = 0u32;
+    let mut y = sy0 as usize;
+    while y < sy1 as usize {
+        let row_off = y * (w as usize);
+        let mut x = sx0 as usize;
+        while x < sx1 as usize {
+            let i = (row_off + x) * 4;
+            sum[0] += u32::from(src[i]);
+            sum[1] += u32::from(src[i + 1]);
+            sum[2] += u32::from(src[i + 2]);
+            sum[3] += u32::from(src[i + 3]);
+            count += 1;
+            x += step_x;
+        }
+        y += step_y;
+    }
+    let denom = count.max(1);
+    [
+        (sum[0] / denom) as u8,
+        (sum[1] / denom) as u8,
+        (sum[2] / denom) as u8,
+        (sum[3] / denom) as u8,
+    ]
 }
 
 fn create_triangles_buf(device: &wgpu::Device, triangles: &[BounceTriangle]) -> wgpu::Buffer {
@@ -888,6 +1256,8 @@ fn bind_tlas(
     tlas: &wgpu::Tlas,
     materials_buf: &wgpu::Buffer,
     triangles_buf: &wgpu::Buffer,
+    atlas_view: &wgpu::TextureView,
+    atlas_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("aether-ray-shadow-bg"),
@@ -904,6 +1274,14 @@ fn bind_tlas(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: triangles_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(atlas_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(atlas_sampler),
             },
         ],
     })

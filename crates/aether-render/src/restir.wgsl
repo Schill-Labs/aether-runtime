@@ -44,8 +44,8 @@ struct RadianceCellGpu {
     pad2: u32,
 };
 
-const CACHE_SIZE: u32 = 65536u;
-const CACHE_MASK: u32 = 65535u;
+const CACHE_SIZE: u32 = 262144u;
+const CACHE_MASK: u32 = 262143u;
 const PI: f32 = 3.14159265359;
 
 @group(0) @binding(0) var<uniform> u: RestirUniforms;
@@ -111,7 +111,12 @@ fn eval_light_radiance(s: SurfaceSampleGpu, li: u32) -> vec3<f32> {
     let om = clamp(1.0 - max(dot(v, h), 0.0), 0.0, 1.0);
     let F = f0 + (vec3<f32>(1.0) - f0) * (om * om * om * om * om);
     let kd = (vec3<f32>(1.0) - F) * (1.0 - s.albedo_metallic.w);
-    let brdf = kd * s.albedo_metallic.rgb / PI + F * (D * 0.25);
+    let nov = max(dot(n, v), 1.0e-4);
+    let ggx_v = ndl * sqrt(nov * nov * (1.0 - a2) + a2);
+    let ggx_l = nov * sqrt(ndl * ndl * (1.0 - a2) + a2);
+    let vis_smith = 0.5 / max(ggx_v + ggx_l, 1.0e-5);
+    let spec = F * (D * vis_smith);
+    let brdf = kd * (s.albedo_metallic.rgb / PI) + spec;
 
     return brdf * light.color_intensity.rgb * light.color_intensity.w * atten * ndl;
 }
@@ -132,12 +137,50 @@ fn spatial_cache_key(pos: vec3<f32>, normal: vec3<f32>) -> vec2<u32> {
         cell_size = 1.0;
     }
     let q = vec3<i32>(floor(pos / cell_size));
-    let n_oct = (select(0u, 1u, normal.x >= 0.0))
-        | (select(0u, 2u, normal.y >= 0.0))
-        | (select(0u, 4u, normal.z >= 0.0));
-    let h1 = pcg_hash(bitcast<u32>(q.x) ^ (bitcast<u32>(q.y) * 73856093u) ^ (bitcast<u32>(q.z) * 19349663u) ^ (cascade << 24u) ^ (n_oct << 27u));
+    let an = abs(normal);
+    var n_axis = 0u;
+    if an.x >= an.y && an.x >= an.z {
+        n_axis = select(1u, 0u, normal.x >= 0.0);
+    } else if an.y >= an.z {
+        n_axis = select(3u, 2u, normal.y >= 0.0);
+    } else {
+        n_axis = select(5u, 4u, normal.z >= 0.0);
+    }
+    let h1 = pcg_hash(bitcast<u32>(q.x) ^ (bitcast<u32>(q.y) * 73856093u) ^ (bitcast<u32>(q.z) * 19349663u) ^ (cascade << 24u) ^ (n_axis << 27u));
     let sig = max(pcg_hash(h1 ^ 0x9E3779B9u), 1u);
     return vec2<u32>(h1 & CACHE_MASK, sig);
+}
+
+fn decay_u32(val: u32) -> u32 {
+    return ((val >> 8u) * 224u) + (((val & 255u) * 224u) >> 8u);
+}
+
+@compute @workgroup_size(256, 1, 1)
+fn cs_cache_decay(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let idx = gid.x;
+    if idx >= CACHE_SIZE {
+        return;
+    }
+    let cnt = atomicLoad(&radiance_cache[idx].sample_count);
+    if cnt == 0u {
+        return;
+    }
+    let new_cnt = (cnt >> 8u) * 224u + (((cnt & 255u) * 224u) >> 8u);
+    if new_cnt <= 2u {
+        atomicStore(&radiance_cache[idx].key_hash, 0u);
+        atomicStore(&radiance_cache[idx].rad_r, 0u);
+        atomicStore(&radiance_cache[idx].rad_g, 0u);
+        atomicStore(&radiance_cache[idx].rad_b, 0u);
+        atomicStore(&radiance_cache[idx].sample_count, 0u);
+    } else {
+        let r_val = atomicLoad(&radiance_cache[idx].rad_r);
+        let g_val = atomicLoad(&radiance_cache[idx].rad_g);
+        let b_val = atomicLoad(&radiance_cache[idx].rad_b);
+        atomicStore(&radiance_cache[idx].rad_r, (r_val >> 8u) * 196u + (((r_val & 255u) * 196u) >> 8u));
+        atomicStore(&radiance_cache[idx].rad_g, (g_val >> 8u) * 196u + (((g_val & 255u) * 196u) >> 8u));
+        atomicStore(&radiance_cache[idx].rad_b, (b_val >> 8u) * 196u + (((b_val & 255u) * 196u) >> 8u));
+        atomicStore(&radiance_cache[idx].sample_count, new_cnt);
+    }
 }
 
 fn cache_inject(pos: vec3<f32>, normal: vec3<f32>, rad: vec3<f32>) {

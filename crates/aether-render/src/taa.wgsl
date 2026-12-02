@@ -39,6 +39,22 @@ fn luma(c: vec3f) -> f32 {
     return dot(max(c, vec3f(0.0)), vec3f(0.2126, 0.7152, 0.0722));
 }
 
+fn rgb_to_ycocg(c: vec3f) -> vec3f {
+    let co = c.r - c.b;
+    let t = c.b + 0.5 * co;
+    let cg = c.g - t;
+    let y = t + 0.5 * cg;
+    return vec3f(y, co, cg);
+}
+
+fn ycocg_to_rgb(ycc: vec3f) -> vec3f {
+    let t = ycc.x - 0.5 * ycc.z;
+    let g = ycc.z + t;
+    let b = t - 0.5 * ycc.y;
+    let r = b + ycc.y;
+    return vec3f(r, g, b);
+}
+
 fn load_prev_clamped(p: vec2i, extent: vec2i) -> vec3f {
     return textureLoad(previous_color, clamp(p, vec2i(0), extent - vec2i(1)), 0).rgb;
 }
@@ -174,10 +190,11 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
         }
     }
 
-    // Fused 3x3 plane-aware normal/roughness/depth/luma bilateral RT denoiser + Salvi variance moments (m1, m2)
-    // + isolated rough-surface firefly suppression.
-    var m1 = center_sample.rgb;
-    var m2 = center_sample.rgb * center_sample.rgb;
+    // Fused 3x3 plane-aware normal/roughness/depth/luma bilateral RT denoiser + YCoCg Salvi variance moments
+    // (m1_ycc, m2_ycc) + isolated rough-surface firefly suppression + roughness-adaptive specular preservation.
+    let center_ycc = rgb_to_ycocg(center_sample.rgb);
+    var m1_ycc = center_ycc;
+    var m2_ycc = center_ycc * center_ycc;
     var have_moments = false;
     if settings.denoise_strength > 0.001 && center_depth < 1.0 {
         let c_luma = luma(current_rgb);
@@ -187,6 +204,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
             let c_aux = textureLoad(current_aux, r_pixel, 0);
             let c_n = normalize(c_aux.xyz * 2.0 - vec3f(1.0));
             let c_r = c_aux.w;
+            let rough_denoise_w = smoothstep(0.06, 0.26, c_r);
             let inv_depth_sigma = 1.0 / max(0.012 * eye_depth, 0.006);
             let inv_luma_sigma = 1.0 / max(0.12 * c_luma + 0.015, 0.015);
             var d_sum = current_rgb;
@@ -201,8 +219,12 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     }
                     let tap = clamp(r_pixel + vec2i(dx, dy), vec2i(0), render_extent_i - vec2i(1));
                     let tc = textureLoad(current_color, tap, 0).rgb;
-                    m1 += tc;
-                    m2 += tc * tc;
+                    let t_ycc = rgb_to_ycocg(tc);
+                    m1_ycc += t_ycc;
+                    m2_ycc += t_ycc * t_ycc;
+                    if rough_denoise_w <= 0.001 {
+                        continue;
+                    }
                     var te = -1.0;
                     if dx == -1 && dy == 0 {
                         te = d_l_eye;
@@ -254,7 +276,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                 }
             }
             // Isolated single-pixel RT firefly suppression on rough surfaces (preserves mirror glints & emissives).
-            if c_r > 0.25 && n_luma_cnt >= 4.0 && settings.denoise_strength > 0.20 {
+            if c_r >= 0.14 && n_luma_cnt >= 4.0 && settings.denoise_strength > 0.20 {
                 let n_mean_luma = n_luma_sum / n_luma_cnt;
                 let firefly_thresh = max(n_mean_luma * 2.4, 0.35);
                 if c_luma > firefly_thresh {
@@ -265,7 +287,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     d_weight += 0.65 * settings.denoise_strength;
                 }
             }
-            if settings.denoise_strength > 0.45 {
+            if settings.denoise_strength > 0.45 && rough_denoise_w > 0.001 {
                 let atrous_offsets = array<vec2i, 4>(
                     vec2i(2, 0), vec2i(-2, 0), vec2i(0, 2), vec2i(0, -2),
                 );
@@ -297,7 +319,8 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     d_weight += w;
                 }
             }
-            current_rgb = d_sum / d_weight;
+            let denoised_rgb = d_sum / d_weight;
+            current_rgb = mix(current_rgb, denoised_rgb, rough_denoise_w);
         }
     }
 
@@ -343,7 +366,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                 }
             }
             if weight > 0.0 {
-                // Salvi (2016) variance-clipped progressive temporal accumulation:
+                // Salvi (2016) YCoCg chromatic variance-clipped progressive temporal accumulation:
                 // tight 1.25-sigma clamp on moving pixels (zero ghosting), wide 3.5-sigma with
                 // static variance floor on settled pixels to eliminate asymmetric penumbra clamp bias.
                 if !have_moments {
@@ -353,25 +376,28 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                                 continue;
                             }
                             let tap = clamp(r_pixel + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
-                            let color = textureLoad(current_color, tap, 0).rgb;
-                            m1 += color;
-                            m2 += color * color;
+                            let t_ycc = rgb_to_ycocg(textureLoad(current_color, tap, 0).rgb);
+                            m1_ycc += t_ycc;
+                            m2_ycc += t_ycc * t_ycc;
                         }
                     }
                 }
-                m1 /= 9.0;
-                let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
+                m1_ycc /= 9.0;
+                let sigma_ycc = sqrt(max(m2_ycc / 9.0 - m1_ycc * m1_ycc, vec3f(0.0)));
                 let motion_t = clamp(length(mv_out) * 2.5, 0.0, 1.0);
                 let static_t = 1.0 - motion_t;
-                let sigma_eff = max(sigma, (m1 * 0.045 + vec3f(0.004)) * static_t);
+                let y_floor = (max(m1_ycc.x, 0.0) * 0.045 + 0.004) * static_t;
+                let c_floor = (max(m1_ycc.x, 0.0) * 0.030 + 0.003) * static_t;
+                let sigma_eff = max(sigma_ycc, vec3f(y_floor, c_floor, c_floor));
                 let gamma = mix(3.5, 1.25, motion_t);
-                let low = max(m1 - gamma * sigma_eff, vec3f(0.0));
-                let high = m1 + gamma * sigma_eff;
+                let low_ycc = m1_ycc - gamma * sigma_eff;
+                let high_ycc = m1_ycc + gamma * sigma_eff;
                 var raw_history = sum / weight;
                 if valid_taps == 4u && any(abs(subpixel) > vec2f(1.0e-4)) {
                     raw_history = sample_prev_catmull_rom(coord, output_extent_i);
                 }
-                let history = clamp(raw_history, low, high);
+                let clamped_ycc = clamp(rgb_to_ycocg(raw_history), low_ycc, high_ycc);
+                let history = max(ycocg_to_rgb(clamped_ycc), vec3f(0.0));
                 let blend_cap = select(mix(0.98, 0.875, motion_t), 0.915, upscaling);
                 result = mix(current_rgb, history, blend_cap * weight);
             }

@@ -111,7 +111,9 @@ use pbr::{
     PointLightBlockGpu, PBR_WGSL,
 };
 use post::{DecalGpu, FogVolumeGpu, PostUniformsV2, PostVolumesGpu, POST_WGSL_LEAN, POST_WGSL_V2};
-use ray_shadows::{BounceTriangle, RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
+use ray_shadows::{
+    oct_encode_normal, BounceTriangle, RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY,
+};
 use restir::RestirScreenPass;
 use std::sync::Arc;
 use taa::TaaGpu;
@@ -2386,6 +2388,7 @@ impl Renderer {
                     Vec::new(),
                     Vec::new(),
                     Vec::new(),
+                    &[],
                 );
             }
             return Ok(());
@@ -2401,6 +2404,7 @@ impl Renderer {
         let mut bounce_emissions = Vec::with_capacity(meshes.len());
         let mut bounce_triangles = Vec::new();
         let mut bounce_tri_ranges = Vec::with_capacity(meshes.len());
+        let mut bounce_textures: Vec<Option<(&[u8], u32, u32)>> = Vec::with_capacity(meshes.len());
         let mut uploaded_maps = UploadedMaps::new();
         let limits = gpu.device.limits();
         let blas_usage = if gpu.pbr.ray_shadows.is_some() {
@@ -2454,11 +2458,12 @@ impl Renderer {
                 mesh.emission[1] * mean_emissive_tex[1],
                 mesh.emission[2] * mean_emissive_tex[2],
             ]);
+            let base_map = material.and_then(|m| m.textures.base_color);
+            bounce_textures.push(base_map.map(|m| (m.rgba, m.width, m.height)));
             let tri_offset = bounce_triangles.len() as u32;
             let tri_count = (mesh.indices.len() / 3) as u32;
             if gpu.pbr.ray_shadows.is_some() {
                 bounce_triangles.reserve(tri_count as usize);
-                let base_map = material.and_then(|m| m.textures.base_color);
                 let mr_map = material.and_then(|m| m.textures.metallic_roughness);
                 let em_map = material.and_then(|m| m.textures.emissive);
                 let uvs = material.map(|m| m.textures.texcoords);
@@ -2467,24 +2472,28 @@ impl Renderer {
                     let v0 = glam::Vec3::from_array(mesh.vertices[i0].position);
                     let v1 = glam::Vec3::from_array(mesh.vertices[i1].position);
                     let v2 = glam::Vec3::from_array(mesh.vertices[i2].position);
-                    let n = (v1 - v0)
+                    let face_n = (v1 - v0)
                         .cross(v2 - v0)
                         .try_normalize()
-                        .unwrap_or_else(|| {
-                            (glam::Vec3::from_array(mesh.vertices[i0].normal)
-                                + glam::Vec3::from_array(mesh.vertices[i1].normal)
-                                + glam::Vec3::from_array(mesh.vertices[i2].normal))
+                        .unwrap_or(glam::Vec3::Y);
+                    let encode_vn = |idx: usize| -> [f32; 2] {
+                        let vn = glam::Vec3::from_array(mesh.vertices[idx].normal)
                             .try_normalize()
-                            .unwrap_or(glam::Vec3::Y)
-                        });
-                    let uv = if let Some(u) = uvs {
-                        [
-                            (u[i0][0] + u[i1][0] + u[i2][0]) / 3.0,
-                            (u[i0][1] + u[i1][1] + u[i2][1]) / 3.0,
-                        ]
-                    } else {
-                        [0.0, 0.0]
+                            .unwrap_or(face_n);
+                        oct_encode_normal(vn.to_array())
                     };
+                    let n0_oct = encode_vn(i0);
+                    let n1_oct = encode_vn(i1);
+                    let n2_oct = encode_vn(i2);
+                    let (uv0, uv1, uv2) = if let Some(u) = uvs {
+                        (u[i0], u[i1], u[i2])
+                    } else {
+                        ([0.0, 0.0], [0.0, 0.0], [0.0, 0.0])
+                    };
+                    let uv = [
+                        (uv0[0] + uv1[0] + uv2[0]) / 3.0,
+                        (uv0[1] + uv1[1] + uv2[1]) / 3.0,
+                    ];
                     let alb = base_map.map_or([1.0; 3], |m| sample_srgb_rgb(m, uv));
                     let (rough, metal) = mr_map.map_or((0.5, 0.0), |m| {
                         let px = sample_linear_rgba(m, uv);
@@ -2499,7 +2508,9 @@ impl Renderer {
                             mesh.emission[2] * em_tex[2],
                             rough,
                         ],
-                        normal_pad: [n.x, n.y, n.z, 0.0],
+                        uv0_uv1: [uv0[0], uv0[1], uv1[0], uv1[1]],
+                        uv2_n0xy: [uv2[0], uv2[1], n0_oct[0], n0_oct[1]],
+                        n1xy_n2xy: [n1_oct[0], n1_oct[1], n2_oct[0], n2_oct[1]],
                     });
                 }
             }
@@ -2571,6 +2582,7 @@ impl Renderer {
                 bounce_emissions,
                 bounce_triangles,
                 bounce_tri_ranges,
+                &bounce_textures,
             );
         }
         if self.micromesh_enabled {
@@ -4911,5 +4923,135 @@ mod tests {
             "262k GPU compute particles must render bright billboards, bright={bright}"
         );
         r.configure_gpu_particles(None);
+    }
+
+    #[test]
+    fn gpu_rt_bounce_atlas_samples_textured_secondary_hits() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(
+            wgpu::Backends::VULKAN | wgpu::Backends::DX12,
+        ));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        if r.set_ray_traced_reflections(4).is_err() || r.set_ray_traced_gi(true).is_err() {
+            return;
+        }
+        r.set_ssr(false);
+
+        let floor = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        let wall = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-3.0, 0.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 3.0, 0.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 3.0, 4.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [-3.0, 4.0, -2.0], normal: [0.0, 0.0, 1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        let wall_uvs = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let tex_w = 64u32;
+        let tex_h = 64u32;
+        let mut wall_rgba = vec![0u8; (tex_w * tex_h * 4) as usize];
+        for y in 0..tex_h {
+            for x in 0..tex_w {
+                let i = ((y * tex_w + x) * 4) as usize;
+                if x < tex_w / 2 {
+                    wall_rgba[i..i + 4].copy_from_slice(&[255, 16, 16, 255]);
+                } else {
+                    wall_rgba[i..i + 4].copy_from_slice(&[16, 16, 255, 255]);
+                }
+            }
+        }
+        let wall_tex = OpaqueBaseColor {
+            texcoords: &wall_uvs,
+            width: tex_w,
+            height: tex_h,
+            rgba: &wall_rgba,
+        };
+        r.set_textured_indexed_meshes(&[floor, wall], &[None, Some(wall_tex)])
+            .expect("upload textured RT scene");
+        r.set_instances(&[
+            MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 1.0, 1.0],
+                metallic: 1.0,
+                roughness: 0.02,
+            },
+            MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 1.0, 1.0],
+                metallic: 0.0,
+                roughness: 0.9,
+            },
+        ]);
+        r.set_camera(Camera {
+            eye: [0.0, 1.5, 2.5],
+            target: [0.0, 0.0, -0.5],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 50.0,
+        });
+        r.set_light(Light {
+            direction: [0.0, 0.4, 1.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 4.0,
+        });
+        r.set_ibl_intensity(1.0);
+        r.frame();
+
+        let img = pollster::block_on(r.capture_rgba()).expect("capture RT reflection");
+        let region_rgb = |x_range: std::ops::Range<usize>, y_range: std::ops::Range<usize>| {
+            let mut sum = [0u64; 3];
+            let mut n = 0u64;
+            for y in y_range {
+                for x in x_range.clone() {
+                    let i = (y * 128 + x) * 4;
+                    sum[0] += u64::from(img[i]);
+                    sum[1] += u64::from(img[i + 1]);
+                    sum[2] += u64::from(img[i + 2]);
+                    n += 1;
+                }
+            }
+            [
+                sum[0] as f32 / n as f32,
+                sum[1] as f32 / n as f32,
+                sum[2] as f32 / n as f32,
+            ]
+        };
+        let left = region_rgb(24..56, 68..108);
+        let right = region_rgb(72..104, 68..108);
+        assert!(
+            left[0] > left[2] * 1.4 && left[0] > 40.0,
+            "reflected left half on mirror floor must be red-dominant: left={left:?}, right={right:?}"
+        );
+        assert!(
+            right[2] > right[0] * 1.4 && right[2] > 40.0,
+            "reflected right half on mirror floor must be blue-dominant: left={left:?}, right={right:?}"
+        );
     }
 }
