@@ -3,6 +3,7 @@ use bytemuck::{Pod, Zeroable};
 
 pub(crate) const SCENE_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const DEPTH_HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const MOMENTS_HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -31,6 +32,7 @@ struct History {
     color_tex: wgpu::Texture,
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
+    moments: wgpu::TextureView,
 }
 
 impl TaaGpu {
@@ -50,7 +52,10 @@ impl TaaGpu {
             fragment: Some(wgpu::FragmentState {
                 module: &shader, entry_point: Some("fs_main"),
                 targets: &[
-                    Some(HDR_FORMAT.into()), Some(DEPTH_HISTORY_FORMAT.into()), Some(SCENE_COLOR_FORMAT.into()),
+                    Some(HDR_FORMAT.into()),
+                    Some(DEPTH_HISTORY_FORMAT.into()),
+                    Some(SCENE_COLOR_FORMAT.into()),
+                    Some(MOMENTS_HISTORY_FORMAT.into()),
                 ],
                 compilation_options: Default::default(),
             }),
@@ -71,10 +76,13 @@ impl TaaGpu {
             let color = color_tex.create_view(&Default::default());
             let depth = history_texture(device, size, DEPTH_HISTORY_FORMAT)
                 .create_view(&Default::default());
+            let moments = history_texture(device, size, MOMENTS_HISTORY_FORMAT)
+                .create_view(&Default::default());
             History {
                 color_tex,
                 color,
                 depth,
+                moments,
             }
         });
         let layout = pipeline.get_bind_group_layout(0);
@@ -89,6 +97,7 @@ impl TaaGpu {
                     view(4, &history[slot].depth),
                     wgpu::BindGroupEntry { binding: 5, resource: uniform.as_entire_binding() },
                     view(6, aux),
+                    view(7, &history[slot].moments),
                 ],
             })
         });
@@ -123,6 +132,7 @@ impl TaaGpu {
                         resource: self.uniform.as_entire_binding(),
                     },
                     view(6, aux),
+                    view(7, &self.history[slot].moments),
                 ],
             })
         });
@@ -187,7 +197,12 @@ impl TaaGpu {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-taa-resolve"),
-                color_attachments: &[target(&self.history[write].color), target(&self.history[write].depth), target(scene_color)],
+                color_attachments: &[
+                    target(&self.history[write].color),
+                    target(&self.history[write].depth),
+                    target(scene_color),
+                    target(&self.history[write].moments),
+                ],
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);

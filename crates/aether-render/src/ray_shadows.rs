@@ -31,10 +31,13 @@ pub(crate) struct BounceMaterial {
     pub albedo_metallic: [f32; 4],
     /// Linear emissive radiance RGB + roughness (w).
     pub emissive_roughness: [f32; 4],
-    /// x = first triangle index in `bounce_triangles`, y = triangle count, zw = reserved.
+    /// x = first triangle index in `bounce_triangles`, y = triangle count,
+    /// z = alpha_cutoff.to_bits() (0 = opaque), w = bit 0: scene has any alpha-masked BLAS.
     pub meta: [u32; 4],
-    /// Atlas UV rect `[u0, v0, du, dv]`; `du == 0.0` means untextured fallback.
+    /// Base-color RGBA8sRGB atlas UV rect `[u0, v0, du, dv]`; `du == 0.0` means untextured fallback.
     pub atlas_rect: [f32; 4],
+    /// Metallic-Roughness RG8Unorm atlas UV rect `[u0, v0, du, dv]`; `du == 0.0` means untextured.
+    pub mr_atlas_rect: [f32; 4],
 }
 
 impl Default for BounceMaterial {
@@ -44,6 +47,7 @@ impl Default for BounceMaterial {
             emissive_roughness: [0.0, 0.0, 0.0, 0.5],
             meta: [0, 0, 0, 0],
             atlas_rect: [0.0; 4],
+            mr_atlas_rect: [0.0; 4],
         }
     }
 }
@@ -95,11 +99,11 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
 fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
     return 1.0;
 }
-fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f, env_spec: vec3f) -> vec3f {
-    return env_spec;
-}
 fn specular_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, f0: vec3f, roughness: f32, screen_xy: vec2f, base_spec: vec3f, base_f: f32, ess: f32) -> vec4f {
     return vec4f(base_spec, base_f);
+}
+fn refraction_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, ior: f32, tint_albedo: vec3f, screen_xy: vec2f) -> vec3f {
+    return vec3f(0.0);
 }
 
 ";
@@ -110,6 +114,7 @@ struct BounceMaterial {
     emissive_roughness: vec4<f32>,
     tri_info: vec4<u32>,
     atlas_rect: vec4<f32>,
+    mr_atlas_rect: vec4<f32>,
 };
 
 struct BounceTriangle {
@@ -125,6 +130,7 @@ struct BounceTriangle {
 @group(3) @binding(2) var<storage, read> bounce_triangles: array<BounceTriangle>;
 @group(3) @binding(3) var bounce_atlas: texture_2d<f32>;
 @group(3) @binding(4) var bounce_atlas_sampler: sampler;
+@group(3) @binding(5) var bounce_mr_atlas: texture_2d<f32>;
 
 fn oct_decode_normal(e: vec2f) -> vec3f {
     var v = vec3f(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
@@ -139,9 +145,64 @@ fn oct_decode_normal(e: vec2f) -> vec3f {
     return normalize(v);
 }
 
+fn scene_has_alpha_masked() -> bool {
+    return arrayLength(&bounce_materials) > 0u && (bounce_materials[0].tri_info.w & 1u) != 0u;
+}
+
+fn candidate_passes_alpha(cand: RayIntersection) -> bool {
+    let mat_count = arrayLength(&bounce_materials);
+    if cand.instance_custom_data >= mat_count {
+        return true;
+    }
+    let tri_info = bounce_materials[cand.instance_custom_data].tri_info;
+    let cutoff = bitcast<f32>(tri_info.z);
+    if cutoff <= 0.0 {
+        return true;
+    }
+    let atlas_rect = bounce_materials[cand.instance_custom_data].atlas_rect;
+    if atlas_rect.z <= 0.0 || cand.primitive_index >= tri_info.y {
+        return true;
+    }
+    let tri_idx = tri_info.x + cand.primitive_index;
+    if tri_idx >= arrayLength(&bounce_triangles) {
+        return true;
+    }
+    let tri = bounce_triangles[tri_idx];
+    let w1 = cand.barycentrics.x;
+    let w2 = cand.barycentrics.y;
+    let w0 = max(1.0 - w1 - w2, 0.0);
+    let uv = fract(w0 * tri.uv0_uv1.xy + w1 * tri.uv0_uv1.zw + w2 * tri.uv2_n0xy.xy);
+    let alpha = textureSampleLevel(
+        bounce_atlas,
+        bounce_atlas_sampler,
+        atlas_rect.xy + uv * atlas_rect.zw,
+        0.0,
+    ).a;
+    return alpha >= cutoff;
+}
+
+fn trace_visibility_alpha(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
+    var ray: ray_query;
+    if scene_has_alpha_masked() {
+        rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.0004, 1e5, origin, direction));
+        var iter = 0u;
+        while (rayQueryProceed(&ray) && iter < 16u) {
+            iter += 1u;
+            let cand = rayQueryGetCandidateIntersection(&ray);
+            if candidate_passes_alpha(cand) {
+                rayQueryConfirmIntersection(&ray);
+            }
+        }
+    } else {
+        rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.0004, 1e5, origin, direction));
+        rayQueryProceed(&ray);
+    }
+    return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+
 fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.0004, 1e5, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
 }
@@ -153,14 +214,14 @@ fn nee_visibility(origin: vec3f, direction: vec3f) -> f32 {
 fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
     let t_max = max(max_dist - 0.02, 0.01);
     var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.01, t_max, origin, direction));
+    rayQueryInitialize(&ray, occluders, RayDesc(5u, 0xffu, 0.004, t_max, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
 }
 
 fn trace_closest_hit(origin: vec3<f32>, direction: vec3<f32>) -> RayIntersection {
     var ray: ray_query;
-    rayQueryInitialize(&ray, occluders, RayDesc(1u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryInitialize(&ray, occluders, RayDesc(1u, 0xffu, 0.0004, 1e5, origin, direction));
     rayQueryProceed(&ray);
     return rayQueryGetCommittedIntersection(&ray);
 }
@@ -193,16 +254,13 @@ fn hash_phase3(screen_xy: vec2f, frame_index: f32, salt: u32) -> vec3f {
     return vec3f(h >> vec3<u32>(8u)) * (1.0 / 16777216.0);
 }
 
-// Per-triangle textured 2-bounce physical radiance at a ray-query hit point.
-// Radiance is invariant along vacuum rays (no non-physical distance falloff).
-fn shade_bounce_hit(
+// Lightweight non-recursive 2nd-bounce shading for mirror-in-mirror / glossy-in-glossy reflections.
+fn shade_second_bounce_specular(
     instance_id: u32,
     primitive_index: u32,
     bary: vec2f,
     hit_pos: vec3f,
     ray_dir: vec3f,
-    phase: f32,
-    probe_sky: bool,
 ) -> vec3f {
     let mat_count = arrayLength(&bounce_materials);
     if instance_id >= mat_count {
@@ -216,14 +274,10 @@ fn shade_bounce_hit(
     var metallic = mat_albedo_m.w;
     var emissive = mat_emissive_r.rgb;
     var hit_n = normalize(-ray_dir);
-
-    let tri_total = arrayLength(&bounce_triangles);
     if primitive_index < mat_tri_info.y {
         let tri_idx = mat_tri_info.x + primitive_index;
-        if tri_idx < tri_total {
+        if tri_idx < arrayLength(&bounce_triangles) {
             let tri = bounce_triangles[tri_idx];
-            let tri_albedo_m = tri.albedo_metallic;
-            let tri_emissive_r = tri.emissive_roughness;
             let w1 = bary.x;
             let w2 = bary.y;
             let w0 = max(1.0 - w1 - w2, 0.0);
@@ -237,9 +291,107 @@ fn shade_bounce_hit(
                 ).rgb;
                 albedo = tex_rgb * mat_albedo_m.rgb;
             } else {
+                albedo = tri.albedo_metallic.rgb * mat_albedo_m.rgb;
+            }
+            metallic = clamp(tri.albedo_metallic.w, 0.0, 1.0);
+            emissive = tri.emissive_roughness.rgb;
+            let n0 = oct_decode_normal(tri.uv2_n0xy.zw);
+            let n1 = oct_decode_normal(tri.n1xy_n2xy.xy);
+            let n2 = oct_decode_normal(tri.n1xy_n2xy.zw);
+            let n_sum = w0 * n0 + w1 * n1 + w2 * n2;
+            if dot(n_sum, n_sum) > 1.0e-6 {
+                let un = normalize(n_sum);
+                hit_n = select(un, -un, dot(un, ray_dir) > 0.0);
+            }
+        }
+    }
+    let sky_irrad = select(
+        mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, hit_n.y * 0.5 + 0.5),
+        textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(hit_n), 0.0).rgb,
+        frame.environment.w != 0.0,
+    );
+    var direct_hit = vec3f(0.0);
+    if frame.light_dir.w > 0.0 {
+        let l = normalize(frame.light_dir.xyz);
+        let ndotl = max(dot(hit_n, l), 0.0);
+        if ndotl > 0.0 {
+            let sun_vis = trace_visibility(hit_pos + 0.01 * hit_n, l);
+            direct_hit = (frame.light_color.xyz * frame.light_dir.w / PI) * ndotl * sun_vis;
+        }
+    }
+    let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
+    let f0_hit = mix(vec3f(0.04), albedo, metallic);
+    let hit_refl = reflect(ray_dir, hit_n);
+    let env_spec_hit = select(
+        mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, hit_refl.y * 0.5 + 0.5),
+        textureSampleLevel(environment_reflection, environment_sampler, panorama_direction(hit_refl), 2.0).rgb,
+        frame.environment.w != 0.0,
+    );
+    return albedo * (1.0 - metallic) * (sky_irrad * 0.75 + direct_hit * inv_ibl) + f0_hit * env_spec_hit + emissive * inv_ibl;
+}
+
+// Per-triangle textured 2-bounce physical radiance at a ray-query hit point.
+// Radiance is invariant along vacuum rays (no non-physical distance falloff).
+fn shade_bounce_hit(
+    instance_id: u32,
+    primitive_index: u32,
+    bary: vec2f,
+    hit_pos: vec3f,
+    ray_dir: vec3f,
+    phase: f32,
+    probe_sky: bool,
+    allow_spec_bounce: bool,
+) -> vec3f {
+    let mat_count = arrayLength(&bounce_materials);
+    if instance_id >= mat_count {
+        return vec3f(0.0);
+    }
+    let mat_albedo_m = bounce_materials[instance_id].albedo_metallic;
+    let mat_emissive_r = bounce_materials[instance_id].emissive_roughness;
+    let mat_tri_info = bounce_materials[instance_id].tri_info;
+    let mat_atlas_rect = bounce_materials[instance_id].atlas_rect;
+    let mat_mr_rect = bounce_materials[instance_id].mr_atlas_rect;
+    var albedo = mat_albedo_m.rgb;
+    var metallic = mat_albedo_m.w;
+    var hit_roughness = mat_emissive_r.w;
+    var emissive = mat_emissive_r.rgb;
+    var hit_n = normalize(-ray_dir);
+
+    let tri_total = arrayLength(&bounce_triangles);
+    if primitive_index < mat_tri_info.y {
+        let tri_idx = mat_tri_info.x + primitive_index;
+        if tri_idx < tri_total {
+            let tri = bounce_triangles[tri_idx];
+            let tri_albedo_m = tri.albedo_metallic;
+            let tri_emissive_r = tri.emissive_roughness;
+            let w1 = bary.x;
+            let w2 = bary.y;
+            let w0 = max(1.0 - w1 - w2, 0.0);
+            let uv = fract(w0 * tri.uv0_uv1.xy + w1 * tri.uv0_uv1.zw + w2 * tri.uv2_n0xy.xy);
+            if mat_atlas_rect.z > 0.0 {
+                let tex_rgb = textureSampleLevel(
+                    bounce_atlas,
+                    bounce_atlas_sampler,
+                    mat_atlas_rect.xy + uv * mat_atlas_rect.zw,
+                    0.0,
+                ).rgb;
+                albedo = tex_rgb * mat_albedo_m.rgb;
+            } else {
                 albedo = tri_albedo_m.rgb * mat_albedo_m.rgb;
             }
-            metallic = clamp(tri_albedo_m.w, 0.0, 1.0);
+            if mat_mr_rect.z > 0.0 {
+                let mr_tex = textureSampleLevel(
+                    bounce_mr_atlas,
+                    bounce_atlas_sampler,
+                    mat_mr_rect.xy + uv * mat_mr_rect.zw,
+                    0.0,
+                ).rg;
+                metallic = clamp(mr_tex.r * mat_albedo_m.w, 0.0, 1.0);
+                hit_roughness = clamp(mr_tex.g * mat_emissive_r.w, 0.04, 1.0);
+            } else {
+                metallic = clamp(tri_albedo_m.w * mat_albedo_m.w, 0.0, 1.0);
+                hit_roughness = clamp(tri_emissive_r.w * mat_emissive_r.w, 0.04, 1.0);
+            }
             emissive = tri_emissive_r.rgb;
             let n0 = oct_decode_normal(tri.uv2_n0xy.zw);
             let n1 = oct_decode_normal(tri.n1xy_n2xy.xy);
@@ -252,18 +404,15 @@ fn shade_bounce_hit(
         }
     }
 
-    // 2nd-bounce hemisphere sky visibility probe from the hit point (only on primary diffuse bounce).
-    var bounce_vis = 0.65;
-    if probe_sky && frame.rt_params.x >= 1.5 {
-        let axis2 = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(hit_n.y) > 0.9);
-        let t2 = normalize(cross(axis2, hit_n));
-        let b2 = cross(hit_n, t2);
-        let r2_sq = fract(phase * 1.6180339 + 0.37);
-        let phi2 = phase * 6.2831853 + 2.39996323;
-        let dir2 = sqrt(1.0 - r2_sq) * hit_n + sqrt(r2_sq) * (cos(phi2) * t2 + sin(phi2) * b2);
-        let sky_vis2 = trace_visibility(hit_pos + 0.015 * hit_n, dir2);
-        bounce_vis = mix(0.22, 1.0, sky_vis2);
-    }
+    // 2nd-bounce hemisphere sky visibility probe from the hit point (physically 0.0 when enclosed under a roof).
+    let rho = clamp(albedo * (1.0 - metallic), vec3f(0.0), vec3f(0.85));
+    let axis2 = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(hit_n.y) > 0.9);
+    let t2 = normalize(cross(axis2, hit_n));
+    let b2 = cross(hit_n, t2);
+    let r2_sq = fract(phase * 1.6180339 + 0.37);
+    let phi2 = phase * 6.2831853 + 2.39996323;
+    let dir2 = sqrt(1.0 - r2_sq) * hit_n + sqrt(r2_sq) * (cos(phi2) * t2 + sin(phi2) * b2);
+    let bounce_vis = trace_visibility(hit_pos + 0.008 * hit_n, dir2);
 
     let sky_irrad = select(
         mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, hit_n.y * 0.5 + 0.5),
@@ -272,11 +421,26 @@ fn shade_bounce_hit(
     );
     let f0_hit = mix(vec3f(0.04), albedo, metallic);
     let hit_refl = reflect(ray_dir, hit_n);
-    let env_spec_hit = select(
+    var env_spec_hit = select(
         mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, hit_refl.y * 0.5 + 0.5),
-        textureSampleLevel(environment_reflection, environment_sampler, panorama_direction(hit_refl), 3.0).rgb,
+        textureSampleLevel(environment_reflection, environment_sampler, panorama_direction(hit_refl), clamp(hit_roughness * 4.0, 0.0, 4.0)).rgb,
         frame.environment.w != 0.0,
     );
+    var second_spec_hit = false;
+    if allow_spec_bounce && hit_roughness < 0.28 && (metallic > 0.35 || hit_roughness < 0.14) {
+        let hit2 = trace_closest_hit(hit_pos + 0.004 * hit_n, hit_refl);
+        if hit2.kind != RAY_QUERY_INTERSECTION_NONE {
+            let hit2_pos = hit_pos + 0.004 * hit_n + hit_refl * hit2.t;
+            env_spec_hit = shade_second_bounce_specular(
+                hit2.instance_custom_data,
+                hit2.primitive_index,
+                hit2.barycentrics,
+                hit2_pos,
+                hit_refl,
+            );
+            second_spec_hit = true;
+        }
+    }
     var direct_hit = vec3f(0.0);
     if frame.light_dir.w > 0.0 {
         let l = normalize(frame.light_dir.xyz);
@@ -288,8 +452,13 @@ fn shade_bounce_hit(
     }
     let b_light_count = min(point_lights.count_flags.x, 128u);
     if b_light_count > 0u {
-        let b_atten_vis = mix(0.45, 1.0, bounce_vis);
-        for (var li = 0u; li < b_light_count; li += 1u) {
+        let trace_b_pl = b_light_count <= 8u;
+        let stochastic_pl = frame.rt_params.z != 0.0 && b_light_count > 1u;
+        let pl_pick = u32(fract(phase * 5.7131 + 0.41) * f32(b_light_count)) % b_light_count;
+        let li_start = select(0u, pl_pick, stochastic_pl);
+        let li_end = select(b_light_count, pl_pick + 1u, stochastic_pl);
+        let pl_weight = select(1.0, f32(b_light_count), stochastic_pl);
+        for (var li = li_start; li < li_end; li += 1u) {
             let pl = point_lights.lights[li];
             let to_l = pl.position_radius.xyz - hit_pos;
             let d_sq = dot(to_l, to_l);
@@ -312,30 +481,49 @@ fn shade_bounce_hit(
                 }
                 cone = smoothstep(outer_c, min(outer_c + 0.12, 0.999), ct);
             }
+            let b_pl_vis = select(bounce_vis, point_visibility(hit_pos + 0.012 * hit_n, l_p, d), trace_b_pl);
+            if b_pl_vis <= 0.0 {
+                continue;
+            }
             let ratio = d / rad;
             let r2 = ratio * ratio;
             let win = max(1.0 - r2 * r2, 0.0);
-            let atten = (win * win) / (d_sq + 0.25) * cone;
-            direct_hit += (pl.color_intensity.rgb * pl.color_intensity.w / PI) * ndl * atten * b_atten_vis;
+            let atten = (win * win) / max(d_sq, 0.001) * cone;
+            direct_hit += (pl.color_intensity.rgb * pl.color_intensity.w / PI) * ndl * atten * b_pl_vis * pl_weight;
         }
     }
     let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
     var nee_bounce = vec3f(0.0);
     let env_lc = min(env_lights.count_pad.x, 8u);
-    for (var k = 0u; k < env_lc; k += 1u) {
-        let el = env_lights.lights[k];
-        let l_k = world_from_panorama(el.dir_sin_half.xyz);
-        let ndotl_k = max(dot(hit_n, l_k), 0.0);
-        if ndotl_k > 0.0 {
-            nee_bounce += el.flux_pad.rgb * (ndotl_k / PI);
+    if env_lc > 0u {
+        let stochastic_nee = frame.rt_params.z != 0.0 && env_lc > 1u;
+        let k_pick = u32(fract(phase * 3.1739 + 0.13) * f32(env_lc)) % env_lc;
+        let k_start = select(0u, k_pick, stochastic_nee);
+        let k_end = select(env_lc, k_pick + 1u, stochastic_nee);
+        let nee_w = select(1.0, f32(env_lc), stochastic_nee);
+        for (var k = k_start; k < k_end; k += 1u) {
+            let el = env_lights.lights[k];
+            let l_k = world_from_panorama(el.dir_sin_half.xyz);
+            let ndotl_k = max(dot(hit_n, l_k), 0.0);
+            if ndotl_k > 0.0 {
+                let nee_vis = trace_visibility(hit_pos + 0.006 * hit_n, l_k);
+                nee_bounce += el.flux_pad.rgb * (ndotl_k / PI) * nee_vis * nee_w;
+            }
         }
     }
-    let rho = clamp(albedo * (1.0 - metallic), vec3f(0.0), vec3f(0.85));
-    let multi_bounce = vec3f(1.0) / max(vec3f(1.0) - rho * (1.0 - bounce_vis) * 0.85, vec3f(0.25));
-    let diffuse_bounce = albedo * (1.0 - metallic) * ((sky_irrad + nee_bounce) * bounce_vis + direct_hit * inv_ibl) * multi_bounce;
+    let enclosure_est = select(1.0, 0.35, bounce_vis > 0.5);
+    let rho_luma = dot(rho, vec3f(0.2126, 0.7152, 0.0722));
+    let rho_bounce = mix(rho, vec3f(rho_luma), 0.35);
+    let multi_bounce_direct = vec3f(1.0) / max(vec3f(1.0) - rho_bounce * enclosure_est * 0.92, vec3f(0.25));
+    let diffuse_bounce = albedo * (1.0 - metallic) * (sky_irrad * bounce_vis + nee_bounce + direct_hit * inv_ibl * multi_bounce_direct);
     let hit_nov = clamp(abs(dot(hit_n, ray_dir)), 0.0, 1.0);
-    let f_hit = f0_hit + (vec3f(1.0) - f0_hit) * pow(1.0 - hit_nov, 5.0) * 0.45;
-    let spec_bounce = f_hit * (env_spec_hit + nee_bounce) * bounce_vis;
+    let fresnel_scale = select(0.45, 1.0, second_spec_hit);
+    let f_hit = f0_hit + (vec3f(1.0) - f0_hit) * pow(1.0 - hit_nov, 5.0) * fresnel_scale;
+    let spec_bounce = select(
+        f_hit * (env_spec_hit * bounce_vis + nee_bounce),
+        f_hit * env_spec_hit,
+        second_spec_hit,
+    );
     return diffuse_bounce + spec_bounce + emissive * inv_ibl;
 }
 
@@ -346,7 +534,7 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, scre
     let origin = position + 0.01 * normal;
     let half_sin_sq = frame.light_color.w;
     if half_sin_sq == 0.0 {
-        return trace_visibility(origin, light);
+        return trace_visibility_alpha(origin, light);
     }
     let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(light.y) > 0.9);
     let tangent = normalize(cross(axis, light));
@@ -358,7 +546,7 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, scre
         let phi = ph.y * 6.2831853;
         let radial = 2.0 * sqrt(h * (1.0 - h));
         let direction = (1.0 - 2.0 * h) * light + radial * (cos(phi) * tangent + sin(phi) * bitangent);
-        return trace_visibility(origin, direction);
+        return trace_visibility_alpha(origin, direction);
     }
     var visible = 0.0;
     for (var i = 0u; i < 16u; i++) {
@@ -367,7 +555,7 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, scre
         let phi = f32(i) * 2.39996323;
         let radial = 2.0 * sqrt(h * (1.0 - h));
         let direction = (1.0 - 2.0 * h) * light + radial * (cos(phi) * tangent + sin(phi) * bitangent);
-        visible += trace_visibility(origin, direction);
+        visible += trace_visibility_alpha(origin, direction);
     }
     return visible / 16.0;
 }
@@ -406,69 +594,6 @@ fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_
         }
     }
     return clamp((visible + vec3f(1.0e-6)) / (unoccluded + vec3f(1.0e-6)), vec3f(0.0), vec3f(1.0));
-}
-
-// Unbiased additive control-variate 2-bounce hardware ray-traced diffuse GI:
-// E[base_irradiance + (1/N) * sum_{hit}(L_bounce - L_sky)] == exact physical 2-bounce GI
-// with zero ratio-estimator bias, zero mip-horizon bleed, and zero variance on unoccluded sky.
-fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f, base_irradiance: vec3f) -> vec3f {
-    let count = u32(frame.rt_params.x);
-    if count == 0u || frame.rt_params.w <= 0.5 {
-        return base_irradiance;
-    }
-    let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(normal.y) > 0.9);
-    let tangent = normalize(cross(axis, normal));
-    let bitangent = cross(normal, tangent);
-    let origin = position + 0.006 * geometric;
-    let ph = hash_phase3(screen_xy, frame.rt_params.z, 1u);
-    let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
-    let phi_offset = ph.y * 6.2831853;
-    let eff_count = select(
-        select(count, min(count, 2u), env_lights.count_pad.x > 0u),
-        1u,
-        frame.rt_params.z != 0.0 && (env_lights.count_pad.x > 0u || count <= 2u),
-    );
-    let sky_mip = select(clamp(1.2 - 0.3 * log2(f32(eff_count)), 0.0, 1.0), 0.0, count >= 8u);
-    var diff_accum = vec3f(0.0);
-    for (var i = 0u; i < eff_count; i++) {
-        let radial_sq = (f32(i) + radial_offset) / f32(eff_count);
-        let phi = f32(i) * 2.39996323 + phi_offset;
-        let direction = sqrt(1.0 - radial_sq) * normal
-            + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
-        if dot(direction, geometric) > 0.0 {
-            let hit = trace_closest_hit(origin, direction);
-            if hit.kind != RAY_QUERY_INTERSECTION_NONE {
-                var sky_sample: vec3f;
-                if frame.environment.w != 0.0 {
-                    let lookup = panorama_direction(direction);
-                    sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
-                } else {
-                    sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
-                }
-                let hit_pos = origin + direction * hit.t;
-                let hit_rad = shade_bounce_hit(
-                    hit.instance_custom_data,
-                    hit.primitive_index,
-                    hit.barycentrics,
-                    hit_pos,
-                    direction,
-                    fract(ph.z + f32(i) * 0.381966),
-                    i == 0u,
-                );
-                diff_accum += hit_rad - sky_sample;
-            }
-        } else {
-            var sky_sample: vec3f;
-            if frame.environment.w != 0.0 {
-                let lookup = panorama_direction(direction);
-                sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
-            } else {
-                sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
-            }
-            diff_accum -= 0.55 * sky_sample;
-        }
-    }
-    return max(base_irradiance + diff_accum / f32(eff_count), vec3f(0.0));
 }
 
 fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
@@ -521,56 +646,6 @@ fn sample_ggx_vndf(v_local: vec3f, alpha: f32, u1: f32, u2: f32) -> vec3f {
     return normalize(vec3f(alpha * nh.x, alpha * nh.y, max(nh.z, 0.0)));
 }
 
-// Heitz 2018 GGX VNDF importance-sampled hardware ray-traced specular reflections with per-triangle hit shading.
-fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f, env_spec: vec3f) -> vec3f {
-    let count = u32(frame.rt_params.y);
-    if count == 0u || frame.rt_params.w <= 0.5 {
-        return env_spec;
-    }
-    let origin = position + 0.006 * geometric;
-    let a = max(roughness * roughness, 0.002);
-    let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
-    let tangent = normalize(cross(axis, normal));
-    let bitangent = cross(normal, tangent);
-    let v_local = vec3f(dot(view, tangent), dot(view, bitangent), max(dot(view, normal), 1.0e-4));
-    let phase = ign_phase(screen_xy + vec2f(17.0, 31.0), frame.rt_params.z);
-    let radial_offset = select(0.5, fract(phase + 0.5), frame.rt_params.z != 0.0);
-    let spec_mip = clamp(roughness * frame.environment.z * 0.65, 0.0, frame.environment.z);
-    var accum = vec3f(0.0);
-    var valid_w = 0.0;
-    for (var i = 0u; i < count; i++) {
-        let u1 = min((f32(i) + radial_offset) / f32(count), 0.96);
-        let u2 = fract(f32(i) * 0.38196601 + phase);
-        let h_local = sample_ggx_vndf(v_local, a, u1, u2);
-        let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
-        let dir = reflect(-view, half_v);
-        if dot(dir, geometric) > 0.0 {
-            let hit = trace_closest_hit(origin, dir);
-            if hit.kind == RAY_QUERY_INTERSECTION_NONE {
-                if frame.environment.w != 0.0 {
-                    let lookup = panorama_direction(dir);
-                    accum += textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
-                } else {
-                    accum += env_spec;
-                }
-            } else {
-                let hit_pos = origin + dir * hit.t;
-                accum += shade_bounce_hit(
-                    hit.instance_custom_data,
-                    hit.primitive_index,
-                    hit.barycentrics,
-                    hit_pos,
-                    dir,
-                    fract(phase + f32(i) * 0.6180339),
-                    false,
-                );
-            }
-            valid_w += 1.0;
-        }
-    }
-    return select(env_spec, accum / valid_w, valid_w > 0.0);
-}
-
 fn lambda_ggx_rt(cos_t: f32, a2: f32) -> f32 {
     let c2 = max(cos_t * cos_t, 1.0e-6);
     return 0.5 * (sqrt(1.0 + a2 * (1.0 - c2) / c2) - 1.0);
@@ -605,7 +680,7 @@ fn specular_gi_radiance(
     if count == 0u || frame.rt_params.w <= 0.5 {
         return vec4f(base_spec, base_f);
     }
-    let origin = position + 0.003 * geometric;
+    let origin = position + 0.0015 * geometric;
     let a = max(roughness * roughness, 0.002);
     let a2 = a * a;
     let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
@@ -616,7 +691,11 @@ fn specular_gi_radiance(
     let lambda_v = lambda_ggx_rt(no_v, a2);
     let ph = hash_phase3(screen_xy, frame.rt_params.z, 2u);
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
-    let eff_count = select(count, min(count, 1u), env_lights.count_pad.x > 0u);
+    let eff_count = select(
+        count,
+        select(min(count, 1u), count, count >= 2u && count <= 5u),
+        env_lights.count_pad.x > 0u,
+    );
     let fis_mip = clamp(roughness * 3.4, 0.0, 3.2);
     // Exact noise-free Turquin multi-scatter factor from the 64x64 GPU BRDF LUT.
     let w_ms = vec3f(1.0) + f0 * (max(1.0 - ess, 0.0) / max(ess, 1.0e-4));
@@ -675,6 +754,8 @@ fn specular_gi_radiance(
 
     // Loop 2: Hardware ray-traced additive control variate for exact specular occlusion & 2-bounce hits.
     var cv_delta = vec3f(0.0);
+    var spec_hit_accum = vec3f(0.0);
+    var spec_hit_count = 0u;
     for (var i = 0u; i < eff_count; i++) {
         let u1 = clamp((f32(i) + radial_offset) / f32(eff_count), 0.001, 0.995);
         let u2 = fract(f32(i) * 0.56984029 + ph.z);
@@ -707,21 +788,170 @@ fn specular_gi_radiance(
                     dir,
                     fract(ph.z + f32(i) * 0.6180339),
                     false,
+                    true,
                 );
                 // Path-space roughness firefly compression on 1-2 spp rough specular bounces (untouched on mirrors).
                 let hit_luma = dot(hit_rad, vec3f(0.2126, 0.7152, 0.0722));
                 let clamp_cap = mix(32.0, 3.0, clamp((roughness - 0.15) * 1.6, 0.0, 1.0));
                 let safe_hit = select(hit_rad, hit_rad * (clamp_cap / max(hit_luma, 1.0e-4)), hit_luma > clamp_cap && eff_count <= 2u);
                 cv_delta += w_spec * (safe_hit - sky_rad_mip0);
+                spec_hit_accum += w_spec * safe_hit;
+                spec_hit_count += 1u;
             }
+        } else {
+            spec_hit_count += 1u;
         }
     }
     let inv_n = 1.0 / f32(eff_count);
-    let spec_out = max(chosen_base + cv_delta * inv_n * w_ms, vec3f(0.0));
+    let spec_out = select(
+        max(chosen_base + cv_delta * inv_n * w_ms, vec3f(0.0)),
+        spec_hit_accum * inv_n * w_ms,
+        spec_hit_count == eff_count,
+    );
     return vec4f(spec_out, base_f);
 }
 
+// Hardware ray-traced glass/dielectric refraction with Snell bending + Beer-Lambert absorption.
+fn refraction_hit_radiance(
+    position: vec3f,
+    geometric: vec3f,
+    normal: vec3f,
+    view: vec3f,
+    ior: f32,
+    tint_albedo: vec3f,
+    screen_xy: vec2f,
+) -> vec3f {
+    let eta = 1.0 / max(ior, 1.01);
+    var t_dir = refract(-view, normal, eta);
+    if dot(t_dir, t_dir) < 1.0e-5 {
+        t_dir = reflect(-view, normal);
+    } else {
+        t_dir = normalize(t_dir);
+    }
+    let origin = position - 0.005 * geometric;
+    let hit = trace_closest_hit(origin, t_dir);
+    if hit.kind == RAY_QUERY_INTERSECTION_NONE {
+        let sky = select(
+            mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, t_dir.y * 0.5 + 0.5),
+            textureSampleLevel(environment_reflection, environment_sampler, panorama_direction(t_dir), 0.0).rgb,
+            frame.environment.w != 0.0,
+        );
+        return sky * tint_albedo * frame.ibl_sky.w;
+    }
+    let hit_pos = origin + t_dir * hit.t;
+    let rad = shade_second_bounce_specular(
+        hit.instance_custom_data,
+        hit.primitive_index,
+        hit.barycentrics,
+        hit_pos,
+        t_dir,
+    ) * frame.ibl_sky.w;
+    let beer = exp(-(vec3f(1.0) - clamp(tint_albedo, vec3f(0.05), vec3f(1.0))) * min(hit.t, 4.0) * 0.35);
+    return rad * beer;
+}
+
 ";
+
+const TRACED_SKYLIGHT_GI: &str = "
+// Unbiased additive control-variate 2-bounce hardware ray-traced diffuse GI:
+// E[base_irradiance + (1/N) * sum_{hit}(L_bounce - L_sky)] == exact physical 2-bounce GI
+// with zero ratio-estimator bias, zero mip-horizon bleed, and zero variance on unoccluded sky.
+fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f, base_irradiance: vec3f) -> vec3f {
+    let count = u32(frame.rt_params.x);
+    if count == 0u || frame.rt_params.w <= 0.5 {
+        return base_irradiance;
+    }
+    let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(normal.y) > 0.9);
+    let tangent = normalize(cross(axis, normal));
+    let bitangent = cross(normal, tangent);
+    let origin = position + 0.0015 * geometric;
+    let ph = hash_phase3(screen_xy, frame.rt_params.z, 1u);
+    let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
+    let phi_offset = ph.y * 6.2831853;
+    let eff_count = select(
+        select(count, min(count, 2u), env_lights.count_pad.x > 0u),
+        select(1u, count, count >= 3u && count <= 7u),
+        frame.rt_params.z != 0.0 && (env_lights.count_pad.x > 0u || count <= 2u),
+    );
+    let sky_mip = select(clamp(1.2 - 0.3 * log2(f32(eff_count)), 0.0, 1.0), 0.0, count >= 8u);
+    var diff_accum = vec3f(0.0);
+    var mc_accum = vec3f(0.0);
+    var hit_count = 0u;
+    for (var i = 0u; i < eff_count; i++) {
+        let radial_sq = (f32(i) + radial_offset) / f32(eff_count);
+        let phi = f32(i) * 2.39996323 + phi_offset;
+        let direction = sqrt(1.0 - radial_sq) * normal
+            + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
+        if dot(direction, geometric) > 0.0 {
+            let hit = trace_closest_hit(origin, direction);
+            if hit.kind != RAY_QUERY_INTERSECTION_NONE {
+                var sky_sample: vec3f;
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(direction);
+                    sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
+                } else {
+                    sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+                }
+                let hit_pos = origin + direction * hit.t;
+                let hit_rad = shade_bounce_hit(
+                    hit.instance_custom_data,
+                    hit.primitive_index,
+                    hit.barycentrics,
+                    hit_pos,
+                    direction,
+                    fract(ph.z + f32(i) * 0.381966),
+                    i == 0u,
+                    false,
+                );
+                diff_accum += hit_rad - sky_sample;
+                mc_accum += hit_rad;
+                hit_count += 1u;
+            } else if eff_count >= 3u {
+                var sky_miss: vec3f;
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(direction);
+                    sky_miss = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
+                } else {
+                    sky_miss = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+                }
+                mc_accum += sky_miss;
+            }
+        } else {
+            var sky_sample: vec3f;
+            if frame.environment.w != 0.0 {
+                let lookup = panorama_direction(direction);
+                sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
+            } else {
+                sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+            }
+            diff_accum -= 0.55 * sky_sample;
+            hit_count += 1u;
+        }
+    }
+    if hit_count == 0u {
+        return base_irradiance;
+    }
+    if hit_count == eff_count || eff_count >= 3u {
+        // Unbiased direct Monte Carlo estimator for occluded interiors: zero Jensen max(base - sky, 0) sky leak.
+        return mc_accum / f32(eff_count);
+    }
+    return max(base_irradiance + diff_accum / f32(eff_count), vec3f(0.0));
+}
+";
+
+const SKYLIGHT_GI_STUB: &str = "
+fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f, base_irradiance: vec3f) -> vec3f {
+    return base_irradiance;
+}
+";
+
+pub(crate) fn traced_sun_visibility_source(include_skylight_gi: bool) -> String {
+    if include_skylight_gi {
+        format!("{TRACED_SUN_VISIBILITY}{TRACED_SKYLIGHT_GI}")
+    } else {
+        format!("{TRACED_SUN_VISIBILITY}{SKYLIGHT_GI_STUB}")
+    }
+}
 
 pub(crate) struct RayShadows {
     pub layout: wgpu::BindGroupLayout,
@@ -733,11 +963,16 @@ pub(crate) struct RayShadows {
     _atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     atlas_sampler: wgpu::Sampler,
+    _mr_atlas_texture: wgpu::Texture,
+    mr_atlas_view: wgpu::TextureView,
     meshes: Vec<wgpu::Blas>,
     mesh_albedos: Vec<[f32; 3]>,
     mesh_emissions: Vec<[f32; 3]>,
     mesh_tri_ranges: Vec<(u32, u32)>,
     mesh_atlas_rects: Vec<[f32; 4]>,
+    mesh_mr_atlas_rects: Vec<[f32; 4]>,
+    mesh_alpha_cutoffs: Vec<f32>,
+    has_alpha_masked: bool,
     transforms: Vec<[f32; 12]>,
 }
 
@@ -790,6 +1025,16 @@ impl RayShadows {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let materials_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -802,6 +1047,7 @@ impl RayShadows {
         queue.write_buffer(&materials_buf, 0, bytemuck::bytes_of(&default_mat));
         let triangles_buf = create_triangles_buf(device, &[BounceTriangle::default()]);
         let (atlas_texture, atlas_view, _) = build_bounce_atlas(device, queue, &[]);
+        let (mr_atlas_texture, mr_atlas_view, _) = build_mr_atlas(device, queue, &[]);
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("aether-ray-bounce-atlas-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -821,6 +1067,7 @@ impl RayShadows {
             &triangles_buf,
             &atlas_view,
             &atlas_sampler,
+            &mr_atlas_view,
         );
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.build_acceleration_structures([], [&tlas]);
@@ -835,11 +1082,16 @@ impl RayShadows {
             _atlas_texture: atlas_texture,
             atlas_view,
             atlas_sampler,
+            _mr_atlas_texture: mr_atlas_texture,
+            mr_atlas_view,
             meshes: Vec::new(),
             mesh_albedos: Vec::new(),
             mesh_emissions: Vec::new(),
             mesh_tri_ranges: Vec::new(),
             mesh_atlas_rects: Vec::new(),
+            mesh_mr_atlas_rects: Vec::new(),
+            mesh_alpha_cutoffs: Vec::new(),
+            has_alpha_masked: false,
             transforms: Vec::new(),
         }
     }
@@ -863,6 +1115,8 @@ impl RayShadows {
         triangles: Vec<BounceTriangle>,
         tri_ranges: Vec<(u32, u32)>,
         base_color_textures: &[Option<(&[u8], u32, u32)>],
+        mr_textures: &[Option<(&[u8], u32, u32)>],
+        alpha_cutoffs: &[f32],
     ) {
         let mut encoder = device.create_command_encoder(&Default::default());
         self.meshes.clear();
@@ -878,6 +1132,13 @@ impl RayShadows {
         self._atlas_texture = atlas_texture;
         self.atlas_view = atlas_view;
         self.mesh_atlas_rects = atlas_rects;
+        let (mr_atlas_texture, mr_atlas_view, mr_rects) =
+            build_mr_atlas(device, queue, mr_textures);
+        self._mr_atlas_texture = mr_atlas_texture;
+        self.mr_atlas_view = mr_atlas_view;
+        self.mesh_mr_atlas_rects = mr_rects;
+        self.mesh_alpha_cutoffs = alpha_cutoffs.to_vec();
+        self.has_alpha_masked = alpha_cutoffs.iter().any(|&c| c > 0.0);
         self.bind_group = bind_tlas(
             device,
             &self.layout,
@@ -886,6 +1147,7 @@ impl RayShadows {
             &self.triangles_buf,
             &self.atlas_view,
             &self.atlas_sampler,
+            &self.mr_atlas_view,
         );
         self.tlas_gen = self.tlas_gen.wrapping_add(1);
         self.transforms.clear();
@@ -894,13 +1156,19 @@ impl RayShadows {
         self.mesh_tri_ranges = tri_ranges;
 
         if let Some(geometry) = geometry {
-            for draw in &geometry.draws {
+            for (draw_idx, draw) in geometry.draws.iter().enumerate() {
+                let is_masked = alpha_cutoffs.get(draw_idx).copied().unwrap_or(0.0) > 0.0;
+                let flags = if is_masked {
+                    wgpu::AccelerationStructureGeometryFlags::empty()
+                } else {
+                    wgpu::AccelerationStructureGeometryFlags::OPAQUE
+                };
                 let size = wgpu::BlasTriangleGeometrySizeDescriptor {
                     vertex_format: wgpu::VertexFormat::Float32x3,
                     vertex_count: draw.vertices.len() as u32,
                     index_format: Some(wgpu::IndexFormat::Uint32),
                     index_count: Some(draw.indices.len() as u32),
-                    flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+                    flags,
                 };
                 let blas = device.create_blas(
                     &wgpu::CreateBlasDescriptor {
@@ -943,8 +1211,8 @@ impl RayShadows {
 
     pub fn prepare(
         &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
         instances: &[MeshInstance],
     ) {
         let count = instances.len().min(self.meshes.len());
@@ -957,6 +1225,10 @@ impl RayShadows {
                     let em = self.mesh_emissions.get(i).copied().unwrap_or([0.0; 3]);
                     let (tri_off, tri_cnt) = self.mesh_tri_ranges.get(i).copied().unwrap_or((0, 0));
                     let atlas_rect = self.mesh_atlas_rects.get(i).copied().unwrap_or([0.0; 4]);
+                    let mr_atlas_rect = self.mesh_mr_atlas_rects.get(i).copied().unwrap_or([0.0; 4]);
+                    let cutoff = self.mesh_alpha_cutoffs.get(i).copied().unwrap_or(0.0);
+                    let cutoff_bits = if cutoff > 0.0 { cutoff.to_bits() } else { 0u32 };
+                    let scene_flags = u32::from(self.has_alpha_masked);
                     BounceMaterial {
                         albedo_metallic: [
                             inst.albedo[0] * if tri_cnt > 0 { 1.0 } else { tex_alb[0] },
@@ -965,8 +1237,9 @@ impl RayShadows {
                             inst.metallic,
                         ],
                         emissive_roughness: [em[0], em[1], em[2], inst.roughness],
-                        meta: [tri_off, tri_cnt, 0, 0],
+                        meta: [tri_off, tri_cnt, cutoff_bits, scene_flags],
                         atlas_rect,
+                        mr_atlas_rect,
                     }
                 })
                 .collect();
@@ -988,7 +1261,11 @@ impl RayShadows {
                 .get(index)
                 .map(|&transform| wgpu::TlasInstance::new(blas, transform, index as u32, 0xff));
         }
-        encoder.build_acceleration_structures([], [&self.tlas]);
+        let mut tlas_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("aether-tlas-build"),
+        });
+        tlas_encoder.build_acceleration_structures([], [&self.tlas]);
+        queue.submit([tlas_encoder.finish()]);
     }
 }
 
@@ -1250,6 +1527,180 @@ fn create_tlas(device: &wgpu::Device, max_instances: u32) -> wgpu::Tlas {
     })
 }
 
+/// Pack unique mesh metallic-roughness RGBA8 textures (glTF: G = roughness, B = metallic)
+/// into a compact `<= 1024x1024` `Rg8Unorm` 2D atlas (`R = metallic, G = roughness`, <= 2 MiB)
+/// with 1-pixel edge-clamped borders.
+fn build_mr_atlas(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    textures: &[Option<(&[u8], u32, u32)>],
+) -> (wgpu::Texture, wgpu::TextureView, Vec<[f32; 4]>) {
+    let mut unique_index: HashMap<(usize, usize, u32, u32), usize> = HashMap::new();
+    let mut unique_textures: Vec<(&[u8], u32, u32)> = Vec::new();
+    let mut mesh_to_tile: Vec<Option<usize>> = Vec::with_capacity(textures.len());
+
+    for tex in textures {
+        if let Some((bytes, w, h)) = *tex {
+            let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+            if w > 0 && h > 0 && expected > 0 && bytes.len() >= expected {
+                let key = (bytes.as_ptr() as usize, bytes.len(), w, h);
+                let idx = *unique_index.entry(key).or_insert_with(|| {
+                    let i = unique_textures.len();
+                    unique_textures.push((bytes, w, h));
+                    i
+                });
+                mesh_to_tile.push(Some(idx));
+                continue;
+            }
+        }
+        mesh_to_tile.push(None);
+    }
+
+    if unique_textures.is_empty() {
+        let size = wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-ray-mr-atlas-default"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rg8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            &[255u8, 255],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(2),
+                rows_per_image: None,
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        return (texture, view, vec![[0.0; 4]; textures.len()]);
+    }
+
+    let unique_count = unique_textures.len() as u32;
+    let cols = (unique_count as f32).sqrt().ceil().max(1.0) as u32;
+    let tile_px = (1024 / cols.max(1)).clamp(32, 256);
+    let rows = unique_count.div_ceil(cols.max(1)).max(1);
+    let atlas_w = (cols * tile_px).min(1024);
+    let atlas_h = (rows * tile_px).min(1024);
+    let max_cols = (atlas_w / tile_px).max(1);
+    let max_rows = (atlas_h / tile_px).max(1);
+    let inner = tile_px - 2;
+
+    let mut atlas_rg = vec![255u8; (atlas_w as usize) * (atlas_h as usize) * 2];
+    let mut tile_rects: Vec<[f32; 4]> = vec![[0.0; 4]; unique_textures.len()];
+
+    for (tile_idx, &(src, src_w, src_h)) in unique_textures.iter().enumerate() {
+        let col = (tile_idx as u32) % max_cols;
+        let row = (tile_idx as u32) / max_cols;
+        if row >= max_rows {
+            continue;
+        }
+        let tx = col * tile_px;
+        let ty = row * tile_px;
+        let downsample = src_w > inner || src_h > inner;
+        for iy in 0..inner {
+            let dst_y = (ty + 1 + iy) as usize;
+            let v0 = iy as f32 / inner as f32;
+            let v1 = (iy + 1) as f32 / inner as f32;
+            let vc = (iy as f32 + 0.5) / inner as f32;
+            for ix in 0..inner {
+                let dst_x = (tx + 1 + ix) as usize;
+                let u0 = ix as f32 / inner as f32;
+                let u1 = (ix + 1) as f32 / inner as f32;
+                let uc = (ix as f32 + 0.5) / inner as f32;
+                let px = if downsample {
+                    sample_box_rgba8(src, src_w, src_h, u0, v0, u1, v1)
+                } else {
+                    sample_bilinear_rgba8(src, src_w, src_h, uc, vc)
+                };
+                let dst_off = (dst_y * atlas_w as usize + dst_x) * 2;
+                // glTF MR map: B = metallic, G = roughness -> store [metallic, roughness] in RG8Unorm.
+                atlas_rg[dst_off] = px[2];
+                atlas_rg[dst_off + 1] = px[1];
+            }
+        }
+        // 1-pixel edge-clamped border.
+        let x_start = (tx + 1) as usize;
+        let x_end = (tx + 1 + inner) as usize;
+        let top_dst = ty as usize;
+        let top_src = (ty + 1) as usize;
+        let bot_dst = (ty + tile_px - 1) as usize;
+        let bot_src = (ty + inner) as usize;
+        for x in x_start..x_end {
+            let ts = (top_src * atlas_w as usize + x) * 2;
+            let td = (top_dst * atlas_w as usize + x) * 2;
+            atlas_rg[td] = atlas_rg[ts];
+            atlas_rg[td + 1] = atlas_rg[ts + 1];
+            let bs = (bot_src * atlas_w as usize + x) * 2;
+            let bd = (bot_dst * atlas_w as usize + x) * 2;
+            atlas_rg[bd] = atlas_rg[bs];
+            atlas_rg[bd + 1] = atlas_rg[bs + 1];
+        }
+        let left_dst = tx as usize;
+        let left_src = (tx + 1) as usize;
+        let right_dst = (tx + tile_px - 1) as usize;
+        let right_src = (tx + inner) as usize;
+        for y in (ty as usize)..((ty + tile_px) as usize) {
+            let ls = (y * atlas_w as usize + left_src) * 2;
+            let ld = (y * atlas_w as usize + left_dst) * 2;
+            atlas_rg[ld] = atlas_rg[ls];
+            atlas_rg[ld + 1] = atlas_rg[ls + 1];
+            let rs = (y * atlas_w as usize + right_src) * 2;
+            let rd = (y * atlas_w as usize + right_dst) * 2;
+            atlas_rg[rd] = atlas_rg[rs];
+            atlas_rg[rd + 1] = atlas_rg[rs + 1];
+        }
+        tile_rects[tile_idx] = [
+            (tx as f32 + 1.0) / atlas_w as f32,
+            (ty as f32 + 1.0) / atlas_h as f32,
+            (tile_px as f32 - 2.0) / atlas_w as f32,
+            (tile_px as f32 - 2.0) / atlas_h as f32,
+        ];
+    }
+
+    let size = wgpu::Extent3d {
+        width: atlas_w,
+        height: atlas_h,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("aether-ray-mr-atlas"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rg8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &atlas_rg,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(atlas_w * 2),
+            rows_per_image: None,
+        },
+        size,
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let rects = mesh_to_tile
+        .into_iter()
+        .map(|opt| opt.map_or([0.0; 4], |idx| tile_rects[idx]))
+        .collect();
+    (texture, view, rects)
+}
+
 fn bind_tlas(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -1258,6 +1709,7 @@ fn bind_tlas(
     triangles_buf: &wgpu::Buffer,
     atlas_view: &wgpu::TextureView,
     atlas_sampler: &wgpu::Sampler,
+    mr_atlas_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("aether-ray-shadow-bg"),
@@ -1282,6 +1734,10 @@ fn bind_tlas(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(atlas_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(mr_atlas_view),
             },
         ],
     })

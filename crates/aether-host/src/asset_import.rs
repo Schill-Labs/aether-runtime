@@ -101,6 +101,9 @@ pub struct ImportedPart {
     pub alpha_cutoff: f32,
     pub double_sided: bool,
     pub alpha_blend: bool,
+    pub base_color_factor: [f32; 3],
+    pub metallic_factor: f32,
+    pub roughness_factor: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -431,6 +434,9 @@ pub fn import_pack_directory(
         alpha_cutoff: 0.0,
         double_sided: false,
         alpha_blend: false,
+        base_color_factor: [1.0; 3],
+        metallic_factor: 0.0,
+        roughness_factor: 0.85,
     };
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
@@ -717,6 +723,11 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
             };
             let alpha_blend = matches!(material.alpha_mode(), gltf::material::AlphaMode::Blend);
             let double_sided = material.double_sided();
+            let pbr_mr = material.pbr_metallic_roughness();
+            let bcf = pbr_mr.base_color_factor();
+            let base_color_factor = [bcf[0], bcf[1], bcf[2]];
+            let metallic_factor = pbr_mr.metallic_factor();
+            let roughness_factor = pbr_mr.roughness_factor();
 
             parts.push(ImportedPart {
                 name,
@@ -735,6 +746,9 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 alpha_cutoff,
                 double_sided,
                 alpha_blend,
+                base_color_factor,
+                metallic_factor,
+                roughness_factor,
             });
         }
     }
@@ -1124,6 +1138,9 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             alpha_cutoff: 0.0,
             double_sided: false,
             alpha_blend: false,
+            base_color_factor: [1.0; 3],
+            metallic_factor: 0.0,
+            roughness_factor: 0.85,
         });
     }
 
@@ -1938,6 +1955,9 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             alpha_cutoff: 0.0,
             double_sided: false,
             alpha_blend: false,
+            base_color_factor: [1.0; 3],
+            metallic_factor: 0.0,
+            roughness_factor: 0.85,
         });
     }
 
@@ -2079,6 +2099,9 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         alpha_cutoff: 0.0,
         double_sided: false,
         alpha_blend: false,
+        base_color_factor: [1.0; 3],
+        metallic_factor: 0.0,
+        roughness_factor: 0.85,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2254,6 +2277,9 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         alpha_cutoff: 0.0,
         double_sided: false,
         alpha_blend: false,
+        base_color_factor: [1.0; 3],
+        metallic_factor: 0.0,
+        roughness_factor: 0.85,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2321,6 +2347,9 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
             alpha_cutoff: part.alpha_cutoff,
             double_sided: part.double_sided,
             alpha_blend: part.alpha_blend,
+            base_color_factor: part.base_color_factor,
+            metallic_factor: part.metallic_factor,
+            roughness_factor: part.roughness_factor,
         });
     }
     let mut conversions = scene.conversions_applied.clone();

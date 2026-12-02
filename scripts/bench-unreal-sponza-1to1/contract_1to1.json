@@ -1,0 +1,40 @@
+{
+  "scene": "Khronos Sponza 262k Strict 1:1 Parity Contract",
+  "extent_ref": [1280, 720],
+  "extent_1080p": [1920, 1080],
+  "extent_4k": [3840, 2160],
+  "vertical_fov_deg": 55.0,
+  "near_m": 0.1,
+  "far_m": 200.0,
+  "vignette_intensity": 0.0,
+  "exposure": 1.0,
+  "sky": {
+    "hdr": "Courtyard.hdr",
+    "ue_source_cubemap_angle_deg": 270.0,
+    "aether_environment_yaw_deg": 0.0,
+    "intensity": 1.0
+  },
+  "sun": {
+    "direction_to_sun_aether": [-0.22, 0.94, 0.25],
+    "color_linear": [1.0, 0.94, 0.84],
+    "intensity_lux": 4.5,
+    "source_angle_deg": 2.5,
+    "cast_shadows": true
+  },
+  "point_lights": [
+    { "position_aether": [-4.95, 1.75, -1.76], "color_linear": [1.0, 0.56, 0.20], "intensity_cd": 12.0, "radius_m": 8.5, "source_radius_m": 0.14, "cast_shadows": true },
+    { "position_aether": [-4.95, 1.75,  1.15], "color_linear": [1.0, 0.56, 0.20], "intensity_cd": 12.0, "radius_m": 8.5, "source_radius_m": 0.14, "cast_shadows": true },
+    { "position_aether": [ 3.90, 1.75, -1.76], "color_linear": [1.0, 0.56, 0.20], "intensity_cd": 12.0, "radius_m": 8.5, "source_radius_m": 0.14, "cast_shadows": true },
+    { "position_aether": [ 3.90, 1.75,  1.15], "color_linear": [1.0, 0.56, 0.20], "intensity_cd": 12.0, "radius_m": 8.5, "source_radius_m": 0.14, "cast_shadows": true }
+  ],
+  "cameras": {
+    "Hero": {
+      "eye": [-9.7, 1.75, 0.1],
+      "aim": [6.0, 3.3, 0.1]
+    },
+    "Holdout": {
+      "eye": [4.5, 2.2, -3.2],
+      "aim": [-5.5, 2.4, 2.5]
+    }
+  }
+}

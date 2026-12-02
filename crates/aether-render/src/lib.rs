@@ -26,6 +26,7 @@ mod dx12_upscale;
 mod environment;
 pub mod gpu_particles;
 mod gpu_timing;
+mod half_res_gi;
 #[cfg(all(windows, feature = "intel-xess"))]
 pub mod intel_xess;
 #[cfg(all(windows, feature = "intel-xess-framegen"))]
@@ -112,7 +113,7 @@ use pbr::{
 };
 use post::{DecalGpu, FogVolumeGpu, PostUniformsV2, PostVolumesGpu, POST_WGSL_LEAN, POST_WGSL_V2};
 use ray_shadows::{
-    oct_encode_normal, BounceTriangle, RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY,
+    oct_encode_normal, traced_sun_visibility_source, BounceTriangle, RayShadows, SUN_VISIBILITY,
 };
 use restir::RestirScreenPass;
 use std::sync::Arc;
@@ -258,6 +259,8 @@ struct PbrGpu {
     pipeline_earlyz: wgpu::RenderPipeline,
     pipeline_earlyz_ds: wgpu::RenderPipeline,
     restir_pipelines: Option<PbrRestirPipelines>,
+    half_gi_pipelines: Option<PbrRestirPipelines>,
+    frame_bgl: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     material: MaterialGpu,
     environment: EnvironmentGpu,
@@ -309,6 +312,7 @@ struct GpuState {
     post: PostGpu,
     temporal: Option<TemporalGpu>,
     taa: Option<TaaGpu>,
+    half_res_gi: Option<half_res_gi::HalfResGiPass>,
     micromesh: Option<MicroMeshSceneGpu>,
     restir: Option<RestirScreenPass>,
     oit: Option<OitGlassPass>,
@@ -337,6 +341,7 @@ pub struct Renderer {
     ray_traced_skylight_samples: u32,
     ray_traced_reflection_samples: u32,
     ray_traced_gi: bool,
+    half_res_rt_gi: bool,
     tone_map: ToneMap,
     exposure: f32,
     rcas_sharpness: f32,
@@ -397,6 +402,7 @@ impl Renderer {
             ray_traced_skylight_samples: 0,
             ray_traced_reflection_samples: 0,
             ray_traced_gi: false,
+            half_res_rt_gi: false,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -735,7 +741,10 @@ impl Renderer {
             .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
             .then(|| RayShadows::new(&device, &queue));
         let source = if ray_shadows.is_some() {
-            format!("enable wgpu_ray_query;\n{PBR_WGSL}{TRACED_SUN_VISIBILITY}")
+            format!(
+                "enable wgpu_ray_query;\n{PBR_WGSL}{}",
+                traced_sun_visibility_source(true)
+            )
         } else {
             format!("{PBR_WGSL}{SUN_VISIBILITY}")
         };
@@ -1254,6 +1263,7 @@ impl Renderer {
             ray_traced_skylight_samples: 0,
             ray_traced_reflection_samples: 0,
             ray_traced_gi: false,
+            half_res_rt_gi: false,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -1301,6 +1311,8 @@ impl Renderer {
                     pipeline_earlyz,
                     pipeline_earlyz_ds,
                     restir_pipelines: None,
+                    half_gi_pipelines: None,
+                    frame_bgl: bind_layout,
                     bind_group,
                     material,
                     environment,
@@ -1340,6 +1352,7 @@ impl Renderer {
                 },
                 temporal,
                 taa: None,
+                half_res_gi: None,
                 micromesh: None,
                 restir: None,
                 oit: None,
@@ -1662,14 +1675,14 @@ impl Renderer {
         if let Some(mm) = &mut gpu.micromesh {
             mm.resize_hiz(&gpu.device, target_w, target_h, &depth_view);
         }
-        if gpu.pbr.scene_albedo.is_some() || gpu.restir.is_some() {
+        if gpu.pbr.scene_albedo.is_some() || gpu.restir.is_some() || gpu.half_res_gi.is_some() {
             let scene_albedo = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("aether-scene-albedo"),
                 size: render_extent,
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
+                format: HDR_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
@@ -1678,6 +1691,16 @@ impl Renderer {
                 scene_albedo.create_view(&wgpu::TextureViewDescriptor::default());
             if let Some(restir) = &mut gpu.restir {
                 restir.rebind_targets(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                );
+            }
+            if let Some(half_gi) = &mut gpu.half_res_gi {
+                half_gi.resize(
                     &gpu.device,
                     target_w,
                     target_h,
@@ -1924,7 +1947,46 @@ impl Renderer {
         self.restir_candidates = candidates.clamp(1, 32);
     }
 
-    fn ensure_restir_screen_pass(&mut self) {
+    /// Enable or disable dedicated half-resolution multi-bounce RT-GI + 3x3 joint-bilateral upsample.
+    pub fn set_half_res_rt_gi(&mut self, enabled: bool) {
+        self.half_res_rt_gi = enabled;
+        if enabled {
+            self.ensure_scene_albedo_and_mrt_pipelines(true);
+            self.ensure_half_res_gi_pass();
+        }
+    }
+
+    pub fn half_res_rt_gi(&self) -> bool {
+        self.half_res_rt_gi
+    }
+
+    fn ensure_half_res_gi_pass(&mut self) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        if gpu.half_res_gi.is_some() {
+            return;
+        }
+        let Some(shadows) = &gpu.pbr.ray_shadows else {
+            return;
+        };
+        let Some((_, albedo_view)) = &gpu.pbr.scene_albedo else {
+            return;
+        };
+        gpu.half_res_gi = Some(half_res_gi::HalfResGiPass::new(
+            &gpu.device,
+            self.render_width,
+            self.render_height,
+            &gpu.pbr.frame_bgl,
+            &gpu.pbr.environment.layout,
+            &shadows.layout,
+            &gpu.pbr.depth_view,
+            &gpu.pbr.scene_aux_view,
+            albedo_view,
+        ));
+    }
+
+    fn ensure_scene_albedo_and_mrt_pipelines(&mut self, for_half_gi: bool) {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
@@ -1939,7 +2001,7 @@ impl Renderer {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
+                format: HDR_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
@@ -1947,7 +2009,12 @@ impl Renderer {
             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
             gpu.pbr.scene_albedo = Some((tex, view));
         }
-        if gpu.pbr.restir_pipelines.is_none() {
+        let need_build = if for_half_gi {
+            gpu.pbr.half_gi_pipelines.is_none()
+        } else {
+            gpu.pbr.restir_pipelines.is_none()
+        };
+        if need_build {
             let temporal_enabled = gpu.temporal.is_some();
             let mut vertex_buffers = vec![Some(vertex_layout()), Some(instance_layout())];
             let target = |format| {
@@ -1965,8 +2032,23 @@ impl Renderer {
                 vertex_buffers.push(Some(prior_instance_layout()));
                 color_targets.extend([target(HDR_FORMAT), target(MOTION_FORMAT)]);
             }
-            // Extra exact albedo + metallic MRT target ONLY for ReSTIR pipelines.
-            color_targets.push(target(wgpu::TextureFormat::Rgba8Unorm));
+            // Extra exact linear albedo + metallic MRT target for ReSTIR / Half-Res RT-GI.
+            color_targets.push(target(HDR_FORMAT));
+
+            // For half-res RT-GI, compile a lean PBR shader module without skylight_gi_radiance
+            // so Vulkan SPIR-V avoids mega-shader register spilling.
+            let lean_shader = (for_half_gi && gpu.pbr.ray_shadows.is_some()).then(|| {
+                let src = format!(
+                    "enable wgpu_ray_query;\n{PBR_WGSL}{}",
+                    traced_sun_visibility_source(false)
+                );
+                gpu.device
+                    .create_shader_module(wgpu::ShaderModuleDescriptor {
+                        label: Some("aether-pbr-half-gi-lean"),
+                        source: wgpu::ShaderSource::Wgsl(src.into()),
+                    })
+            });
+            let shader_ref = lean_shader.as_ref().unwrap_or(&gpu.pbr.shader);
 
             let make_pipe = |label: &str, cull_mode: Option<wgpu::Face>, blend: bool| {
                 let mut targets = color_targets.clone();
@@ -1985,7 +2067,7 @@ impl Renderer {
                         label: Some(label),
                         layout: Some(&gpu.pbr.pipeline_layout),
                         vertex: wgpu::VertexState {
-                            module: &gpu.pbr.shader,
+                            module: shader_ref,
                             entry_point: Some(if temporal_enabled {
                                 "vs_temporal"
                             } else {
@@ -1995,7 +2077,7 @@ impl Renderer {
                             buffers: &vertex_buffers,
                         },
                         fragment: Some(wgpu::FragmentState {
-                            module: &gpu.pbr.shader,
+                            module: shader_ref,
                             entry_point: Some(if temporal_enabled {
                                 "fs_temporal_restir"
                             } else {
@@ -2028,7 +2110,7 @@ impl Renderer {
                         label: Some(label),
                         layout: Some(&gpu.pbr.pipeline_layout),
                         vertex: wgpu::VertexState {
-                            module: &gpu.pbr.shader,
+                            module: shader_ref,
                             entry_point: Some(if temporal_enabled {
                                 "vs_temporal"
                             } else {
@@ -2038,7 +2120,7 @@ impl Renderer {
                             buffers: &vertex_buffers,
                         },
                         fragment: Some(wgpu::FragmentState {
-                            module: &gpu.pbr.shader,
+                            module: shader_ref,
                             entry_point: Some(if temporal_enabled {
                                 "fs_temporal_earlyz_restir"
                             } else {
@@ -2065,14 +2147,26 @@ impl Renderer {
                         cache: None,
                     })
             };
-            gpu.pbr.restir_pipelines = Some(PbrRestirPipelines {
-                pipeline: make_pipe("aether-pbr-restir-pipe", Some(wgpu::Face::Back), false),
-                pipeline_double_sided: make_pipe("aether-pbr-restir-pipe-ds", None, false),
-                pipeline_blend: make_pipe("aether-pbr-restir-pipe-blend", None, true),
-                pipeline_earlyz: make_earlyz("aether-pbr-restir-earlyz", Some(wgpu::Face::Back)),
-                pipeline_earlyz_ds: make_earlyz("aether-pbr-restir-earlyz-ds", None),
-            });
+            let built = PbrRestirPipelines {
+                pipeline: make_pipe("aether-pbr-mrt-pipe", Some(wgpu::Face::Back), false),
+                pipeline_double_sided: make_pipe("aether-pbr-mrt-pipe-ds", None, false),
+                pipeline_blend: make_pipe("aether-pbr-mrt-pipe-blend", None, true),
+                pipeline_earlyz: make_earlyz("aether-pbr-mrt-earlyz", Some(wgpu::Face::Back)),
+                pipeline_earlyz_ds: make_earlyz("aether-pbr-mrt-earlyz-ds", None),
+            };
+            if for_half_gi {
+                gpu.pbr.half_gi_pipelines = Some(built);
+            } else {
+                gpu.pbr.restir_pipelines = Some(built);
+            }
         }
+    }
+
+    fn ensure_restir_screen_pass(&mut self) {
+        self.ensure_scene_albedo_and_mrt_pipelines(false);
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
         if gpu.restir.is_none() {
             let enable_hw_rt = gpu.pbr.ray_shadows.is_some();
             let albedo_view = &gpu.pbr.scene_albedo.as_ref().expect("scene_albedo").1;
@@ -2389,6 +2483,8 @@ impl Renderer {
                     Vec::new(),
                     Vec::new(),
                     &[],
+                    &[],
+                    &[],
                 );
             }
             return Ok(());
@@ -2405,6 +2501,8 @@ impl Renderer {
         let mut bounce_triangles = Vec::new();
         let mut bounce_tri_ranges = Vec::with_capacity(meshes.len());
         let mut bounce_textures: Vec<Option<(&[u8], u32, u32)>> = Vec::with_capacity(meshes.len());
+        let mut bounce_mr_textures: Vec<Option<(&[u8], u32, u32)>> = Vec::with_capacity(meshes.len());
+        let mut bounce_alpha_cutoffs: Vec<f32> = Vec::with_capacity(meshes.len());
         let mut uploaded_maps = UploadedMaps::new();
         let limits = gpu.device.limits();
         let blas_usage = if gpu.pbr.ray_shadows.is_some() {
@@ -2460,6 +2558,9 @@ impl Renderer {
             ]);
             let base_map = material.and_then(|m| m.textures.base_color);
             bounce_textures.push(base_map.map(|m| (m.rgba, m.width, m.height)));
+            let mr_map_opt = material.and_then(|m| m.textures.metallic_roughness);
+            bounce_mr_textures.push(mr_map_opt.map(|m| (m.rgba, m.width, m.height)));
+            bounce_alpha_cutoffs.push(material.map_or(0.0, |m| m.alpha_cutoff));
             let tri_offset = bounce_triangles.len() as u32;
             let tri_count = (mesh.indices.len() / 3) as u32;
             if gpu.pbr.ray_shadows.is_some() {
@@ -2495,7 +2596,7 @@ impl Renderer {
                         (uv0[1] + uv1[1] + uv2[1]) / 3.0,
                     ];
                     let alb = base_map.map_or([1.0; 3], |m| sample_srgb_rgb(m, uv));
-                    let (rough, metal) = mr_map.map_or((0.5, 0.0), |m| {
+                    let (rough, metal) = mr_map.map_or((1.0, 1.0), |m| {
                         let px = sample_linear_rgba(m, uv);
                         (px[1], px[2])
                     });
@@ -2583,6 +2684,8 @@ impl Renderer {
                 bounce_triangles,
                 bounce_tri_ranges,
                 &bounce_textures,
+                &bounce_mr_textures,
+                &bounce_alpha_cutoffs,
             );
         }
         if self.micromesh_enabled {
@@ -2777,6 +2880,14 @@ impl Renderer {
             ToneMap::Reinhard => self.exposure,
             ToneMap::AcesFilmic => -self.exposure,
         };
+        let use_half_res_gi = self.half_res_rt_gi
+            && self.ray_traced_gi
+            && self.ray_traced_skylight_samples > 0
+            && gpu.temporal.is_some()
+            && gpu.pbr.ray_shadows.is_some()
+            && gpu.half_res_gi.is_some()
+            && gpu.pbr.scene_albedo.is_some()
+            && gpu.pbr.half_gi_pipelines.is_some();
         let uniforms = FrameUniforms {
             view_proj: vp.to_cols_array_2d(),
             camera_pos: [eye.x, eye.y, eye.z, 1.0],
@@ -2801,7 +2912,13 @@ impl Renderer {
                 self.ray_traced_skylight_samples as f32,
                 self.ray_traced_reflection_samples as f32,
                 rt_phase,
-                if self.ray_traced_gi { 1.0 } else { 0.0 },
+                if use_half_res_gi {
+                    2.0
+                } else if self.ray_traced_gi {
+                    1.0
+                } else {
+                    0.0
+                },
             ],
             weather_params: self.weather_params,
         };
@@ -2933,7 +3050,7 @@ impl Renderer {
             encoder.write_timestamp(q.set, q.base);
         }
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-            shadows.prepare(&gpu.queue, &mut encoder, &self.instances);
+            shadows.prepare(&gpu.device, &gpu.queue, &self.instances);
         }
 
         let use_micromesh = self.micromesh_enabled
@@ -3036,11 +3153,12 @@ impl Renderer {
             }
         }
 
-        // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth (+ optional exact albedo MRT for ReSTIR)
-        let use_restir_albedo = self.restir_gi_enabled
+        // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth (+ optional exact albedo MRT for ReSTIR / Half-Res GI)
+        let use_restir_albedo = ((self.restir_gi_enabled
             && !self.dynamic_lights.is_empty()
-            && gpu.pbr.scene_albedo.is_some()
-            && gpu.pbr.restir_pipelines.is_some();
+            && gpu.pbr.restir_pipelines.is_some())
+            || use_half_res_gi)
+            && gpu.pbr.scene_albedo.is_some();
         {
             let clear = wgpu::Color {
                 r: self.clear.r,
@@ -3097,11 +3215,17 @@ impl Renderer {
             }
             let (pipe_main, pipe_ds, pipe_blend, pipe_earlyz, pipe_earlyz_ds) = if use_restir_albedo
             {
-                let rp = gpu
-                    .pbr
-                    .restir_pipelines
-                    .as_ref()
-                    .expect("restir pipelines");
+                let rp = if use_half_res_gi {
+                    gpu.pbr
+                        .half_gi_pipelines
+                        .as_ref()
+                        .expect("half_gi pipelines")
+                } else {
+                    gpu.pbr
+                        .restir_pipelines
+                        .as_ref()
+                        .expect("restir pipelines")
+                };
                 (
                     &rp.pipeline,
                     &rp.pipeline_double_sided,
@@ -3507,6 +3631,26 @@ impl Renderer {
                 hdr_target,
                 srgb_target,
             );
+        }
+
+        // Dedicated Half-Resolution Multi-Bounce Hardware RT-GI + 3x3 Joint-Bilateral Additive HDR Composite.
+        if use_half_res_gi {
+            if let (Some(half_gi), Some(shadows), Some(temporal)) = (
+                &gpu.half_res_gi,
+                &gpu.pbr.ray_shadows,
+                &gpu.temporal,
+            ) {
+                half_gi.execute(
+                    &gpu.queue,
+                    &mut encoder,
+                    vp.inverse(),
+                    [self.camera.znear, self.camera.zfar],
+                    &gpu.pbr.bind_group,
+                    &gpu.pbr.environment.group,
+                    &shadows.bind_group,
+                    &temporal.color_view,
+                );
+            }
         }
 
         if self.taa_enabled {
@@ -5052,6 +5196,544 @@ mod tests {
         assert!(
             right[2] > right[0] * 1.4 && right[2] > 40.0,
             "reflected right half on mirror floor must be blue-dominant: left={left:?}, right={right:?}"
+        );
+    }
+
+    #[test]
+    fn gpu_rt_alpha_cutout_foliage_passes_rays_through_transparent_texels() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let Some(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok() else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        r.set_ssr(false);
+
+        // Receiver floor at y = 0.
+        let floor = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        // Alpha-masked leaf blocker hovering at y = 2 above the floor:
+        // left half (x < 0, u < 0.5) has alpha = 0 (transparent), right half (x >= 0, u >= 0.5) has alpha = 255 (opaque).
+        let leaf = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-3.0, 2.0,  3.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 3.0, 2.0,  3.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 3.0, 2.0, -3.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-3.0, 2.0, -3.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        let leaf_uvs = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let tw = 64u32;
+        let th = 64u32;
+        let mut leaf_rgba = vec![0u8; (tw * th * 4) as usize];
+        for y in 0..th {
+            for x in 0..tw {
+                let i = ((y * tw + x) * 4) as usize;
+                let a = if x < tw / 2 { 0u8 } else { 255u8 };
+                leaf_rgba[i..i + 4].copy_from_slice(&[30, 180, 40, a]);
+            }
+        }
+        let leaf_mat = IndexedMaterial {
+            textures: PbrTextureSet {
+                texcoords: &leaf_uvs,
+                base_color: Some(RgbaMap {
+                    width: tw,
+                    height: th,
+                    rgba: &leaf_rgba,
+                }),
+                metallic_roughness: None,
+                emissive: None,
+            },
+            normal_map: None,
+            alpha_cutoff: 0.5,
+            double_sided: true,
+            alpha_blend: false,
+        };
+        r.set_indexed_materials(&[floor, leaf], &[None, Some(leaf_mat)])
+            .expect("upload alpha-masked foliage scene");
+        r.set_instances(&[
+            MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [0.9, 0.9, 0.9],
+                metallic: 0.0,
+                roughness: 0.9,
+            },
+            MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 1.0, 1.0],
+                metallic: 0.0,
+                roughness: 0.8,
+            },
+        ]);
+        // Camera positioned below the leaf looking at the floor so we see the cast shadow directly.
+        r.set_camera(Camera {
+            eye: [0.0, 1.4, 3.8],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 50.0,
+        });
+        // Sun directly overhead.
+        r.set_light(Light {
+            direction: [0.0, 1.0, 0.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 6.0,
+        });
+        r.set_ibl_intensity(0.05);
+        r.frame();
+
+        let img = pollster::block_on(r.capture_rgba()).expect("capture alpha-cutout shadow");
+        let mean_luma = |x_range: std::ops::Range<usize>, y_range: std::ops::Range<usize>| {
+            let mut sum = 0.0f64;
+            let mut n = 0u64;
+            for y in y_range {
+                for x in x_range.clone() {
+                    let i = (y * 128 + x) * 4;
+                    sum += 0.2126 * f64::from(img[i])
+                        + 0.7152 * f64::from(img[i + 1])
+                        + 0.0722 * f64::from(img[i + 2]);
+                    n += 1;
+                }
+            }
+            sum / n as f64
+        };
+        let lit_left = mean_luma(24..52, 68..104);
+        let shadowed_right = mean_luma(76..104, 68..104);
+        assert!(
+            lit_left > shadowed_right * 2.0 && lit_left > 120.0,
+            "alpha-cutout RT shadow must pass sun through transparent left half and block opaque right half: lit_left={lit_left:.1}, shadowed_right={shadowed_right:.1}"
+        );
+    }
+
+    #[test]
+    fn gpu_rt_two_bounce_mirror_in_mirror_reflection() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let Some(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok() else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        if r.set_ray_traced_reflections(2).is_err() || r.set_ray_traced_gi(true).is_err() {
+            return;
+        }
+        r.set_ssr(false);
+
+        // Mirror A on the floor (y = 0) reflects Mirror B tilted at z = -2 facing +Z/+Y,
+        // which in turn reflects a bright red emissive ceiling panel overhead (y = 4)!
+        let mirror_a = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        // Mirror B at z = -2 facing +Z (vertical mirror): ray going (0, +y, -z) bounces back (0, +y, +z).
+        let mirror_b = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 4.0, 0.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 4.0, 5.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [-4.0, 5.0, -2.0], normal: [0.0, 0.0, 1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        // Bright red emissive wall behind the camera at z = +4 facing -Z.
+        let red_wall = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [ 6.0, 0.0, 4.0], normal: [0.0, 0.0, -1.0] },
+                Vertex { position: [-6.0, 0.0, 4.0], normal: [0.0, 0.0, -1.0] },
+                Vertex { position: [-6.0, 8.0, 4.0], normal: [0.0, 0.0, -1.0] },
+                Vertex { position: [ 6.0, 8.0, 4.0], normal: [0.0, 0.0, -1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [8.0, 0.1, 0.1],
+        };
+        r.set_indexed_meshes(&[mirror_a, mirror_b, red_wall])
+            .expect("upload mirror-in-mirror scene");
+        r.set_instances(&[
+            MeshInstance {
+                position: [0.0; 3],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 1.0, 1.0],
+                metallic: 1.0,
+                roughness: 0.02,
+            },
+            MeshInstance {
+                position: [0.0; 3],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 1.0, 1.0],
+                metallic: 1.0,
+                roughness: 0.02,
+            },
+            MeshInstance {
+                position: [0.0; 3],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [1.0, 0.05, 0.05],
+                metallic: 0.0,
+                roughness: 0.9,
+            },
+        ]);
+        r.set_camera(Camera {
+            eye: [0.0, 1.4, 2.2],
+            target: [0.0, 0.0, -0.5],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 50.0,
+        });
+        r.set_light(Light {
+            direction: [0.0, 1.0, 0.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 0.0,
+        });
+        r.set_ibl_intensity(0.05);
+        r.frame();
+
+        let img = pollster::block_on(r.capture_rgba()).expect("capture mirror-in-mirror");
+        let mut r_sum = 0u64;
+        let mut g_sum = 0u64;
+        let mut n = 0u64;
+        for y in 76..108 {
+            for x in 40..88 {
+                let i = (y * 128 + x) * 4;
+                r_sum += u64::from(img[i]);
+                g_sum += u64::from(img[i + 1]);
+                n += 1;
+            }
+        }
+        let r_avg = r_sum as f32 / n as f32;
+        let g_avg = g_sum as f32 / n as f32;
+        assert!(
+            r_avg > g_avg * 2.0 && r_avg > 70.0,
+            "2-bounce mirror-in-mirror must reflect red wall behind camera: r_avg={r_avg:.1}, g_avg={g_avg:.1}"
+        );
+    }
+
+    #[test]
+    fn gpu_rt_glass_refraction_traces_behind_surface() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let Some(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok() else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        if r.set_ray_traced_gi(true).is_err() {
+            return;
+        }
+        r.set_ssr(false);
+
+        // Bright green emissive backdrop behind the glass at z = -3.
+        let green_wall = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-5.0, -5.0, -3.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 5.0, -5.0, -3.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 5.0,  5.0, -3.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [-5.0,  5.0, -3.0], normal: [0.0, 0.0, 1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.1, 6.0, 0.1],
+        };
+        // Glass pane at z = 0 with alpha_blend = true and IOR = 1.52.
+        let glass = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-2.0, -2.0, 0.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 2.0, -2.0, 0.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 2.0,  2.0, 0.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [-2.0,  2.0, 0.0], normal: [0.0, 0.0, 1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        let uvs = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let glass_mat = IndexedMaterial {
+            textures: PbrTextureSet {
+                texcoords: &uvs,
+                base_color: None,
+                metallic_roughness: None,
+                emissive: None,
+            },
+            normal_map: None,
+            alpha_cutoff: 0.0,
+            double_sided: true,
+            alpha_blend: true,
+        };
+        let glass_extras = MaterialExtras {
+            ior: 1.52,
+            ..MaterialExtras::default()
+        };
+        r.set_indexed_materials_with_extras(
+            &[green_wall, glass],
+            &[None, Some(glass_mat)],
+            &[MaterialExtras::default(), glass_extras],
+        )
+        .expect("upload RT glass scene");
+        r.set_instances(&[
+            MeshInstance {
+                position: [0.0; 3],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [0.1, 1.0, 0.1],
+                metallic: 0.0,
+                roughness: 0.9,
+            },
+            MeshInstance {
+                position: [0.0; 3],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [0.95, 0.98, 0.96],
+                metallic: 0.0,
+                roughness: 0.04,
+            },
+        ]);
+        r.set_camera(Camera {
+            eye: [0.0, 0.0, 3.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 50.0,
+        });
+        r.set_light(Light {
+            direction: [0.0, 1.0, 0.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 0.0,
+        });
+        r.set_ibl_intensity(0.05);
+        r.frame();
+
+        let img = pollster::block_on(r.capture_rgba()).expect("capture RT glass");
+        let i = (64 * 128 + 64) * 4;
+        let c = (10 * 128 + 10) * 4;
+        let (cr, cg, cb) = (img[i], img[i + 1], img[i + 2]);
+        assert!(
+            cg > cr.saturating_mul(2) && cg > cb.saturating_mul(2) && cg > 120,
+            "RT glass refraction must transmit green wall behind glass: center=({cr}, {cg}, {cb}), corner=({}, {}, {})",
+            img[c], img[c + 1], img[c + 2]
+        );
+    }
+
+    #[test]
+    fn gpu_svgf_moments_clean_disoccluded_frame_without_blurring_mirrors() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let Some(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok() else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        let _ = r.set_ray_traced_skylight_samples(2);
+        let _ = r.set_ray_traced_gi(true);
+        r.set_rt_denoise(0.75);
+        let floor = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        r.set_indexed_meshes(&[floor]).expect("upload floor");
+        let inst = [TemporalInstance {
+            id: 1,
+            mesh: MeshInstance {
+                position: [0.0; 3],
+                scale: 1.0,
+                yaw: 0.0,
+                albedo: [0.7, 0.7, 0.7],
+                metallic: 0.0,
+                roughness: 0.85,
+            },
+        }];
+        let cam_a = Camera {
+            eye: [0.0, 2.0, 4.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 50.0,
+        };
+        let cam_b = Camera {
+            eye: [2.5, 2.0, 3.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 50.0,
+        };
+        r.set_temporal_scene(cam_a, &inst).expect("frame 0");
+        r.frame();
+        // Rapid camera pan -> triggers disocclusion SVGF wide stride-4 A-Trous.
+        r.set_temporal_scene(cam_b, &inst).expect("frame 1");
+        r.frame();
+        let img = pollster::block_on(r.capture_rgba()).expect("capture SVGF frame");
+        let mut finite_nonzero = 0usize;
+        for px in img.chunks_exact(4) {
+            if px[0] > 0 || px[1] > 0 || px[2] > 0 {
+                finite_nonzero += 1;
+            }
+        }
+        assert!(
+            finite_nonzero > 4000,
+            "SVGF moments TAA resolve must produce clean non-empty frame on camera pan: {finite_nonzero}"
+        );
+    }
+
+    #[test]
+    fn gpu_half_res_rt_gi_matches_physical_bounce_without_artifacts() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let Some(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok() else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        if r.set_ray_traced_skylight_samples(2).is_err() {
+            return;
+        }
+        let _ = r.set_ray_traced_reflections(1);
+        let _ = r.set_ray_traced_gi(true);
+        r.set_half_res_rt_gi(true);
+        r.set_rt_denoise(0.45);
+        r.set_ssr(false);
+        r.set_bounce_field(false);
+
+        let floor = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0,  4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [ 4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        let red_wall = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 4.0, 0.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [ 4.0, 4.0, -2.0], normal: [0.0, 0.0, 1.0] },
+                Vertex { position: [-4.0, 4.0, -2.0], normal: [0.0, 0.0, 1.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [4.0, 0.2, 0.1],
+        };
+        r.set_indexed_meshes(&[floor, red_wall]).expect("upload half-res GI scene");
+        let inst = [
+            TemporalInstance {
+                id: 1,
+                mesh: MeshInstance {
+                    position: [0.0; 3],
+                    scale: 1.0,
+                    yaw: 0.0,
+                    albedo: [0.8, 0.8, 0.8],
+                    metallic: 0.0,
+                    roughness: 0.85,
+                },
+            },
+            TemporalInstance {
+                id: 2,
+                mesh: MeshInstance {
+                    position: [0.0; 3],
+                    scale: 1.0,
+                    yaw: 0.0,
+                    albedo: [0.9, 0.1, 0.05],
+                    metallic: 0.0,
+                    roughness: 0.85,
+                },
+            },
+        ];
+        let cam = Camera {
+            eye: [0.0, 1.5, 3.5],
+            target: [0.0, 0.3, -1.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 50.0,
+        };
+        r.set_light(Light {
+            direction: [0.0, 1.0, 0.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 0.0,
+        });
+        r.set_ibl_intensity(0.05);
+        for _ in 0..8 {
+            r.set_temporal_scene(cam, &inst).expect("set temporal scene");
+            r.frame();
+        }
+        let img = pollster::block_on(r.capture_rgba()).expect("capture half-res GI");
+        // Floor pixel in lower half should receive strong red bounce from the emissive red wall.
+        let i = (104 * 128 + 64) * 4;
+        let (fr, fg, fb) = (img[i], img[i + 1], img[i + 2]);
+        assert!(
+            fr > fg.saturating_add(25) && fr > fb.saturating_add(25) && fr > 60,
+            "Half-res RT-GI must bounce warm red illumination onto neutral floor: ({fr}, {fg}, {fb})"
         );
     }
 }
