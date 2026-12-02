@@ -1120,13 +1120,12 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let sponza_path = engine_root.join("../evidence/sponza-source/Sponza.gltf");
     let hdr_path = engine_root.join("../evidence/unreal-sponza-traversal/Input/Courtyard.hdr");
     let human_dir = engine_root.join("../evidence/human-assets");
-    let olive_stand_path = human_dir.join("Operator_Olive_Stand.glb");
-    let olive_crouch_path = human_dir.join("Operator_Olive_Crouch.glb");
-    let slate_stand_path = human_dir.join("Operator_Slate_Stand.glb");
-    let slate_crouch_path = human_dir.join("Operator_Slate_Crouch.glb");
+    let soldier_dir = engine_root.join("../evidence/real-soldiers");
+    let us_stand_path = soldier_dir.join("RealSoldier_US_Stand.glb");
+    let us_kneel_path = soldier_dir.join("RealSoldier_US_Kneel.glb");
+    let opfor_stand_path = soldier_dir.join("RealSoldier_Opfor_Stand.glb");
     let barrel_path = human_dir.join("ExplodingBarrel_png.glb");
     let akm_path = Path::new(r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\AKM\Builds\Default\AKM.glb");
-    let m40_path = Path::new(r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\M40A1\Builds\Default\M40A1.glb");
 
     let opts = ImportOptions {
         convention: ChannelConvention::Gltf,
@@ -1135,23 +1134,19 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     };
 
     let sponza = import_asset(&sponza_path, &opts)?;
-    let olive_stand = import_asset(&olive_stand_path, &opts)?;
-    let olive_crouch = import_asset(&olive_crouch_path, &opts)?;
-    let slate_stand = import_asset(&slate_stand_path, &opts)?;
-    let slate_crouch = import_asset(&slate_crouch_path, &opts)?;
+    let us_stand = import_asset(&us_stand_path, &opts)?;
+    let us_kneel = import_asset(&us_kneel_path, &opts)?;
+    let opfor_stand = import_asset(&opfor_stand_path, &opts)?;
     let barrel = import_asset(&barrel_path, &opts)?;
     let akm = import_asset(&akm_path, &opts)?;
-    let m40 = import_asset(&m40_path, &opts)?;
 
     let mut asm = SceneAssembler::new();
     let img_sponza = asm.add_images(&sponza.images);
-    let img_o_stand = asm.add_images(&olive_stand.images);
-    let img_o_crouch = asm.add_images(&olive_crouch.images);
-    let img_s_stand = asm.add_images(&slate_stand.images);
-    let img_s_crouch = asm.add_images(&slate_crouch.images);
+    let img_us_stand = asm.add_images(&us_stand.images);
+    let img_us_kneel = asm.add_images(&us_kneel.images);
+    let img_opfor = asm.add_images(&opfor_stand.images);
     let img_barrel = asm.add_images(&barrel.images);
     let img_akm = asm.add_images(&akm.images);
-    let img_m40 = asm.add_images(&m40.images);
 
     // Synthesize tileable 256x256 photoreal PBR material sets (Albedo + Tangent Normal + Metallic-Roughness)
     // for the timber/stone field shelter, sculpted burlap sandbag bunkers, and campfire hearth.
@@ -1264,28 +1259,19 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     for (id, is_alpha, pos, crouching, tint, use_m40, phase, name) in op_configs {
         let yaw = if is_alpha { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 };
         let (h_scene, h_img) = match (is_alpha, crouching) {
-            (true, true) => (&olive_crouch, img_o_crouch),
-            (true, false) => (&olive_stand, img_o_stand),
-            (false, true) => (&slate_crouch, img_s_crouch),
-            (false, false) => (&slate_stand, img_s_stand),
+            (true, true) => (&us_kneel, img_us_kneel),
+            (true, false) => (&us_stand, img_us_stand),
+            (false, true) => (&us_kneel, img_us_kneel),
+            (false, false) => (&opfor_stand, img_opfor),
         };
         let r_body = asm.add_asset_instance(h_scene, h_img, Mat4::IDENTITY, pos, yaw, tint, &[]);
         let rig = SkinnedHumanRig::from_imported(h_scene, r_body.clone(), Mat4::IDENTITY, Mat4::IDENTITY, false);
-
-        // Mount real PBR AKM.glb or M40A1.glb squarely into the operator's two-handed grip!
-        let gun_off = if crouching {
-            Vec3::new(-0.12, 1.05, 0.36)
+        let wspec = if use_m40 {
+            WeaponSpec::m24_sniper()
         } else {
-            Vec3::new(-0.10, 1.38, 0.34)
+            WeaponSpec::ak74m_rifle()
         };
-        let gun_xform = Mat4::from_translation(gun_off) * gun_to_plus_z * Mat4::from_scale(Vec3::splat(1.02));
-        let (g_scene, g_img, wspec) = if use_m40 {
-            (&m40, img_m40, WeaponSpec::m24_sniper())
-        } else {
-            (&akm, img_akm, WeaponSpec::ak74m_rifle())
-        };
-        let r_gun = asm.add_asset_instance(g_scene, g_img, gun_xform, pos, yaw, [1.0, 1.0, 1.0], &skip_fx);
-        let inst_range = r_body.start..r_gun.end;
+        let inst_range = r_body.clone();
 
         let human_idx = human_ai.add_agent(HumanAgent::new(
             id,

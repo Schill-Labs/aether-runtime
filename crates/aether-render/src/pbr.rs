@@ -1039,10 +1039,12 @@ fn shade_core(
     var coat_strength = mat_params.coat_ior_aniso.x;
     var coat_roughness = max(mat_params.coat_ior_aniso.y, 0.02);
     if wetness > 0.001 {
+        let up_wet = smoothstep(0.25, 0.82, n.y);
         let porous = 1.0 - metallic;
-        albedo *= mix(1.0, 0.48, wetness * porous);
-        roughness = mix(roughness, 0.06, wetness * 0.78);
-        coat_strength = max(coat_strength, wetness * 0.85 * smoothstep(0.15, 0.75, n.y));
+        let cloth_damp = 1.0 - smoothstep(0.72, 0.92, roughness) * (1.0 - up_wet);
+        albedo *= mix(1.0, mix(0.76, 0.52, up_wet), wetness * porous);
+        roughness = mix(roughness, mix(0.42, 0.06, up_wet), wetness * 0.75 * cloth_damp);
+        coat_strength = max(coat_strength, wetness * 0.85 * up_wet);
         coat_roughness = min(coat_roughness, 0.03);
     }
     let snow_cov = clamp(frame.weather_params.z, 0.0, 1.0);

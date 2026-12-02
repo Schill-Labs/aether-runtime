@@ -264,11 +264,9 @@ fn setup_vr_world(renderer: &mut Renderer) -> Result<VrWorld, Box<dyn Error>> {
     let sponza_path = root.join("../evidence/sponza-source/Sponza.gltf");
     let hdr_path = root.join("../evidence/unreal-sponza-traversal/Input/Courtyard.hdr");
     let human_dir = root.join("../evidence/human-assets");
+    let soldier_dir = root.join("../evidence/real-soldiers");
     let akm_path = Path::new(
         r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\AKM\Builds\Default\AKM.glb",
-    );
-    let m40_path = Path::new(
-        r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\M40A1\Builds\Default\M40A1.glb",
     );
 
     let opts = ImportOptions {
@@ -277,23 +275,19 @@ fn setup_vr_world(renderer: &mut Renderer) -> Result<VrWorld, Box<dyn Error>> {
         ..ImportOptions::default()
     };
     let sponza = import_asset(&sponza_path, &opts)?;
-    let olive_stand = import_asset(&human_dir.join("Operator_Olive_Stand.glb"), &opts)?;
-    let olive_crouch = import_asset(&human_dir.join("Operator_Olive_Crouch.glb"), &opts)?;
-    let slate_stand = import_asset(&human_dir.join("Operator_Slate_Stand.glb"), &opts)?;
-    let slate_crouch = import_asset(&human_dir.join("Operator_Slate_Crouch.glb"), &opts)?;
+    let us_stand = import_asset(&soldier_dir.join("RealSoldier_US_Stand.glb"), &opts)?;
+    let us_kneel = import_asset(&soldier_dir.join("RealSoldier_US_Kneel.glb"), &opts)?;
+    let opfor_stand = import_asset(&soldier_dir.join("RealSoldier_Opfor_Stand.glb"), &opts)?;
     let barrel = import_asset(&human_dir.join("ExplodingBarrel_png.glb"), &opts)?;
     let akm = import_asset(akm_path, &opts)?;
-    let m40 = import_asset(m40_path, &opts)?;
 
     let mut asm = VrSceneAssembler::new();
     let img_sponza = asm.add_images(&sponza.images);
-    let img_os = asm.add_images(&olive_stand.images);
-    let img_oc = asm.add_images(&olive_crouch.images);
-    let img_ss = asm.add_images(&slate_stand.images);
-    let img_sc = asm.add_images(&slate_crouch.images);
+    let img_us_stand = asm.add_images(&us_stand.images);
+    let img_us_kneel = asm.add_images(&us_kneel.images);
+    let img_opfor = asm.add_images(&opfor_stand.images);
     let img_barrel = asm.add_images(&barrel.images);
     let img_akm = asm.add_images(&akm.images);
-    let img_m40 = asm.add_images(&m40.images);
 
     let mut mat_cache = HashMap::new();
     for (idx, kind) in [
@@ -335,29 +329,22 @@ fn setup_vr_world(renderer: &mut Renderer) -> Result<VrWorld, Box<dyn Error>> {
     let gun_to_plus_z = Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2);
     let skip_fx = ["casingfx", "trailfx", "fxbrass", "fxtracer"];
 
-    let ops = [
-        (true, Vec3::new(-3.8, 0.0, -0.82), true, false),
-        (true, Vec3::new(-3.3, 0.0, 1.05), false, false),
-        (false, Vec3::new(4.0, 0.0, 0.70), true, false),
-        (false, Vec3::new(3.2, 0.0, -0.95), false, false),
-        (false, Vec3::new(5.4, 4.55, -2.35), true, true),
+    // Real Photorealistic Human Soldiers (TRELLIS.2 60k-tri / 2K PBR: US MultiCam Stand, US Ranger-Green Kneel, Opfor Recon)
+    // (kind: 0=us_stand, 1=us_kneel, 2=opfor_stand, pos, yaw)
+    let ops: [(u8, Vec3, f32); 5] = [
+        (1, Vec3::new(-3.75, 0.0, -0.78),  1.35),  // Alpha kneeling overwatch behind sandbag bunker
+        (0, Vec3::new(-3.25, 0.0,  1.02),  1.12),  // Alpha standing rifleman beside campfire (angled 3/4 so face & kit read clearly)
+        (2, Vec3::new( 3.95, 0.0,  0.65), -1.48),  // Opfor fighter behind east sandbag bunker
+        (2, Vec3::new( 3.10, 0.0, -0.92), -1.65),  // Opfor fighter beside shelter cabin
+        (1, Vec3::new( 5.35, 4.55, -2.30), -1.35), // Upper balcony kneeling marksman
     ];
-    for (alpha, pos, crouch, use_m40) in ops {
-        let yaw = if alpha { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 };
-        let (sc, img) = match (alpha, crouch) {
-            (true, true) => (&olive_crouch, img_oc),
-            (true, false) => (&olive_stand, img_os),
-            (false, true) => (&slate_crouch, img_sc),
-            (false, false) => (&slate_stand, img_ss),
+    for (kind, pos, yaw) in ops {
+        let (sc, img) = match kind {
+            0 => (&us_stand, img_us_stand),
+            1 => (&us_kneel, img_us_kneel),
+            _ => (&opfor_stand, img_opfor),
         };
         asm.add_asset(sc, img, Mat4::IDENTITY, pos, yaw, &[]);
-        let gun_off = if crouch { Vec3::new(-0.12, 1.05, 0.36) } else { Vec3::new(-0.10, 1.38, 0.34) };
-        let gxf = Mat4::from_translation(gun_off) * gun_to_plus_z * Mat4::from_scale(Vec3::splat(1.02));
-        if use_m40 {
-            asm.add_asset(&m40, img_m40, gxf, pos, yaw, &skip_fx);
-        } else {
-            asm.add_asset(&akm, img_akm, gxf, pos, yaw, &skip_fx);
-        }
     }
 
     // Physical Two-Handed VR AKM.glb gripped in player hand space!
@@ -719,6 +706,65 @@ fn run_capture_vr(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let per_eye_p50_ms = eye_samples.get(eye_samples.len() / 2).copied().unwrap_or(0.0);
     let stereo_pair_ms = per_eye_p50_ms * 2.0;
 
+    // Output 5: Dedicated Native 4K (3840x2160) Close-Up Squad Portrait of all 3 real human soldiers
+    // in natural daylight inside Sponza so faces, skin, helmets, fabrics, plate carriers & boots are unmistakable!
+    let p0 = out_dir.join("00_real_soldiers_4k_closeup.png");
+    {
+        let mut r4k = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(3840, 2160, &adapter, true))?;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let sponza_path = root.join("../evidence/sponza-source/Sponza.gltf");
+        let hdr_path = root.join("../evidence/unreal-sponza-traversal/Input/Courtyard.hdr");
+        let soldier_dir = root.join("../evidence/real-soldiers");
+        let opts = ImportOptions { convention: ChannelConvention::Gltf, max_texture_dim: 2048, ..ImportOptions::default() };
+        let sponza = import_asset(&sponza_path, &opts)?;
+        let us_stand = import_asset(&soldier_dir.join("RealSoldier_US_Stand.glb"), &opts)?;
+        let us_kneel = import_asset(&soldier_dir.join("RealSoldier_US_Kneel.glb"), &opts)?;
+        let opfor_stand = import_asset(&soldier_dir.join("RealSoldier_Opfor_Stand.glb"), &opts)?;
+        let mut pasm = VrSceneAssembler::new();
+        let i_sp = pasm.add_images(&sponza.images);
+        let i_us = pasm.add_images(&us_stand.images);
+        let i_uk = pasm.add_images(&us_kneel.images);
+        let i_op = pasm.add_images(&opfor_stand.images);
+        pasm.add_asset(&sponza, i_sp, Mat4::IDENTITY, Vec3::ZERO, 0.0, &[]);
+        // Lineup facing camera at x = -2.2 looking toward +X (yaw = -PI/2 faces -X toward camera!)
+        pasm.add_asset(&us_stand, i_us, Mat4::IDENTITY, Vec3::new(0.4, 0.0, -0.78), -1.35, &[]);
+        pasm.add_asset(&us_kneel, i_uk, Mat4::IDENTITY, Vec3::new(-0.05, 0.0, 0.08), -1.55, &[]);
+        pasm.add_asset(&opfor_stand, i_op, Mat4::IDENTITY, Vec3::new(0.45, 0.0, 0.85), -1.78, &[]);
+        pasm.upload(&mut r4k)?;
+        let (hw, hh, hrgb) = load_hdr(&hdr_path)?;
+        r4k.set_hdr_environment(Some(HdrEnvironment { width: hw, height: hh, rgb: &hrgb }))?;
+        r4k.set_clear(ClearColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 });
+        r4k.set_tone_map(ToneMap::AcesFilmic);
+        let _ = r4k.set_exposure(1.05);
+        let _ = r4k.set_sun_angular_radius(1.4);
+        let _ = r4k.set_ray_traced_skylight_samples(2);
+        let _ = r4k.set_ray_traced_reflections(1);
+        let _ = r4k.set_ray_traced_gi(true);
+        r4k.set_half_res_rt_gi(true);
+        r4k.set_rt_denoise(0.82);
+        r4k.set_ibl_intensity(0.88);
+        r4k.set_weather_params(0.0, 0.0, 0.0, 0.0);
+        r4k.set_light(Light { direction: [-0.45, 0.78, -0.42], color: [1.0, 0.96, 0.90], intensity: 3.1 });
+        r4k.set_point_lights(&[
+            PointLight::point([-1.6, 1.8, -0.6], [1.0, 0.95, 0.88], 6.5, 7.0, false),
+            PointLight::point([-1.6, 1.5,  0.8], [0.85, 0.92, 1.0], 5.5, 7.0, false),
+        ]);
+        let cam_p = Camera {
+            eye: [-2.55, 1.32, 0.05],
+            target: [0.30, 1.12, 0.04],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 44.0,
+            znear: 0.1,
+            zfar: 120.0,
+        };
+        for _ in 0..24 {
+            r4k.set_temporal_scene(cam_p, &pasm.instances)?;
+            r4k.frame();
+        }
+        let px4k = pollster::block_on(r4k.capture_rgba())?;
+        save_png(&p0, 3840, 2160, &px4k)?;
+    }
+
     println!(
         "{}",
         json!({
@@ -737,7 +783,7 @@ fn run_capture_vr(out_dir: &Path) -> Result<(), Box<dyn Error>> {
                 "loader_dll_found": oxr.loader_dll_found,
                 "simulation_fallback": oxr.simulation_fallback,
             },
-            "captures": [p1, p2, p3, p4],
+            "captures": [p0, p1, p2, p3, p4],
         })
     );
     Ok(())
