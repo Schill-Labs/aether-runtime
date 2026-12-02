@@ -50,6 +50,9 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
 fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
     return 1.0;
 }
+fn nee_visibility(origin: vec3f, direction: vec3f) -> f32 {
+    return 1.0;
+}
 fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
     return vec3f(1.0);
 }
@@ -90,6 +93,10 @@ fn trace_visibility(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
     rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.001, 1e5, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+
+fn nee_visibility(origin: vec3f, direction: vec3f) -> f32 {
+    return trace_visibility(origin, direction);
 }
 
 fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
@@ -173,18 +180,29 @@ fn shade_bounce_hit(
         }
     }
 
-    // 2nd-bounce hemisphere sky visibility probe from the hit point.
-    let axis2 = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(hit_n.y) > 0.9);
-    let t2 = normalize(cross(axis2, hit_n));
-    let b2 = cross(hit_n, t2);
-    let r2_sq = fract(phase * 1.6180339 + 0.37);
-    let phi2 = phase * 6.2831853 + 2.39996323;
-    let dir2 = sqrt(1.0 - r2_sq) * hit_n + sqrt(r2_sq) * (cos(phi2) * t2 + sin(phi2) * b2);
-    let sky_vis2 = trace_visibility(hit_pos + 0.015 * hit_n, dir2);
+    // 2nd-bounce hemisphere sky visibility probe from the hit point (skipped in ultra-fast <=2-ray modes).
+    var bounce_vis = 0.65;
+    if frame.rt_params.x > 2.5 {
+        let axis2 = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(hit_n.y) > 0.9);
+        let t2 = normalize(cross(axis2, hit_n));
+        let b2 = cross(hit_n, t2);
+        let r2_sq = fract(phase * 1.6180339 + 0.37);
+        let phi2 = phase * 6.2831853 + 2.39996323;
+        let dir2 = sqrt(1.0 - r2_sq) * hit_n + sqrt(r2_sq) * (cos(phi2) * t2 + sin(phi2) * b2);
+        let sky_vis2 = trace_visibility(hit_pos + 0.015 * hit_n, dir2);
+        bounce_vis = mix(0.35, 1.0, sky_vis2);
+    }
 
     let sky_irrad = select(
         mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, hit_n.y * 0.5 + 0.5),
         textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(hit_n), 0.0).rgb,
+        frame.environment.w != 0.0,
+    );
+    let f0_hit = mix(vec3f(0.04), albedo, metallic);
+    let hit_refl = reflect(ray_dir, hit_n);
+    let env_spec_hit = select(
+        mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, hit_refl.y * 0.5 + 0.5),
+        textureSampleLevel(environment_reflection, environment_sampler, panorama_direction(hit_refl), 3.0).rgb,
         frame.environment.w != 0.0,
     );
     var direct_hit = vec3f(0.0);
@@ -197,9 +215,21 @@ fn shade_bounce_hit(
         }
     }
     let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
-    let bounce_vis = mix(0.35, 1.0, sky_vis2);
-    let diffuse_bounce = albedo * (1.0 - metallic) * (sky_irrad * bounce_vis + direct_hit * inv_ibl);
-    return diffuse_bounce + emissive * inv_ibl;
+    var nee_bounce = vec3f(0.0);
+    let env_lc = min(env_lights.count_pad.x, 8u);
+    for (var k = 0u; k < env_lc; k += 1u) {
+        let el = env_lights.lights[k];
+        let l_k = world_from_panorama(el.dir_sin_half.xyz);
+        let ndotl_k = max(dot(hit_n, l_k), 0.0);
+        if ndotl_k > 0.0 {
+            nee_bounce += el.flux_pad.rgb * (ndotl_k / PI);
+        }
+    }
+    let diffuse_bounce = albedo * (1.0 - metallic) * ((sky_irrad + nee_bounce) * bounce_vis + direct_hit * inv_ibl);
+    let hit_nov = clamp(abs(dot(hit_n, ray_dir)), 0.0, 1.0);
+    let f_hit = f0_hit + (vec3f(1.0) - f0_hit) * pow(1.0 - hit_nov, 5.0) * 0.45;
+    let spec_bounce = f_hit * (env_spec_hit + nee_bounce) * bounce_vis;
+    return diffuse_bounce + spec_bounce + emissive * inv_ibl;
 }
 
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
@@ -277,10 +307,11 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
     let ph = hash_phase3(screen_xy, frame.rt_params.z, 1u);
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
     let phi_offset = ph.y * 6.2831853;
-    let sky_mip = clamp(2.5 - 0.4 * log2(f32(count)), 0.0, 1.5);
+    let eff_count = select(count, min(count, 3u), env_lights.count_pad.x > 0u);
+    let sky_mip = select(clamp(1.2 - 0.3 * log2(f32(eff_count)), 0.0, 1.0), 0.0, count >= 8u);
     var diff_accum = vec3f(0.0);
-    for (var i = 0u; i < count; i++) {
-        let radial_sq = (f32(i) + radial_offset) / f32(count);
+    for (var i = 0u; i < eff_count; i++) {
+        let radial_sq = (f32(i) + radial_offset) / f32(eff_count);
         let phi = f32(i) * 2.39996323 + phi_offset;
         let direction = sqrt(1.0 - radial_sq) * normal
             + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
@@ -312,10 +343,10 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
             } else {
                 sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
             }
-            diff_accum -= sky_sample;
+            diff_accum -= 0.55 * sky_sample;
         }
     }
-    return max(base_irradiance + diff_accum / f32(count), vec3f(0.0));
+    return max(base_irradiance + diff_accum / f32(eff_count), vec3f(0.0));
 }
 
 fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
@@ -439,7 +470,7 @@ fn specular_gi_radiance(
     if count == 0u || frame.rt_params.w <= 0.5 {
         return vec4f(base_spec, base_f);
     }
-    let origin = position + 0.006 * geometric;
+    let origin = position + 0.003 * geometric;
     let a = max(roughness * roughness, 0.002);
     let a2 = a * a;
     let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
@@ -450,45 +481,73 @@ fn specular_gi_radiance(
     let lambda_v = lambda_ggx_rt(no_v, a2);
     let ph = hash_phase3(screen_xy, frame.rt_params.z, 2u);
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
-    let spec_mip = clamp(roughness * roughness * 3.2 - 0.30 * log2(f32(count)), 0.0, 2.2);
-    let cv_weight = smoothstep(0.35, 0.65, roughness);
+    let eff_count = select(count, min(count, 1u), env_lights.count_pad.x > 0u);
+    let fis_mip = clamp(roughness * 3.4, 0.0, 3.2);
 
-    var spec_accum = vec3f(0.0);
+    // Loop 1: Zero-ray L1-cached upper-hemisphere Heitz 2018 GGX VNDF sky base (8 taps when count >= 4).
+    // Eliminates V=N split-sum lower-hemisphere dark bleed while keeping floor horizon glass-smooth.
+    var chosen_base = base_spec;
+    var chosen_f = base_f;
+    var w_ms = vec3f(1.0);
+    if count >= 4u {
+        var sky_spec_accum = vec3f(0.0);
+        var sky_f_accum = 0.0;
+        var sky_ess_accum = 0.0;
+        for (var s = 0u; s < 8u; s++) {
+            let u1 = clamp((f32(s) + radial_offset) / 8.0, 0.001, 0.995);
+            let u2 = fract(f32(s) * 0.61803399 + ph.y);
+            let h_local = sample_ggx_vndf(v_local, a, u1, u2);
+            let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
+            let dir = reflect(-view, half_v);
+            let no_l = dot(normal, dir);
+            if no_l > 1.0e-4 {
+                let vo_h = clamp(dot(view, half_v), 0.0, 1.0);
+                let fresnel = f0 + (vec3f(1.0) - f0) * pow(1.0 - vo_h, 5.0);
+                let lambda_l = lambda_ggx_rt(no_l, a2);
+                let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
+                let w_spec = fresnel * g_ratio;
+                sky_ess_accum += g_ratio;
+                sky_f_accum += dot(w_spec, vec3f(0.2126, 0.7152, 0.0722));
+                var sky_rad: vec3f;
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(dir);
+                    sky_rad = textureSampleLevel(environment_reflection, environment_sampler, lookup, fis_mip).rgb;
+                } else {
+                    sky_rad = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
+                }
+                sky_spec_accum += w_spec * sky_rad;
+            }
+        }
+        let inv_sky = 1.0 / 8.0;
+        let ess_est = clamp(sky_ess_accum * inv_sky, 0.05, 1.0);
+        w_ms = vec3f(1.0) + f0 * ((1.0 - ess_est) / ess_est);
+        chosen_base = max(sky_spec_accum * inv_sky, vec3f(0.0)) * w_ms;
+        chosen_f = clamp(sky_f_accum * inv_sky * dot(w_ms, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    }
+
+    // Loop 2: Hardware ray-traced additive control variate for exact specular occlusion & 2-bounce hits.
     var cv_delta = vec3f(0.0);
-    var f_accum = 0.0;
-    for (var i = 0u; i < count; i++) {
-        let u1 = clamp((f32(i) + radial_offset) / f32(count), 0.001, 0.995);
-        let u2 = fract(f32(i) * 0.56984029 + ph.y);
+    for (var i = 0u; i < eff_count; i++) {
+        let u1 = clamp((f32(i) + radial_offset) / f32(eff_count), 0.001, 0.995);
+        let u2 = fract(f32(i) * 0.56984029 + ph.z);
         let h_local = sample_ggx_vndf(v_local, a, u1, u2);
         let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
         let dir = reflect(-view, half_v);
         let no_l = dot(normal, dir);
         if no_l > 1.0e-4 && dot(dir, geometric) > 0.0 {
-            let vo_h = clamp(dot(view, half_v), 0.0, 1.0);
-            let fresnel = f0 + (vec3f(1.0) - f0) * pow(1.0 - vo_h, 5.0);
-            let lambda_l = lambda_ggx_rt(no_l, a2);
-            let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
-            let w_spec = fresnel * g_ratio;
-
             let hit = trace_closest_hit(origin, dir);
-            if hit.kind == RAY_QUERY_INTERSECTION_NONE {
-                if cv_weight < 0.999 {
-                    var sky_rad: vec3f;
-                    if frame.environment.w != 0.0 {
-                        let lookup = panorama_direction(dir);
-                        sky_rad = textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
-                    } else {
-                        sky_rad = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
-                    }
-                    spec_accum += w_spec * sky_rad;
-                }
-            } else {
-                var sky_rad: vec3f;
+            if hit.kind != RAY_QUERY_INTERSECTION_NONE {
+                let vo_h = clamp(dot(view, half_v), 0.0, 1.0);
+                let fresnel = f0 + (vec3f(1.0) - f0) * pow(1.0 - vo_h, 5.0);
+                let lambda_l = lambda_ggx_rt(no_l, a2);
+                let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
+                let w_spec = fresnel * g_ratio;
+                var sky_rad_mip0: vec3f;
                 if frame.environment.w != 0.0 {
                     let lookup = panorama_direction(dir);
-                    sky_rad = textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
+                    sky_rad_mip0 = textureSampleLevel(environment_reflection, environment_sampler, lookup, 0.0).rgb;
                 } else {
-                    sky_rad = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
+                    sky_rad_mip0 = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
                 }
                 let hit_pos = origin + dir * hit.t;
                 let hit_rad = shade_bounce_hit(
@@ -498,18 +557,13 @@ fn specular_gi_radiance(
                     dir,
                     fract(ph.z + f32(i) * 0.6180339),
                 );
-                spec_accum += w_spec * hit_rad;
-                cv_delta += w_spec * (hit_rad - sky_rad);
+                cv_delta += w_spec * (hit_rad - sky_rad_mip0);
             }
-            f_accum += dot(w_spec, vec3f(0.2126, 0.7152, 0.0722));
         }
     }
-    let inv_n = 1.0 / f32(count);
-    let direct_spec = spec_accum * inv_n;
-    let cv_spec = max(base_spec + cv_delta * inv_n, vec3f(0.0));
-    let spec_out = mix(direct_spec, cv_spec, cv_weight);
-    let f_out = mix(clamp(f_accum * inv_n, 0.0, 1.0), base_f, cv_weight);
-    return vec4f(spec_out, f_out);
+    let inv_n = 1.0 / f32(eff_count);
+    let spec_out = max(chosen_base + cv_delta * inv_n * w_ms, vec3f(0.0));
+    return vec4f(spec_out, chosen_f);
 }
 
 ";

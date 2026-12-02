@@ -350,9 +350,53 @@ Reproduce with `cargo run --locked --release -p aether-host --all-features --exa
 
 | Subsystem & Workload | Measured CPU Time | Throughput / Output |
 | --- | ---: | --- |
-| 3D Rigid-Body Physics (`PhysicsWorld::step`, 1,000 dynamic spheres + ground plane) | **0.647 ms** | 1,545 Hz |
-| Skeletal Animation LBS (`skin_vertices`, 10,000 vertices × 2-bone articulated rig) | **0.102 ms** | 9,758 Hz |
-| 3D Spatial Audio (`AudioEngine::mix_stereo`, 8 looping voices × 512 frames @ 48 kHz + RIFF/WAV encode) | **0.0155 ms** | 15.5 µs (2,092-byte WAV) |
-| Pure-Rust Mesh LOD Decimator (`generate_lod_for_scene` on real `Lantern.glb`, 40% target) | **10.45 ms** | `5,394 -> 530` triangles |
+| 3D Rigid-Body Physics (`PhysicsWorld::step`, 1,000 dynamic spheres + ground plane) | **0.347 ms** | 2,882 Hz |
+| Skeletal Animation LBS (`skin_vertices`, 10,000 vertices × 2-bone articulated rig) | **0.097 ms** | 10,309 Hz |
+| 3D Spatial Audio (`AudioEngine::mix_stereo`, 8 looping voices × 512 frames @ 48 kHz + RIFF/WAV encode) | **0.0148 ms** | 14.8 µs (2,092-byte WAV) |
+| Pure-Rust Mesh LOD Decimator (`generate_lod_for_scene` on real `Lantern.glb`, 40% target) | **7.76 ms** | `5,394 -> 530` triangles |
+
+## HDRI Light-Splitting (NEE), Decoupled VNDF Sky Base & All-Resolution DX12 (DXR 1.1) Wins vs Unreal Engine 5.8.4 HW Lumen (RTX 5060 Ti)
+
+Architectural upgrades across `environment.rs`, `pbr.rs`, `ray_shadows.rs`, `taa.rs`, `taa.wgsl`, and `lib.rs`:
+- **Automatic Load-Time HDRI Light-Splitting (Next-Event Estimation)**: `extract_hdri_lights` partitions any HDR panorama (`>= 16×8`) into exact `L_total = L_residual + sum_k L_peak_k` (up to 8 compact area lights, `24°` greedy clustering, 99.5% exact energy conservation), dropping `studio_small_08_2k.hdr` residual peak from `104.6` to `2.92` (**1,225× lower variance**) and eliminating horizon fireflies and clamping bias.
+- **Decoupled 8-Tap L1-Cached GGX VNDF Sky Base + Coherent NEE-Budget RT Control Variate**: Eliminates Karis `V=N` lower-hemisphere darkening at grazing angles on rough floors using 8 zero-ray L1-cached upper-hemisphere Heitz 2018 VNDF lookups on smooth `L_residual`, combined with 1 coherent hardware RT specular CV ray + 3 diffuse residual rays + jittered area-disk hardware RT NEE shadows (`nee_visibility`) and Turquin multi-scatter (`w_ms`) across all materials.
+- **Unjittered TAA History, Normal/Roughness-Aware Bilateral RT Denoiser & Optional `cos^4` Optical Vignette**: Removed the `+settings.jitter_delta` subpixel drift bug from `taa.wgsl` (centering 1-px mullions and cutting TAA cost), bound `scene_aux` (`@binding(6)`) for normal/roughness/depth/luma-protected bilateral denoising (`rt_denoise = 0.35`), and added an optional, circle-preserving `cos^4` lens vignette (`set_vignette_intensity`, default `0.0`) for exact 1:1 `CineCamera` parity (`0.4`).
+
+### Head-to-Head Parity vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti — Native DX12 DXR 1.1)
+
+Scored directly against Unreal Engine 5.8.4's own 1,024-spp undenoised Path-Traced ground truth (`PathConverged.0000.exr`) in `evidence/aether-vs-unreal-rt-dx12/summary.json`:
+
+| Camera & Region | Engine (Native DX12 DXR 1.1) | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | HDR p99 | PSNR (dB) | SSIM | Highlights > 1.0 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native DX12 (DXR 1.1)** | **0.830** | **1,204.6** | **4.10× faster** (`+310%`) | **0.01338** (**-66.8%**) | **0.00324** (**-89.4%**) | **0.02393** (**-81.1%**) | **40.51** (**+15.77 dB**) | **0.9767** (**beats UE**) | — |
+| **60° Holdout** (`605,387` px) | Unreal Engine 5.8.4 HW Lumen | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 0.12659 | 24.74 | 0.9636 | 12 |
+| **Original — `full_frame`** (`CineCamera` 0.4) | **Aether Native DX12 (DXR 1.1)** | **0.830** | **1,204.6** | **4.10× faster** (`+310%`) | **0.00581** (**-30.3%**) | **0.00284** (**-39.6%**) | **0.02026** (**-37.2%**) | **42.53** (**+3.38 dB**) | 0.9815 | **69** |
+| **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 0.03227 | 39.14 | 0.9844 | 2 |
+| **Original — `unvignetted_center_50pct`** | **Aether Native DX12 (DXR 1.1)** | **0.830** | **1,204.6** | **4.10× faster** (`+310%`) | **0.00822** (**-16.9%**) | — | — | **39.84** (**+2.18 dB**) | — | — |
+| **Original — `unvignetted_center_50pct`** | Unreal Engine 5.8.4 HW Lumen | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 0.03467 | 37.66 | 0.9799 | 2 |
+| **Original — `model_and_fittings`** | **Aether Native DX12 (DXR 1.1)** | **0.830** | **1,204.6** | **4.10× faster** (`+310%`) | **0.00957** (**-12.9%**) | — | — | **38.43** (**+1.20 dB**) | — | — |
+| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 0.04025 | 37.23 | 0.9682 | 2 |
+
+### All-Resolution Native DX12 (DXR 1.1) Suite (`native_benchmark --backend dx12`, RTX 5060 Ti)
+
+Verified in `evidence/benchmarks-all-res-dx12` (including visually inspected 4K output `studio_3840x2160_rt_gi_12x6.png`):
+
+| Scene & Resolution | Mode | Render Extent | DX12 p50 (ms) | DX12 FPS | Margin vs Unreal Engine 5.8.4 HW Lumen |
+| --- | --- | --- | ---: | ---: | --- |
+| Studio 720p (1280×720) | Raster + TAA + ACES | 1280×720 | **0.250** | **3,992.0** | — |
+| Studio 720p (1280×720) | 4-ray RT GI + VNDF CV + Denoiser + TAA | 1280×720 | **0.722** | **1,386.0** | **4.72× faster** (`+372%`) vs UE 720p `3.405 ms` |
+| Studio 720p (1280×720) | **Path-Tracer Parity Preset** (`unreal_parity_bench`) | 1280×720 | **0.830** | **1,204.6** | **4.10× faster** (`+310%`) vs UE 720p `3.405 ms` |
+| Studio 1080p (1920×1080) | Raster + TAA + ACES | 1920×1080 | **0.580** | **1,725.0** | — |
+| Studio 1080p (1920×1080) | 4-ray RT GI + VNDF CV + Denoiser + TAA | 1920×1080 | **1.576** | **634.5** | — |
+| Studio 1440p (2560×1440) | Raster + TAA + ACES | 2560×1440 | **1.032** | **968.5** | — |
+| Studio 1440p (2560×1440) | 4-ray RT GI + VNDF CV + Denoiser + TAA | 2560×1440 | **2.825** | **353.9** | — |
+| Studio 4K Native (3840×2160) | **4-ray RT GI + VNDF CV + Denoiser + TAA** | 3840×2160 | **5.991** | **166.9** | **1.57× faster** (**`+56.9%`**) vs UE 4K Native `9.398 ms` |
+| Studio 4K Native (3840×2160) | **Path-Tracer Parity RT GI** (HDRI NEE + 8-tap VNDF) | 3840×2160 | **7.047** | **141.9** | **1.33× faster** (**`+33.4%`**) vs UE 4K Native `9.398 ms` |
+| Studio 4K AetherSR Quality (67%) | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **4.015** | **249.1** | **1.27× faster** (**`+26.9%`**) vs UE 4K TSR 50% `5.095 ms` |
+| Studio 4K AetherSR Perf (50%) | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **3.105** | **322.1** | **1.64× faster** (**`+64.1%`**) vs UE 4K TSR 50% `5.095 ms` |
+| Studio 4K AetherSR Perf (50%) | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **3.389** | **295.0** | **1.50× faster** (**`+50.3%`**) vs UE 4K TSR 50% `5.095 ms` |
+| Sponza 262k 1080p | AetherSR Quality (67%) + RT GI / Full AAA VFX | 1286×724 | **7.092** / **7.209** | **141.0** / **138.7** | Pass |
+| Sponza 262k 4K | AetherSR Perf (50%) + RT GI / Full AAA VFX | 1920×1080 | **15.130** / **17.195** | **66.1** / **58.2** | Pass |
+| Aether Compute Multi-FrameGen | 1080p DX12 (2× / 4× per interp) | 1920×1080 | **1.549** / **1.554** | — | Pass |
 
 

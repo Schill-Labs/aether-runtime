@@ -14,7 +14,7 @@ struct ResolveUniforms {
     history_valid: u32,
     tone_map_exposure: f32,
     denoise_strength: f32,
-    _padding: u32,
+    vignette_intensity: f32,
 }
 
 pub(crate) struct TaaGpu {
@@ -37,6 +37,7 @@ impl TaaGpu {
     pub fn new(
         device: &wgpu::Device, size: wgpu::Extent3d,
         current: &wgpu::TextureView, depth: &wgpu::TextureView, motion: &wgpu::TextureView,
+        aux: &wgpu::TextureView,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("taa.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -87,6 +88,7 @@ impl TaaGpu {
                     view(0, current), view(1, depth), view(2, motion), view(3, &history[slot].color),
                     view(4, &history[slot].depth),
                     wgpu::BindGroupEntry { binding: 5, resource: uniform.as_entire_binding() },
+                    view(6, aux),
                 ],
             })
         });
@@ -99,6 +101,7 @@ impl TaaGpu {
         current: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         motion: &wgpu::TextureView,
+        aux: &wgpu::TextureView,
     ) {
         let layout = self.pipeline.get_bind_group_layout(0);
         self.groups = std::array::from_fn(|slot| {
@@ -119,6 +122,7 @@ impl TaaGpu {
                         binding: 5,
                         resource: self.uniform.as_entire_binding(),
                     },
+                    view(6, aux),
                 ],
             })
         });
@@ -159,6 +163,7 @@ impl TaaGpu {
         jitter: [f32; 2],
         tone_map_exposure: f32,
         denoise_strength: f32,
+        vignette_intensity: f32,
     ) {
         let uniform = ResolveUniforms {
             depth_range,
@@ -171,7 +176,7 @@ impl TaaGpu {
             history_valid: u32::from(self.frame != 0),
             tone_map_exposure,
             denoise_strength: denoise_strength.clamp(0.0, 1.0),
-            _padding: 0,
+            vignette_intensity: vignette_intensity.max(0.0),
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let write = 1 - self.read;

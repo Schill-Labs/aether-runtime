@@ -19,8 +19,10 @@ import OpenEXR
 from PIL import Image
 
 aether_orig_path = Path(sys.argv[1])
-aether_hold_path = Path(sys.argv[2])
-out_dir = Path(sys.argv[3])
+aether_orig_vig_path = Path(sys.argv[2])
+aether_hold_path = Path(sys.argv[3])
+aether_hold_vig_path = Path(sys.argv[4])
+out_dir = Path(sys.argv[5])
 evidence = Path(r"C:\Users\mikes\Projects\AetherEngine\evidence")
 ue = evidence / "unreal-photoreal-oriented"
 studio = evidence / "photoreal-studio"
@@ -62,8 +64,12 @@ def pack_metrics(ref_png, cand_png, ref_hdr, cand_hdr, valid):
         "pixels_above_one": h["candidate_pixels_above_one"],
     }
 
-# 1. Original Studio Camera
-aether_raw = np.fromfile(aether_orig_path, dtype="<f2").reshape(720, 1280, 4)[:, :, :3].astype(np.float32)
+# 1. Original Studio Camera (both unvignetted 0.0 and CineCamera-matched 0.4)
+aether_raw_unvig = np.fromfile(aether_orig_path, dtype="<f2").reshape(720, 1280, 4)[:, :, :3].astype(np.float32)
+aether_unvig_png_path = out_dir / "aether-native-rt-gi-unvignetted-aces.png"
+Image.fromarray(display_aces(aether_raw_unvig)).save(aether_unvig_png_path)
+
+aether_raw = np.fromfile(aether_orig_vig_path, dtype="<f2").reshape(720, 1280, 4)[:, :, :3].astype(np.float32)
 aether_png_path = out_dir / "aether-native-rt-gi-aces.png"
 Image.fromarray(display_aces(aether_raw)).save(aether_png_path)
 
@@ -73,34 +79,51 @@ boxes["unvignetted_center_50pct"] = [320, 180, 640, 360]
 
 ref_hdr = read_hdr(ue / "Images" / "PathConverged" / "PathConverged.0000.exr", (1280, 720), mask)
 lumen_hdr = read_hdr(ue / "Images" / "Lumen" / "Lumen.0000.exr", (1280, 720), mask)
-aether_hdr = read_hdr(aether_orig_path, (1280, 720), mask)
+aether_hdr_unvig = read_hdr(aether_orig_path, (1280, 720), mask)
+aether_hdr = read_hdr(aether_orig_vig_path, (1280, 720), mask)
 
 ref_png = read_png(ue / "Images" / "Display" / "PathConverged-common-aces.png", mask)
 lumen_png = read_png(ue / "Images" / "Display" / "Lumen-common-aces.png", mask)
+aether_png_unvig = read_png(aether_unvig_png_path, mask)
 aether_png = read_png(aether_png_path, mask)
 
 report = {
     "aether_aces_png": str(aether_png_path),
-    "original_camera_regions": {},
+    "aether_unvignetted_aces_png": str(aether_unvig_png_path),
+    "original_camera_regions_cinecamera_matched": {},
+    "original_camera_regions_unvignetted": {},
 }
 for region in ["full_frame", "model_and_fittings", "ground_contact", "unvignetted_center_50pct"]:
     x, y, w, h = boxes[region]
     idx = np.s_[y:y+h, x:x+w]
     valid = mask[idx]
     a_m = pack_metrics(ref_png[idx], aether_png[idx], ref_hdr[idx], aether_hdr[idx], valid)
+    a_u = pack_metrics(ref_png[idx], aether_png_unvig[idx], ref_hdr[idx], aether_hdr_unvig[idx], valid)
     l_m = pack_metrics(ref_png[idx], lumen_png[idx], ref_hdr[idx], lumen_hdr[idx], valid)
-    report["original_camera_regions"][region] = {
+    report["original_camera_regions_cinecamera_matched"][region] = {
         "aether_native_rt_gi": a_m,
         "unreal_584_lumen": l_m,
         "aether_beats_lumen_ssim": a_m["ssim"] > l_m["ssim"],
         "aether_beats_lumen_hdr_rmse": a_m["hdr_rmse"] < l_m["hdr_rmse"],
+        "hdr_rmse_pct_vs_lumen": (a_m["hdr_rmse"] - l_m["hdr_rmse"]) / l_m["hdr_rmse"] * 100.0,
+    }
+    report["original_camera_regions_unvignetted"][region] = {
+        "aether_native_rt_gi": a_u,
+        "unreal_584_lumen": l_m,
+        "aether_beats_lumen_ssim": a_u["ssim"] > l_m["ssim"],
+        "aether_beats_lumen_hdr_rmse": a_u["hdr_rmse"] < l_m["hdr_rmse"],
+        "hdr_rmse_pct_vs_lumen": (a_u["hdr_rmse"] - l_m["hdr_rmse"]) / l_m["hdr_rmse"] * 100.0,
     }
 
 # 2. 60-degree Rotated Holdout Camera
 hold_ref_exr = hold_ue / "Images" / "PathConverged" / "PathConverged.0000.exr"
 hold_lum_exr = hold_ue / "Images" / "Lumen" / "Lumen.0000.exr"
 if hold_ref_exr.exists() and hold_lum_exr.exists() and aether_hold_path.exists():
-    hold_raw = np.fromfile(aether_hold_path, dtype="<f2").reshape(720, 1280, 4)[:, :, :3].astype(np.float32)
+    hold_raw_unvig = np.fromfile(aether_hold_path, dtype="<f2").reshape(720, 1280, 4)[:, :, :3].astype(np.float32)
+    hold_unvig_png_path = out_dir / "aether-holdout-plus60-unvignetted-aces.png"
+    Image.fromarray(display_aces(hold_raw_unvig)).save(hold_unvig_png_path)
+
+    hold_raw = np.fromfile(aether_hold_vig_path, dtype="<f2").reshape(720, 1280, 4)[:, :, :3].astype(np.float32)
     hold_png_path = out_dir / "aether-holdout-plus60-aces.png"
     Image.fromarray(display_aces(hold_raw)).save(hold_png_path)
 
@@ -112,21 +135,34 @@ if hold_ref_exr.exists() and hold_lum_exr.exists() and aether_hold_path.exists()
         h_mask = h_mask & (ch["A"].pixels == 1.0)
     h_ref_hdr = read_hdr(hold_ref_exr, (1280, 720), h_mask)
     h_lum_hdr = read_hdr(hold_lum_exr, (1280, 720), h_mask)
-    h_aet_hdr = read_hdr(aether_hold_path, (1280, 720), h_mask)
+    h_aet_unvig_hdr = read_hdr(aether_hold_path, (1280, 720), h_mask)
+    h_aet_hdr = read_hdr(aether_hold_vig_path, (1280, 720), h_mask)
 
     h_ref_png = display_aces(h_ref_hdr).astype(np.float32) / 255.0
     h_lum_png = display_aces(h_lum_hdr).astype(np.float32) / 255.0
+    h_aet_unvig_png = read_png(hold_unvig_png_path, h_mask)
     h_aet_png = read_png(hold_png_path, h_mask)
 
     a_h = pack_metrics(h_ref_png, h_aet_png, h_ref_hdr, h_aet_hdr, h_mask)
+    a_hu = pack_metrics(h_ref_png, h_aet_unvig_png, h_ref_hdr, h_aet_unvig_hdr, h_mask)
     l_h = pack_metrics(h_ref_png, h_lum_png, h_ref_hdr, h_lum_hdr, h_mask)
-    report["holdout_plus60_camera"] = {
+    report["holdout_plus60_camera_cinecamera_matched"] = {
         "aether_aces_png": str(hold_png_path),
         "opaque_pixels": int(h_mask.sum()),
         "aether_native_rt_gi": a_h,
         "unreal_584_lumen": l_h,
         "aether_beats_lumen_ssim": a_h["ssim"] > l_h["ssim"],
         "aether_beats_lumen_hdr_rmse": a_h["hdr_rmse"] < l_h["hdr_rmse"],
+        "hdr_rmse_pct_vs_lumen": (a_h["hdr_rmse"] - l_h["hdr_rmse"]) / l_h["hdr_rmse"] * 100.0,
+    }
+    report["holdout_plus60_camera_unvignetted"] = {
+        "aether_aces_png": str(hold_unvig_png_path),
+        "opaque_pixels": int(h_mask.sum()),
+        "aether_native_rt_gi": a_hu,
+        "unreal_584_lumen": l_h,
+        "aether_beats_lumen_ssim": a_hu["ssim"] > l_h["ssim"],
+        "aether_beats_lumen_hdr_rmse": a_hu["hdr_rmse"] < l_h["hdr_rmse"],
+        "hdr_rmse_pct_vs_lumen": (a_hu["hdr_rmse"] - l_h["hdr_rmse"]) / l_h["hdr_rmse"] * 100.0,
     }
 
 print(json.dumps(report, indent=2))
@@ -195,16 +231,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     renderer.set_ray_traced_skylight_samples(12)?;
     renderer.set_ray_traced_reflections(6)?;
     renderer.set_ray_traced_gi(true)?;
-    renderer.set_rt_denoise(0.20);
+    renderer.set_rt_denoise(0.35);
 
-    // 1. Original camera: converge 96 progressive frames, capture exact scene-linear RGBA16F.
+    // 1. Original camera: converge 96 progressive frames, capture both unvignetted (0.0) and CineCamera-matched (0.4).
+    renderer.set_vignette_intensity(0.0);
     for _ in 0..96 {
         renderer.set_temporal_scene(studio.camera, &instances)?;
         renderer.frame();
     }
     let hdr_bytes = pollster::block_on(renderer.capture_hdr_rgba16f())?;
-    let hdr_path = out_dir.join("aether-native-rt-gi.rgba16f");
+    let hdr_path = out_dir.join("aether-native-rt-gi-unvignetted.rgba16f");
     fs::write(&hdr_path, &hdr_bytes)?;
+    renderer.set_vignette_intensity(0.4);
+    let hdr_vig_bytes = pollster::block_on(renderer.capture_hdr_rgba16f())?;
+    let hdr_vig_path = out_dir.join("aether-native-rt-gi.rgba16f");
+    fs::write(&hdr_vig_path, &hdr_vig_bytes)?;
 
     // Measure exact GPU steady-state frame time at 1280x720.
     renderer.set_temporal_scene(studio.camera, &instances)?;
@@ -226,14 +267,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         znear: 0.1,
         zfar: 400.0,
     };
+    renderer.set_vignette_intensity(0.0);
     renderer.reset_temporal_history();
     for _ in 0..96 {
         renderer.set_temporal_scene(holdout_camera, &instances)?;
         renderer.frame();
     }
     let hold_hdr_bytes = pollster::block_on(renderer.capture_hdr_rgba16f())?;
-    let hold_hdr_path = out_dir.join("aether-holdout-plus60.rgba16f");
+    let hold_hdr_path = out_dir.join("aether-holdout-plus60-unvignetted.rgba16f");
     fs::write(&hold_hdr_path, &hold_hdr_bytes)?;
+    renderer.set_vignette_intensity(0.4);
+    let hold_hdr_vig_bytes = pollster::block_on(renderer.capture_hdr_rgba16f())?;
+    let hold_hdr_vig_path = out_dir.join("aether-holdout-plus60.rgba16f");
+    fs::write(&hold_hdr_vig_path, &hold_hdr_vig_bytes)?;
 
     let py_exe = Path::new(r"C:\Users\mikes\Projects\AetherEngine\.tools\image-reference\Scripts\python.exe");
     let score_json: serde_json::Value = if py_exe.exists() {
@@ -242,7 +288,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let out = Command::new(py_exe)
             .arg(&script_path)
             .arg(&hdr_path)
+            .arg(&hdr_vig_path)
             .arg(&hold_hdr_path)
+            .arg(&hold_hdr_vig_path)
             .arg(&out_dir)
             .output()?;
         if !out.status.success() {
@@ -270,7 +318,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "pcg3d_uncorrelated_hash": true,
             "salvi_progressive_taa": true,
             "brdf_lut_height_correlated_smith": true,
-            "rt_denoise": 0.20
+            "rt_denoise": 0.35
         },
         "aether_gpu_timing_720p": {
             "pbr_p50_ms": pbr_p50_ms,

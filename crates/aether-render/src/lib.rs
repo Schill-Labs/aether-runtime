@@ -273,6 +273,7 @@ pub struct Renderer {
     exposure: f32,
     rcas_sharpness: f32,
     rt_denoise: f32,
+    vignette_intensity: f32,
     fog_density: f32,
     fog_height_falloff: f32,
     fog_color: [f32; 3],
@@ -317,6 +318,7 @@ impl Renderer {
             exposure: 1.0,
             rcas_sharpness: 0.0,
             rt_denoise: 0.0,
+            vignette_intensity: 0.0,
             fog_density: 0.0,
             fog_height_falloff: 0.15,
             fog_color: [0.68, 0.76, 0.86],
@@ -964,6 +966,7 @@ impl Renderer {
             exposure: 1.0,
             rcas_sharpness: 0.0,
             rt_denoise: 0.0,
+            vignette_intensity: 0.0,
             fog_density: 0.0,
             fog_height_falloff: 0.15,
             fog_color: [0.68, 0.76, 0.86],
@@ -1099,6 +1102,7 @@ impl Renderer {
                     &temporal.color_view,
                     &gpu.pbr.depth_view,
                     &temporal.motion_view,
+                    &gpu.pbr.scene_aux_view,
                 ));
             }
             if !self.taa_enabled {
@@ -1314,6 +1318,7 @@ impl Renderer {
                 &new_temporal.color_view,
                 &depth_view,
                 &new_temporal.motion_view,
+                &scene_aux_view,
             );
         }
         gpu.pbr._scene_color = scene_color;
@@ -1517,6 +1522,19 @@ impl Renderer {
 
     pub fn exposure(&self) -> f32 {
         self.exposure
+    }
+
+    /// Set physical `cos^4` optical camera lens vignette intensity (`0.0` = disabled, `0.4` = CineCamera default).
+    pub fn set_vignette_intensity(&mut self, intensity: f32) {
+        self.vignette_intensity = if intensity.is_finite() {
+            intensity.max(0.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub fn vignette_intensity(&self) -> f32 {
+        self.vignette_intensity
     }
 
     /// Upload static geometry once. Subsequent scene updates supply one pose per mesh in this order.
@@ -2223,6 +2241,7 @@ impl Renderer {
                     jitter,
                     tone_map_exposure,
                     self.rt_denoise,
+                    self.vignette_intensity,
                 );
             }
         }
@@ -2398,6 +2417,34 @@ impl Renderer {
         }
         drop(data);
         readback.unmap();
+        if self.vignette_intensity > 0.0001 {
+            let vig = self.vignette_intensity;
+            let wf = w as f32;
+            let hf = (h as f32).max(1.0);
+            let h_over_w = hf / wf.max(1.0);
+            let scale = std::f32::consts::SQRT_2 / (1.0 + h_over_w * h_over_w).sqrt();
+            let vig_scale = vig * scale;
+            for y in 0..h as usize {
+                let uv_ny = ((y as f32 + 0.5) / hf) * 2.0 - 1.0;
+                let vpy = uv_ny * h_over_w * vig_scale;
+                let vpy2 = vpy * vpy;
+                let row_off = y * row_bytes as usize;
+                for x in 0..w as usize {
+                    let uv_nx = ((x as f32 + 0.5) / wf) * 2.0 - 1.0;
+                    let vpx = uv_nx * vig_scale;
+                    let denom = 1.0 + vpx * vpx + vpy2;
+                    let v_mask = 1.0 / (denom * denom);
+                    let px_off = row_off + x * 8;
+                    for c in 0..3 {
+                        let o = px_off + c * 2;
+                        let val = half::f16::from_le_bytes([tight[o], tight[o + 1]]).to_f32() * v_mask;
+                        let bytes = half::f16::from_f32(val).to_le_bytes();
+                        tight[o] = bytes[0];
+                        tight[o + 1] = bytes[1];
+                    }
+                }
+            }
+        }
         Ok(tight)
     }
 

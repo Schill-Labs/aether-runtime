@@ -485,11 +485,22 @@ struct PointLightBlock {
 @group(1) @binding(3) var emissive_map: texture_2d<f32>;
 @group(1) @binding(4) var normal_map: texture_2d<f32>;
 @group(1) @binding(5) var<uniform> normal_settings: vec4<f32>;
+struct EnvLightGpu {
+    dir_sin_half: vec4<f32>,
+    flux_pad: vec4<f32>,
+};
+
+struct EnvLightBlock {
+    count_pad: vec4<u32>,
+    lights: array<EnvLightGpu, 8>,
+};
+
 @group(2) @binding(0) var environment_diffuse: texture_cube<f32>;
 @group(2) @binding(1) var environment_reflection: texture_cube<f32>;
 @group(2) @binding(2) var environment_sampler: sampler;
 @group(2) @binding(3) var brdf_lut: texture_2d<f32>;
 @group(2) @binding(4) var brdf_sampler: sampler;
+@group(2) @binding(5) var<uniform> env_lights: EnvLightBlock;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -608,6 +619,24 @@ fn panorama_direction(dir: vec3f) -> vec3f {
     return vec3f(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
 }
 
+fn world_from_panorama(dir: vec3f) -> vec3f {
+    let c = frame.environment.x;
+    let s = frame.environment.y;
+    return vec3f(c * dir.x + s * dir.z, dir.y, -s * dir.x + c * dir.z);
+}
+
+fn env_nee_hash(screen_xy: vec2f, frame_idx: f32, salt: u32) -> vec2f {
+    var v = vec3u(u32(screen_xy.x), u32(screen_xy.y), u32(frame_idx) * 17u + salt * 101u);
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> vec3u(16u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    return vec2f(f32(v.x) * 2.3283064e-10, f32(v.y) * 2.3283064e-10);
+}
+
 fn tone_map(hdr: vec3<f32>, mode_exposure: f32) -> vec3<f32> {
     let c = max(hdr, vec3<f32>(0.0)) * abs(mode_exposure);
     if mode_exposure < 0.0 {
@@ -643,6 +672,62 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     let kd = albedo * (1.0 - metallic) * max(vec3<f32>(1.0) - spec_brdf, vec3<f32>(0.0));
 
     if frame.environment.w != 0.0 {
+        // Exact Next-Event Estimation (NEE) for extracted HDRI area lights (L_total = L_residual + sum L_peak).
+        let env_light_count = min(env_lights.count_pad.x, 8u);
+        var nee_total = vec3<f32>(0.0);
+        if env_light_count > 0u {
+            let a = max(roughness * roughness, 0.002);
+            let a2 = a * a;
+            let lam_v = 0.5 * (sqrt(1.0 + a2 * (1.0 - NoV * NoV) / max(NoV * NoV, 1.0e-6)) - 1.0);
+            let w_ms_nee = vec3<f32>(1.0) + f0 * (Ems / max(Ess, 1.0e-4));
+            let kd_nee = albedo * (1.0 - metallic) * max(vec3<f32>(1.0) - FssEss * w_ms_nee, vec3<f32>(0.0)) / PI;
+            let trace_nee = (frame.rt_params.w > 0.5 || frame.rt_params.x > 0.0);
+            let origin = position + 0.003 * geometric;
+            for (var k = 0u; k < env_light_count; k += 1u) {
+                let el = env_lights.lights[k];
+                let l_center = world_from_panorama(el.dir_sin_half.xyz);
+                let sin_half = el.dir_sin_half.w;
+                var l_dir = l_center;
+                if frame.rt_params.z != 0.0 && sin_half > 1.0e-4 {
+                    let u = env_nee_hash(screen_xy, frame.rt_params.z, 10u + k);
+                    let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(l_center.y) > 0.9);
+                    let t = normalize(cross(axis, l_center));
+                    let b = cross(l_center, t);
+                    let r_disk = sqrt(u.x) * sin_half;
+                    let phi = u.y * 6.2831853;
+                    l_dir = normalize(l_center + r_disk * (cos(phi) * t + sin(phi) * b));
+                }
+                let NoL = dot(n, l_dir);
+                if NoL > 1.0e-4 {
+                    var vis = 1.0;
+                    if trace_nee {
+                        let geo_ndl = dot(l_dir, geometric);
+                        if geo_ndl <= -0.04 {
+                            vis = 0.0;
+                        } else {
+                            vis = nee_visibility(origin, l_dir) * smoothstep(-0.04, 0.04, geo_ndl);
+                        }
+                    }
+                    if vis > 0.0 {
+                        let h = normalize(v + l_dir);
+                        let NoH = max(dot(n, h), 0.0);
+                        let VoH = clamp(dot(v, h), 0.0, 1.0);
+                        let r_eff = select(clamp(sqrt(a + sin_half * 0.5), 0.02, 1.0), roughness, frame.rt_params.z != 0.0);
+                        let ae = max(r_eff * r_eff, 0.002);
+                        let ae2 = ae * ae;
+                        let d_denom = (NoH * NoH) * (ae2 - 1.0) + 1.0;
+                        let D = ae2 / (PI * d_denom * d_denom + 1.0e-7);
+                        let lam_l = 0.5 * (sqrt(1.0 + ae2 * (1.0 - NoL * NoL) / max(NoL * NoL, 1.0e-6)) - 1.0);
+                        let G2 = 1.0 / (1.0 + lam_v + lam_l);
+                        let F = F_Schlick(VoH, f0);
+                        let spec_brdf_l = (D * G2 * F) / (4.0 * NoV + 1.0e-7) * w_ms_nee;
+                        let diff_brdf_l = kd_nee * NoL;
+                        nee_total += (diff_brdf_l + spec_brdf_l) * el.flux_pad.rgb * vis;
+                    }
+                }
+            }
+        }
+
         let irradiance = textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(n), 0.0).rgb;
         let refl_dir = reflect(-v, n);
         let smoothness = clamp(1.0 - roughness, 0.0, 1.0);
@@ -650,8 +735,9 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
         let direction = panorama_direction(dom_dir);
         let env_spec = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
         if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
-            let base_spec = FssEss * env_spec;
-            let base_f = clamp(dot(FssEss, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            let w_ms = vec3<f32>(1.0) + f0 * (Ems / max(Ess, 1.0e-4));
+            let base_spec = (FssEss * w_ms) * env_spec;
+            let base_f = clamp(dot(FssEss * w_ms, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
             let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy, base_spec, base_f);
             let kd_rt = albedo * (1.0 - metallic) * (1.0 - sg.a);
             let diff_rad = select(
@@ -659,8 +745,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
                 skylight_gi_radiance(position, geometric, n, screen_xy, irradiance),
                 frame.rt_params.x > 0.0,
             );
-            let spec_total = sg.rgb + FmsEms * env_spec * metallic;
-            return (kd_rt * diff_rad + spec_total) * frame.ibl_sky.w;
+            return (kd_rt * diff_rad + sg.rgb + nee_total) * frame.ibl_sky.w;
         }
         var diffuse: vec3f;
         if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
@@ -670,7 +755,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
             diffuse = kd * irradiance * sky;
         }
         let spec_rad = env_spec * specular_visibility(position, geometric, n, v, roughness, screen_xy);
-        return (diffuse + spec_brdf * spec_rad) * frame.ibl_sky.w;
+        return (diffuse + spec_brdf * spec_rad + nee_total) * frame.ibl_sky.w;
     }
     let up = frame.ibl_sky.xyz;
     let down = frame.ibl_ground.xyz;
