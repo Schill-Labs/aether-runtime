@@ -17,6 +17,8 @@ pub mod netcode;
 pub mod physics;
 pub mod physics_ext;
 pub mod scene;
+pub mod shooter;
+pub mod survival;
 pub mod weather;
 pub mod world_partition;
 
@@ -62,6 +64,18 @@ pub use scene::{
     LocaleTable, LogicAction, LogicContext, LogicEdge, LogicGraph, LogicNode, LogicNodeKind,
     LogicTrigger, MathOpKind, ObjectPool, PrefabDef, PrefabNodeSpec, PrefabOverride, SceneGraph,
     UiLayoutEngine, UiNode, UiNodeKind, UiQuad, UndoStack,
+};
+pub use shooter::{
+    ActiveProjectile, ArmorPlate, BallisticCollider, BallisticHit, BallisticSim, CoverNode,
+    FireMode, HitRegTimeline, HitZone, HitboxCapsule, HitboxRig, LagCompHit, PlayerSnapshot,
+    ProjectileSpec, RecoilSpring, SquadOrder, SuppressionState, SurfaceMaterial, TacticalAgent,
+    TacticalSandbox, TacticalSquadAi, WeaponAttachments, WeaponInstance, WeaponSpec,
+};
+pub use survival::{
+    ActiveCraft, BuildPiece, BuildPieceKind, BuildTier, BuildingGrid, ChunkDelta, ClothingLoadout,
+    CraftingQueue, CraftingRecipe, HeatSource, InventoryGrid, ItemDef, ItemInstance, ResourceKind,
+    ResourceNode, SurvivalWorld, ThermalCondition, VitalStats, WeatherSnapshot, WildlifeAgent,
+    WildlifeSpecies, WildlifeState,
 };
 pub use weather::{
     kelvin_to_rgb, LightningEvent, SolarState, TimeOfDay, WeatherPreset, WeatherProfile,

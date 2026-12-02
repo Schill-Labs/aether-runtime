@@ -1,12 +1,10 @@
-//! Dedicated Half-Resolution Multi-Bounce Hardware RT-GI Pass + 3x3 Joint-Bilateral Upsample Composite.
-//!
-//! Decouples diffuse multi-bounce RT-GI from the full-resolution PBR fragment shader so:
-//! - Diffuse GI traces at `(W/2 x H/2)` (4x fewer GI pixels) in a lean opaque-only RT shader
-//!   with zero alpha-cutout loops, zero specular VNDF/refraction inlining, and zero SPIR-V register spill.
-//! - Full-res PBR keeps crisp deterministic direct sun (with alpha-cutout foliage shadows),
-//!   deterministic soft-area point lights, and crisp glossy/metallic reflections.
-//! - A fast 3x3 depth+normal joint-bilateral upsample additively composites GI + rough-dielectric
-//!   specular into the HDR temporal target while preserving `previous_clip.w` in alpha.
+//! Dedicated Half-Resolution Multi-Bounce Hardware RT-GI Pass with:
+//! - Screen-Space Infinite-Bounce Radiance Feedback (reprojects on-screen GI bounce hits into
+//!   TAA's converged previous-frame full-res HDR + depth history for true 3rd..8th+ bounces
+//!   at 0 secondary shadow rays, falling back to exact analytical RT bounce shading off-screen).
+//! - Ping-Pong Half-Res Temporal GI Accumulation (depth-validated exponential temporal reuse
+//!   before bilateral upsampling for rock-solid moving-camera stability and 6x lower GI noise).
+//! - 3x3 Depth+Normal Joint-Bilateral Additive HDR Composite preserving `previous_clip.w` alpha.
 
 use crate::temporal::HDR_FORMAT;
 use bytemuck::{bytes_of, Pod, Zeroable};
@@ -16,10 +14,13 @@ use glam::Mat4;
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct HalfGiUniforms {
     inv_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
     full_extent: [u32; 2],
     half_extent: [u32; 2],
     depth_range: [f32; 2],
     _pad: [f32; 2],
+    /// x = taa_history_valid (0/1), y = gi_history_valid (0/1), z = temporal_alpha, w = reserved
+    flags: [f32; 4],
 }
 
 const HALF_GI_TRACE_WGSL: &str = r#"
@@ -55,10 +56,12 @@ struct PointLightBlock {
 
 struct HalfGiUniforms {
     inv_view_proj: mat4x4<f32>,
+    prev_view_proj: mat4x4<f32>,
     full_extent: vec2<u32>,
     half_extent: vec2<u32>,
     depth_range: vec2<f32>,
     _pad: vec2<f32>,
+    flags: vec4<f32>,
 };
 
 struct EnvLightGpu {
@@ -93,6 +96,9 @@ struct BounceTriangle {
 @group(1) @binding(0) var<uniform> gi: HalfGiUniforms;
 @group(1) @binding(1) var scene_depth: texture_depth_2d;
 @group(1) @binding(2) var scene_aux: texture_2d<f32>;
+@group(1) @binding(3) var prev_hdr: texture_2d<f32>;
+@group(1) @binding(4) var prev_depth: texture_2d<f32>;
+@group(1) @binding(5) var prev_half_gi: texture_2d<f32>;
 
 @group(2) @binding(0) var environment_diffuse: texture_cube<f32>;
 @group(2) @binding(1) var environment_reflection: texture_cube<f32>;
@@ -297,7 +303,6 @@ fn shade_gi_bounce(
         }
     }
 
-    // Deterministic bounce point lights at half-res (zero bounce point-light variance, only ~0.25 rays/full-px).
     let b_light_count = min(point_lights.count_flags.x, 128u);
     if b_light_count > 0u {
         let trace_b_pl = b_light_count <= 8u;
@@ -324,14 +329,14 @@ fn shade_gi_bounce(
                 }
                 cone = smoothstep(outer_c, min(outer_c + 0.12, 0.999), ct);
             }
-            let b_pl_vis = select(bounce_vis, point_visibility(hit_pos + 0.012 * hit_n, l_p, d), trace_b_pl);
-            if b_pl_vis <= 0.0 {
-                continue;
-            }
             let ratio = d / rad;
             let r2 = ratio * ratio;
             let win = max(1.0 - r2 * r2, 0.0);
             let atten = (win * win) / max(d_sq, 0.001) * cone;
+            let b_pl_vis = select(bounce_vis, point_visibility(hit_pos + 0.012 * hit_n, l_p, d), trace_b_pl);
+            if b_pl_vis <= 0.0 {
+                continue;
+            }
             direct_hit += (pl.color_intensity.rgb * pl.color_intensity.w / PI) * ndl * atten * b_pl_vis;
         }
     }
@@ -403,6 +408,10 @@ fn fs_trace_half_gi(@builtin(position) screen: vec4<f32>) -> @location(0) vec4<f
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
     let phi_offset = ph.y * 6.2831853;
     let sky_mip = 0.5;
+    let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
+    let has_taa_hist = gi.flags.x > 0.5;
+    let full_dims_f = vec2<f32>(gi.full_extent);
+    let full_max = vec2<i32>(gi.full_extent) - vec2<i32>(1);
 
     var mc_accum = vec3<f32>(0.0);
     var hit_count = 0u;
@@ -414,14 +423,40 @@ fn fs_trace_half_gi(@builtin(position) screen: vec4<f32>) -> @location(0) vec4<f
         let hit = trace_closest_hit(origin, direction);
         if hit.kind != RAY_QUERY_INTERSECTION_NONE {
             let hit_pos = origin + direction * hit.t;
-            mc_accum += shade_gi_bounce(
-                hit.instance_custom_data,
-                hit.primitive_index,
-                hit.barycentrics,
-                hit_pos,
-                direction,
-                fract(ph.z + f32(i) * 0.381966),
-            );
+            // Screen-space infinite-bounce radiance feedback: if the bounce hit is visible in
+            // previous frame's converged full-res HDR history, read true multi-bounce radiance
+            // at 0 secondary shadow rays; fall back to analytical RT bounce shading off-screen.
+            var used_screen_rad = false;
+            if has_taa_hist && hit.t > 0.12 {
+                let p_clip = gi.prev_view_proj * vec4<f32>(hit_pos, 1.0);
+                if p_clip.w > 0.05 {
+                    let p_ndc = p_clip.xy / p_clip.w;
+                    let p_uv = vec2<f32>(p_ndc.x * 0.5 + 0.5, 0.5 - p_ndc.y * 0.5);
+                    if p_uv.x > 0.01 && p_uv.x < 0.99 && p_uv.y > 0.01 && p_uv.y < 0.99 {
+                        let prev_px = clamp(vec2<i32>(p_uv * full_dims_f), vec2<i32>(0), full_max);
+                        let prev_eye_d = textureLoad(prev_depth, prev_px, 0).r;
+                        if prev_eye_d > 0.0 && abs(p_clip.w - prev_eye_d) < max(0.06 * p_clip.w, 0.08) {
+                            var s_rad = max(textureLoad(prev_hdr, prev_px, 0).rgb, vec3<f32>(0.0)) * inv_ibl;
+                            let sr_luma = dot(s_rad, vec3<f32>(0.2126, 0.7152, 0.0722));
+                            if sr_luma > 16.0 {
+                                s_rad *= 16.0 / sr_luma;
+                            }
+                            mc_accum += s_rad;
+                            used_screen_rad = true;
+                        }
+                    }
+                }
+            }
+            if !used_screen_rad {
+                mc_accum += shade_gi_bounce(
+                    hit.instance_custom_data,
+                    hit.primitive_index,
+                    hit.barycentrics,
+                    hit_pos,
+                    direction,
+                    fract(ph.z + f32(i) * 0.381966),
+                );
+            }
             hit_count += 1u;
         } else {
             let sky_miss = select(
@@ -432,10 +467,27 @@ fn fs_trace_half_gi(@builtin(position) screen: vec4<f32>) -> @location(0) vec4<f
             mc_accum += sky_miss;
         }
     }
-    if hit_count == 0u {
-        return vec4<f32>(base_irradiance, eye_depth);
+
+    var curr_gi = select(mc_accum / f32(eff_count), base_irradiance, hit_count == 0u);
+
+    // Ping-pong half-res temporal GI accumulation (depth-validated reprojection).
+    if gi.flags.y > 0.5 {
+        let wp_prev = gi.prev_view_proj * vec4<f32>(world_pos, 1.0);
+        if wp_prev.w > 0.05 {
+            let p_ndc = wp_prev.xy / wp_prev.w;
+            let p_uv = vec2<f32>(p_ndc.x * 0.5 + 0.5, 0.5 - p_ndc.y * 0.5);
+            if p_uv.x >= 0.0 && p_uv.x < 1.0 && p_uv.y >= 0.0 && p_uv.y < 1.0 {
+                let half_max = vec2<i32>(gi.half_extent) - vec2<i32>(1);
+                let prev_hpx = clamp(vec2<i32>(p_uv * vec2<f32>(gi.half_extent)), vec2<i32>(0), half_max);
+                let prev_gi = textureLoad(prev_half_gi, prev_hpx, 0);
+                if prev_gi.a > 0.0 && abs(prev_gi.a - eye_depth) < max(0.045 * eye_depth, 0.06) {
+                    curr_gi = mix(prev_gi.rgb, curr_gi, clamp(gi.flags.z, 0.05, 1.0));
+                }
+            }
+        }
     }
-    return vec4<f32>(mc_accum / f32(eff_count), eye_depth);
+
+    return vec4<f32>(curr_gi, eye_depth);
 }
 "#;
 
@@ -456,10 +508,12 @@ struct FrameUniforms {
 
 struct HalfGiUniforms {
     inv_view_proj: mat4x4<f32>,
+    prev_view_proj: mat4x4<f32>,
     full_extent: vec2<u32>,
     half_extent: vec2<u32>,
     depth_range: vec2<f32>,
     _pad: vec2<f32>,
+    flags: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -586,12 +640,14 @@ pub(crate) struct HalfResGiPass {
     half_width: u32,
     half_height: u32,
     uniform_buf: wgpu::Buffer,
-    _half_gi_tex: wgpu::Texture,
-    half_gi_view: wgpu::TextureView,
+    _half_gi_tex: [wgpu::Texture; 2],
+    half_gi_view: [wgpu::TextureView; 2],
+    gi_read_slot: usize,
+    gi_history_valid: bool,
     trace_bgl: wgpu::BindGroupLayout,
-    trace_bg: wgpu::BindGroup,
+    trace_bg: [[wgpu::BindGroup; 2]; 2],
     composite_bgl: wgpu::BindGroupLayout,
-    composite_bg: wgpu::BindGroup,
+    composite_bg: [wgpu::BindGroup; 2],
     trace_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
 }
@@ -608,6 +664,8 @@ impl HalfResGiPass {
         depth_view: &wgpu::TextureView,
         aux_view: &wgpu::TextureView,
         albedo_view: &wgpu::TextureView,
+        taa_color_views: [&wgpu::TextureView; 2],
+        taa_depth_views: [&wgpu::TextureView; 2],
     ) -> Self {
         let half_width = full_width.div_ceil(2).max(1);
         let half_height = full_height.div_ceil(2).max(1);
@@ -619,7 +677,21 @@ impl HalfResGiPass {
             mapped_at_creation: false,
         });
 
-        let (half_gi_tex, half_gi_view) = create_half_gi_target(device, half_width, half_height);
+        let (t0, v0) = create_half_gi_target(device, half_width, half_height);
+        let (t1, v1) = create_half_gi_target(device, half_width, half_height);
+        let half_gi_tex = [t0, t1];
+        let half_gi_view = [v0, v1];
+
+        let tex2d = |binding, filterable| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
 
         let trace_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aether-half-gi-trace-bgl"),
@@ -644,16 +716,10 @@ impl HalfResGiPass {
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                tex2d(2, true),
+                tex2d(3, true),
+                tex2d(4, false),
+                tex2d(5, true),
             ],
         });
 
@@ -680,41 +746,23 @@ impl HalfResGiPass {
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                tex2d(2, true),
+                tex2d(3, true),
+                tex2d(4, true),
             ],
         });
 
-        let trace_bg = create_trace_bg(device, &trace_bgl, &uniform_buf, depth_view, aux_view);
-        let composite_bg = create_composite_bg(
+        let trace_bg = create_trace_bgs(
+            device,
+            &trace_bgl,
+            &uniform_buf,
+            depth_view,
+            aux_view,
+            taa_color_views,
+            taa_depth_views,
+            &half_gi_view,
+        );
+        let composite_bg = create_composite_bgs(
             device,
             &composite_bgl,
             &uniform_buf,
@@ -824,6 +872,8 @@ impl HalfResGiPass {
             uniform_buf,
             _half_gi_tex: half_gi_tex,
             half_gi_view,
+            gi_read_slot: 0,
+            gi_history_valid: false,
             trace_bgl,
             trace_bg,
             composite_bgl,
@@ -833,6 +883,11 @@ impl HalfResGiPass {
         }
     }
 
+    pub fn reset(&mut self) {
+        self.gi_history_valid = false;
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn resize(
         &mut self,
         device: &wgpu::Device,
@@ -841,22 +896,29 @@ impl HalfResGiPass {
         depth_view: &wgpu::TextureView,
         aux_view: &wgpu::TextureView,
         albedo_view: &wgpu::TextureView,
+        taa_color_views: [&wgpu::TextureView; 2],
+        taa_depth_views: [&wgpu::TextureView; 2],
     ) {
         self.full_width = full_width;
         self.full_height = full_height;
         self.half_width = full_width.div_ceil(2).max(1);
         self.half_height = full_height.div_ceil(2).max(1);
-        let (tex, view) = create_half_gi_target(device, self.half_width, self.half_height);
-        self._half_gi_tex = tex;
-        self.half_gi_view = view;
-        self.trace_bg = create_trace_bg(
+        let (t0, v0) = create_half_gi_target(device, self.half_width, self.half_height);
+        let (t1, v1) = create_half_gi_target(device, self.half_width, self.half_height);
+        self._half_gi_tex = [t0, t1];
+        self.half_gi_view = [v0, v1];
+        self.gi_history_valid = false;
+        self.trace_bg = create_trace_bgs(
             device,
             &self.trace_bgl,
             &self.uniform_buf,
             depth_view,
             aux_view,
+            taa_color_views,
+            taa_depth_views,
+            &self.half_gi_view,
         );
-        self.composite_bg = create_composite_bg(
+        self.composite_bg = create_composite_bgs(
             device,
             &self.composite_bgl,
             &self.uniform_buf,
@@ -869,31 +931,43 @@ impl HalfResGiPass {
 
     #[allow(clippy::too_many_arguments)]
     pub fn execute(
-        &self,
+        &mut self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         inv_view_proj: Mat4,
+        prev_view_proj: Mat4,
         depth_range: [f32; 2],
+        taa_read_slot: usize,
+        taa_history_valid: bool,
         frame_bg: &wgpu::BindGroup,
         env_bg: &wgpu::BindGroup,
         ray_shadows_bg: &wgpu::BindGroup,
         hdr_target: &wgpu::TextureView,
     ) {
+        let gi_read = self.gi_read_slot;
+        let gi_write = 1 - gi_read;
         let u = HalfGiUniforms {
             inv_view_proj: inv_view_proj.to_cols_array_2d(),
+            prev_view_proj: prev_view_proj.to_cols_array_2d(),
             full_extent: [self.full_width, self.full_height],
             half_extent: [self.half_width, self.half_height],
             depth_range,
             _pad: [0.0; 2],
+            flags: [
+                if taa_history_valid { 1.0 } else { 0.0 },
+                if self.gi_history_valid { 1.0 } else { 0.0 },
+                0.16,
+                0.0,
+            ],
         };
         queue.write_buffer(&self.uniform_buf, 0, bytes_of(&u));
 
-        // Pass 1: Trace diffuse multi-bounce RT-GI at half resolution.
+        // Pass 1: Trace diffuse multi-bounce RT-GI + screen-space infinite-bounce feedback + temporal GI.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-half-gi-trace-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.half_gi_view,
+                    view: &self.half_gi_view[gi_write],
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -908,7 +982,7 @@ impl HalfResGiPass {
             });
             pass.set_pipeline(&self.trace_pipeline);
             pass.set_bind_group(0, frame_bg, &[]);
-            pass.set_bind_group(1, &self.trace_bg, &[]);
+            pass.set_bind_group(1, &self.trace_bg[taa_read_slot & 1][gi_read], &[]);
             pass.set_bind_group(2, env_bg, &[]);
             pass.set_bind_group(3, ray_shadows_bg, &[]);
             pass.draw(0..3, 0..1);
@@ -934,10 +1008,13 @@ impl HalfResGiPass {
             });
             pass.set_pipeline(&self.composite_pipeline);
             pass.set_bind_group(0, frame_bg, &[]);
-            pass.set_bind_group(1, &self.composite_bg, &[]);
+            pass.set_bind_group(1, &self.composite_bg[gi_write], &[]);
             pass.set_bind_group(2, env_bg, &[]);
             pass.draw(0..3, 0..1);
         }
+
+        self.gi_read_slot = gi_write;
+        self.gi_history_valid = true;
     }
 }
 
@@ -964,66 +1041,88 @@ fn create_half_gi_target(
     (tex, view)
 }
 
-fn create_trace_bg(
+#[allow(clippy::too_many_arguments)]
+fn create_trace_bgs(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buf: &wgpu::Buffer,
     depth_view: &wgpu::TextureView,
     aux_view: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("aether-half-gi-trace-bg"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(depth_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(aux_view),
-            },
-        ],
+    taa_color_views: [&wgpu::TextureView; 2],
+    taa_depth_views: [&wgpu::TextureView; 2],
+    half_gi_views: &[wgpu::TextureView; 2],
+) -> [[wgpu::BindGroup; 2]; 2] {
+    std::array::from_fn(|taa_slot| {
+        std::array::from_fn(|gi_read| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aether-half-gi-trace-bg"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(depth_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(aux_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(taa_color_views[taa_slot]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(taa_depth_views[taa_slot]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&half_gi_views[gi_read]),
+                    },
+                ],
+            })
+        })
     })
 }
 
-fn create_composite_bg(
+fn create_composite_bgs(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buf: &wgpu::Buffer,
     depth_view: &wgpu::TextureView,
     aux_view: &wgpu::TextureView,
     albedo_view: &wgpu::TextureView,
-    half_gi_view: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("aether-half-gi-composite-bg"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(depth_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(aux_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(albedo_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::TextureView(half_gi_view),
-            },
-        ],
+    half_gi_views: &[wgpu::TextureView; 2],
+) -> [wgpu::BindGroup; 2] {
+    std::array::from_fn(|gi_write| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("aether-half-gi-composite-bg"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(aux_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(albedo_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&half_gi_views[gi_write]),
+                },
+            ],
+        })
     })
 }

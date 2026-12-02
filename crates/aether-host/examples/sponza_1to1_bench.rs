@@ -185,7 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let (width, height) = match mode.as_str() {
         "parity" => (1280u32, 720u32),
-        "1080p" => (1920u32, 1080u32),
+        "1080p" | "motion-stress" => (1920u32, 1080u32),
         "4k" => (3840u32, 2160u32),
         other => return Err(format!("unsupported mode: {other}").into()),
     };
@@ -378,6 +378,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         let pretty = serde_json::to_string_pretty(&summary)?;
         fs::write(out_dir.join(format!("summary_{backend_name}_parity.json")), &pretty)?;
+        println!("{pretty}");
+    } else if mode == "motion-stress" {
+        let base_cam = make_cam("Hero");
+        renderer.reset_temporal_history();
+        for f in 0..16u32 {
+            let t = f as f32 * (1.0 / 60.0);
+            let mut cam = base_cam;
+            cam.eye[0] += t * 3.5;
+            renderer.set_temporal_scene(cam, &instances)?;
+            renderer.frame();
+        }
+        let mut dyn_pls = pls.clone();
+        let samples = renderer.profile_gpu_frames(60, |idx, cam, _| {
+            let t = (idx + 16) as f32 * (1.0 / 60.0);
+            // Fast 180 deg/s FPS yaw sweep + sprinting forward + dynamic moving brazier.
+            let yaw = (t * std::f32::consts::PI).sin() * 0.45;
+            cam.eye = [base_cam.eye[0] + t * 4.0, base_cam.eye[1] + (t * 9.0).sin() * 0.06, base_cam.eye[2]];
+            cam.target = [
+                cam.eye[0] + yaw.cos() * 10.0,
+                base_cam.target[1],
+                cam.eye[2] + yaw.sin() * 10.0,
+            ];
+            if let Some(first) = dyn_pls.first_mut() {
+                first.position[1] = 1.75 + (t * 6.0).sin() * 0.35;
+                first.intensity = 12.0 + (t * 15.0).sin() * 3.0;
+            }
+            Ok(())
+        })?;
+        let mut totals: Vec<f64> = samples.iter().map(|s| s.total_ms).collect();
+        totals.sort_by(f64::total_cmp);
+        let p50 = totals[totals.len() / 2];
+        let p95 = totals[((totals.len() as f64 * 0.95).floor() as usize).min(totals.len() - 1)];
+        let rgba = pollster::block_on(renderer.capture_rgba())?;
+        let png_path = out_dir.join(format!("aether_{backend_name}_motion_stress.png"));
+        save_png(&png_path, width, height, &rgba)?;
+        let nonzero = rgba.chunks_exact(4).filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
+        let summary = json!({
+            "adapter": adapter_info.name,
+            "backend": format!("{:?}", adapter_info.backend),
+            "mode": mode,
+            "extent": [width, height],
+            "total_p50_ms": p50,
+            "total_p95_ms": p95,
+            "effective_gpu_fps": 1000.0 / p50.max(0.001),
+            "nonzero_pixels": nonzero,
+            "png": png_path.display().to_string()
+        });
+        let pretty = serde_json::to_string_pretty(&summary)?;
+        fs::write(out_dir.join(format!("summary_{backend_name}_motion_stress.json")), &pretty)?;
         println!("{pretty}");
     } else {
         let cam = make_cam("Hero");

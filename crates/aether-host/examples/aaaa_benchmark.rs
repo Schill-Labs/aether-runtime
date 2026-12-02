@@ -378,6 +378,7 @@ fn bench_backend(
         dof_aperture: 1.8,
         motion_blur_strength: 0.0,
         motion_blur_max_px: 14.0,
+        ..Default::default()
     });
     renderer.set_weather_params(2.5, 0.05, 0.0, 0.35);
 
@@ -484,6 +485,7 @@ fn bench_backend(
             dof_aperture: 0.0,
             motion_blur_strength: 1.0,
             motion_blur_max_px: 48.0,
+            ..Default::default()
         });
         let mb_f1 = [
             TemporalInstance { id: 100, mesh: MeshInstance::dielectric([ 0.0,  0.0,  0.0], 1.0, [0.20, 0.20, 0.22], 0.38) },
@@ -527,6 +529,7 @@ fn bench_backend(
         dof_aperture: 3.2,
         motion_blur_strength: 0.45,
         motion_blur_max_px: 14.0,
+        ..Default::default()
     });
     renderer.set_local_fog_volumes(&[
         LocalFogVolume { center: [-3.4, 0.9, -2.6], radius: 2.6, color: [0.76, 0.84, 0.96], density: 0.22 },

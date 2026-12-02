@@ -826,6 +826,7 @@ fn bench_gpu_backend(
             dof_aperture: seq_frame.aperture,
             motion_blur_strength: 0.0,
             motion_blur_max_px: 12.0,
+            ..Default::default()
         });
         r.set_weather_params(2.5, game_weather.surface_wetness, 0.0, 0.55);
         r.set_temporal_scene(cam_game, &game_insts)?;

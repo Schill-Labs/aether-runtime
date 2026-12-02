@@ -148,6 +148,22 @@ impl TaaGpu {
         self.frame
     }
 
+    pub fn read_slot(&self) -> usize {
+        self.read
+    }
+
+    pub fn history_valid(&self) -> bool {
+        self.frame > 0
+    }
+
+    pub fn history_color_views(&self) -> [&wgpu::TextureView; 2] {
+        [&self.history[0].color, &self.history[1].color]
+    }
+
+    pub fn history_depth_views(&self) -> [&wgpu::TextureView; 2] {
+        [&self.history[0].depth, &self.history[1].depth]
+    }
+
     pub fn history_color_texture(&self) -> &wgpu::Texture {
         &self.history[self.read].color_tex
     }

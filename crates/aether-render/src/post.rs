@@ -10,7 +10,7 @@
 use bytemuck::{Pod, Zeroable};
 
 pub const MAX_LOCAL_FOG_VOLUMES: usize = 8;
-pub const MAX_PROJECTED_DECALS: usize = 16;
+pub const MAX_PROJECTED_DECALS: usize = 64;
 
 /// Localized 3D volumetric fog/mist/smoke/steam volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,7 +90,7 @@ impl Default for VolumetricCloudsConfig {
     }
 }
 
-/// Physical Camera Depth of Field & Motion Blur settings.
+/// Physical Camera Depth of Field, Motion Blur & Tactical Shooter Optics settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CinematicPostConfig {
     /// Focus plane distance in meters.
@@ -101,6 +101,14 @@ pub struct CinematicPostConfig {
     pub motion_blur_strength: f32,
     /// Maximum motion blur radius in pixels (default `18.0`).
     pub motion_blur_max_px: f32,
+    /// Combat damage / suppression crimson peripheral vignette `[0.0, 1.0]` (0 = disabled).
+    pub damage_vignette: f32,
+    /// Tactical ADS sniper/ACOG circular optic mask + reticle `[0.0, 1.0]` (0 = disabled).
+    pub scope_zoom_mask: f32,
+    /// PVS-14 night-vision green phosphor + ISO sensor grain `[0.0, 1.0]` (0 = disabled).
+    pub night_vision: f32,
+    /// FLIR thermal heat-signature ironbow palette `[0.0, 1.0]` (0 = disabled).
+    pub thermal_vision: f32,
 }
 
 impl Default for CinematicPostConfig {
@@ -110,6 +118,10 @@ impl Default for CinematicPostConfig {
             dof_aperture: 0.0,
             motion_blur_strength: 0.0,
             motion_blur_max_px: 18.0,
+            damage_vignette: 0.0,
+            scope_zoom_mask: 0.0,
+            night_vision: 0.0,
+            thermal_vision: 0.0,
         }
     }
 }
@@ -161,6 +173,8 @@ pub struct PostUniformsV2 {
     pub cloud_wind: [f32; 4],
     /// x = dof_focus_dist, y = dof_aperture, z = motion_blur_strength, w = motion_blur_max_px
     pub cinematic: [f32; 4],
+    /// x = damage_vignette, y = scope_zoom_mask, z = night_vision, w = thermal_vision
+    pub optics: [f32; 4],
     /// x = fog_volume_count, y = decal_count, zw = reserved
     pub volume_counts: [u32; 4],
 }
@@ -179,7 +193,7 @@ struct DecalGpu {
 
 struct PostVolumes {
     fog_volumes: array<FogVolumeGpu, 8>,
-    decals: array<DecalGpu, 16>,
+    decals: array<DecalGpu, 64>,
 };
 
 struct PostUniforms {
@@ -196,6 +210,7 @@ struct PostUniforms {
     cloud_params: vec4<f32>,
     cloud_wind: vec4<f32>,
     cinematic: vec4<f32>,
+    optics: vec4<f32>,
     volume_counts: vec4<u32>,
 };
 
@@ -378,7 +393,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let bounce_on = post.params.w > 0.5;
 
     // World-space projected Decals (scorch marks, puddles, cracks, moss, emissive runes).
-    let decal_count = min(post.volume_counts.y, 16u);
+    let decal_count = min(post.volume_counts.y, 64u);
     if decal_count > 0u {
         let world_exact = world_from_uv_depth_exact(uv, depth);
         for (var di = 0u; di < decal_count; di += 1u) {
@@ -695,6 +710,51 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color = clamp(sharpened, mn * 0.88, mx * 1.12 + 0.01);
     }
 
+    // Tactical Shooter Optics & Combat Post FX (damage vignette, ADS scope reticle, NVG, FLIR thermal).
+    let dmg_v = clamp(post.optics.x, 0.0, 1.0);
+    let scope_m = clamp(post.optics.y, 0.0, 1.0);
+    let nvg = clamp(post.optics.z, 0.0, 1.0);
+    let therm = clamp(post.optics.w, 0.0, 1.0);
+    if nvg > 0.001 {
+        let lum = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let grain = fract(sin(dot(in.clip.xy + vec2<f32>(post.cloud_params.w * 13.7, 7.3), vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5;
+        let amp = clamp(pow(max(lum * 3.8 + 0.04, 0.0), 0.72) + grain * 0.075, 0.0, 1.0);
+        let nvg_col = vec3<f32>(amp * 0.22, amp * 1.0, amp * 0.34);
+        color = mix(color, nvg_col, nvg);
+    }
+    if therm > 0.001 {
+        let lum = clamp(dot(color, vec3<f32>(0.299, 0.587, 0.114)) * 1.35, 0.0, 1.0);
+        let cold = vec3<f32>(0.04, 0.06, 0.22);
+        let mid = vec3<f32>(0.78, 0.14, 0.36);
+        let hot = vec3<f32>(1.0, 0.96, 0.72);
+        let therm_col = select(
+            mix(cold, mid, lum * 2.0),
+            mix(mid, hot, (lum - 0.5) * 2.0),
+            lum > 0.5,
+        );
+        color = mix(color, therm_col, therm);
+    }
+    if dmg_v > 0.001 {
+        let p = (uv - vec2<f32>(0.5)) * 2.0;
+        let r2 = dot(p, p);
+        let vig = smoothstep(0.35, 1.35, r2) * dmg_v;
+        color = mix(color, vec3<f32>(0.68, 0.03, 0.03), vig * 0.65);
+    }
+    if scope_m > 0.001 {
+        let aspect = dims.x / max(dims.y, 1.0);
+        let p = vec2<f32>((uv.x - 0.5) * aspect, uv.y - 0.5);
+        let r = length(p);
+        let rim = smoothstep(0.41, 0.44, r);
+        let cross_h = smoothstep(0.0022, 0.0008, abs(p.y)) * step(0.015, abs(p.x)) * step(abs(p.x), 0.36);
+        let cross_v = smoothstep(0.0022, 0.0008, abs(p.x)) * step(0.015, abs(p.y)) * step(abs(p.y), 0.36);
+        let center_dot = smoothstep(0.0045, 0.0020, r);
+        let reticle = clamp(cross_h + cross_v, 0.0, 1.0);
+        var scoped = color * (1.0 - reticle * 0.85);
+        scoped = mix(scoped, vec3<f32>(1.0, 0.12, 0.08), center_dot * 0.9);
+        scoped *= (1.0 - rim * 0.96);
+        color = mix(color, scoped, scope_m);
+    }
+
     return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 "#;
@@ -716,6 +776,7 @@ struct PostUniforms {
     cloud_params: vec4<f32>,
     cloud_wind: vec4<f32>,
     cinematic: vec4<f32>,
+    optics: vec4<f32>,
     volume_counts: vec4<u32>,
 };
 

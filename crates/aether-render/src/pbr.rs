@@ -775,7 +775,8 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
                 let NoL = dot(n, l_dir);
                 if NoL > 1.0e-4 {
                     var vis = 1.0;
-                    if trace_nee {
+                    let nee_luma = dot(el.flux_pad.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) * NoL;
+                    if trace_nee && (frame.light_dir.w == 0.0 || nee_luma >= 0.002) {
                         let geo_ndl = dot(l_dir, geometric);
                         if geo_ndl <= -0.04 {
                             vis = 0.0;
@@ -1134,7 +1135,11 @@ fn shade_core(
             word < 2u,
         );
         var vis_p = 1.0;
-        if (mask_word & bit) != 0u {
+        let max_pl_luma = dot(pl.color_intensity.rgb, vec3<f32>(0.2126, 0.7152, 0.0722))
+            * pl.color_intensity.w
+            * atten
+            * max(NoL_p, 0.05);
+        if (mask_word & bit) != 0u && max_pl_luma >= 0.0025 {
             let trace_this = !use_reservoir || (shadow_rays_traced < 4u && fract(px_hash + f32(li) * 0.6180339) < (4.0 / f32(shadow_caster_count)));
             if trace_this {
                 var shadow_dir = l_p;

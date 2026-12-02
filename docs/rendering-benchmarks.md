@@ -499,6 +499,32 @@ New RT & denoising capabilities integrated on top of `4cc482c` (`ray_shadows.rs`
 
 Verified sequentially on RTX 5060 Ti: **125/125 unit & GPU tests passing** (`aether-core` 51, `aether-render` 49 incl. all 5 new GPU tests for alpha-cutout RT, 2-bounce mirror-in-mirror, RT glass refraction, SVGF moments, and Half-Res RT-GI, `aether-host` 25), Studio parity zero-regression (`0.9659` DX12 / `0.9661` Vulkan Holdout SSIM, `-78.8%` HDR RMSE vs UE Lumen), and all 4 runtime GPU smoke checks passing.
 
+### Screen-Space Infinite-Bounce Feedback, Half-Res Temporal GI, Shadow Energy Early-Out & Full AAA Production Scenarios (Tactical Shooter + Open-World Survival Mega-Biome)
+
+Upgrades integrated on top of `950cd27`:
+- **Screen-Space Infinite-Bounce Radiance Feedback & Half-Res Temporal GI (`half_res_gi.rs`, `taa.rs`, `pbr.rs`, `lib.rs`)**: Reprojects on-screen secondary GI hits into TAA's converged previous-frame full-res HDR + depth history (zero extra VRAM, zero read/write hazard) for true 3rd..8th+ bounces at 0 secondary shadow rays with exact analytical RT bounce fallback off-screen, ping-pong half-res temporal GI accumulation (`alpha = 0.16`), and physical energy-threshold shadow early-out for grazing point lights (`max_pl_luma < 0.0025`) and weak sunlit HDRI NEE (`nee_luma < 0.002`).
+- **64 Projected Decals + Zero-Cost Gated Tactical Optics Post (`post.rs`)**: Expanded `MAX_PROJECTED_DECALS` from `16` to `64` and added `damage_vignette`, `scope_zoom_mask`, `night_vision`, and `thermal_vision` in `POST_WGSL_V2` (strictly zero-cost gated in `POST_WGSL_LEAN`).
+- **AAA Tactical Shooter & Open-World Survival Subsystems (`aether-core/src/shooter.rs`, `survival.rs`) + 48 MCP Tools (`aether-host/src/app.rs`)**: Exterior/terminal ballistics (drag, gravity, 3D wind coupled to `WindField3D`, spin-drift, penetration/ricochet, NIJ armor plates), weapon mechanics & 6-DOF spring-damper recoil, 7-zone `HitboxRig` + 64-player lag-compensated `HitRegTimeline`, `TacticalSquadAi` (cover scoring, bullet-whiz suppression, flanking, grenade evasion); weather-coupled thermoregulation (`VitalStats`, `ClothingLoadout`, `HeatSource`), 2D spatial grid `InventoryGrid` + `CraftingQueue`, 3D socket-snapping `BuildingGrid` with BFS structural stability & collapse cascades, regrowing `ResourceNode`s, predator/prey `WildlifeAgent` FSM, and compact binary `ChunkDelta` persistence.
+
+#### Updated Strict 1:1 Khronos Sponza 262k Speed, Motion-Stress, Quality & 4K VRAM (RTX 5060 Ti 16 GB)
+
+| Engine & Backend | 1080p Native p50 (FPS) | 4K Native p50 (FPS) | 1080p Motion-Stress p50 (FPS) | 4K Peak Dedicated VRAM | Holdout HDR RMSE / SSIM | Hero HDR RMSE / Display RMSE / PSNR |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| UE 5.8.4 HW Lumen Epic (DX12) | 6.562 ms (152.4) | 21.979 ms (45.5) | — | 4,444.4 MiB | 0.00651 / 0.9476 | 0.4487 / 0.05083 / 25.88 dB |
+| **Aether DX12 (DXR 1.1)** | **5.066 ms (197.4)** (`-22.8%`) | **17.434 ms (57.4)** (`-20.7%`) | **6.107 ms (163.7)** | **1,373.4 MiB** (`3.24×` less) | **0.00498** (`-23.5%`) / **0.9532** | **0.4391** / **0.04103** (`-19.3%`) / **27.74 dB** |
+| **Aether Vulkan (`VK_KHR_ray_query`)** | **8.530 ms (117.2)** | **30.931 ms (32.3)** | **9.452 ms (105.8)** | **1,384.8 MiB** (`3.21×` less) | **0.00498** (`-23.4%`) / **0.9531** | **0.4373** / **0.04058** (`-20.2%`) / **27.83 dB** |
+
+#### AAA Production Scenarios Benchmark (`aaa_production_benchmark`, RTX 5060 Ti 16 GB, DX12 & Vulkan)
+
+| Scenario & Workload | Backend | CPU Tick p50 / p95 | GPU 1080p p50 (FPS) | GPU 4K Native p50 (FPS) | Peak 4K Dedicated VRAM | Showcase Capture |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **Scenario A — High-Fidelity Tactical Shooter** (64-player lag-comp, 256 ballistic rounds, 32 squad AI; HW RT shadows/GI + 48 decals + 262k GPU sparks + optics) | **DX12** | **0.086 / 0.120 ms** | **5.495 ms (182.0)** | **23.187 ms (43.1)** | **730.5 MiB** | `01_tactical_shooter_1080p.png` |
+| **Scenario A — High-Fidelity Tactical Shooter** | **Vulkan** | **0.097 / 0.108 ms** | **8.227 ms (121.6)** | **29.657 ms (33.7)** | **741.8 MiB** | — |
+| **Scenario B — Open-World Survival Mega-Biome** (Weather storm->blizzard, 128-piece BuildingGrid BFS, 64 wildlife, 1,024 resources, 33,686B ChunkDelta; 128² terrain + 65,536 wind foliage + 262k particles + shelter + campfire RT lights + clouds + RT GI) | **DX12** | **0.0018 / 0.0022 ms** | **2.302 ms (434.5)** | **8.117 ms (123.2)** | **730.5 MiB** | `02_open_world_survival_1080p.png` |
+| **Scenario B — Open-World Survival Mega-Biome** | **Vulkan** | **0.0016 / 0.0017 ms** | **3.083 ms (324.3)** | **10.685 ms (93.6)** | **741.8 MiB** | — |
+
+Verified sequentially on RTX 5060 Ti: **139/139 unit & GPU tests passing** (`aether-core` 64, `aether-render` 49 incl. ignored GPU tests, `aether-host` 24 + `aether-bench` 2), 48 MCP tools verified end-to-end, Studio parity zero-regression (`0.821 ms` / `1,218.1 FPS` DX12, `4.15×` faster than UE 5.8.4), `clippy` clean on `aether-core` & `aether-render`, all 4 runtime GPU smokes passing, and `Cargo.lock`/`Cargo.toml` untouched.
+
 
 
 

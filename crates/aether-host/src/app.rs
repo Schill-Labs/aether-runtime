@@ -73,6 +73,8 @@ pub struct NativeAgentSession {
     weather: aether_core::WeatherSystem,
     platform_target: aether_render::PlatformTarget,
     editor: crate::editor::EditorState,
+    shooter: aether_core::TacticalSandbox,
+    survival: aether_core::SurvivalWorld,
 }
 
 impl NativeAgentSession {
@@ -146,6 +148,8 @@ impl NativeAgentSession {
             weather: aether_core::WeatherSystem::default(),
             platform_target: aether_render::PlatformTarget::PcDx12Ultra,
             editor: crate::editor::EditorState::new(),
+            shooter: aether_core::TacticalSandbox::default(),
+            survival: aether_core::SurvivalWorld::default(),
         })
     }
 
@@ -203,7 +207,11 @@ impl NativeAgentSession {
                     "native_ui_hud",
                     "native_cook_and_package",
                     "native_live_profiler",
-                    "native_agent_build_game"
+                    "native_agent_build_game",
+                    "native_shooter_step",
+                    "native_fire_weapon",
+                    "native_survival_step",
+                    "native_survival_build"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -247,6 +255,10 @@ impl NativeAgentSession {
             "native_cook_and_package" => self.cook_and_package_cmd(&args),
             "native_live_profiler" => Ok(self.live_profiler_json()),
             "native_agent_build_game" => self.agent_build_game_cmd(&args),
+            "native_shooter_step" => self.shooter_step_cmd(&args),
+            "native_fire_weapon" => self.fire_weapon_cmd(&args),
+            "native_survival_step" => self.survival_step_cmd(&args),
+            "native_survival_build" => self.survival_build_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -1434,6 +1446,10 @@ impl NativeAgentSession {
             dof_aperture: args["dof_aperture"].as_f64().unwrap_or(0.0) as f32,
             motion_blur_strength: args["motion_blur_strength"].as_f64().unwrap_or(0.0) as f32,
             motion_blur_max_px: args["motion_blur_max_px"].as_f64().unwrap_or(18.0) as f32,
+            damage_vignette: args["damage_vignette"].as_f64().unwrap_or(0.0) as f32,
+            scope_zoom_mask: args["scope_zoom_mask"].as_f64().unwrap_or(0.0) as f32,
+            night_vision: args["night_vision"].as_f64().unwrap_or(0.0) as f32,
+            thermal_vision: args["thermal_vision"].as_f64().unwrap_or(0.0) as f32,
         };
         self.renderer.set_cinematic_post(cfg);
         if let Some(arr) = args["local_fog_volumes"].as_array() {
@@ -1466,7 +1482,11 @@ impl NativeAgentSession {
             "dof_focus_distance": cfg.dof_focus_distance,
             "dof_aperture": cfg.dof_aperture,
             "motion_blur_strength": cfg.motion_blur_strength,
-            "motion_blur_max_px": cfg.motion_blur_max_px
+            "motion_blur_max_px": cfg.motion_blur_max_px,
+            "damage_vignette": cfg.damage_vignette,
+            "scope_zoom_mask": cfg.scope_zoom_mask,
+            "night_vision": cfg.night_vision,
+            "thermal_vision": cfg.thermal_vision
         }))
     }
 
@@ -1881,6 +1901,246 @@ impl NativeAgentSession {
             "build_ms": build_ms,
             "nodes": self.editor.scene_nodes_json(),
         }))
+    }
+
+    fn shooter_step_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let dt_s = args["dt_s"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+        let steps = args["steps"].as_u64().unwrap_or(1).clamp(1, 600);
+        let player_pos = parse_vec3_opt(&args["player_pos"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::ZERO);
+        let ads = args["ads"].as_bool().unwrap_or(false);
+        if let Some(g) = parse_vec3_opt(&args["grenade_pos"]) {
+            let radius = args["grenade_radius"].as_f64().unwrap_or(7.5) as f32;
+            self.shooter.squad.notify_grenade(Vec3::from_array(g), radius);
+        }
+        for _ in 0..steps {
+            self.shooter.step(dt_s, &self.weather.wind, player_pos, ads);
+        }
+        let squad_json: Vec<Value> = self
+            .shooter
+            .squad
+            .agents
+            .iter()
+            .map(|a| {
+                json!({
+                    "id": a.id,
+                    "position": a.position.to_array(),
+                    "order": format!("{:?}", a.order),
+                    "suppression": a.suppression.level,
+                    "pinned": a.suppression.is_pinned(),
+                    "crouch": a.crouch,
+                })
+            })
+            .collect();
+        let hits_json: Vec<Value> = self
+            .shooter
+            .ballistics
+            .hits
+            .iter()
+            .map(|h| {
+                json!({
+                    "projectile_id": h.projectile_id,
+                    "collider_id": h.collider_id,
+                    "position": h.position.to_array(),
+                    "material": format!("{:?}", h.material),
+                    "penetrated": h.penetrated,
+                    "ricocheted": h.ricocheted,
+                    "impact_energy_j": h.impact_energy_j,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "ok": true,
+            "time_s": self.shooter.time_s,
+            "active_projectiles": self.shooter.ballistics.active_count(),
+            "recent_hits": hits_json,
+            "ammo_in_mag": self.shooter.player_weapon.ammo_in_mag,
+            "reserve_ammo": self.shooter.player_weapon.reserve_ammo,
+            "ads_blend": self.shooter.player_weapon.ads_blend,
+            "bloom_rad": self.shooter.player_weapon.bloom_rad,
+            "recoil_rot": self.shooter.player_weapon.recoil.rot,
+            "armor_durability": self.shooter.player_armor.durability,
+            "squad": squad_json,
+        }))
+    }
+
+    fn fire_weapon_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if args["reload"].as_bool().unwrap_or(false) {
+            let started = self.shooter.player_weapon.start_reload();
+            return Ok(json!({
+                "ok": true,
+                "reloading": started,
+                "reload_remaining_s": self.shooter.player_weapon.reload_remaining_s,
+                "ammo_in_mag": self.shooter.player_weapon.ammo_in_mag,
+            }));
+        }
+        let muzzle_pos = parse_vec3_opt(&args["muzzle_pos"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(0.0, 1.5, 0.0));
+        let aim_dir = parse_vec3_opt(&args["aim_dir"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::NEG_Z);
+        let rounds = args["rounds"].as_u64().unwrap_or(1).clamp(1, 30);
+        let rtt_s = args["rtt_s"].as_f64().unwrap_or(0.06) as f32;
+
+        let mut fired_ids = Vec::new();
+        for _ in 0..rounds {
+            // Advance cooldown between burst rounds so multi-round calls fire cleanly.
+            if self.shooter.player_weapon.fire_cooldown_s > 0.0 {
+                let cd = self.shooter.player_weapon.fire_cooldown_s + 0.001;
+                self.shooter.player_weapon.step(cd, self.shooter.player_weapon.ads_blend > 0.5);
+            }
+            if let Some(id) = self.shooter.player_weapon.try_fire(
+                0,
+                muzzle_pos,
+                aim_dir,
+                &mut self.shooter.ballistics,
+            ) {
+                fired_ids.push(id);
+            }
+        }
+        let lag_hit = self
+            .shooter
+            .timeline
+            .validate_shot_rewound(0, self.shooter.time_s, rtt_s, muzzle_pos, aim_dir, 300.0)
+            .map(|h| {
+                json!({
+                    "victim_id": h.victim_id,
+                    "zone": format!("{:?}", h.zone),
+                    "distance_m": h.distance_m,
+                    "hit_position": h.hit_position.to_array(),
+                    "rewound_time_s": h.rewound_time_s,
+                })
+            });
+        Ok(json!({
+            "ok": true,
+            "fired_projectile_ids": fired_ids,
+            "rounds_fired": fired_ids.len(),
+            "ammo_in_mag": self.shooter.player_weapon.ammo_in_mag,
+            "recoil_rot": self.shooter.player_weapon.recoil.rot,
+            "effective_spread_rad": self.shooter.player_weapon.effective_spread_rad(),
+            "lag_comp_hit": lag_hit,
+        }))
+    }
+
+    fn survival_step_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(preset_name) = args["weather_preset"].as_str() {
+            if let Some(preset) = aether_core::WeatherPreset::from_name(preset_name) {
+                self.weather = aether_core::WeatherSystem::from_preset(preset);
+            }
+        }
+        let dt_s = args["dt_s"].as_f64().unwrap_or(1.0) as f32;
+        let steps = args["steps"].as_u64().unwrap_or(1).clamp(1, 600);
+        let player_pos = parse_vec3_opt(&args["player_pos"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::ZERO);
+        let sprinting = args["sprinting"].as_bool().unwrap_or(false);
+
+        for _ in 0..steps {
+            self.weather.step(dt_s, player_pos);
+            self.survival.step(dt_s, player_pos, sprinting, &self.weather);
+        }
+        let delta_bytes = self.survival.export_chunk_delta([0, 0]).to_bytes().len();
+        let v = self.survival.vitals;
+        Ok(json!({
+            "ok": true,
+            "vitals": {
+                "health": v.health,
+                "hunger": v.hunger,
+                "thirst": v.thirst,
+                "stamina": v.stamina,
+                "core_temp_c": v.core_temp_c,
+                "wetness": v.wetness,
+                "shelter_factor": v.shelter_factor,
+                "feels_like_c": v.feels_like_c,
+                "condition": format!("{:?}", v.condition),
+            },
+            "building_pieces": self.survival.building.pieces.len(),
+            "encumbrance": self.survival.inventory.encumbrance_ratio(),
+            "wildlife_count": self.survival.wildlife.len(),
+            "resource_nodes": self.survival.resources.len(),
+            "chunk_delta_bytes": delta_bytes,
+        }))
+    }
+
+    fn survival_build_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("place");
+        let cell_arr = args["cell"]
+            .as_array()
+            .and_then(|a| {
+                Some([
+                    a.first()?.as_i64()? as i32,
+                    a.get(1)?.as_i64()? as i32,
+                    a.get(2)?.as_i64()? as i32,
+                ])
+            })
+            .unwrap_or([0, 0, 0]);
+        match action {
+            "place" => {
+                let kind = match args["kind"].as_str().unwrap_or("foundation").to_ascii_lowercase().as_str() {
+                    "wall" => aether_core::BuildPieceKind::Wall,
+                    "floor" => aether_core::BuildPieceKind::Floor,
+                    "roof" => aether_core::BuildPieceKind::Roof,
+                    "pillar" => aether_core::BuildPieceKind::Pillar,
+                    "doorway" => aether_core::BuildPieceKind::Doorway,
+                    _ => aether_core::BuildPieceKind::Foundation,
+                };
+                let tier = match args["tier"].as_str().unwrap_or("wood").to_ascii_lowercase().as_str() {
+                    "thatch" => aether_core::BuildTier::Thatch,
+                    "stone" => aether_core::BuildTier::Stone,
+                    "metal" => aether_core::BuildTier::Metal,
+                    _ => aether_core::BuildTier::Wood,
+                };
+                let rot = args["rotation"].as_u64().unwrap_or(0) as u8;
+                let id = self
+                    .survival
+                    .building
+                    .place_piece(cell_arr, kind, tier, rot)
+                    .map_err(|e| format!("build place failed: {e}"))?;
+                let stability = self
+                    .survival
+                    .building
+                    .pieces
+                    .get(&cell_arr)
+                    .map(|p| p.stability)
+                    .unwrap_or(0.0);
+                Ok(json!({
+                    "ok": true,
+                    "action": "place",
+                    "piece_id": id,
+                    "cell": cell_arr,
+                    "stability": stability,
+                    "total_pieces": self.survival.building.pieces.len(),
+                }))
+            }
+            "damage" => {
+                let dmg = args["damage"].as_f64().unwrap_or(100.0) as f32;
+                let collapsed = self.survival.building.damage_cell(cell_arr, dmg);
+                Ok(json!({
+                    "ok": true,
+                    "action": "damage",
+                    "cell": cell_arr,
+                    "collapsed_ids": collapsed,
+                    "total_pieces": self.survival.building.pieces.len(),
+                }))
+            }
+            "chunk_delta" => {
+                let delta = self.survival.export_chunk_delta([cell_arr[0], cell_arr[2]]);
+                let bytes = delta.to_bytes();
+                let decoded = aether_core::ChunkDelta::from_bytes(&bytes)
+                    .map_err(|e| format!("chunk_delta decode: {e}"))?;
+                Ok(json!({
+                    "ok": true,
+                    "action": "chunk_delta",
+                    "bytes": bytes.len(),
+                    "pieces": decoded.pieces.len(),
+                    "resources": decoded.resources.len(),
+                    "roundtrip_ok": decoded.pieces.len() == delta.pieces.len(),
+                }))
+            }
+            other => Err(format!("unknown native_survival_build action '{other}'")),
+        }
     }
 }
 
@@ -2549,6 +2809,64 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                     "foliage_count": { "type": "integer" },
                     "particle_count": { "type": "integer" },
                     "light_count": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_shooter_step",
+            "description": "Step AAA tactical shooter ballistics (3D wind, drag, penetration, ricochet), 6-DOF recoil, 64-player lag-comp timeline, and tactical squad AI.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt_s": { "type": "number" },
+                    "steps": { "type": "integer" },
+                    "player_pos": { "type": "array", "items": { "type": "number" } },
+                    "ads": { "type": "boolean" },
+                    "grenade_pos": { "type": "array", "items": { "type": "number" } },
+                    "grenade_radius": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_fire_weapon",
+            "description": "Fire or reload the player's tactical weapon with physical ballistics, recoil impulse, and server-side lag-compensated hit-registration.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "muzzle_pos": { "type": "array", "items": { "type": "number" } },
+                    "aim_dir": { "type": "array", "items": { "type": "number" } },
+                    "rounds": { "type": "integer" },
+                    "reload": { "type": "boolean" },
+                    "rtt_s": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_survival_step",
+            "description": "Step AAA open-world survival simulation: weather-coupled thermoregulation, vitals, spoilage, crafting queue, wildlife AI, and resource regrowth.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt_s": { "type": "number" },
+                    "steps": { "type": "integer" },
+                    "player_pos": { "type": "array", "items": { "type": "number" } },
+                    "sprinting": { "type": "boolean" },
+                    "weather_preset": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_survival_build",
+            "description": "Place or damage 3D socket-snapped base-building pieces with BFS structural stability & collapse cascades, or export binary ChunkDelta persistence.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["place", "damage", "chunk_delta"] },
+                    "cell": { "type": "array", "items": { "type": "integer" } },
+                    "kind": { "type": "string" },
+                    "tier": { "type": "string" },
+                    "rotation": { "type": "integer" },
+                    "damage": { "type": "number" }
                 }
             }
         }),
@@ -3229,7 +3547,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 44, "expected 44 MCP tools");
+        assert_eq!(tools.len(), 48, "expected 48 MCP tools");
 
         let atmo = session
             .call(
@@ -3356,7 +3674,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 44, "expected 44 MCP tools");
+        assert_eq!(tools.len(), 48, "expected 48 MCP tools");
 
         // 1. native_scene_graph: inspect -> spawn -> transform -> reparent -> undo -> redo -> spawn_prefab -> delete
         let sg0 = session
@@ -3575,5 +3893,87 @@ End Actor"#,
         assert!(prof["vram_savings_ratio"].as_f64().unwrap() >= 3.9);
         assert_eq!(prof["foliage_count"], 48);
         assert_eq!(prof["gpu_particles"], 2048);
+    }
+
+    #[test]
+    fn mcp_shooter_and_survival_tools_work_end_to_end() {
+        let defs = mcp_tool_definitions();
+        assert_eq!(defs.len(), 48, "expected 48 MCP tool definitions, got {}", defs.len());
+
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        // 1. Tactical Shooter fire + step + grenade evasion
+        let fired = session
+            .call(
+                "native_fire_weapon",
+                json!({ "muzzle_pos": [0.0, 1.5, 0.0], "aim_dir": [0.0, 0.0, -1.0], "rounds": 3 }),
+            )
+            .unwrap();
+        assert_eq!(fired["rounds_fired"], 3);
+        assert_eq!(fired["ammo_in_mag"], 27);
+
+        let stepped = session
+            .call(
+                "native_shooter_step",
+                json!({ "dt_s": 0.016, "steps": 5, "ads": true, "grenade_pos": [-3.5, 0.0, -10.0] }),
+            )
+            .unwrap();
+        assert_eq!(stepped["ok"], true);
+        assert!(stepped["ads_blend"].as_f64().unwrap() > 0.0);
+
+        // 2. Open-World Survival step + 3D BuildingGrid place/collapse + ChunkDelta
+        let placed = session
+            .call(
+                "native_survival_build",
+                json!({ "action": "place", "cell": [0, 1, 0], "kind": "wall", "tier": "wood" }),
+            )
+            .unwrap();
+        assert_eq!(placed["ok"], true);
+        assert_eq!(placed["total_pieces"], 2);
+
+        let delta = session
+            .call("native_survival_build", json!({ "action": "chunk_delta", "cell": [0, 0, 0] }))
+            .unwrap();
+        assert_eq!(delta["roundtrip_ok"], true);
+
+        let collapsed = session
+            .call(
+                "native_survival_build",
+                json!({ "action": "damage", "cell": [0, 0, 0], "damage": 500.0 }),
+            )
+            .unwrap();
+        assert_eq!(collapsed["total_pieces"], 0);
+        assert_eq!(collapsed["collapsed_ids"].as_array().unwrap().len(), 2);
+
+        let surv = session
+            .call(
+                "native_survival_step",
+                json!({ "dt_s": 1.0, "steps": 10, "weather_preset": "blizzard", "player_pos": [15.0, 0.0, 15.0] }),
+            )
+            .unwrap();
+        assert_eq!(surv["ok"], true);
+        assert!(surv["vitals"]["core_temp_c"].as_f64().unwrap() < 37.0);
+
+        // 3. Tactical Optics Post config
+        let post = session
+            .call(
+                "native_set_cinematic_post",
+                json!({
+                    "damage_vignette": 0.35,
+                    "scope_zoom_mask": 0.8,
+                    "night_vision": 0.0,
+                    "thermal_vision": 0.0
+                }),
+            )
+            .unwrap();
+        assert!((post["damage_vignette"].as_f64().unwrap() - 0.35).abs() < 1e-4);
+        assert!((post["scope_zoom_mask"].as_f64().unwrap() - 0.8).abs() < 1e-4);
     }
 }

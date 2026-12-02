@@ -1488,6 +1488,9 @@ impl Renderer {
             if let Some(restir) = gpu.restir.as_mut() {
                 restir.reset();
             }
+            if let Some(half_gi) = gpu.half_res_gi.as_mut() {
+                half_gi.reset();
+            }
         }
     }
 
@@ -1699,7 +1702,7 @@ impl Renderer {
                     &scene_albedo_view,
                 );
             }
-            if let Some(half_gi) = &mut gpu.half_res_gi {
+            if let (Some(half_gi), Some(taa)) = (&mut gpu.half_res_gi, &gpu.taa) {
                 half_gi.resize(
                     &gpu.device,
                     target_w,
@@ -1707,6 +1710,8 @@ impl Renderer {
                     &depth_view,
                     &scene_aux_view,
                     &scene_albedo_view,
+                    taa.history_color_views(),
+                    taa.history_depth_views(),
                 );
             }
             gpu.pbr.scene_albedo = Some((scene_albedo, scene_albedo_view));
@@ -1973,6 +1978,9 @@ impl Renderer {
         let Some((_, albedo_view)) = &gpu.pbr.scene_albedo else {
             return;
         };
+        let Some(taa) = &gpu.taa else {
+            return;
+        };
         gpu.half_res_gi = Some(half_res_gi::HalfResGiPass::new(
             &gpu.device,
             self.render_width,
@@ -1983,6 +1991,8 @@ impl Renderer {
             &gpu.pbr.depth_view,
             &gpu.pbr.scene_aux_view,
             albedo_view,
+            taa.history_color_views(),
+            taa.history_depth_views(),
         ));
     }
 
@@ -2999,6 +3009,12 @@ impl Renderer {
                 self.cinematic.motion_blur_strength.clamp(0.0, 2.0),
                 self.cinematic.motion_blur_max_px.clamp(1.0, 64.0),
             ],
+            optics: [
+                self.cinematic.damage_vignette.clamp(0.0, 1.0),
+                self.cinematic.scope_zoom_mask.clamp(0.0, 1.0),
+                self.cinematic.night_vision.clamp(0.0, 1.0),
+                self.cinematic.thermal_vision.clamp(0.0, 1.0),
+            ],
             volume_counts: [
                 self.local_fog_volumes.len().min(MAX_LOCAL_FOG_VOLUMES) as u32,
                 self.decals.len().min(MAX_PROJECTED_DECALS) as u32,
@@ -3635,16 +3651,20 @@ impl Renderer {
 
         // Dedicated Half-Resolution Multi-Bounce Hardware RT-GI + 3x3 Joint-Bilateral Additive HDR Composite.
         if use_half_res_gi {
-            if let (Some(half_gi), Some(shadows), Some(temporal)) = (
-                &gpu.half_res_gi,
+            if let (Some(half_gi), Some(shadows), Some(temporal), Some(taa)) = (
+                &mut gpu.half_res_gi,
                 &gpu.pbr.ray_shadows,
                 &gpu.temporal,
+                &gpu.taa,
             ) {
                 half_gi.execute(
                     &gpu.queue,
                     &mut encoder,
                     vp.inverse(),
+                    previous,
                     [self.camera.znear, self.camera.zfar],
+                    taa.read_slot(),
+                    taa.history_valid(),
                     &gpu.pbr.bind_group,
                     &gpu.pbr.environment.group,
                     &shadows.bind_group,
@@ -3697,7 +3717,11 @@ impl Renderer {
                 || !self.local_fog_volumes.is_empty()
                 || !self.decals.is_empty()
                 || self.cinematic.dof_aperture > 0.0001
-                || self.cinematic.motion_blur_strength > 0.001;
+                || self.cinematic.motion_blur_strength > 0.001
+                || self.cinematic.damage_vignette > 0.001
+                || self.cinematic.scope_zoom_mask > 0.001
+                || self.cinematic.night_vision > 0.001
+                || self.cinematic.thermal_vision > 0.001;
             pass.set_pipeline(if use_cinematic_post {
                 &gpu.post.pipeline
             } else {
@@ -4485,6 +4509,7 @@ mod tests {
             dof_aperture: 8.0,
             motion_blur_strength: 0.85,
             motion_blur_max_px: 16.0,
+            ..Default::default()
         });
         r.set_camera(Camera {
             eye: [0.8, 1.4, 4.5], // rapid camera pan -> strong reprojected velocity
