@@ -437,5 +437,20 @@ Verified sequentially on NVIDIA GeForce RTX 5060 Ti (`MIKETEST`, DX12 DXR 1.1 & 
 | **Zero-Regression: Studio 4K AetherSR 50% Parity vs UE TSR 50% (`5.095 ms`)** | 3840×2160 | **3.177 ms** (**314.7 FPS**, **`+60.4%`**) | **3.178 ms** (**314.6 FPS**, **`+60.3%`**) | Both APIs >314 FPS |
 | **Zero-Regression: Sponza 262k 4K AetherSR 50% AAA VFX** | 3840×2160 | **10.174 ms** (**98.3 FPS**) | **11.156 ms** (**89.6 FPS**) | Faster than `1a5a396` & `91a6c51` on BOTH DX12 and Vulkan |
 
+## Super-Intense 4K Native (3840×2160) Ray Tracing & Dedicated VRAM Head-to-Head vs. Unreal Engine 5.8.4 (RTX 5060 Ti 16 GB)
+
+Measured strictly sequentially in isolated OS processes on NVIDIA GeForce RTX 5060 Ti 16 GB (`driver 596.49`, idle adapter baseline `1,586–1,635 MiB`) using Windows per-process `\GPU Process Memory(pid_*)\Dedicated Usage` and `nvidia-smi --query-gpu=memory.used` delta (`crates/aether-host/examples/vram_4k_stress.rs`, screenshots in `evidence/vram-4k-rt-stress/`):
+
+| 4K Native (3840×2160, 100% Scale) Super-Intense RT Workload | Engine & Backend | Peak Dedicated VRAM | Steady Dedicated VRAM | Peak System RAM | GPU p50 / p95 (ms) | Effective FPS | VRAM Advantage vs. UE 5.8.4 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Photoreal Studio Lantern (4K Native HW RT GI + Refl)** | Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 5,366.2 MiB | 3,464.3 MiB | 2,827.2 MiB | 9.398 / — | 106.4 | 1.00× (baseline) |
+| **Photoreal Studio Lantern (4K Native 12×6 Parity RT GI)** | **Aether DX12 (DXR 1.1)** | **771.7 MiB** | **771.7 MiB** | **840.5 MiB** | **5.413 / 8.271** | **184.7** | **6.95× less peak VRAM** (`-85.6%`), **+73.6% FPS** |
+| **Photoreal Studio Lantern (4K Native 12×6 Parity RT GI)** | **Aether Vulkan (`VK_KHR_ray_query`)** | **659.0 MiB** | **633.5 MiB** | **537.7 MiB** | **6.854 / 9.925** | **145.9** | **8.14× less peak VRAM** (`-87.7%`), **+37.1% FPS** |
+| **Khronos Sponza 262k (4K Native HW RT GI + Dynamic Lights)** | Unreal Engine 5.8.4 HW Lumen Epic (DX12) | 3,110.8 MiB | 2,909.1 MiB | 3,047.6 MiB | — | — | 1.00× (baseline) |
+| **Khronos Sponza 262k (4K Native RT GI + 4 RT Braziers + Fog/Bloom/Embers)** | **Aether DX12 (DXR 1.1)** | **1,055.0 MiB** | **1,055.0 MiB** | **949.5 MiB** | **24.413 / 28.383** | **41.0** | **2.95× less peak VRAM** (`-66.1%`), **3.21× less RAM** |
+| **Khronos Sponza 262k (4K Native RT GI + 4 RT Braziers + Fog/Bloom/Embers)** | **Aether Vulkan (`VK_KHR_ray_query`)** | **1,003.3 MiB** | **1,003.3 MiB** | **645.5 MiB** | **27.207 / 31.456** | **36.8** | **3.10× less peak VRAM** (`-67.7%`), **4.72× less RAM** |
+| **Sponza 262k + 1,024 Dynamic Lights HW RT ReSTIR + Exact Albedo MRT** | **Aether DX12 / Vulkan** | **1,688.2 / 1,654.4 MiB** | **1,688.2 / 1,641.6 MiB** | **1,003.6 / 737.2 MiB** | **30.590 / 36.004** | **32.7 / 27.8** | **1.84×–1.88× less VRAM** than UE Sponza *even with 1,024 RT lights!* |
+| **4K Mega-World Torture** (10.48M MicroMesh + 128² Terrain + 65k Foliage + 262k GPU Particles + 1,024 ReSTIR Lights + 3 OIT Glass + Clouds + DoF + Motion Blur) | **Aether DX12 / Vulkan** | **1,605.9 / 1,450.7 MiB** | **1,605.9 / 1,450.7 MiB** | **976.3 / 448.3 MiB** | **14.651 / 13.484** | **68.3 / 74.2** | **1.94×–3.70× less VRAM** than UE 5.8.4 while running 68–74 FPS at Native 4K! |
+
 
 
