@@ -133,16 +133,33 @@ print(json.dumps(report, indent=2))
 "#;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out_dir = std::env::args()
-        .nth(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aether-vs-unreal-rt"));
+    let mut args = std::env::args().skip(1);
+    let mut backend = wgpu::Backends::DX12;
+    let mut out_dir_arg: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--backend" => {
+                let val = args.next().ok_or("expected dx12 or vulkan after --backend")?;
+                backend = match val.to_ascii_lowercase().as_str() {
+                    "dx12" => wgpu::Backends::DX12,
+                    "vulkan" => wgpu::Backends::VULKAN,
+                    other => return Err(format!("unsupported backend: {other}").into()),
+                };
+            }
+            _ => out_dir_arg = Some(PathBuf::from(arg)),
+        }
+    }
+    let out_dir = out_dir_arg.unwrap_or_else(|| {
+        if backend == wgpu::Backends::DX12 {
+            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aether-vs-unreal-rt-dx12")
+        } else {
+            PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\aether-vs-unreal-rt")
+        }
+    });
     fs::create_dir_all(&out_dir)?;
 
     let studio = StudioScene::load(&StudioScene::default_asset_root()?)?;
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN;
-    let instance = wgpu::Instance::new(desc);
+    let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(backend));
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         force_fallback_adapter: false,
@@ -176,9 +193,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     renderer.set_tone_map(ToneMap::AcesFilmic);
     renderer.set_exposure(1.0)?;
     renderer.set_ray_traced_skylight_samples(12)?;
-    renderer.set_ray_traced_reflections(8)?;
+    renderer.set_ray_traced_reflections(6)?;
     renderer.set_ray_traced_gi(true)?;
-    renderer.set_rt_denoise(0.35);
+    renderer.set_rt_denoise(0.20);
 
     // 1. Original camera: converge 96 progressive frames, capture exact scene-linear RGBA16F.
     for _ in 0..96 {
@@ -246,13 +263,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "extent": STUDIO_EXTENT,
         "aether_config": {
             "skylight_rays": 12,
-            "reflection_rays": 8,
+            "reflection_rays": 6,
             "rt_gi_2bounce_additive_cv": true,
             "direct_heitz_ggx_vndf": true,
+            "specular_additive_cv": true,
             "pcg3d_uncorrelated_hash": true,
             "salvi_progressive_taa": true,
             "brdf_lut_height_correlated_smith": true,
-            "rt_denoise": 0.35
+            "rt_denoise": 0.20
         },
         "aether_gpu_timing_720p": {
             "pbr_p50_ms": pbr_p50_ms,

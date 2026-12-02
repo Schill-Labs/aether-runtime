@@ -386,13 +386,27 @@ mod win {
         } else {
             None
         };
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = if options.ray_shadows || options.vulkan {
+        let backends = if options.vulkan {
             wgpu::Backends::VULKAN
         } else {
             wgpu::Backends::DX12
         };
-        let instance = wgpu::Instance::new(desc);
+        let mut instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(backends));
+        if options.ray_shadows && !options.vulkan {
+            let dx12_has_rt = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+                apply_limit_buckets: false,
+            }))
+            .map(|a| a.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY))
+            .unwrap_or(false);
+            if !dx12_has_rt {
+                instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(
+                    wgpu::Backends::VULKAN,
+                ));
+            }
+        }
         if options.sponza || options.asset.is_some() || options.port_game.is_some() {
             return run_viewer(&instance, options);
         }

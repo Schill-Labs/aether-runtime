@@ -110,12 +110,12 @@ impl TraceSealer {
         height: u32,
         force_fallback: bool,
     ) -> Result<Self, String> {
-        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        instance_desc.backends = wgpu::Backends::VULKAN
-            | wgpu::Backends::METAL
-            | wgpu::Backends::DX12
-            | wgpu::Backends::GL;
-        let instance = wgpu::Instance::new(instance_desc);
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(
+            wgpu::Backends::VULKAN
+                | wgpu::Backends::METAL
+                | wgpu::Backends::DX12
+                | wgpu::Backends::GL,
+        ));
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,

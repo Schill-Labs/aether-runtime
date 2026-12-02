@@ -62,8 +62,8 @@ fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: v
 fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f, env_spec: vec3f) -> vec3f {
     return env_spec;
 }
-fn specular_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, f0: vec3f, roughness: f32, screen_xy: vec2f) -> vec4f {
-    return vec4f(0.0);
+fn specular_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, f0: vec3f, roughness: f32, screen_xy: vec2f, base_spec: vec3f, base_f: f32) -> vec4f {
+    return vec4f(base_spec, base_f);
 }
 
 ";
@@ -98,6 +98,13 @@ fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f
     rayQueryInitialize(&ray, occluders, RayDesc(4u, 0xffu, 0.01, t_max, origin, direction));
     rayQueryProceed(&ray);
     return select(0.0, 1.0, rayQueryGetCommittedIntersection(&ray).kind == RAY_QUERY_INTERSECTION_NONE);
+}
+
+fn trace_closest_hit(origin: vec3<f32>, direction: vec3<f32>) -> RayIntersection {
+    var ray: ray_query;
+    rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, direction));
+    rayQueryProceed(&ray);
+    return rayQueryGetCommittedIntersection(&ray);
 }
 
 fn ign_phase(screen_xy: vec2f, frame_index: f32) -> f32 {
@@ -141,21 +148,24 @@ fn shade_bounce_hit(
     if instance_id >= mat_count {
         return vec3f(0.0);
     }
-    let mat = bounce_materials[instance_id];
-    var albedo = mat.albedo_metallic.rgb;
-    var metallic = mat.albedo_metallic.w;
-    var emissive = mat.emissive_roughness.rgb;
+    let mat_albedo_m = bounce_materials[instance_id].albedo_metallic;
+    let mat_emissive_r = bounce_materials[instance_id].emissive_roughness;
+    let mat_tri_info = bounce_materials[instance_id].tri_info;
+    var albedo = mat_albedo_m.rgb;
+    var metallic = mat_albedo_m.w;
+    var emissive = mat_emissive_r.rgb;
     var hit_n = normalize(-ray_dir);
 
     let tri_total = arrayLength(&bounce_triangles);
-    if primitive_index < mat.tri_info.y {
-        let tri_idx = mat.tri_info.x + primitive_index;
+    if primitive_index < mat_tri_info.y {
+        let tri_idx = mat_tri_info.x + primitive_index;
         if tri_idx < tri_total {
-            let tri = bounce_triangles[tri_idx];
-            albedo = tri.albedo_metallic.rgb * mat.albedo_metallic.rgb;
-            metallic = clamp(tri.albedo_metallic.w, 0.0, 1.0);
-            emissive = tri.emissive_roughness.rgb;
-            let raw_n = tri.normal_pad.xyz;
+            let tri_albedo_m = bounce_triangles[tri_idx].albedo_metallic;
+            let tri_emissive_r = bounce_triangles[tri_idx].emissive_roughness;
+            let raw_n = bounce_triangles[tri_idx].normal_pad.xyz;
+            albedo = tri_albedo_m.rgb * mat_albedo_m.rgb;
+            metallic = clamp(tri_albedo_m.w, 0.0, 1.0);
+            emissive = tri_emissive_r.rgb;
             if dot(raw_n, raw_n) > 1.0e-6 {
                 let un = normalize(raw_n);
                 hit_n = select(un, -un, dot(un, ray_dir) > 0.0);
@@ -275,10 +285,7 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
         let direction = sqrt(1.0 - radial_sq) * normal
             + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
         if dot(direction, geometric) > 0.0 {
-            var ray: ray_query;
-            rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, direction));
-            rayQueryProceed(&ray);
-            let hit = rayQueryGetCommittedIntersection(&ray);
+            let hit = trace_closest_hit(origin, direction);
             if hit.kind != RAY_QUERY_INTERSECTION_NONE {
                 var sky_sample: vec3f;
                 if frame.environment.w != 0.0 {
@@ -385,10 +392,7 @@ fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view:
         let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
         let dir = reflect(-view, half_v);
         if dot(dir, geometric) > 0.0 {
-            var ray: ray_query;
-            rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, dir));
-            rayQueryProceed(&ray);
-            let hit = rayQueryGetCommittedIntersection(&ray);
+            let hit = trace_closest_hit(origin, dir);
             if hit.kind == RAY_QUERY_INTERSECTION_NONE {
                 if frame.environment.w != 0.0 {
                     let lookup = panorama_direction(dir);
@@ -418,7 +422,8 @@ fn lambda_ggx_rt(cos_t: f32, a2: f32) -> f32 {
 }
 
 // Direct unbiased Heitz 2018 GGX VNDF microfacet path-traced specular radiance (rgb) + directional Fresnel albedo (a).
-// Eliminates Split-Sum approximation error and prefilter double-convolution blur.
+// Smoothly transitions to zero-variance additive control variate on rough surfaces (roughness > 0.35),
+// eliminating unoccluded sky Monte Carlo grain while preserving exact ray-traced specular occlusion and 2-bounce hits.
 fn specular_gi_radiance(
     position: vec3f,
     geometric: vec3f,
@@ -427,10 +432,12 @@ fn specular_gi_radiance(
     f0: vec3f,
     roughness: f32,
     screen_xy: vec2f,
+    base_spec: vec3f,
+    base_f: f32,
 ) -> vec4f {
     let count = u32(frame.rt_params.y);
     if count == 0u || frame.rt_params.w <= 0.5 {
-        return vec4f(0.0);
+        return vec4f(base_spec, base_f);
     }
     let origin = position + 0.006 * geometric;
     let a = max(roughness * roughness, 0.002);
@@ -444,8 +451,10 @@ fn specular_gi_radiance(
     let ph = hash_phase3(screen_xy, frame.rt_params.z, 2u);
     let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
     let spec_mip = clamp(roughness * roughness * 3.2 - 0.30 * log2(f32(count)), 0.0, 2.2);
+    let cv_weight = smoothstep(0.35, 0.65, roughness);
 
     var spec_accum = vec3f(0.0);
+    var cv_delta = vec3f(0.0);
     var f_accum = 0.0;
     for (var i = 0u; i < count; i++) {
         let u1 = clamp((f32(i) + radial_offset) / f32(count), 0.001, 0.995);
@@ -461,34 +470,46 @@ fn specular_gi_radiance(
             let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
             let w_spec = fresnel * g_ratio;
 
-            var ray: ray_query;
-            rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, dir));
-            rayQueryProceed(&ray);
-            let hit = rayQueryGetCommittedIntersection(&ray);
-            var rad_l: vec3f;
+            let hit = trace_closest_hit(origin, dir);
             if hit.kind == RAY_QUERY_INTERSECTION_NONE {
-                if frame.environment.w != 0.0 {
-                    let lookup = panorama_direction(dir);
-                    rad_l = textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
-                } else {
-                    rad_l = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
+                if cv_weight < 0.999 {
+                    var sky_rad: vec3f;
+                    if frame.environment.w != 0.0 {
+                        let lookup = panorama_direction(dir);
+                        sky_rad = textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
+                    } else {
+                        sky_rad = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
+                    }
+                    spec_accum += w_spec * sky_rad;
                 }
             } else {
+                var sky_rad: vec3f;
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(dir);
+                    sky_rad = textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
+                } else {
+                    sky_rad = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
+                }
                 let hit_pos = origin + dir * hit.t;
-                rad_l = shade_bounce_hit(
+                let hit_rad = shade_bounce_hit(
                     hit.instance_custom_data,
                     hit.primitive_index,
                     hit_pos,
                     dir,
                     fract(ph.z + f32(i) * 0.6180339),
                 );
+                spec_accum += w_spec * hit_rad;
+                cv_delta += w_spec * (hit_rad - sky_rad);
             }
-            spec_accum += w_spec * rad_l;
             f_accum += dot(w_spec, vec3f(0.2126, 0.7152, 0.0722));
         }
     }
     let inv_n = 1.0 / f32(count);
-    return vec4f(spec_accum * inv_n, clamp(f_accum * inv_n, 0.0, 1.0));
+    let direct_spec = spec_accum * inv_n;
+    let cv_spec = max(base_spec + cv_delta * inv_n, vec3f(0.0));
+    let spec_out = mix(direct_spec, cv_spec, cv_weight);
+    let f_out = mix(clamp(f_accum * inv_n, 0.0, 1.0), base_f, cv_weight);
+    return vec4f(spec_out, f_out);
 }
 
 ";
@@ -639,6 +660,10 @@ impl RayShadows {
                 );
                 self.meshes.push(blas);
             }
+        }
+        if let Some(first_blas) = self.meshes.first() {
+            let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+            self.tlas[0] = Some(wgpu::TlasInstance::new(first_blas, identity, 0, 0x00));
         }
         encoder.build_acceleration_structures([], [&self.tlas]);
         queue.submit([encoder.finish()]);

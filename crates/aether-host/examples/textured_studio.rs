@@ -67,9 +67,7 @@ enum Probe {
 
 async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()> {
     let fixture = StudioScene::load(&StudioScene::default_asset_root()?)?;
-    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    descriptor.backends = backend;
-    let instance = wgpu::Instance::new(descriptor);
+    let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(backend));
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,

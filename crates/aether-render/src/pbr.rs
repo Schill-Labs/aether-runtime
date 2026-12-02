@@ -650,7 +650,9 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
         let direction = panorama_direction(dom_dir);
         let env_spec = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
         if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
-            let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy);
+            let base_spec = FssEss * env_spec;
+            let base_f = clamp(dot(FssEss, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy, base_spec, base_f);
             let kd_rt = albedo * (1.0 - metallic) * (1.0 - sg.a);
             let diff_rad = select(
                 irradiance,
@@ -682,7 +684,9 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     let spec_rad_base = spec_env * spec_intensity * mix(0.35, 1.0, metallic);
 
     if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
-        let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy);
+        let base_spec = FssEss * spec_env * (1.0 - roughness * 0.85) * mix(0.35, 1.0, metallic);
+        let base_f = clamp(dot(FssEss, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy, base_spec, base_f);
         let kd_rt = albedo * (1.0 - metallic) * (1.0 - sg.a);
         let diff_rad = select(
             hemi,

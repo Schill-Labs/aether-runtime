@@ -333,19 +333,77 @@ impl Renderer {
     pub fn new(width: u32, height: u32) -> Self {
         Self::stub(width, height)
     }
+}
 
+/// Build a `wgpu::InstanceDescriptor` for `backends`, automatically discovering
+/// Windows `dxcompiler.dll` (DXC, SM 6.5+) when DX12 is enabled so native DXR 1.1
+/// hardware ray queries work out of the box without requiring DXC on `PATH`.
+pub fn preferred_instance_descriptor(backends: wgpu::Backends) -> wgpu::InstanceDescriptor {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    #[cfg(windows)]
+    if backends.contains(wgpu::Backends::DX12) {
+        if let Some(dxc_path) = find_windows_dxc_dll() {
+            desc.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::DynamicDxc {
+                dxc_path: dxc_path.to_string_lossy().into_owned(),
+            };
+        }
+    }
+    desc
+}
+
+#[cfg(windows)]
+fn find_windows_dxc_dll() -> Option<std::path::PathBuf> {
+    if let Some(env_path) = std::env::var_os("AETHER_DXC_DLL") {
+        let p = std::path::PathBuf::from(env_path);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let local = dir.join("dxcompiler.dll");
+            if local.is_file() {
+                return Some(local);
+            }
+        }
+    }
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    let kits_bin = std::path::Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    if let Ok(entries) = std::fs::read_dir(kits_bin) {
+        let mut versions: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        versions.sort();
+        for ver_dir in versions.into_iter().rev() {
+            let dll = ver_dir.join(arch).join("dxcompiler.dll");
+            if dll.is_file() {
+                return Some(dll);
+            }
+        }
+    }
+    None
+}
+
+impl Renderer {
     /// Try real wgpu (headless texture + PBR/IBL/SSR pipeline). Prefer `force_fallback` on CI with lavapipe.
     pub async fn try_wgpu(
         width: u32,
         height: u32,
         force_fallback: bool,
     ) -> Result<Self, RenderError> {
-        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        instance_desc.backends = wgpu::Backends::VULKAN
-            | wgpu::Backends::METAL
-            | wgpu::Backends::DX12
-            | wgpu::Backends::GL;
-        let instance = wgpu::Instance::new(instance_desc);
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(
+            wgpu::Backends::VULKAN
+                | wgpu::Backends::METAL
+                | wgpu::Backends::DX12
+                | wgpu::Backends::GL,
+        ));
 
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -2674,9 +2732,7 @@ mod tests {
 
     #[test]
     fn alpha_cutout_double_sided_point_lights_and_aethersr_gpu() {
-        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        instance_desc.backends = wgpu::Backends::PRIMARY;
-        let instance = wgpu::Instance::new(instance_desc);
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::PRIMARY));
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,

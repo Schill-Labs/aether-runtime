@@ -80,12 +80,12 @@ impl DensityScene {
         let height = height.max(1);
         let instances = instances.max(1);
 
-        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        instance_desc.backends = wgpu::Backends::VULKAN
-            | wgpu::Backends::METAL
-            | wgpu::Backends::DX12
-            | wgpu::Backends::GL;
-        let instance = wgpu::Instance::new(instance_desc);
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(
+            wgpu::Backends::VULKAN
+                | wgpu::Backends::METAL
+                | wgpu::Backends::DX12
+                | wgpu::Backends::GL,
+        ));
 
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {

@@ -75,9 +75,9 @@ pub struct NativeAgentSession {
 impl NativeAgentSession {
     pub fn open(config: AppConfig) -> Result<Self, String> {
         let materials = load_materials()?;
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = config.backend;
-        let instance = wgpu::Instance::new(desc);
+        let instance = wgpu::Instance::new(aether_render::preferred_instance_descriptor(
+            config.backend,
+        ));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,

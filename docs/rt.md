@@ -23,12 +23,13 @@ API: `set_rt_mode` → `frame_stats` / `agent_rt_verify` → `capture_rgba`.
 
 The same release binary ran with matching scene and sample counts on both machines. Use the adapter and API printed by the benchmark to verify the actual route. An unpinned MikePC run chose the integrated Radeon.
 
-| Machine and Vulkan adapter | Shadows p50, three runs | Observed path |
+| Machine and adapter | Shadows p50 | Observed path |
 | --- | ---: | --- |
-| MikePC, Radeon RX 7900 XTX | 0.170–0.183 ms | Hardware ray query |
-| MikeTest, GeForce RTX 5060 Ti, driver 596.49 | 0.109–0.115 ms | Hardware ray query |
+| MikePC, Radeon RX 7900 XTX (Vulkan) | 0.170–0.183 ms | Hardware ray query |
+| MikeTest, GeForce RTX 5060 Ti, driver 596.49 (Vulkan) | 0.109–0.115 ms | Hardware ray query |
+| MikeTest, GeForce RTX 5060 Ti, driver 596.49 (DX12 DXR 1.1) | 0.160 ms | Hardware ray query (`HwRayQuery`) |
 
-The timings include each host's submission and readback. Both machines used the compute fallback when pinned to DX12 through the current wgpu backend. MikeTest ran the headless workload through SSH. Its SSH session rejected Win32 swapchain configuration, which returns a handled renderer error. These are small Aether fixture measurements. The scorecard's cross-engine comparison remains pending. [Rendering benchmarks](rendering-benchmarks.md)
+The timings include each host's submission and readback. On Windows, `aether_render::preferred_instance_descriptor` automatically discovers Windows SDK `dxcompiler.dll` (DXC SM 6.5+) so DX12 enables native DXR 1.1 hardware ray queries (`Features::EXPERIMENTAL_RAY_QUERY`) without requiring DXC on `PATH`. [Rendering benchmarks](rendering-benchmarks.md)
 
 ```powershell
 $env:WGPU_BACKEND = 'vulkan'
