@@ -470,6 +470,10 @@ impl ParticleGpuPipeline {
         self.count = n as u32;
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, frame_bg: &'a wgpu::BindGroup) {
         if self.count == 0 {
             return;

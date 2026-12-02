@@ -7,22 +7,36 @@
 //! - Sleep settled ground bodies; wake on impulse only
 //! Plus lean `InstanceSoa` fill for agent `burst_spawn` / scorecard.
 
+pub mod acoustics;
 pub mod animation;
 pub mod audio;
+pub mod character_ai;
 pub mod motion;
 pub mod nav;
+pub mod netcode;
 pub mod physics;
+pub mod physics_ext;
+pub mod scene;
 pub mod weather;
 pub mod world_partition;
 
 use glam::Vec3;
 
+pub use acoustics::{
+    decode_ima_adpcm, encode_ima_adpcm, AcousticWorld, AudioMixer, HrtfSpatializer, MixerBus,
+    ReverbZone,
+};
 pub use animation::{
     skin_vertices, AnimChannel, AnimationClip, AnimationPlayer, ChannelValues, Interpolation,
     Joint, JointPose, Skeleton, SkinnedVertex,
 };
 pub use audio::{
     decode_wav, encode_wav, synth_sfx, AudioEngine, AudioListener, AudioSource, SfxPreset,
+};
+pub use character_ai::{
+    extract_root_motion, lock_feet_to_ground, AiPerception, AnimStateMachine, AnimTransition,
+    BehaviorTree, Blackboard, BtNode, BtStatus, LayerMask, MorphTarget, MorphTargetRig,
+    PerceivedTarget, SensorConfig, FACS_CHANNELS,
 };
 pub use motion::{
     solve_fabrik, solve_two_bone_ik, ClothGrid, Inertializer, MotionDatabase, MotionFeature,
@@ -32,7 +46,23 @@ pub use nav::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, FlowField, GridNav,
     LaneBakeOpts, LaneBakeResult, NavMesh, NavPoint, PathFollower,
 };
+pub use netcode::{
+    AudioCue, CameraKeyframe, ClientInput, EventCue, NetSession, QuantizedDelta, ReplicatedEntity,
+    Sequencer, SequencerFrame, TransformKeyframe, TransformTrack, WeatherCue,
+};
 pub use physics::{BodyType, Collider, PhysicsWorld, RaycastHit, RigidBody, TriggerEvent, TriggerKind};
+pub use physics_ext::{
+    ccd_sweep_sphere, ccd_sweep_sphere_aabb, fracture_box_mesh, gjk_intersects,
+    CharacterController, ConvexHullCollider, FractureShard, JointBody, JointConstraint, JointKind,
+    JointSolver, ObstacleAabb, TriMeshCollider, TriRayHit, VehicleRig, WheelState,
+};
+pub use scene::{
+    apply_colorblind_filter, Anchor, ColorblindMode, CompareOp, DualSenseHaptics, EditorCommand,
+    EntityNode, FocusDir, GamepadKind, InputBinding, InputContext, InputSource, InputSystem,
+    LocaleTable, LogicAction, LogicContext, LogicEdge, LogicGraph, LogicNode, LogicNodeKind,
+    LogicTrigger, MathOpKind, ObjectPool, PrefabDef, PrefabNodeSpec, PrefabOverride, SceneGraph,
+    UiLayoutEngine, UiNode, UiNodeKind, UiQuad, UndoStack,
+};
 pub use weather::{
     kelvin_to_rgb, LightningEvent, SolarState, TimeOfDay, WeatherPreset, WeatherProfile,
     WeatherSystem, WindField3D,

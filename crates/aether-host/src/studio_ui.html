@@ -3,314 +3,1245 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Aether Engine Studio</title>
+  <title>Aether Engine Studio — AI-First Game Builder IDE</title>
   <style>
     :root {
-      --bg: #080c14;
-      --panel: #0f1624;
-      --panel-alt: #141d2f;
-      --border: #22304a;
-      --text: #e6edf7;
-      --muted: #8b9bb4;
-      --gold: #f4c95f;
-      --teal: #3de0c5;
+      --bg: #080b11;
+      --surface: #0f141e;
+      --surface-2: #151c2a;
+      --surface-3: #1b2436;
+      --border: #243149;
+      --border-hi: #344768;
+      --text: #e8eef8;
+      --muted: #8b9bb5;
+      --gold: #f5c451;
+      --teal: #34dfca;
+      --blue: #4f9cff;
       --ember: #ff6b4a;
+      --green: #38d37b;
+      --axis-x: #f05252;
+      --axis-y: #31c48d;
+      --axis-z: #3f83f8;
       --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
       --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     }
+
     * { box-sizing: border-box; }
-    body {
+
+    html, body {
       margin: 0;
-      background: radial-gradient(circle at 18% 12%, #132038 0%, var(--bg) 55%);
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
       color: var(--text);
       font-family: var(--sans);
-      min-height: 100vh;
+      font-size: 12px;
+      overflow: hidden;
+    }
+
+    .ide-shell {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) 248px;
+      height: 100vh;
+      width: 100vw;
+      background: var(--bg);
+    }
+
+    .ide-shell.bottom-collapsed {
+      grid-template-rows: auto minmax(0, 1fr) 34px;
+    }
+
+    /* ==================== TOP TOOLBAR ==================== */
+    header.toolbar {
       display: flex;
       flex-direction: column;
+      gap: 6px;
+      padding: 7px 12px;
+      background: linear-gradient(180deg, #131a28 0%, #0d121c 100%);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
     }
-    header {
+
+    .toolbar-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      padding: 12px 20px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(15, 22, 36, 0.9);
-      backdrop-filter: blur(8px);
-      gap: 12px;
+      gap: 8px;
       flex-wrap: wrap;
     }
+
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
+      gap: 8px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      font-size: 13px;
+      color: #fff;
+      white-space: nowrap;
     }
+
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--teal);
+      box-shadow: 0 0 10px var(--teal);
+    }
+
     .badge {
       font-family: var(--mono);
-      font-size: 11px;
-      padding: 3px 8px;
+      font-size: 10.5px;
+      padding: 2px 7px;
       border-radius: 4px;
       border: 1px solid var(--border);
-      background: var(--panel-alt);
+      background: var(--surface-2);
+      color: var(--teal);
+      white-space: nowrap;
+    }
+
+    .badge.gold { color: var(--gold); border-color: rgba(245, 196, 81, 0.35); }
+    .badge.muted { color: var(--muted); }
+
+    .divider {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+
+    .spacer { flex: 1; }
+
+    .ai-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 320px;
+      background: #090d15;
+      border: 1px solid rgba(52, 223, 202, 0.4);
+      border-radius: 6px;
+      padding: 3px 6px;
+    }
+
+    .ai-bar input {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      padding: 5px 6px;
+      font-size: 12px;
+      font-family: var(--sans);
+      flex: 1;
+      min-width: 160px;
+      outline: none;
+    }
+
+    .ai-bar select {
+      width: auto;
+      padding: 4px 6px;
+      font-size: 11px;
+      background: var(--surface-2);
+    }
+
+    .preset-chips {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      font-size: 10.5px;
+      padding: 3px 8px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .chip:hover { color: var(--text); border-color: var(--teal); }
+
+    .btn-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      overflow: hidden;
+      background: var(--surface-2);
+    }
+    .btn-group button {
+      border: none;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      padding: 5px 9px;
+      font-size: 11px;
+    }
+    .btn-group button:last-child { border-right: none; }
+
+    /* ==================== BUTTONS & INPUTS ==================== */
+    button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+      white-space: nowrap;
+    }
+    button:hover { background: var(--surface-3); border-color: var(--teal); }
+    button.active {
+      background: rgba(245, 196, 81, 0.14);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    button.primary {
+      background: linear-gradient(135deg, #12484a 0%, #163a52 100%);
+      border-color: var(--teal);
       color: var(--teal);
     }
-    .badge.gold { color: var(--gold); }
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: minmax(0, 1.7fr) minmax(320px, 440px);
-      gap: 14px;
-      padding: 14px;
+    button.primary:hover { background: linear-gradient(135deg, #185e61 0%, #1c4a69 100%); }
+    button.play-btn { color: var(--green); }
+    button.play-btn.active { background: rgba(56, 211, 123, 0.16); border-color: var(--green); color: var(--green); }
+    button.danger { color: var(--ember); }
+    button.danger:hover { border-color: var(--ember); background: rgba(255, 107, 74, 0.14); }
+    button.gold-btn {
+      background: rgba(245, 196, 81, 0.13);
+      border-color: rgba(245, 196, 81, 0.6);
+      color: var(--gold);
     }
-    @media (max-width: 980px) {
-      main { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--panel);
+    button.gold-btn:hover { background: rgba(245, 196, 81, 0.22); }
+    button.sm { padding: 4px 7px; font-size: 11px; }
+
+    input[type="text"], input[type="number"], select, textarea {
+      width: 100%;
+      background: #080c13;
+      color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px;
+      border-radius: 4px;
+      padding: 5px 7px;
+      font-family: var(--mono);
+      font-size: 11px;
+      outline: none;
+    }
+    input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+      border-color: var(--teal);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--teal);
+      margin: 2px 0;
+    }
+
+    /* ==================== MIDDLE 3-DOCK WORKSPACE ==================== */
+    .workspace-middle {
+      display: grid;
+      grid-template-columns: 256px minmax(0, 1fr) 310px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .dock {
+      background: var(--surface);
       display: flex;
       flex-direction: column;
-      gap: 12px;
-    }
-    .viewport-wrap {
-      position: relative;
-      background: #04060b;
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      min-height: 0;
       overflow: hidden;
-      aspect-ratio: 16 / 9;
+    }
+    .dock-left { border-right: 1px solid var(--border); }
+    .dock-right { border-left: 1px solid var(--border); }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+      flex-shrink: 0;
+    }
+
+    .dock-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* ==================== WORLD OUTLINER ==================== */
+    .outliner-actions {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+    }
+
+    .outliner-tree {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .actor-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      color: var(--text);
+      gap: 6px;
+    }
+    .actor-item:hover { background: var(--surface-2); }
+    .actor-item.selected {
+      background: rgba(52, 223, 202, 0.13);
+      border-color: rgba(52, 223, 202, 0.55);
+      color: #fff;
+    }
+    .actor-kind {
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--surface-3);
+      color: var(--muted);
+    }
+
+    /* ==================== CENTER VIEWPORT ==================== */
+    .dock-center {
+      background: #05070c;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .viewport-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .viewport-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: radial-gradient(circle at 50% 45%, #0e1624 0%, #04060a 75%);
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
+
     #viewport {
       width: 100%;
       height: 100%;
       object-fit: contain;
       display: block;
+      cursor: grab;
+      user-select: none;
     }
-    .hud-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
+
+    .gizmo-overlay {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      width: 116px;
+      height: 116px;
+      pointer-events: none;
+      background: rgba(8, 12, 20, 0.58);
+      border: 1px solid rgba(52, 71, 104, 0.65);
+      border-radius: 8px;
+      backdrop-filter: blur(4px);
+    }
+
+    .gizmo-mode-tag {
+      position: absolute;
+      left: 12px;
+      top: 10px;
       font-family: var(--mono);
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .hud-pill {
-      padding: 4px 8px;
+      font-size: 10.5px;
+      padding: 3px 8px;
       border-radius: 4px;
-      background: var(--panel-alt);
+      background: rgba(8, 12, 20, 0.75);
       border: 1px solid var(--border);
+      color: var(--gold);
+      pointer-events: none;
+    }
+
+    .viewport-hint {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: rgba(232, 238, 248, 0.68);
+      background: rgba(8, 12, 20, 0.65);
+      padding: 3px 7px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    .hud-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+
+    .hud-pill {
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
     }
     .hud-pill strong { color: var(--text); }
-    h2 {
-      margin: 0;
-      font-size: 12px;
+    .hud-pill.ok strong { color: var(--teal); }
+    .hud-pill.gold strong { color: var(--gold); }
+
+    /* ==================== DETAILS INSPECTOR ==================== */
+    .section-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .section-title {
+      font-size: 10.5px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--gold);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
-    .btn-grid {
+
+    .vec3-row {
+      display: grid;
+      grid-template-columns: 44px repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      align-items: center;
+    }
+
+    .vec3-label {
+      font-size: 10.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .preset-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+      gap: 4px;
     }
-    button {
-      background: var(--panel-alt);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 5px;
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-    }
-    button:hover { border-color: var(--teal); background: #1a263c; }
-    button.active { border-color: var(--gold); color: var(--gold); }
-    button.accent { background: #163638; border-color: var(--teal); color: var(--teal); }
-    label.ctrl {
+
+    .slider-row {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      gap: 8px;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 11px;
       color: var(--muted);
     }
-    input[type="text"], select, textarea {
-      width: 100%;
-      background: #070b12;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 5px;
-      padding: 7px 9px;
+
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 10.5px;
     }
-    textarea { min-height: 76px; resize: vertical; }
-    pre {
+    .slider-head span:last-child { color: var(--text); }
+
+    .row { display: flex; gap: 6px; align-items: center; }
+    .row > * { min-width: 0; }
+
+    /* ==================== BOTTOM TABBED DOCK ==================== */
+    .dock-bottom {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 0 8px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      height: 34px;
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 7px 12px;
+      font-size: 11.5px;
+      color: var(--muted);
+      height: 100%;
+    }
+    .tab-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+    .tab-btn.active {
+      color: var(--teal);
+      border-bottom-color: var(--teal);
+      background: rgba(52, 223, 202, 0.08);
+    }
+
+    .tab-panel {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 10px 12px;
+    }
+    .tab-panel.active { display: grid; }
+
+    .content-browser-grid {
+      grid-template-columns: repeat(4, minmax(210px, 1fr));
+      gap: 10px;
+      align-items: start;
+    }
+
+    .blueprint-grid {
+      grid-template-columns: minmax(0, 1fr) 250px;
+      gap: 10px;
+      height: 100%;
+    }
+
+    .bp-canvas-wrap {
+      background: #070b12;
+      background-image:
+        linear-gradient(rgba(36, 49, 73, 0.25) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(36, 49, 73, 0.25) 1px, transparent 1px);
+      background-size: 20px 20px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      min-height: 170px;
+    }
+
+    .sequencer-grid {
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 10px;
+      align-items: start;
+    }
+
+    .seq-track {
+      display: grid;
+      grid-template-columns: 92px minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      margin-bottom: 5px;
+    }
+
+    .seq-lane {
+      position: relative;
+      height: 20px;
+      background: #080c13;
+      border-radius: 3px;
+      border: 1px solid #1c2638;
+    }
+
+    .seq-key {
+      position: absolute;
+      top: 4px;
+      width: 10px;
+      height: 10px;
+      transform: translateX(-50%) rotate(45deg);
+      background: var(--gold);
+      border: 1px solid #fff;
+    }
+
+    .seq-playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--teal);
+      pointer-events: none;
+    }
+
+    .mcp-grid {
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 10px;
+      height: 100%;
+    }
+
+    pre#console-out {
       margin: 0;
-      padding: 10px;
+      padding: 8px 10px;
       background: #05080f;
       border: 1px solid var(--border);
       border-radius: 5px;
       font-family: var(--mono);
       font-size: 11px;
-      color: #a9c4e2;
-      max-height: 190px;
+      color: #a9c7e8;
+      height: 100%;
+      min-height: 150px;
+      max-height: 195px;
       overflow: auto;
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .row { display: flex; gap: 8px; align-items: center; }
+
+    .profiler-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      align-items: start;
+    }
+
+    .bar-item {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-bottom: 6px;
+    }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .bar-head strong { color: var(--text); }
+    .bar-track {
+      height: 8px;
+      background: #070b12;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--teal), var(--blue));
+      border-radius: 3px;
+      transition: width 0.25s ease;
+    }
+    .bar-fill.gold { background: linear-gradient(90deg, var(--gold), var(--ember)); }
+    .bar-fill.green { background: linear-gradient(90deg, var(--green), var(--teal)); }
+
+    @media (max-width: 1120px) {
+      html, body { overflow: auto; }
+      .ide-shell { height: auto; grid-template-rows: auto auto auto; }
+      .workspace-middle { grid-template-columns: 1fr; }
+      .viewport-stage { min-height: 360px; }
+      .content-browser-grid, .blueprint-grid, .sequencer-grid, .mcp-grid, .profiler-grid {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <span>AETHER ENGINE STUDIO</span>
-      <span class="badge gold" id="adapter-badge">GPU: detecting...</span>
-      <span class="badge" id="backend-badge">Backend: --</span>
-    </div>
-    <div class="row" id="provider-badges"></div>
-  </header>
+  <div class="ide-shell" id="ide-shell">
+    <!-- ==================== 1. TOP TOOLBAR ==================== -->
+    <header class="toolbar">
+      <div class="toolbar-row">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span>AETHER ENGINE STUDIO</span>
+          <span class="badge gold" id="adapter-badge">GPU: detecting...</span>
+          <span class="badge" id="backend-badge">Backend: --</span>
+        </div>
+        <div class="row" id="provider-badges"></div>
+        <div class="spacer"></div>
 
-  <main>
-    <section class="card">
-      <div class="viewport-wrap" id="viewport-wrap" title="Drag to orbit, scroll to zoom, WASD/QE to fly">
-        <img id="viewport" alt="Aether Live Viewport" src="/frame.png" draggable="false" style="cursor:grab;user-select:none;">
+        <!-- Play / Simulate / Stop -->
+        <div class="btn-group" title="Play-In-Editor Controls">
+          <button id="btn-play" class="play-btn" onclick="setPieMode('play')">&#9654; Play</button>
+          <button id="btn-sim" onclick="setPieMode('simulate')">&#9881; Simulate</button>
+          <button id="btn-stop" class="danger" onclick="setPieMode('stop')">&#9632; Stop</button>
+        </div>
+
+        <!-- Transform Gizmo Selector (W / E / R) -->
+        <div class="btn-group" title="Transform Gizmo (W=Move, E=Rotate, R=Scale)">
+          <button id="gizmo-move" class="active" onclick="setGizmoMode('move')">Move (W)</button>
+          <button id="gizmo-rotate" onclick="setGizmoMode('rotate')">Rotate (E)</button>
+          <button id="gizmo-scale" onclick="setGizmoMode('scale')">Scale (R)</button>
+        </div>
+
+        <!-- Undo / Redo -->
+        <div class="btn-group">
+          <button onclick="sceneUndo()" title="Undo (Ctrl+Z)">&#8630; Undo</button>
+          <button onclick="sceneRedo()" title="Redo (Ctrl+Y)">&#8631; Redo</button>
+        </div>
+
+        <!-- Platform Target -->
+        <select id="platform-target" style="width:155px" onchange="setPlatformTarget(this.value)" title="Target Shipping Platform">
+          <option value="pc_dx12_ultra">PC DX12 Ultra</option>
+          <option value="pc_vulkan_ultra" selected>PC Vulkan Ultra</option>
+          <option value="mac_apple_silicon">Mac Apple Silicon</option>
+          <option value="xbox_series_x">Xbox Series X</option>
+          <option value="ps5_pro">PS5 Pro</option>
+          <option value="switch2_docked">Switch 2 Docked</option>
+        </select>
+
+        <!-- Cook & Package -->
+        <button class="gold-btn" onclick="cookAndPackage()">&#128230; Cook &amp; Package</button>
       </div>
-      <div class="hud-row">
-        <span class="hud-pill">Extent: <strong id="hud-extent">--</strong></span>
-        <span class="hud-pill">Render: <strong id="hud-render">--</strong></span>
-        <span class="hud-pill">Tone Map: <strong id="hud-tone">--</strong></span>
-        <span class="hud-pill">TAA/SR: <strong id="hud-taa">--</strong></span>
-        <span class="hud-pill">RT Skylight: <strong id="hud-rt">--</strong></span>
-        <span class="hud-pill">RT GI: <strong id="hud-gi">--</strong></span>
-        <span class="hud-pill">Lights: <strong id="hud-lights">0</strong></span>
-        <span class="hud-pill">Last GPU: <strong id="hud-ms">--</strong></span>
+
+      <!-- AI Agent Prompt Bar + Quick Presets -->
+      <div class="toolbar-row">
+        <div class="ai-bar">
+          <span class="badge" style="border:none;background:rgba(52,223,202,0.12);">AI AGENT</span>
+          <input id="ai-prompt" type="text" placeholder="Describe any game, biome, mechanics, or level to build with AI...">
+          <select id="ai-genre" title="Genre">
+            <option value="action_rpg">Action RPG</option>
+            <option value="sci_fi_shooter">Sci-Fi Shooter</option>
+            <option value="open_world">Open World</option>
+            <option value="platformer">Platformer</option>
+            <option value="racing">Racing</option>
+          </select>
+          <select id="ai-biome" title="Biome">
+            <option value="medieval_courtyard">Medieval Courtyard</option>
+            <option value="neon_arena">Sci-Fi Neon Arena</option>
+            <option value="alpine_valley">Alpine Valley</option>
+            <option value="desert_ruins">Desert Ruins</option>
+          </select>
+          <select id="ai-weather" title="Weather">
+            <option value="clear">Clear</option>
+            <option value="rain">Rain</option>
+            <option value="thunderstorm">Thunderstorm</option>
+            <option value="snow">Snow</option>
+            <option value="fog">Fog</option>
+          </select>
+          <button class="primary" onclick="buildGameWithAi()">&#10024; Build Game with AI</button>
+        </div>
+
+        <div class="preset-chips">
+          <span class="chip" onclick="applyAiPreset('Stormy Medieval Courtyard', 'action_rpg', 'medieval_courtyard', 'thunderstorm')">Stormy Medieval Courtyard</span>
+          <span class="chip" onclick="applyAiPreset('Sci-Fi Neon Arena', 'sci_fi_shooter', 'neon_arena', 'rain')">Sci-Fi Neon Arena</span>
+          <span class="chip" onclick="applyAiPreset('Alpine Valley Demo', 'open_world', 'alpine_valley', 'snow')">Alpine Valley Demo</span>
+        </div>
       </div>
-      <div class="row" style="flex-wrap:wrap;">
-        <button class="accent" onclick="refreshFrame()">Capture Frame</button>
-        <button id="live-btn" onclick="toggleLive()">Live Stream: Off</button>
-        <button onclick="profileGpu()">60-Frame GPU Profile</button>
-        <button onclick="benchFrameGen()">Aether FrameGen 2x/4x Bench</button>
-        <button onclick="copyMcpConfig()">Copy MCP Config</button>
+    </header>
+
+    <!-- ==================== MIDDLE 3 DOCKS ==================== -->
+    <div class="workspace-middle">
+      <!-- ==================== 2. LEFT DOCK: WORLD OUTLINER ==================== -->
+      <aside class="dock dock-left">
+        <div class="dock-header">
+          <span>World Outliner</span>
+          <button class="sm" onclick="refreshOutliner()">&#8635;</button>
+        </div>
+        <div class="dock-body">
+          <div class="outliner-actions">
+            <button class="sm primary" onclick="addSceneActor('actor')">+ Actor</button>
+            <button class="sm" onclick="addPointLight([1.0, 0.72, 0.35], 14)">+ Point Light</button>
+            <button class="sm" onclick="addSceneActor('terrain')">+ Terrain</button>
+            <button class="sm" onclick="addSceneActor('prefab')">+ Prefab</button>
+            <button class="sm danger" style="grid-column: span 2;" onclick="deleteSelectedActor()">Delete Selected</button>
+          </div>
+          <div class="outliner-tree" id="outliner-tree"></div>
+        </div>
+      </aside>
+
+      <!-- ==================== 3. CENTER DOCK: 3D VIEWPORT ==================== -->
+      <section class="dock-center">
+        <div class="viewport-toolbar">
+          <button class="sm primary" onclick="refreshFrame()">Capture</button>
+          <button class="sm" id="live-btn" onclick="toggleLive()">Live Stream: Off</button>
+          <div class="divider"></div>
+          <button class="sm" onclick="loadStudio()">Photoreal Studio</button>
+          <button class="sm primary" onclick="loadSponza()">Sponza 262k</button>
+          <button class="sm" onclick="loadOrbRush()">Orb Rush</button>
+          <div class="divider"></div>
+          <button class="sm" onclick="profileGpu()">60-Frame Profile</button>
+          <button class="sm" onclick="benchFrameGen()">FrameGen Bench</button>
+          <div class="spacer"></div>
+          <button class="sm" id="btn-taa" onclick="toggleBool('taa')">TAA</button>
+          <button class="sm" id="btn-gi" onclick="toggleBool('rt_gi')">RT GI</button>
+          <button class="sm" onclick="toggleToneMap()">ACES/Reinhard</button>
+        </div>
+
+        <div class="viewport-stage" id="viewport-wrap" title="Drag to orbit, scroll to zoom, RMB+WASD/QE or Arrows to fly">
+          <img id="viewport" alt="Aether Live Viewport" src="/frame.png" draggable="false">
+          <div class="gizmo-mode-tag" id="gizmo-tag">GIZMO: MOVE (W)</div>
+          <div class="viewport-hint">Drag: Orbit &middot; Scroll: Zoom &middot; W/E/R: Gizmo &middot; RMB+WASD/QE: Fly</div>
+
+          <!-- Translucent SVG 3D Transform Gizmo Overlay -->
+          <svg class="gizmo-overlay" id="gizmo-svg" viewBox="0 0 120 120" aria-label="3D Transform Gizmo">
+            <g id="gizmo-axes-move">
+              <!-- Origin -->
+              <circle cx="56" cy="68" r="4" fill="#f5c451" />
+              <!-- X Axis (Red) -->
+              <line x1="56" y1="68" x2="104" y2="68" stroke="#f05252" stroke-width="3" stroke-linecap="round" />
+              <polygon points="108,68 98,62 98,74" fill="#f05252" />
+              <text x="100" y="57" fill="#f05252" font-family="monospace" font-size="11" font-weight="bold">X</text>
+              <!-- Y Axis (Green) -->
+              <line x1="56" y1="68" x2="56" y2="18" stroke="#31c48d" stroke-width="3" stroke-linecap="round" />
+              <polygon points="56,12 50,22 62,22" fill="#31c48d" />
+              <text x="64" y="22" fill="#31c48d" font-family="monospace" font-size="11" font-weight="bold">Y</text>
+              <!-- Z Axis (Blue) -->
+              <line x1="56" y1="68" x2="22" y2="96" stroke="#3f83f8" stroke-width="3" stroke-linecap="round" />
+              <polygon points="17,100 28,98 22,89" fill="#3f83f8" />
+              <text x="12" y="92" fill="#3f83f8" font-family="monospace" font-size="11" font-weight="bold">Z</text>
+            </g>
+            <g id="gizmo-axes-rotate" style="display:none;">
+              <circle cx="60" cy="60" r="36" fill="none" stroke="#f05252" stroke-width="2.5" stroke-dasharray="6 3" />
+              <ellipse cx="60" cy="60" rx="36" ry="15" fill="none" stroke="#31c48d" stroke-width="2.5" />
+              <ellipse cx="60" cy="60" rx="15" ry="36" fill="none" stroke="#3f83f8" stroke-width="2.5" />
+              <circle cx="60" cy="60" r="3.5" fill="#f5c451" />
+              <text x="95" y="26" fill="#f05252" font-family="monospace" font-size="10">RX</text>
+              <text x="14" y="26" fill="#31c48d" font-family="monospace" font-size="10">RY</text>
+              <text x="54" y="112" fill="#3f83f8" font-family="monospace" font-size="10">RZ</text>
+            </g>
+            <g id="gizmo-axes-scale" style="display:none;">
+              <circle cx="56" cy="68" r="4" fill="#f5c451" />
+              <line x1="56" y1="68" x2="100" y2="68" stroke="#f05252" stroke-width="3" />
+              <rect x="97" y="63" width="10" height="10" fill="#f05252" rx="1.5" />
+              <line x1="56" y1="68" x2="56" y2="22" stroke="#31c48d" stroke-width="3" />
+              <rect x="51" y="14" width="10" height="10" fill="#31c48d" rx="1.5" />
+              <line x1="56" y1="68" x2="24" y2="94" stroke="#3f83f8" stroke-width="3" />
+              <rect x="17" y="90" width="10" height="10" fill="#3f83f8" rx="1.5" />
+              <text x="86" y="57" fill="#f05252" font-family="monospace" font-size="10">SX</text>
+              <text x="65" y="24" fill="#31c48d" font-family="monospace" font-size="10">SY</text>
+              <text x="11" y="84" fill="#3f83f8" font-family="monospace" font-size="10">SZ</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Live HUD Telemetry Strip -->
+        <div class="hud-strip">
+          <span class="hud-pill">Extent: <strong id="hud-extent">--</strong></span>
+          <span class="hud-pill">Render Scale: <strong id="hud-render">--</strong></span>
+          <span class="hud-pill">Tone Map: <strong id="hud-tone">--</strong></span>
+          <span class="hud-pill ok">TAA/SR: <strong id="hud-taa">--</strong></span>
+          <span class="hud-pill ok">RT GI: <strong id="hud-gi">--</strong></span>
+          <span class="hud-pill">MicroMesh: <strong id="hud-micromesh">Auto</strong></span>
+          <span class="hud-pill gold">ReSTIR Lights: <strong id="hud-lights">0</strong></span>
+          <span class="hud-pill">GPU: <strong id="hud-ms">--</strong></span>
+          <span class="hud-pill ok">FPS: <strong id="hud-fps">--</strong></span>
+        </div>
+      </section>
+
+      <!-- ==================== 4. RIGHT DOCK: DETAILS INSPECTOR ==================== -->
+      <aside class="dock dock-right">
+        <div class="dock-header">
+          <span>Details Inspector</span>
+          <span class="badge muted" id="selected-actor-badge">None</span>
+        </div>
+        <div class="dock-body">
+          <!-- Selected Actor Transform -->
+          <div class="section-card">
+            <div class="section-title">
+              <span>Transform</span>
+              <button class="sm primary" onclick="applyActorTransform()">Apply</button>
+            </div>
+            <div class="vec3-row">
+              <span class="vec3-label">Pos</span>
+              <input id="tx-px" type="number" step="0.25" value="0.00" title="Position X">
+              <input id="tx-py" type="number" step="0.25" value="0.00" title="Position Y">
+              <input id="tx-pz" type="number" step="0.25" value="0.00" title="Position Z">
+            </div>
+            <div class="vec3-row">
+              <span class="vec3-label">Rot</span>
+              <input id="tx-rx" type="number" step="5" value="0" title="Pitch">
+              <input id="tx-ry" type="number" step="5" value="0" title="Yaw">
+              <input id="tx-rz" type="number" step="5" value="0" title="Roll">
+            </div>
+            <div class="vec3-row">
+              <span class="vec3-label">Scale</span>
+              <input id="tx-sx" type="number" step="0.1" value="1.00" title="Scale X">
+              <input id="tx-sy" type="number" step="0.1" value="1.00" title="Scale Y">
+              <input id="tx-sz" type="number" step="0.1" value="1.00" title="Scale Z">
+            </div>
+          </div>
+
+          <!-- Material & Photoreal Presets -->
+          <div class="section-card">
+            <div class="section-title"><span>Material &amp; Photoreal Presets</span></div>
+            <div class="preset-grid">
+              <button class="sm" onclick="applyMaterialPreset('skin_sss')">Skin SSS</button>
+              <button class="sm" onclick="applyMaterialPreset('wax')">Wax</button>
+              <button class="sm" onclick="applyMaterialPreset('foliage')">Foliage</button>
+              <button class="sm" onclick="applyMaterialPreset('marschner_hair')">Marschner Hair</button>
+              <button class="sm" onclick="applyMaterialPreset('water_caustics')">Water Caustics</button>
+              <button class="sm" onclick="applyMaterialPreset('car_clearcoat')">Car Clearcoat</button>
+            </div>
+          </div>
+
+          <!-- Weather & Time-of-Day -->
+          <div class="section-card">
+            <div class="section-title">
+              <span>Weather &amp; Time-of-Day</span>
+              <button class="sm primary" onclick="applyWeather()">Apply</button>
+            </div>
+            <select id="weather-preset">
+              <option value="clear">Clear</option>
+              <option value="rain">Rain</option>
+              <option value="thunderstorm">Thunderstorm</option>
+              <option value="snow">Snow</option>
+              <option value="blizzard">Blizzard</option>
+              <option value="fog">Fog</option>
+              <option value="sandstorm">Sandstorm</option>
+            </select>
+            <div class="slider-row">
+              <div class="slider-head"><span>Time of Day</span><span id="tod-val">14.0 h</span></div>
+              <input id="tod-slider" type="range" min="0" max="24" step="0.5" value="14"
+                     oninput="document.getElementById('tod-val').textContent = parseFloat(this.value).toFixed(1) + ' h'">
+            </div>
+          </div>
+
+          <!-- Rendering & Post -->
+          <div class="section-card">
+            <div class="section-title"><span>Rendering &amp; Post</span></div>
+            <div class="row">
+              <button class="sm" style="flex:1" onclick="setRenderScale(0.50)">50%</button>
+              <button class="sm" style="flex:1" onclick="setRenderScale(0.67)">67%</button>
+              <button class="sm" style="flex:1" onclick="setRenderScale(0.75)">75%</button>
+              <button class="sm" style="flex:1" onclick="setRenderScale(1.00)">100%</button>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>RCAS Sharpness</span><span id="rcas-val">0.00</span></div>
+              <input id="rcas-slider" type="range" min="0" max="1" step="0.05" value="0" oninput="setRcas(this.value)">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>RT Denoise</span><span id="denoise-val">0.00</span></div>
+              <input id="denoise-slider" type="range" min="0" max="1" step="0.05" value="0" oninput="setDenoise(this.value)">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Exposure</span><span id="exp-val">1.00</span></div>
+              <input id="exp-slider" type="range" min="0.4" max="2.2" step="0.05" value="1.0" oninput="setExposure(this.value)">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Fog Density</span><span id="fog-val">0.000</span></div>
+              <input id="fog-slider" type="range" min="0" max="0.08" step="0.002" value="0" oninput="setAtmosphere()">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>HDR Bloom</span><span id="bloom-val">0.00</span></div>
+              <input id="bloom-slider" type="range" min="0" max="0.8" step="0.05" value="0" oninput="setAtmosphere()">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Bokeh DoF Aperture</span><span id="dof-val">0.00</span></div>
+              <input id="dof-slider" type="range" min="0" max="1" step="0.05" value="0" oninput="setCinematicPost()">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Motion Blur</span><span id="mblur-val">0.00</span></div>
+              <input id="mblur-slider" type="range" min="0" max="1" step="0.05" value="0" oninput="setCinematicPost()">
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ==================== 5. BOTTOM TABBED DOCK ==================== -->
+    <section class="dock-bottom">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="content" onclick="switchBottomTab('content')">1. Content Browser</button>
+        <button class="tab-btn" data-tab="blueprint" onclick="switchBottomTab('blueprint')">2. Blueprint Graph</button>
+        <button class="tab-btn" data-tab="sequencer" onclick="switchBottomTab('sequencer')">3. Sequencer</button>
+        <button class="tab-btn" data-tab="mcp" onclick="switchBottomTab('mcp')">4. AI Co-Pilot &amp; MCP</button>
+        <button class="tab-btn" data-tab="profiler" onclick="switchBottomTab('profiler')">5. Live Profiler</button>
+        <div class="spacer"></div>
+        <button class="sm" id="collapse-bottom-btn" onclick="toggleBottomDock()">&#9662;</button>
+      </div>
+
+      <!-- TAB 1: CONTENT BROWSER -->
+      <div class="tab-panel content-browser-grid active" id="tab-content">
+        <div class="section-card">
+          <div class="section-title"><span>Legal Asset Import</span><span class="badge muted">glTF/GLB/OBJ/FBX/STL/PLY</span></div>
+          <input id="import-path" type="text" placeholder="Path to .gltf, .glb, .obj, .fbx, .stl, .ply">
+          <div class="row">
+            <select id="import-conv">
+              <option value="gltf">glTF PBR</option>
+              <option value="unity">Unity</option>
+              <option value="unreal">Unreal</option>
+              <option value="blender">Blender</option>
+            </select>
+            <button class="primary" onclick="importAsset()">Import</button>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title"><span>Cross-Engine Game Port</span><span class="badge muted">UE/Unity/Godot/Bevy</span></div>
+          <input id="port-path" type="text" placeholder="Path to .t3d / .unity / .tscn / .scn.ron">
+          <div class="row">
+            <select id="port-engine">
+              <option value="auto">Auto</option>
+              <option value="unreal">Unreal</option>
+              <option value="unity">Unity</option>
+              <option value="godot">Godot</option>
+              <option value="bevy">Bevy</option>
+            </select>
+            <button class="primary" onclick="portGame()">Port Scene</button>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title"><span>Project Persistence</span><span class="badge muted">.aether.json</span></div>
+          <input id="project-path" type="text" value="scene.aether.json">
+          <div class="row">
+            <button style="flex:1" onclick="saveProject()">Save Project</button>
+            <button style="flex:1" onclick="loadProject()">Load Project</button>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title"><span>Cook &amp; Package</span><span class="badge gold">.apak</span></div>
+          <input id="cook-out" type="text" value="dist/game.apak" placeholder="Output .apak path">
+          <div class="row">
+            <button class="gold-btn" style="flex:1" onclick="cookAndPackage()">Cook .apak</button>
+            <button onclick="generateLod40()" title="Generate 40% Spatial LOD">LOD 40%</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: BLUEPRINT GRAPH -->
+      <div class="tab-panel blueprint-grid" id="tab-blueprint">
+        <div class="bp-canvas-wrap">
+          <svg id="bp-svg" width="100%" height="186" viewBox="0 0 820 186">
+            <defs>
+              <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L6,3 z" fill="#34dfca" />
+              </marker>
+            </defs>
+            <!-- Wires -->
+            <path d="M 162 84 C 205 84, 205 84, 248 84" stroke="#34dfca" stroke-width="2.5" fill="none" marker-end="url(#arrow)" />
+            <path d="M 412 72 C 460 72, 460 40, 515 40" stroke="#38d37b" stroke-width="2.2" fill="none" marker-end="url(#arrow)" />
+            <path d="M 412 88 C 460 88, 460 95, 515 95" stroke="#f5c451" stroke-width="2.2" fill="none" marker-end="url(#arrow)" />
+            <path d="M 412 104 C 460 104, 460 148, 515 148" stroke="#4f9cff" stroke-width="2.2" fill="none" marker-end="url(#arrow)" />
+
+            <!-- Node: OnTick -->
+            <g class="bp-node" transform="translate(22, 48)">
+              <rect width="140" height="72" rx="6" fill="#141c2b" stroke="#ff6b4a" stroke-width="1.5" />
+              <rect width="140" height="22" rx="6" fill="#70231a" />
+              <text x="10" y="15" fill="#fff" font-family="Segoe UI" font-size="11" font-weight="700">Event OnTick</text>
+              <text x="10" y="42" fill="#8b9bb5" font-family="monospace" font-size="10">dt: f32</text>
+              <text x="108" y="42" fill="#34dfca" font-family="monospace" font-size="10">Exec &#9654;</text>
+            </g>
+
+            <!-- Node: Branch -->
+            <g class="bp-node" transform="translate(250, 46)">
+              <rect width="162" height="78" rx="6" fill="#141c2b" stroke="#34dfca" stroke-width="1.5" />
+              <rect width="162" height="22" rx="6" fill="#183d47" />
+              <text x="10" y="15" fill="#fff" font-family="Segoe UI" font-size="11" font-weight="700">Branch (Condition)</text>
+              <text x="10" y="42" fill="#8b9bb5" font-family="monospace" font-size="10">&#9654; In</text>
+              <text x="116" y="42" fill="#38d37b" font-family="monospace" font-size="10">True &#9654;</text>
+              <text x="110" y="58" fill="#f5c451" font-family="monospace" font-size="10">Audio &#9654;</text>
+              <text x="102" y="72" fill="#4f9cff" font-family="monospace" font-size="10">Weather &#9654;</text>
+            </g>
+
+            <!-- Action: SetTransform -->
+            <g class="bp-node" transform="translate(518, 16)">
+              <rect width="185" height="44" rx="6" fill="#141c2b" stroke="#38d37b" stroke-width="1.5" />
+              <rect width="185" height="19" rx="6" fill="#184231" />
+              <text x="10" y="13" fill="#fff" font-family="Segoe UI" font-size="10.5" font-weight="700">SetTransform (Hero)</text>
+              <text x="10" y="34" fill="#8b9bb5" font-family="monospace" font-size="10">yaw += dt * 0.75</text>
+            </g>
+
+            <!-- Action: PlaySound -->
+            <g class="bp-node" transform="translate(518, 71)">
+              <rect width="185" height="44" rx="6" fill="#141c2b" stroke="#f5c451" stroke-width="1.5" />
+              <rect width="185" height="19" rx="6" fill="#4f3d16" />
+              <text x="10" y="13" fill="#fff" font-family="Segoe UI" font-size="10.5" font-weight="700">PlaySound (Spatial 3D)</text>
+              <text x="10" y="34" fill="#8b9bb5" font-family="monospace" font-size="10">preset: "chime"</text>
+            </g>
+
+            <!-- Action: SetWeather -->
+            <g class="bp-node" transform="translate(518, 126)">
+              <rect width="185" height="44" rx="6" fill="#141c2b" stroke="#4f9cff" stroke-width="1.5" />
+              <rect width="185" height="19" rx="6" fill="#1a345c" />
+              <text x="10" y="13" fill="#fff" font-family="Segoe UI" font-size="10.5" font-weight="700">SetWeather (Dynamic)</text>
+              <text x="10" y="34" fill="#8b9bb5" font-family="monospace" font-size="10">preset: live_weather</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title"><span>Blueprint Runtime</span><span class="badge" id="bp-status">Synced</span></div>
+          <button class="primary" onclick="blueprintHotReloadAndTick()">&#9889; Hot-Reload &amp; Tick</button>
+          <button onclick="blueprintSyncGraph()">Sync Graph to Engine</button>
+          <button onclick="spawnFireEmbers()">Trigger Particle Burst</button>
+          <button onclick="testPhysicsRaycast()">Step Physics + Raycast</button>
+          <div style="font-family:var(--mono);font-size:10px;color:var(--muted)" id="bp-log">
+            Graph: OnTick &rarr; Branch &rarr; [SetTransform, PlaySound, SetWeather]
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: SEQUENCER -->
+      <div class="tab-panel sequencer-grid" id="tab-sequencer">
+        <div>
+          <div class="seq-track">
+            <span class="badge">Camera</span>
+            <div class="seq-lane" id="lane-camera">
+              <div class="seq-key" style="left:10%" title="t=1.0s"></div>
+              <div class="seq-key" style="left:55%" title="t=5.5s"></div>
+              <div class="seq-playhead" data-playhead></div>
+            </div>
+          </div>
+          <div class="seq-track">
+            <span class="badge gold">Transform</span>
+            <div class="seq-lane" id="lane-transform">
+              <div class="seq-key" style="left:25%" title="t=2.5s"></div>
+              <div class="seq-key" style="left:80%" title="t=8.0s"></div>
+              <div class="seq-playhead" data-playhead></div>
+            </div>
+          </div>
+          <div class="seq-track">
+            <span class="badge">Weather</span>
+            <div class="seq-lane" id="lane-weather">
+              <div class="seq-key" style="left:40%" title="t=4.0s"></div>
+              <div class="seq-playhead" data-playhead></div>
+            </div>
+          </div>
+          <div class="seq-track">
+            <span class="badge muted">Audio</span>
+            <div class="seq-lane" id="lane-audio">
+              <div class="seq-key" style="left:15%" title="t=1.5s"></div>
+              <div class="seq-key" style="left:65%" title="t=6.5s"></div>
+              <div class="seq-playhead" data-playhead></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title">
+            <span>Timeline Scrubber</span>
+            <span id="seq-time-label" style="font-family:var(--mono)">0.00 s</span>
+          </div>
+          <input id="seq-scrubber" type="range" min="0" max="10" step="0.1" value="0" oninput="scrubSequencer(this.value)">
+          <div class="row">
+            <select id="seq-track-select">
+              <option value="camera">Camera</option>
+              <option value="transform">Transform</option>
+              <option value="weather">Weather</option>
+              <option value="audio">Audio</option>
+            </select>
+            <button class="sm primary" onclick="addSequencerKeyframe()">+ Keyframe</button>
+          </div>
+          <div class="row">
+            <button class="play-btn" style="flex:1" id="seq-play-btn" onclick="toggleSequencerPlay()">&#9654; Play Cutscene</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: AI CO-PILOT & MCP -->
+      <div class="tab-panel mcp-grid" id="tab-mcp">
+        <div class="section-card">
+          <div class="section-title">
+            <span>MCP Tool Runner</span>
+            <button class="sm" onclick="copyMcpConfig()">Copy MCP Config</button>
+          </div>
+          <input id="tool-name" type="text" value="native_list_providers">
+          <textarea id="tool-args" style="min-height:66px">{}</textarea>
+          <div class="row">
+            <button class="primary" style="flex:1" onclick="runCustomTool()">Invoke POST /aether/call</button>
+            <button onclick="callTool('native_list_tools', {})">List Tools</button>
+          </div>
+        </div>
+        <pre id="console-out">Aether Engine Studio ready.</pre>
+      </div>
+
+      <!-- TAB 5: LIVE PROFILER -->
+      <div class="tab-panel profiler-grid" id="tab-profiler">
+        <div class="section-card">
+          <div class="section-title">
+            <span>Frame Timing</span>
+            <button class="sm" onclick="refreshProfiler()">&#8635; Poll</button>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>GPU Frame Time</span><strong id="prof-gpu-ms">0.00 ms</strong></div>
+            <div class="bar-track"><div class="bar-fill" id="bar-gpu" style="width:15%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>CPU Frame Time</span><strong id="prof-cpu-ms">0.00 ms</strong></div>
+            <div class="bar-track"><div class="bar-fill gold" id="bar-cpu" style="width:12%"></div></div>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title"><span>Memory &amp; BC7 Compression</span></div>
+          <div class="bar-item">
+            <div class="bar-head"><span>VRAM Used</span><strong id="prof-vram">0 MB</strong></div>
+            <div class="bar-track"><div class="bar-fill" id="bar-vram" style="width:22%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>BC7 Savings</span><strong id="prof-bc7">75%</strong></div>
+            <div class="bar-track"><div class="bar-fill green" id="bar-bc7" style="width:75%"></div></div>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title"><span>Geometry &amp; Simulation</span></div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Active Meshlets</span><strong id="prof-meshlets">0</strong></div>
+            <div class="bar-track"><div class="bar-fill" id="bar-meshlets" style="width:30%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Active Particles</span><strong id="prof-particles">0</strong></div>
+            <div class="bar-track"><div class="bar-fill gold" id="bar-particles" style="width:10%"></div></div>
+          </div>
+        </div>
       </div>
     </section>
-
-    <aside class="card">
-      <h2>Quick Scenes &amp; Pipeline</h2>
-      <div class="btn-grid">
-        <button onclick="loadStudio()">Photoreal Studio</button>
-        <button class="accent" onclick="loadSponza()">Sponza 262k + RT Lights</button>
-        <button onclick="loadOrbRush()">Boot Orb Rush</button>
-        <button id="btn-taa" onclick="toggleBool('taa')">Toggle TAA</button>
-        <button id="btn-gi" onclick="toggleBool('rt_gi')">Toggle RT 1-Bounce GI</button>
-        <button onclick="toggleToneMap()">Switch ACES / Reinhard</button>
-      </div>
-
-      <h2>AetherSR Upscaling, Denoiser &amp; RCAS</h2>
-      <div class="row">
-        <button onclick="setRenderScale(0.50)">50% Perf</button>
-        <button onclick="setRenderScale(0.67)">67% Qual</button>
-        <button onclick="setRenderScale(0.75)">75% Ultra</button>
-        <button onclick="setRenderScale(1.00)">100% Native</button>
-      </div>
-      <label class="ctrl">
-        <span>RCAS Sharpness (<span id="rcas-val">0.00</span>)</span>
-        <input id="rcas-slider" type="range" min="0.0" max="1.0" step="0.05" value="0.0"
-               oninput="setRcas(this.value)">
-      </label>
-      <label class="ctrl">
-        <span>RT Bilateral Denoise (<span id="denoise-val">0.00</span>)</span>
-        <input id="denoise-slider" type="range" min="0.0" max="1.0" step="0.05" value="0.0"
-               oninput="setDenoise(this.value)">
-      </label>
-      <label class="ctrl">
-        <span>Exposure (<span id="exp-val">1.00</span>)</span>
-        <input id="exp-slider" type="range" min="0.4" max="2.2" step="0.05" value="1.0"
-               oninput="setExposure(this.value)">
-      </label>
-
-      <h2>Dynamic Point Lights (HW RT Shadows)</h2>
-      <div class="row">
-        <button onclick="addPointLight([1.0, 0.62, 0.25], 14)">+ Warm Torch</button>
-        <button onclick="addPointLight([0.35, 0.72, 1.0], 12)">+ Cool Fill</button>
-        <button onclick="clearPointLights()">Clear Lights</button>
-      </div>
-
-      <h2>Legal Asset Import (glTF / GLB / OBJ / FBX / STL / PLY)</h2>
-      <div class="row">
-        <input id="import-path" type="text" placeholder="Path to .gltf, .glb, .obj, .fbx, .stl, .ply, or pack dir">
-        <select id="import-conv" style="width:120px">
-          <option value="gltf">glTF PBR</option>
-          <option value="unity">Unity</option>
-          <option value="unreal">Unreal</option>
-          <option value="blender">Blender</option>
-        </select>
-      </div>
-      <button onclick="importAsset()">Import &amp; Render Asset</button>
-
-      <h2>Cross-Engine Game Port (.tscn / .unity / .t3d / .scn.ron)</h2>
-      <div class="row">
-        <input id="port-path" type="text" placeholder="Path to .tscn / .unity / .t3d / .scn.ron">
-        <select id="port-engine" style="width:110px">
-          <option value="auto">Auto</option>
-          <option value="godot">Godot</option>
-          <option value="unity">Unity</option>
-          <option value="unreal">Unreal</option>
-          <option value="bevy">Bevy</option>
-        </select>
-      </div>
-      <button onclick="portGame()">Port Scene + Lights into World</button>
-
-      <h2>Project Persistence (.aether.json)</h2>
-      <div class="row">
-        <input id="project-path" type="text" value="scene.aether.json">
-        <button onclick="saveProject()">Save</button>
-        <button onclick="loadProject()">Load</button>
-      </div>
-
-      <h2>AI Agent Tool Console (POST /aether/call)</h2>
-      <input id="tool-name" type="text" value="native_list_providers">
-      <textarea id="tool-args">{}</textarea>
-      <button class="accent" onclick="runCustomTool()">Invoke Tool</button>
-
-      <h3>Atmosphere &amp; AAA Subsystems</h3>
-      <label>Fog Density <span id="fog-val">0.000</span></label>
-      <input id="fog-slider" type="range" min="0" max="0.08" step="0.002" value="0" oninput="setAtmosphere()">
-      <label>HDR Bloom <span id="bloom-val">0.00</span></label>
-      <input id="bloom-slider" type="range" min="0" max="0.8" step="0.05" value="0" oninput="setAtmosphere()">
-      <div class="btn-row">
-        <button onclick="spawnFireEmbers()">Spawn Fire Embers</button>
-        <button onclick="testPhysicsRaycast()">Physics Drop + Raycast</button>
-      </div>
-      <div class="btn-row">
-        <button onclick="testAudioMix()">3D Spatial Audio</button>
-        <button onclick="generateLod40()">Generate 40% LOD</button>
-      </div>
-      <pre id="console-out">Ready.</pre>
-    </aside>
-  </main>
+  </div>
 
   <script>
     let statusState = {};
     let liveTimer = null;
+    let seqPlayTimer = null;
+    let gizmoMode = 'move';
+    let pieMode = 'stop';
+    let selectedActorId = null;
+    let actorsState = [
+      { id: 'world_root', name: 'WorldRoot', kind: 'Scene', pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] },
+      { id: 'hero_actor', name: 'HeroActor', kind: 'Mesh', pos: [0, 0.5, 0], rot: [0, 0, 0], scale: [1, 1, 1] },
+      { id: 'sun_light', name: 'DirectionalSun', kind: 'Light', pos: [4, 8, 4], rot: [-45, 30, 0], scale: [1, 1, 1] }
+    ];
+    let lightSpawnIndex = 0;
 
     async function callTool(tool, args = {}) {
-      const res = await fetch('/aether/call', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tool, args })
-      });
-      const json = await res.json();
-      document.getElementById('console-out').textContent = JSON.stringify(json, null, 2);
-      return json;
+      try {
+        const res = await fetch('/aether/call', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tool, args })
+        });
+        const json = await res.json();
+        const out = document.getElementById('console-out');
+        if (out) out.textContent = JSON.stringify(json, null, 2);
+        return json;
+      } catch (err) {
+        const out = document.getElementById('console-out');
+        if (out) out.textContent = JSON.stringify({ ok: false, tool, error: String(err) }, null, 2);
+        return { ok: false, error: String(err) };
+      }
     }
 
     function refreshFrame() {
@@ -332,36 +1263,44 @@
     }
 
     async function refreshStatus() {
-      const r = await fetch('/health');
-      const s = await r.json();
-      statusState = s;
-      document.getElementById('adapter-badge').textContent = 'GPU: ' + (s.adapter || 'Stub');
-      document.getElementById('backend-badge').textContent = 'Backend: ' + (s.backend || '--');
-      document.getElementById('hud-extent').textContent = (s.extent || []).join('x');
-      const rExt = (s.render_extent || s.extent || []).join('x');
-      const rScale = typeof s.render_scale === 'number' ? Math.round(s.render_scale * 100) + '%' : '100%';
-      document.getElementById('hud-render').textContent = rExt + ' (' + rScale + ')';
-      document.getElementById('hud-tone').textContent = s.tone_map || 'reinhard';
-      document.getElementById('hud-taa').textContent = s.taa ? 'ON' : 'OFF';
-      document.getElementById('hud-rt').textContent = (s.ray_traced_skylight_samples || 0) + ' spp';
-      document.getElementById('hud-gi').textContent = s.ray_traced_gi ? 'ON' : 'OFF';
-      document.getElementById('hud-lights').textContent = String(s.point_light_count || 0);
-      if (s.last_gpu_ms) {
-        document.getElementById('hud-ms').textContent =
-          s.last_gpu_ms.total_ms.toFixed(3) + ' ms';
-      }
-      if (typeof s.exposure === 'number') {
-        document.getElementById('exp-slider').value = s.exposure;
-        document.getElementById('exp-val').textContent = s.exposure.toFixed(2);
-      }
-      if (typeof s.rcas_sharpness === 'number') {
-        document.getElementById('rcas-slider').value = s.rcas_sharpness;
-        document.getElementById('rcas-val').textContent = s.rcas_sharpness.toFixed(2);
-      }
-      if (typeof s.rt_denoise === 'number') {
-        document.getElementById('denoise-slider').value = s.rt_denoise;
-        document.getElementById('denoise-val').textContent = s.rt_denoise.toFixed(2);
-      }
+      try {
+        const r = await fetch('/health');
+        const s = await r.json();
+        statusState = s;
+        document.getElementById('adapter-badge').textContent = 'GPU: ' + (s.adapter || 'Stub');
+        document.getElementById('backend-badge').textContent = 'Backend: ' + (s.backend || '--');
+        document.getElementById('hud-extent').textContent = (s.extent || []).join('x') || '--';
+        const rExt = (s.render_extent || s.extent || []).join('x') || '--';
+        const rScale = typeof s.render_scale === 'number' ? Math.round(s.render_scale * 100) + '%' : '100%';
+        document.getElementById('hud-render').textContent = rExt + ' (' + rScale + ')';
+        document.getElementById('hud-tone').textContent = s.tone_map || 'reinhard';
+        document.getElementById('hud-taa').textContent = s.taa ? 'ON' : 'OFF';
+        document.getElementById('hud-gi').textContent = s.ray_traced_gi ? 'ON' : 'OFF';
+        document.getElementById('hud-micromesh').textContent = s.micromesh ? 'ON' : 'Auto';
+        document.getElementById('hud-lights').textContent = String(s.point_light_count || 0);
+
+        document.getElementById('btn-taa').classList.toggle('active', !!s.taa);
+        document.getElementById('btn-gi').classList.toggle('active', !!s.ray_traced_gi);
+
+        if (s.last_gpu_ms && typeof s.last_gpu_ms.total_ms === 'number') {
+          const ms = s.last_gpu_ms.total_ms;
+          document.getElementById('hud-ms').textContent = ms.toFixed(2) + ' ms';
+          const fps = ms > 0.001 ? Math.min(999, 1000 / ms) : 0;
+          document.getElementById('hud-fps').textContent = fps.toFixed(0);
+        }
+        if (typeof s.exposure === 'number') {
+          document.getElementById('exp-slider').value = s.exposure;
+          document.getElementById('exp-val').textContent = s.exposure.toFixed(2);
+        }
+        if (typeof s.rcas_sharpness === 'number') {
+          document.getElementById('rcas-slider').value = s.rcas_sharpness;
+          document.getElementById('rcas-val').textContent = s.rcas_sharpness.toFixed(2);
+        }
+        if (typeof s.rt_denoise === 'number') {
+          document.getElementById('denoise-slider').value = s.rt_denoise;
+          document.getElementById('denoise-val').textContent = s.rt_denoise.toFixed(2);
+        }
+      } catch (_) {}
     }
 
     async function refreshProviders() {
@@ -379,6 +1318,200 @@
       }
     }
 
+    /* ==================== AI AGENT PROMPT BAR ==================== */
+    function applyAiPreset(prompt, genre, biome, weather) {
+      document.getElementById('ai-prompt').value = prompt;
+      document.getElementById('ai-genre').value = genre;
+      document.getElementById('ai-biome').value = biome;
+      document.getElementById('ai-weather').value = weather;
+      buildGameWithAi();
+    }
+
+    async function buildGameWithAi() {
+      const prompt = document.getElementById('ai-prompt').value.trim() || 'Stormy Medieval Courtyard';
+      const genre = document.getElementById('ai-genre').value;
+      const biome = document.getElementById('ai-biome').value;
+      const weather = document.getElementById('ai-weather').value;
+      await callTool('native_agent_build_game', { prompt, genre, biome, weather });
+      await refreshOutliner();
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    /* ==================== PIE, GIZMO, UNDO/REDO, PLATFORM, COOK ==================== */
+    async function setPieMode(mode) {
+      pieMode = mode;
+      document.getElementById('btn-play').classList.toggle('active', mode === 'play');
+      document.getElementById('btn-sim').classList.toggle('active', mode === 'simulate');
+      document.getElementById('btn-stop').classList.toggle('active', mode === 'stop');
+      if (mode === 'play') {
+        if (!liveTimer) toggleLive();
+        await callTool('native_blueprint_graph', { action: 'tick', dt: 0.016 });
+      } else if (mode === 'simulate') {
+        await callTool('native_physics_step', { steps: 15 });
+        refreshFrame();
+      } else if (liveTimer) {
+        toggleLive();
+      }
+    }
+
+    function setGizmoMode(mode) {
+      gizmoMode = mode;
+      ['move', 'rotate', 'scale'].forEach((m) => {
+        document.getElementById('gizmo-' + m).classList.toggle('active', m === mode);
+        document.getElementById('gizmo-axes-' + m).style.display = m === mode ? 'block' : 'none';
+      });
+      const labels = { move: 'GIZMO: MOVE (W)', rotate: 'GIZMO: ROTATE (E)', scale: 'GIZMO: SCALE (R)' };
+      document.getElementById('gizmo-tag').textContent = labels[mode];
+    }
+
+    async function sceneUndo() {
+      await callTool('native_scene_graph', { action: 'undo' });
+      await refreshOutliner();
+      refreshFrame();
+    }
+
+    async function sceneRedo() {
+      await callTool('native_scene_graph', { action: 'redo' });
+      await refreshOutliner();
+      refreshFrame();
+    }
+
+    async function setPlatformTarget(target) {
+      await callTool('native_set_platform_target', { target });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function cookAndPackage() {
+      const output = document.getElementById('cook-out').value.trim() || 'dist/game.apak';
+      const target = document.getElementById('platform-target').value;
+      await callTool('native_cook_and_package', { output_path: output, target });
+    }
+
+    /* ==================== WORLD OUTLINER ==================== */
+    function renderOutliner() {
+      const tree = document.getElementById('outliner-tree');
+      tree.innerHTML = '';
+      for (const actor of actorsState) {
+        const el = document.createElement('div');
+        el.className = 'actor-item' + (actor.id === selectedActorId ? ' selected' : '');
+        el.onclick = () => selectActor(actor.id);
+        const indent = actor.parent ? '&nbsp;&nbsp;&#8627; ' : '';
+        el.innerHTML = '<span>' + indent + actor.name + '</span><span class="actor-kind">' + (actor.kind || 'Actor') + '</span>';
+        tree.appendChild(el);
+      }
+    }
+
+    function selectActor(id) {
+      selectedActorId = id;
+      const actor = actorsState.find((a) => a.id === id) || actorsState[0];
+      if (!actor) return;
+      document.getElementById('selected-actor-badge').textContent = actor.name;
+      const p = actor.pos || [0, 0, 0];
+      const r = actor.rot || [0, 0, 0];
+      const s = actor.scale || [1, 1, 1];
+      document.getElementById('tx-px').value = Number(p[0]).toFixed(2);
+      document.getElementById('tx-py').value = Number(p[1]).toFixed(2);
+      document.getElementById('tx-pz').value = Number(p[2]).toFixed(2);
+      document.getElementById('tx-rx').value = Number(r[0]).toFixed(0);
+      document.getElementById('tx-ry').value = Number(r[1]).toFixed(0);
+      document.getElementById('tx-rz').value = Number(r[2]).toFixed(0);
+      document.getElementById('tx-sx').value = Number(s[0]).toFixed(2);
+      document.getElementById('tx-sy').value = Number(s[1]).toFixed(2);
+      document.getElementById('tx-sz').value = Number(s[2]).toFixed(2);
+      renderOutliner();
+    }
+
+    async function refreshOutliner() {
+      const res = await callTool('native_scene_graph', { action: 'inspect' });
+      const list = res && res.result && (res.result.nodes || res.result.actors || res.result.entities);
+      if (Array.isArray(list) && list.length > 0) {
+        actorsState = list.map((n, idx) => ({
+          id: String(n.id ?? idx),
+          name: n.name || ('Actor_' + idx),
+          kind: n.kind || n.type || 'Actor',
+          parent: n.parent || null,
+          pos: n.position || n.pos || [0, 0, 0],
+          rot: n.rotation || n.rot || [0, 0, 0],
+          scale: n.scale || [1, 1, 1]
+        }));
+      }
+      if (!selectedActorId && actorsState.length > 0) {
+        selectedActorId = actorsState[0].id;
+      }
+      selectActor(selectedActorId);
+    }
+
+    async function addSceneActor(kind) {
+      const name = kind.charAt(0).toUpperCase() + kind.slice(1) + '_' + (actorsState.length + 1);
+      const pos = [((actorsState.length % 5) - 2) * 1.5, 0.5, 0.0];
+      await callTool('native_scene_graph', { action: 'add', name, kind, position: pos });
+      actorsState.push({ id: 'local_' + Date.now(), name, kind, parent: 'world_root', pos, rot: [0, 0, 0], scale: [1, 1, 1] });
+      selectActor(actorsState[actorsState.length - 1].id);
+      refreshFrame();
+    }
+
+    async function deleteSelectedActor() {
+      if (!selectedActorId) return;
+      await callTool('native_scene_graph', { action: 'remove', id: selectedActorId });
+      actorsState = actorsState.filter((a) => a.id !== selectedActorId);
+      selectedActorId = actorsState.length ? actorsState[0].id : null;
+      renderOutliner();
+      refreshFrame();
+    }
+
+    /* ==================== DETAILS INSPECTOR ==================== */
+    async function applyActorTransform() {
+      const pos = [
+        parseFloat(document.getElementById('tx-px').value) || 0,
+        parseFloat(document.getElementById('tx-py').value) || 0,
+        parseFloat(document.getElementById('tx-pz').value) || 0
+      ];
+      const rot = [
+        parseFloat(document.getElementById('tx-rx').value) || 0,
+        parseFloat(document.getElementById('tx-ry').value) || 0,
+        parseFloat(document.getElementById('tx-rz').value) || 0
+      ];
+      const scale = [
+        parseFloat(document.getElementById('tx-sx').value) || 1,
+        parseFloat(document.getElementById('tx-sy').value) || 1,
+        parseFloat(document.getElementById('tx-sz').value) || 1
+      ];
+      const actor = actorsState.find((a) => a.id === selectedActorId);
+      if (actor) { actor.pos = pos; actor.rot = rot; actor.scale = scale; }
+      await callTool('native_scene_graph', { action: 'set_transform', id: selectedActorId, position: pos, rotation: rot, scale });
+      refreshFrame();
+    }
+
+    async function applyMaterialPreset(preset) {
+      await callTool('native_scene_graph', { action: 'set_material_preset', id: selectedActorId, preset });
+      refreshFrame();
+    }
+
+    async function applyWeather() {
+      const preset = document.getElementById('weather-preset').value;
+      const hour = parseFloat(document.getElementById('tod-slider').value);
+      await callTool('native_set_weather', { preset, hour, transition_seconds: 1.0, step_dt: 0.25 });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function setCinematicPost() {
+      const aperture = parseFloat(document.getElementById('dof-slider').value);
+      const mblur = parseFloat(document.getElementById('mblur-slider').value);
+      document.getElementById('dof-val').textContent = aperture.toFixed(2);
+      document.getElementById('mblur-val').textContent = mblur.toFixed(2);
+      await callTool('native_set_cinematic_post', {
+        dof_focus_distance: 6.0,
+        dof_aperture: aperture,
+        motion_blur_strength: mblur,
+        motion_blur_max_px: 24.0
+      });
+      refreshFrame();
+    }
+
+    /* ==================== EXISTING RENDERING & SCENE TOOLS ==================== */
     async function loadStudio() {
       await callTool('native_render_config', { studio_mode: true, taa: true, skylight_samples: 4, reflection_samples: 1, rt_gi: true, tone_map: 'aces' });
       await refreshStatus();
@@ -388,6 +1521,27 @@
     async function loadSponza() {
       await callTool('native_load_sponza', { with_lights: true });
       await callTool('native_render_config', { taa: true, skylight_samples: 2, reflection_samples: 1, rt_gi: true, tone_map: 'aces', rt_denoise: 0.6 });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function loadOrbRush() {
+      await callTool('boot_playable', { goal: 'orb rush' });
+      await callTool('native_render_config', { studio_mode: false, taa: true, tone_map: 'aces' });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function toggleBool(field) {
+      const cur = field === 'taa' ? !!statusState.taa : !!statusState.ray_traced_gi;
+      await callTool('native_render_config', { [field]: !cur });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function toggleToneMap() {
+      const next = statusState.tone_map === 'aces' ? 'reinhard' : 'aces';
+      await callTool('native_render_config', { tone_map: next });
       await refreshStatus();
       refreshFrame();
     }
@@ -413,7 +1567,22 @@
       refreshFrame();
     }
 
-    let lightSpawnIndex = 0;
+    async function setExposure(val) {
+      const num = parseFloat(val);
+      document.getElementById('exp-val').textContent = num.toFixed(2);
+      await callTool('native_render_config', { exposure: num });
+      refreshFrame();
+    }
+
+    async function setAtmosphere() {
+      const fog = parseFloat(document.getElementById('fog-slider').value);
+      const bloom = parseFloat(document.getElementById('bloom-slider').value);
+      document.getElementById('fog-val').textContent = fog.toFixed(3);
+      document.getElementById('bloom-val').textContent = bloom.toFixed(2);
+      await callTool('native_set_atmosphere', { fog_density: fog, bloom_intensity: bloom, godray_strength: fog > 0 ? 0.35 : 0.0 });
+      refreshFrame();
+    }
+
     async function addPointLight(color, intensity) {
       const angle = (lightSpawnIndex++) * 1.3;
       const pos = [Math.cos(angle) * 3.0, 2.2, Math.sin(angle) * 3.0];
@@ -424,23 +1593,13 @@
       refreshFrame();
     }
 
-    async function clearPointLights() {
-      await callTool('native_set_point_lights', { clear: true });
+    async function profileGpu() {
+      await callTool('native_profile_gpu', { warmup: 12, frames: 60 });
       await refreshStatus();
-      refreshFrame();
     }
 
     async function benchFrameGen() {
       await callTool('native_framegen_benchmark', { frames: 12 });
-    }
-
-    async function setAtmosphere() {
-      const fog = parseFloat(document.getElementById('fog-slider').value);
-      const bloom = parseFloat(document.getElementById('bloom-slider').value);
-      document.getElementById('fog-val').textContent = fog.toFixed(3);
-      document.getElementById('bloom-val').textContent = bloom.toFixed(2);
-      await callTool('native_set_atmosphere', { fog_density: fog, bloom_intensity: bloom, godray_strength: fog > 0 ? 0.35 : 0.0 });
-      refreshFrame();
     }
 
     async function spawnFireEmbers() {
@@ -453,12 +1612,39 @@
       await callTool('native_raycast', { origin: [0.0, 10.0, 0.0], direction: [0.0, -1.0, 0.0], max_dist: 50.0 });
     }
 
-    async function testAudioMix() {
-      await callTool('native_audio_mix', { preset: 'chime', source_pos: [3.0, 0.0, -2.0], frames: 1024 });
-    }
-
     async function generateLod40() {
       await callTool('native_generate_lod', { target_ratio: 0.4 });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    /* ==================== BOTTOM TABS ==================== */
+    function switchBottomTab(name) {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
+      const shell = document.getElementById('ide-shell');
+      if (shell.classList.contains('bottom-collapsed')) toggleBottomDock();
+      if (name === 'profiler') refreshProfiler();
+    }
+
+    function toggleBottomDock() {
+      const shell = document.getElementById('ide-shell');
+      const collapsed = shell.classList.toggle('bottom-collapsed');
+      document.getElementById('collapse-bottom-btn').innerHTML = collapsed ? '&#9652;' : '&#9662;';
+    }
+
+    async function importAsset() {
+      const path = document.getElementById('import-path').value.trim();
+      const convention = document.getElementById('import-conv').value;
+      await callTool('native_import_asset', { path, convention });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function portGame() {
+      const path = document.getElementById('port-path').value.trim();
+      const engine = document.getElementById('port-engine').value;
+      await callTool('native_port_game', { path, engine });
       await refreshStatus();
       refreshFrame();
     }
@@ -475,6 +1661,75 @@
       refreshFrame();
     }
 
+    /* ==================== BLUEPRINT GRAPH ==================== */
+    async function blueprintSyncGraph() {
+      const res = await callTool('native_blueprint_graph', {
+        action: 'compile',
+        nodes: ['OnTick', 'Branch', 'SetTransform', 'PlaySound', 'SetWeather']
+      });
+      document.getElementById('bp-status').textContent = res.ok ? 'Compiled' : 'Local';
+    }
+
+    async function blueprintHotReloadAndTick() {
+      const res = await callTool('native_blueprint_graph', {
+        action: 'hot_reload_and_tick',
+        dt: 0.016,
+        nodes: ['OnTick', 'Branch', 'SetTransform', 'PlaySound', 'SetWeather']
+      });
+      document.getElementById('bp-status').textContent = res.ok ? 'Ticked' : 'Local';
+      document.getElementById('bp-log').textContent = 'Hot-reloaded & ticked at ' + new Date().toLocaleTimeString();
+      refreshFrame();
+    }
+
+    /* ==================== SEQUENCER ==================== */
+    function updatePlayheads(t) {
+      const pct = Math.max(0, Math.min(100, (t / 10.0) * 100));
+      document.getElementById('seq-time-label').textContent = t.toFixed(2) + ' s';
+      document.querySelectorAll('[data-playhead]').forEach((el) => { el.style.left = pct + '%'; });
+    }
+
+    async function scrubSequencer(val) {
+      const t = parseFloat(val);
+      updatePlayheads(t);
+      await callTool('native_sequencer', { action: 'scrub', time: t });
+      refreshFrame();
+    }
+
+    async function addSequencerKeyframe() {
+      const t = parseFloat(document.getElementById('seq-scrubber').value);
+      const track = document.getElementById('seq-track-select').value;
+      const lane = document.getElementById('lane-' + track);
+      if (lane) {
+        const key = document.createElement('div');
+        key.className = 'seq-key';
+        key.style.left = ((t / 10.0) * 100) + '%';
+        key.title = 't=' + t.toFixed(2) + 's';
+        lane.appendChild(key);
+      }
+      await callTool('native_sequencer', { action: 'add_keyframe', track, time: t });
+    }
+
+    function toggleSequencerPlay() {
+      const btn = document.getElementById('seq-play-btn');
+      if (seqPlayTimer) {
+        clearInterval(seqPlayTimer);
+        seqPlayTimer = null;
+        btn.innerHTML = '&#9654; Play Cutscene';
+        btn.classList.remove('active');
+        return;
+      }
+      btn.innerHTML = '&#9632; Stop Cutscene';
+      btn.classList.add('active');
+      seqPlayTimer = setInterval(async () => {
+        const sc = document.getElementById('seq-scrubber');
+        let next = parseFloat(sc.value) + 0.2;
+        if (next > 10.0) next = 0.0;
+        sc.value = next.toFixed(1);
+        await scrubSequencer(next);
+      }, 220);
+    }
+
+    /* ==================== MCP & LIVE PROFILER ==================== */
     function copyMcpConfig() {
       const snippet = JSON.stringify({
         mcpServers: {
@@ -488,11 +1743,63 @@
       if (navigator.clipboard) navigator.clipboard.writeText(snippet).catch(() => {});
     }
 
-    // Interactive viewport drag-to-orbit, scroll-to-zoom, and WASD/QE fly camera.
-    let dragging = false, lastX = 0, lastY = 0, flyBusy = false;
+    async function runCustomTool() {
+      const tool = document.getElementById('tool-name').value.trim();
+      let args = {};
+      try {
+        args = JSON.parse(document.getElementById('tool-args').value || '{}');
+      } catch (e) {
+        document.getElementById('console-out').textContent = 'Invalid JSON args: ' + e;
+        return;
+      }
+      await callTool(tool, args);
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function refreshProfiler() {
+      const res = await callTool('native_live_profiler', {});
+      const r = (res && res.result) || {};
+      const gpuMs = typeof r.gpu_ms === 'number'
+        ? r.gpu_ms
+        : (statusState.last_gpu_ms ? statusState.last_gpu_ms.total_ms : 0);
+      const cpuMs = typeof r.cpu_ms === 'number' ? r.cpu_ms : (gpuMs * 0.45);
+      const vramMb = typeof r.vram_mb === 'number' ? r.vram_mb : 128;
+      const bc7Pct = typeof r.bc7_savings_pct === 'number' ? r.bc7_savings_pct : 75;
+      const meshlets = typeof r.meshlet_count === 'number' ? r.meshlet_count : 1024;
+      const particles = typeof r.particle_count === 'number' ? r.particle_count : 128;
+
+      document.getElementById('prof-gpu-ms').textContent = gpuMs.toFixed(2) + ' ms';
+      document.getElementById('prof-cpu-ms').textContent = cpuMs.toFixed(2) + ' ms';
+      document.getElementById('prof-vram').textContent = vramMb.toFixed(0) + ' MB';
+      document.getElementById('prof-bc7').textContent = bc7Pct.toFixed(0) + '%';
+      document.getElementById('prof-meshlets').textContent = String(meshlets);
+      document.getElementById('prof-particles').textContent = String(particles);
+
+      document.getElementById('bar-gpu').style.width = Math.min(100, (gpuMs / 16.6) * 100) + '%';
+      document.getElementById('bar-cpu').style.width = Math.min(100, (cpuMs / 16.6) * 100) + '%';
+      document.getElementById('bar-vram').style.width = Math.min(100, (vramMb / 1024) * 100) + '%';
+      document.getElementById('bar-bc7').style.width = Math.min(100, bc7Pct) + '%';
+      document.getElementById('bar-meshlets').style.width = Math.min(100, (meshlets / 8192) * 100) + '%';
+      document.getElementById('bar-particles').style.width = Math.min(100, (particles / 2048) * 100) + '%';
+    }
+
+    /* ==================== INTERACTIVE VIEWPORT CAMERA + GIZMO HOTKEYS ==================== */
+    let dragging = false, rightMouseHeld = false, lastX = 0, lastY = 0, flyBusy = false;
     const vp = document.getElementById('viewport');
-    vp.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; vp.style.cursor = 'grabbing'; });
-    window.addEventListener('mouseup', () => { dragging = false; vp.style.cursor = 'grab'; });
+    vp.addEventListener('contextmenu', (e) => e.preventDefault());
+    vp.addEventListener('mousedown', (e) => {
+      dragging = true;
+      rightMouseHeld = e.button === 2;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      vp.style.cursor = 'grabbing';
+    });
+    window.addEventListener('mouseup', () => {
+      dragging = false;
+      rightMouseHeld = false;
+      vp.style.cursor = 'grab';
+    });
     window.addEventListener('mousemove', async (e) => {
       if (!dragging || flyBusy) return;
       const dx = e.clientX - lastX, dy = e.clientY - lastY;
@@ -513,15 +1820,32 @@
         refreshFrame();
       } finally { flyBusy = false; }
     }, { passive: false });
+
     window.addEventListener('keydown', async (e) => {
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || flyBusy) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      const key = e.key.toLowerCase();
+
+      // Ctrl+Z / Ctrl+Y Undo/Redo
+      if ((e.ctrlKey || e.metaKey) && key === 'z') { e.preventDefault(); sceneUndo(); return; }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') { e.preventDefault(); sceneRedo(); return; }
+
+      // Gizmo hotkeys (W=Move, E=Rotate, R=Scale) when not holding RMB fly mode
+      if (!rightMouseHeld && !e.shiftKey) {
+        if (key === 'w') { setGizmoMode('move'); return; }
+        if (key === 'e') { setGizmoMode('rotate'); return; }
+        if (key === 'r') { setGizmoMode('scale'); return; }
+      }
+
+      if (flyBusy) return;
       const step = 0.6;
-      const map = {
+      const flyMap = {
         w: { move_forward: step }, s: { move_forward: -step },
         d: { move_right: step }, a: { move_right: -step },
-        e: { move_up: step }, q: { move_up: -step }
+        e: { move_up: step }, q: { move_up: -step },
+        arrowup: { move_forward: step }, arrowdown: { move_forward: -step },
+        arrowright: { move_right: step }, arrowleft: { move_right: -step }
       };
-      const delta = map[e.key.toLowerCase()];
+      const delta = flyMap[key];
       if (!delta) return;
       flyBusy = true;
       try {
@@ -530,76 +1854,10 @@
       } finally { flyBusy = false; }
     });
 
-    async function loadOrbRush() {
-      await callTool('boot_playable', { goal: 'orb rush' });
-      await callTool('native_render_config', { studio_mode: false, taa: true, tone_map: 'aces' });
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    async function toggleBool(field) {
-      const cur = field === 'taa' ? !!statusState.taa : !!statusState.ray_traced_gi;
-      await callTool('native_render_config', { [field]: !cur });
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    async function setRt(sky, refl) {
-      await callTool('native_render_config', { skylight_samples: sky, reflection_samples: refl, rt_gi: true });
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    async function toggleToneMap() {
-      const next = statusState.tone_map === 'aces' ? 'reinhard' : 'aces';
-      await callTool('native_render_config', { tone_map: next });
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    async function setExposure(val) {
-      const num = parseFloat(val);
-      document.getElementById('exp-val').textContent = num.toFixed(2);
-      await callTool('native_render_config', { exposure: num });
-      refreshFrame();
-    }
-
-    async function profileGpu() {
-      await callTool('native_profile_gpu', { warmup: 12, frames: 60 });
-      await refreshStatus();
-    }
-
-    async function importAsset() {
-      const path = document.getElementById('import-path').value.trim();
-      const convention = document.getElementById('import-conv').value;
-      await callTool('native_import_asset', { path, convention });
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    async function portGame() {
-      const path = document.getElementById('port-path').value.trim();
-      const engine = document.getElementById('port-engine').value;
-      await callTool('native_port_game', { path, engine });
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    async function runCustomTool() {
-      const tool = document.getElementById('tool-name').value.trim();
-      let args = {};
-      try {
-        args = JSON.parse(document.getElementById('tool-args').value || '{}');
-      } catch (e) {
-        document.getElementById('console-out').textContent = 'Invalid JSON args: ' + e;
-        return;
-      }
-      await callTool(tool, args);
-      await refreshStatus();
-      refreshFrame();
-    }
-
-    refreshProviders().then(refreshStatus);
+    // Initial boot
+    renderOutliner();
+    updatePlayheads(0);
+    refreshProviders().then(refreshStatus).then(refreshOutliner);
   </script>
 </body>
 </html>

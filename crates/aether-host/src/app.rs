@@ -72,6 +72,7 @@ pub struct NativeAgentSession {
     world_partition: aether_core::WorldPartition,
     weather: aether_core::WeatherSystem,
     platform_target: aether_render::PlatformTarget,
+    editor: crate::editor::EditorState,
 }
 
 impl NativeAgentSession {
@@ -144,6 +145,7 @@ impl NativeAgentSession {
             world_partition: aether_core::WorldPartition::new(16.0, 32.0, 48.0),
             weather: aether_core::WeatherSystem::default(),
             platform_target: aether_render::PlatformTarget::PcDx12Ultra,
+            editor: crate::editor::EditorState::new(),
         })
     }
 
@@ -188,7 +190,20 @@ impl NativeAgentSession {
                     "native_set_weather",
                     "native_set_cinematic_post",
                     "native_set_platform_target",
-                    "native_solve_ik_and_motion"
+                    "native_solve_ik_and_motion",
+                    "native_scene_graph",
+                    "native_blueprint_graph",
+                    "native_sequencer",
+                    "native_terrain_foliage",
+                    "native_character_ai",
+                    "native_physics_advanced",
+                    "native_gpu_particles",
+                    "native_audio_acoustics",
+                    "native_netcode_sim",
+                    "native_ui_hud",
+                    "native_cook_and_package",
+                    "native_live_profiler",
+                    "native_agent_build_game"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -219,6 +234,19 @@ impl NativeAgentSession {
             "native_set_cinematic_post" => self.set_cinematic_post_cmd(&args),
             "native_set_platform_target" => self.set_platform_target_cmd(&args),
             "native_solve_ik_and_motion" => self.solve_ik_and_motion_cmd(&args),
+            "native_scene_graph" => self.editor.handle_scene_graph(&args),
+            "native_blueprint_graph" => self.editor.handle_blueprint_graph(&args),
+            "native_sequencer" => self.sequencer_cmd(&args),
+            "native_terrain_foliage" => self.editor.handle_terrain_foliage(&args, &mut self.renderer),
+            "native_character_ai" => self.editor.handle_character_ai(&args),
+            "native_physics_advanced" => self.editor.handle_physics_advanced(&args),
+            "native_gpu_particles" => self.editor.handle_gpu_particles(&args, &mut self.renderer),
+            "native_audio_acoustics" => self.editor.handle_audio_acoustics(&args),
+            "native_netcode_sim" => self.editor.handle_netcode_sim(&args),
+            "native_ui_hud" => self.editor.handle_ui_hud(&args),
+            "native_cook_and_package" => self.cook_and_package_cmd(&args),
+            "native_live_profiler" => Ok(self.live_profiler_json()),
+            "native_agent_build_game" => self.agent_build_game_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -277,7 +305,10 @@ impl NativeAgentSession {
                 "triangles": s.total_triangles,
             })),
             "world_scene": self.runtime.world.scene,
-            "entity_count": self.runtime.world.size(),
+            "entity_count": self.runtime.world.size() + self.editor.scene.len(),
+            "scene_graph_entities": self.editor.scene.len(),
+            "foliage_count": self.editor.foliage.len(),
+            "gpu_particles": self.editor.gpu_particles_count,
             "world_hash": hash,
             "last_gpu_ms": self.last_gpu_ms.map(|(pbr, total)| json!({ "pbr_ms": pbr, "total_ms": total })),
         })
@@ -1491,6 +1522,366 @@ impl NativeAgentSession {
             "hair_tip_pos": strand.positions.last().copied().unwrap_or(root).to_array()
         }))
     }
+
+    fn sequencer_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let (val, cam_opt, weather_opt) = self.editor.handle_sequencer(args)?;
+        if let Some(cam) = cam_opt {
+            self.camera_override = Some(cam);
+            self.renderer.set_camera(cam);
+        }
+        if let Some(preset) = weather_opt {
+            let _ = self.set_weather_cmd(&json!({
+                "preset": preset,
+                "transition_seconds": 0.0,
+                "step_dt": 0.1
+            }));
+        }
+        Ok(val)
+    }
+
+    fn cook_and_package_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(target_name) = args["target"].as_str() {
+            if let Some(t) = aether_render::PlatformTarget::from_name(target_name) {
+                self.platform_target = t;
+            }
+        }
+        let snapshot = json!({
+            "world_scene": self.runtime.world.scene,
+            "entity_count": self.runtime.world.size() + self.editor.scene.len(),
+            "point_lights": self.point_lights.len(),
+            "weather_hour": self.weather.time_of_day.hour,
+            "platform_target": self.platform_target.profile().display_name,
+        });
+        self.editor
+            .handle_cook_and_package(args, snapshot, self.platform_target)
+    }
+
+    fn live_profiler_json(&self) -> Value {
+        let (adapter, backend) = match &self.adapter_info {
+            Some(info) => (info.name.as_str(), format!("{:?}", info.backend)),
+            None => ("Stub", "Stub".to_string()),
+        };
+        self.editor.handle_live_profiler(
+            self.last_gpu_ms,
+            self.point_lights.len(),
+            self.platform_target,
+            &backend,
+            adapter,
+        )
+    }
+
+    /// Flagship AI-Agent-First One-Shot Game Builder (`native_agent_build_game`).
+    fn agent_build_game_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let prompt = args["prompt"]
+            .as_str()
+            .unwrap_or("Stormy Medieval Courtyard")
+            .trim()
+            .to_string();
+        let lower = prompt.to_ascii_lowercase();
+
+        // Smart keyword inference when explicit fields are omitted
+        let biome = args["biome"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                if lower.contains("neon") || lower.contains("sci-fi") || lower.contains("scifi") || lower.contains("cyber") {
+                    "scifi_neon".into()
+                } else if lower.contains("alpine") || lower.contains("mountain") || lower.contains("snow") || lower.contains("valley") {
+                    "alpine_valley".into()
+                } else if lower.contains("desert") || lower.contains("dune") || lower.contains("sand") {
+                    "desert_ruins".into()
+                } else {
+                    "medieval_courtyard".into()
+                }
+            });
+        let genre = args["genre"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                if lower.contains("arena") || lower.contains("shooter") {
+                    "arena_shooter".into()
+                } else if lower.contains("race") || lower.contains("vehicle") {
+                    "racing".into()
+                } else {
+                    "action_rpg".into()
+                }
+            });
+        let weather = args["weather"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                if lower.contains("storm") || lower.contains("thunder") {
+                    "thunderstorm".into()
+                } else if lower.contains("rain") {
+                    "rain".into()
+                } else if lower.contains("snow") || lower.contains("blizzard") || biome == "alpine_valley" {
+                    "snow".into()
+                } else if lower.contains("sand") || biome == "desert_ruins" {
+                    "sandstorm".into()
+                } else if lower.contains("fog") || lower.contains("mist") {
+                    "fog".into()
+                } else {
+                    "clear".into()
+                }
+            });
+        let time_of_day = args["time_of_day"].as_f64().unwrap_or_else(|| {
+            if biome == "scifi_neon" || lower.contains("night") {
+                21.5
+            } else if weather == "thunderstorm" {
+                16.5
+            } else if biome == "alpine_valley" {
+                10.5
+            } else {
+                15.0
+            }
+        }) as f32;
+        let foliage_count = args["foliage_count"]
+            .as_u64()
+            .unwrap_or(if biome == "scifi_neon" { 64 } else { 320 })
+            .min(8_192) as usize;
+        let particle_count = args["particle_count"]
+            .as_u64()
+            .unwrap_or(16_384)
+            .min(aether_render::MAX_GPU_PARTICLES as u64) as u32;
+        let light_count = args["light_count"].as_u64().unwrap_or(6).clamp(1, 32) as usize;
+
+        // 1) Generate terrain + flatten central playable arena + scatter foliage -> upload to GPU
+        let seed = prompt
+            .bytes()
+            .fold(42u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
+        let mut terrain = aether_render::TerrainSystem::generate_mountain_valley(65, 65, seed);
+        terrain.sculpt_flatten(0.0, 0.0, 10.0, 0.0, 0.9);
+        terrain.sculpt_smooth(0.0, 0.0, 12.0, 0.5);
+        let foliage = aether_render::FoliageField::scatter_on_terrain(&terrain, foliage_count, seed);
+        self.renderer.set_terrain(Some(&terrain));
+        self.renderer.set_foliage(&foliage);
+        self.editor.terrain = Some(terrain);
+        self.editor.foliage = foliage;
+
+        // 2) Populate SceneGraph + runtime world with Hero, Patrol Guards, Props & Lights
+        self.editor.reset_scene_to_root();
+        let root_id = self.editor.root_id();
+        let _ = self.runtime.call("boot_playable", json!({ "goal": &prompt }));
+
+        let (hero_mat, prop_mat, light_color) = match biome.as_str() {
+            "scifi_neon" => ("neon_cyan", "metal_dark", [0.15, 0.85, 1.0]),
+            "alpine_valley" => ("snow_fresh", "stone_moss", [0.85, 0.92, 1.0]),
+            "desert_ruins" => ("gold_polished", "terracotta", [1.0, 0.72, 0.35]),
+            _ => ("iron_forged", "stone_moss", [1.0, 0.68, 0.32]),
+        };
+
+        let hero_id = self.editor.spawn_scene_node(
+            "Hero_Player",
+            Some(root_id),
+            [0.0, 1.0, 3.5],
+            [0.0, 180.0, 0.0],
+            [1.0, 1.0, 1.0],
+            hero_mat,
+            vec!["hero".into(), genre.clone()],
+        );
+        let npc_a = self.editor.spawn_scene_node(
+            "Guard_Patrol_A",
+            Some(root_id),
+            [-4.5, 1.0, -3.0],
+            [0.0, 35.0, 0.0],
+            [1.0, 1.0, 1.0],
+            prop_mat,
+            vec!["npc".into(), "patrol".into()],
+        );
+        let _npc_b = self.editor.spawn_scene_node(
+            "Guard_Patrol_B",
+            Some(root_id),
+            [4.5, 1.0, -3.0],
+            [0.0, -35.0, 0.0],
+            [1.0, 1.0, 1.0],
+            prop_mat,
+            vec!["npc".into(), "patrol".into()],
+        );
+
+        let prop_specs = [
+            ("Landmark_Spire", "spire", [0.0, 0.0, -6.5], [1.4, 2.2, 1.4]),
+            ("Gate_Arch", "arch", [0.0, 0.0, -2.0], [1.6, 1.6, 1.6]),
+            ("Watch_Tower_West", "tower", [-7.5, 0.0, -5.0], [1.2, 2.0, 1.2]),
+            ("Watch_Tower_East", "tower", [7.5, 0.0, -5.0], [1.2, 2.0, 1.2]),
+            ("Power_Crystal", "crystal", [0.0, 1.6, -4.2], [0.9, 1.3, 0.9]),
+        ];
+        for (name, kind, pos, scale) in prop_specs {
+            self.editor.spawn_scene_node(
+                name,
+                Some(root_id),
+                pos,
+                [0.0, 0.0, 0.0],
+                scale,
+                prop_mat,
+                vec!["prop".into(), kind.into()],
+            );
+            let _ = self.runtime.call(
+                "spawn",
+                json!({
+                    "kind": kind,
+                    "x": pos[0],
+                    "y": pos[1],
+                    "z": pos[2],
+                    "scale": scale[0],
+                    "tag": name
+                }),
+            );
+        }
+
+        // 3) Wire dynamic PointLights + ReSTIR DynamicLightGpu
+        let mut pts = Vec::with_capacity(light_count);
+        let mut dyn_lights = Vec::with_capacity(light_count);
+        for i in 0..light_count {
+            let angle = (i as f32 / light_count as f32) * std::f32::consts::TAU;
+            let r = 6.5;
+            let pos = [angle.cos() * r, 3.2, angle.sin() * r - 1.5];
+            pts.push(PointLight {
+                position: pos,
+                color: light_color,
+                intensity: 24.0,
+                radius: 16.0,
+                cast_shadows: i < 4 && self.renderer.ray_traced_gi(),
+                direction: [0.0, -1.0, 0.0],
+                outer_cone_cos: -1.0,
+            });
+            dyn_lights.push(aether_render::DynamicLightGpu {
+                position_radius: [pos[0], pos[1], pos[2], 16.0],
+                color_intensity: [light_color[0], light_color[1], light_color[2], 24.0],
+                normal_area: [0.0, -1.0, 0.0, 0.0],
+            });
+            self.editor.spawn_scene_node(
+                &format!("Torch_Light_{}", i + 1),
+                Some(root_id),
+                pos,
+                [0.0, 0.0, 0.0],
+                [0.3, 0.3, 0.3],
+                "gold_polished",
+                vec!["light".into()],
+            );
+        }
+        self.point_lights = pts.clone();
+        self.renderer.set_point_lights(&pts);
+        self.renderer.set_dynamic_lights(&dyn_lights);
+
+        // 4) Wire live LogicGraph Blueprint + Sequencer opening cutscene + BehaviorTree + HUD
+        let mut bp = aether_core::LogicGraph::new();
+        bp.add_node(1, aether_core::LogicNodeKind::OnTick);
+        bp.add_node(2, aether_core::LogicNodeKind::Branch);
+        bp.add_node(
+            3,
+            aether_core::LogicNodeKind::SetTransform {
+                entity: npc_a,
+                delta_pos: [0.05, 0.0, 0.0],
+            },
+        );
+        bp.add_node(
+            4,
+            aether_core::LogicNodeKind::PlaySound {
+                preset: "chime".into(),
+            },
+        );
+        bp.add_node(
+            5,
+            aether_core::LogicNodeKind::SetWeather {
+                preset: weather.clone(),
+            },
+        );
+        bp.add_edge(1, 2, None);
+        bp.add_edge(2, 3, Some(true));
+        bp.add_edge(3, 4, None);
+        bp.add_edge(4, 5, None);
+        self.editor.blueprint = bp;
+
+        let mut seq = aether_core::Sequencer::new();
+        seq.camera_keys.push(aether_core::CameraKeyframe {
+            time: 0.0,
+            pos: Vec3::new(0.0, 5.2, 12.5),
+            target: Vec3::new(0.0, 1.5, -2.5),
+            fov_deg: 50.0,
+            aperture: 0.5,
+        });
+        seq.camera_keys.push(aether_core::CameraKeyframe {
+            time: 5.0,
+            pos: Vec3::new(8.5, 4.2, 6.0),
+            target: Vec3::new(0.0, 1.5, -2.5),
+            fov_deg: 46.0,
+            aperture: 1.2,
+        });
+        seq.weather_cues.push(aether_core::WeatherCue {
+            time: 0.0,
+            preset: weather.clone(),
+        });
+        seq.audio_cues.push(aether_core::AudioCue {
+            time: 0.5,
+            clip: "ambient_intro".into(),
+            volume: 0.85,
+        });
+        self.editor.sequencer = seq;
+
+        self.editor.behavior_tree = aether_core::BehaviorTree::new(aether_core::BtNode::Selector(vec![
+            aether_core::BtNode::Sequence(vec![
+                aether_core::BtNode::Condition("enemy_visible".into()),
+                aether_core::BtNode::Action("alert_and_pursue".into()),
+            ]),
+            aether_core::BtNode::Action("patrol_courtyard".into()),
+        ]));
+        self.editor.ui_hud.locale.insert("en", "hud.title", &prompt);
+
+        // 5) Configure GPU particles + weather + atmosphere + hero camera -> render a frame
+        let mut p_cfg = aether_render::GpuParticleConfig::default();
+        p_cfg.count = particle_count;
+        p_cfg.emitter_origin = [0.0, 2.0, -2.0];
+        if biome == "scifi_neon" {
+            p_cfg.color_start = [0.1, 0.9, 1.0, 1.0];
+            p_cfg.color_end = [0.8, 0.2, 1.0, 0.0];
+        }
+        self.renderer.configure_gpu_particles(Some(p_cfg));
+        self.editor.gpu_particles_count = particle_count;
+
+        let weather_res = self.set_weather_cmd(&json!({
+            "preset": &weather,
+            "hour": time_of_day,
+            "transition_seconds": 0.0,
+            "step_dt": 0.2
+        }))?;
+
+        let hero_cam = Camera {
+            eye: [0.0, 5.2, 12.5],
+            target: [0.0, 1.5, -2.5],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 400.0,
+        };
+        self.camera_override = Some(hero_cam);
+        self.renderer.set_camera(hero_cam);
+
+        let frame = self.render_frame(&json!({ "frames": 1 }))?;
+        let build_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.editor.last_cpu_tick_ms = build_ms;
+
+        Ok(json!({
+            "ok": true,
+            "prompt": prompt,
+            "genre": genre,
+            "biome": biome,
+            "weather": weather,
+            "time_of_day": time_of_day,
+            "hero_entity_id": hero_id,
+            "entity_count": self.editor.scene.len(),
+            "foliage_count": self.editor.foliage.len(),
+            "gpu_particles": self.editor.gpu_particles_count,
+            "point_lights": self.point_lights.len(),
+            "blueprint_nodes": self.editor.blueprint.nodes.len(),
+            "sequencer_keys": self.editor.sequencer.camera_keys.len(),
+            "hud_nodes": self.editor.ui_hud.nodes.len(),
+            "weather_state": weather_res,
+            "rendered_frame": frame,
+            "build_ms": build_ms,
+            "nodes": self.editor.scene_nodes_json(),
+        }))
+    }
 }
 
 fn parse_vec3_opt(v: &Value) -> Option<[f32; 3]> {
@@ -1968,6 +2359,196 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
                     "pole": { "type": "array", "items": { "type": "number" } },
                     "upper_len": { "type": "number" },
                     "lower_len": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_scene_graph",
+            "description": "Inspect, spawn, transform, reparent, delete, select, undo/redo, or instantiate prefabs in the live hierarchical SceneGraph.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["inspect", "spawn", "add", "transform", "set_transform", "reparent", "delete", "remove", "select", "set_material_preset", "undo", "redo", "spawn_prefab"] },
+                    "id": { "type": "integer" },
+                    "name": { "type": "string" },
+                    "parent": { "type": "integer" },
+                    "pos": { "type": "array", "items": { "type": "number" } },
+                    "rot": { "type": "array", "items": { "type": "number" } },
+                    "scale": { "type": "array", "items": { "type": "number" } },
+                    "material_preset": { "type": "string" },
+                    "prefab": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_blueprint_graph",
+            "description": "Inspect, author, connect, hot-reload, compile, and tick the declarative LogicGraph visual scripting Blueprint system.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["inspect", "add_node", "connect", "hot_reload", "compile", "tick", "hot_reload_and_tick"] },
+                    "kind": { "type": "string" },
+                    "node_id": { "type": "integer" },
+                    "from": { "type": "integer" },
+                    "to": { "type": "integer" },
+                    "event": { "type": "string" },
+                    "dt": { "type": "number" },
+                    "vars": { "type": "object" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_sequencer",
+            "description": "Author camera keyframes, weather cues, and audio cues in the cinematic Sequencer and scrub or play cutscenes live.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["inspect", "add_camera_key", "add_weather_cue", "add_audio_cue", "add_keyframe", "scrub", "play"] },
+                    "time": { "type": "number" },
+                    "pos": { "type": "array", "items": { "type": "number" } },
+                    "target": { "type": "array", "items": { "type": "number" } },
+                    "fov_deg": { "type": "number" },
+                    "aperture": { "type": "number" },
+                    "preset": { "type": "string" },
+                    "sound": { "type": "string" },
+                    "duration": { "type": "number" },
+                    "fps": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_terrain_foliage",
+            "description": "Generate procedural mountain-valley heightmap terrain, sculpt with raise/flatten/smooth brushes, scatter instanced foliage, and upload live to GPU.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["generate", "sculpt", "scatter_foliage", "clear"] },
+                    "width": { "type": "integer" },
+                    "depth": { "type": "integer" },
+                    "seed": { "type": "integer" },
+                    "foliage_count": { "type": "integer" },
+                    "brush": { "type": "string", "enum": ["raise", "flatten", "smooth"] },
+                    "x": { "type": "number" },
+                    "z": { "type": "number" },
+                    "radius": { "type": "number" },
+                    "strength": { "type": "number" },
+                    "target_h": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_character_ai",
+            "description": "Drive 52-channel FACS morph targets + phoneme lip-sync, AnimStateMachine + foot locking IK, CharacterController move_and_slide, AiPerception, and BehaviorTree.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt": { "type": "number" },
+                    "speed": { "type": "number" },
+                    "facs": { "type": "object" },
+                    "desired_move": { "type": "array", "items": { "type": "number" } }
+                }
+            }
+        }),
+        json!({
+            "name": "native_physics_advanced",
+            "description": "Step JointSolver ragdoll/hinge constraints, 4-wheel VehicleRig suspension, analytic CCD sphere sweeps, and deterministic box fracture debris.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt": { "type": "number" },
+                    "steps": { "type": "integer" },
+                    "throttle": { "type": "number" },
+                    "steer_angle": { "type": "number" },
+                    "shard_count": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_gpu_particles",
+            "description": "Configure compute-driven GPU particles (up to 262,144) with curl turbulence and step WaterWakeSim ripples & Archimedes buoyancy.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "count": { "type": "integer", "minimum": 0, "maximum": 262144 },
+                    "emitter_origin": { "type": "array", "items": { "type": "number" } },
+                    "gravity": { "type": "number" },
+                    "curl_strength": { "type": "number" },
+                    "clear": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_audio_acoustics",
+            "description": "Run binaural HRTF ITD/ILD spatialization, AcousticWorld occlusion + Schroeder ReverbZone, AudioMixer VO ducking, and 4:1 IMA-ADPCM compression.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "samples": { "type": "integer" },
+                    "pan": { "type": "number" },
+                    "distance": { "type": "number" },
+                    "occlusion": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_netcode_sim",
+            "description": "Simulate authoritative server ticks, client-side prediction & rollback reconciliation, lag-compensation rewind, quantized deltas, and interest management.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ticks": { "type": "integer" },
+                    "move_x": { "type": "number" },
+                    "move_z": { "type": "number" },
+                    "interest_radius": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_ui_hud",
+            "description": "Build and lay out anchored HUD widgets, navigate directional gamepad focus, switch LocaleTable languages, and apply ColorblindMode accessibility filters.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "locale": { "type": "string" },
+                    "colorblind_mode": { "type": "string", "enum": ["none", "protanopia", "deuteranopia", "tritanopia"] },
+                    "font_scale": { "type": "number" },
+                    "move_focus": { "type": "string", "enum": ["up", "down", "left", "right"] },
+                    "add_node": { "type": "object" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_cook_and_package",
+            "description": "Cook PBR RGBA textures to BC7 Mode 6 (4x VRAM savings), pack into a verified .apak bundle, and export a one-click standalone playable game package.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "output_dir": { "type": "string" },
+                    "output_path": { "type": "string" },
+                    "target": { "type": "string" },
+                    "texture_dim": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_live_profiler",
+            "description": "Return live CPU/GPU/VRAM telemetry, BC7 savings ratio, entity/foliage/particle counts, platform target, and GPU adapter info.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "native_agent_build_game",
+            "description": "AI-Agent-First one-shot playable game builder: generates terrain, foliage, SceneGraph hero/NPCs/props, dynamic lights, LogicGraph Blueprint, Sequencer cutscene, BehaviorTree AI, HUD, GPU particles, weather, and renders a frame in one call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string" },
+                    "genre": { "type": "string" },
+                    "biome": { "type": "string" },
+                    "weather": { "type": "string" },
+                    "time_of_day": { "type": "number" },
+                    "foliage_count": { "type": "integer" },
+                    "particle_count": { "type": "integer" },
+                    "light_count": { "type": "integer" }
                 }
             }
         }),
@@ -2648,7 +3229,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 31, "expected 31 MCP tools");
+        assert_eq!(tools.len(), 44, "expected 44 MCP tools");
 
         let atmo = session
             .call(
@@ -2761,5 +3342,238 @@ End Actor"#,
             )
             .unwrap();
         assert_eq!(ik["reached"], true);
+    }
+
+    #[test]
+    fn full_engine_editor_mcp_packager_and_ai_game_builder_work_end_to_end() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 256,
+            height: 144,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: false,
+            taa: true,
+        })
+        .expect("open session");
+
+        let tools = mcp_tool_definitions();
+        assert_eq!(tools.len(), 44, "expected 44 MCP tools");
+
+        // 1. native_scene_graph: inspect -> spawn -> transform -> reparent -> undo -> redo -> spawn_prefab -> delete
+        let sg0 = session
+            .call("native_scene_graph", json!({ "action": "inspect" }))
+            .unwrap();
+        assert_eq!(sg0["entity_count"], 1);
+        let sg_spawn = session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn", "name": "Hero", "pos": [1.0, 2.0, 3.0], "material_preset": "gold_polished", "tags": ["hero"] }),
+            )
+            .unwrap();
+        let hero_id = sg_spawn["extra"]["spawned_id"].as_u64().unwrap();
+        assert_eq!(sg_spawn["entity_count"], 2);
+        session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "transform", "id": hero_id, "pos": [4.0, 2.0, 1.0] }),
+            )
+            .unwrap();
+        let sg_undo = session
+            .call("native_scene_graph", json!({ "action": "undo" }))
+            .unwrap();
+        assert_eq!(sg_undo["extra"]["undone"], true);
+        let sg_redo = session
+            .call("native_scene_graph", json!({ "action": "redo" }))
+            .unwrap();
+        assert_eq!(sg_redo["extra"]["redone"], true);
+        let sg_prefab = session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "spawn_prefab", "prefab": "guard_tower", "name": "TowerA", "pos": [5.0, 0.0, -5.0] }),
+            )
+            .unwrap();
+        assert!(sg_prefab["entity_count"].as_u64().unwrap() >= 4);
+        let sg_del = session
+            .call(
+                "native_scene_graph",
+                json!({ "action": "delete", "id": hero_id }),
+            )
+            .unwrap();
+        assert_eq!(sg_del["extra"]["deleted_id"], hero_id);
+
+        // 2. native_blueprint_graph: add_node -> connect -> hot_reload -> tick
+        let bp_add = session
+            .call(
+                "native_blueprint_graph",
+                json!({ "action": "add_node", "kind": "play_sound", "params": { "preset": "chime" } }),
+            )
+            .unwrap();
+        assert!(bp_add["node_count"].as_u64().unwrap() >= 4);
+        session
+            .call(
+                "native_blueprint_graph",
+                json!({ "action": "connect", "from": 3, "to": 4 }),
+            )
+            .unwrap();
+        let bp_hr = session
+            .call(
+                "native_blueprint_graph",
+                json!({ "action": "hot_reload", "node_id": 4, "kind": "emit_event", "params": { "event": "boss_spawn" } }),
+            )
+            .unwrap();
+        assert_eq!(bp_hr["hot_reloaded"], true);
+        let bp_tick = session
+            .call(
+                "native_blueprint_graph",
+                json!({ "action": "tick", "event": "tick", "dt": 0.016, "vars": { "hp": 100.0 } }),
+            )
+            .unwrap();
+        assert!(bp_tick["executed_nodes"].as_u64().unwrap() >= 3);
+
+        // 3. native_sequencer: add keys/cues -> scrub -> play
+        session
+            .call(
+                "native_sequencer",
+                json!({ "action": "add_camera_key", "time": 2.5, "pos": [4.0, 3.5, 8.0], "target": [0.0, 1.0, 0.0], "fov_deg": 45.0 }),
+            )
+            .unwrap();
+        session
+            .call(
+                "native_sequencer",
+                json!({ "action": "add_weather_cue", "time": 1.0, "preset": "rain" }),
+            )
+            .unwrap();
+        session
+            .call(
+                "native_sequencer",
+                json!({ "action": "add_audio_cue", "time": 1.5, "sound": "thunder" }),
+            )
+            .unwrap();
+        let seq_scrub = session
+            .call("native_sequencer", json!({ "action": "scrub", "time": 2.0 }))
+            .unwrap();
+        assert_eq!(seq_scrub["frame"]["active_weather"], "rain");
+        let seq_play = session
+            .call(
+                "native_sequencer",
+                json!({ "action": "play", "duration": 2.0, "fps": 15.0 }),
+            )
+            .unwrap();
+        assert!(seq_play["sampled_frames"].as_u64().unwrap() >= 30);
+
+        // 4. native_terrain_foliage: generate -> sculpt -> scatter_foliage
+        let tf_gen = session
+            .call(
+                "native_terrain_foliage",
+                json!({ "action": "generate", "width": 33, "depth": 33, "seed": 7, "foliage_count": 64 }),
+            )
+            .unwrap();
+        assert_eq!(tf_gen["has_terrain"], true);
+        assert_eq!(tf_gen["foliage_count"], 64);
+        let tf_sculpt = session
+            .call(
+                "native_terrain_foliage",
+                json!({ "action": "sculpt", "brush": "raise", "x": 0.0, "z": 0.0, "radius": 4.0, "strength": 1.0 }),
+            )
+            .unwrap();
+        assert_eq!(tf_sculpt["ok"], true);
+
+        // 5. native_character_ai
+        let cai = session
+            .call(
+                "native_character_ai",
+                json!({ "dt": 0.016, "speed": 2.0, "facs": { "jawOpen": 0.6 }, "desired_move": [0.5, -0.1, 0.0] }),
+            )
+            .unwrap();
+        assert_eq!(cai["ok"], true);
+        assert!(cai["active_facs_channels"].as_u64().unwrap() >= 1);
+        assert_eq!(cai["foot_ik_reached"], true);
+
+        // 6. native_physics_advanced
+        let pa = session
+            .call(
+                "native_physics_advanced",
+                json!({ "steps": 8, "throttle": 0.7, "shard_count": 6 }),
+            )
+            .unwrap();
+        assert_eq!(pa["fracture_shards"], 6);
+        assert!(pa["ccd_toi"].as_f64().is_some());
+
+        // 7. native_gpu_particles
+        let gp = session
+            .call(
+                "native_gpu_particles",
+                json!({ "count": 4096, "emitter_origin": [0.0, 2.0, 0.0], "water_steps": 4 }),
+            )
+            .unwrap();
+        assert_eq!(gp["gpu_particles"], 4096);
+        assert!(gp["buoyancy_force"][1].as_f64().unwrap() > 0.0);
+
+        // 8. native_audio_acoustics
+        let aa = session
+            .call(
+                "native_audio_acoustics",
+                json!({ "samples": 512, "pan": 0.5, "distance": 3.0, "occlusion": 0.2 }),
+            )
+            .unwrap();
+        assert_eq!(aa["stereo_samples"], 1024);
+        assert!(aa["adpcm_compression_ratio"].as_f64().unwrap() > 3.5);
+
+        // 9. native_netcode_sim
+        let net = session
+            .call(
+                "native_netcode_sim",
+                json!({ "ticks": 10, "move_x": 1.0, "move_z": 0.0, "interest_radius": 25.0 }),
+            )
+            .unwrap();
+        assert_eq!(net["current_tick"], 10);
+        assert!(net["replayed_inputs"].as_u64().unwrap() >= 1);
+
+        // 10. native_ui_hud
+        let hud = session
+            .call(
+                "native_ui_hud",
+                json!({ "locale": "es", "colorblind_mode": "deuteranopia", "move_focus": "right" }),
+            )
+            .unwrap();
+        assert!(hud["quad_count"].as_u64().unwrap() >= 3);
+        assert_eq!(hud["colorblind_mode"], "Deuteranopia");
+
+        // 11. native_agent_build_game (Flagship One-Shot AI Game Builder)
+        let built = session
+            .call(
+                "native_agent_build_game",
+                json!({ "prompt": "Stormy Medieval Courtyard", "foliage_count": 48, "particle_count": 2048, "light_count": 4 }),
+            )
+            .unwrap();
+        assert_eq!(built["ok"], true);
+        assert_eq!(built["biome"], "medieval_courtyard");
+        assert_eq!(built["weather"], "thunderstorm");
+        assert!(built["entity_count"].as_u64().unwrap() >= 10);
+        assert_eq!(built["foliage_count"], 48);
+        assert_eq!(built["gpu_particles"], 2048);
+
+        // 12. native_cook_and_package into temp_dir
+        let pkg_dir = std::env::temp_dir().join(format!("aether_pkg_test_{}", std::process::id()));
+        let pkg = session
+            .call(
+                "native_cook_and_package",
+                json!({ "output_dir": pkg_dir.display().to_string(), "texture_dim": 32 }),
+            )
+            .unwrap();
+        assert_eq!(pkg["verified"], true);
+        assert!(pkg["vram_savings_ratio"].as_f64().unwrap() >= 3.9);
+        assert!(pkg_dir.join("game.apak").exists());
+        assert!(pkg_dir.join("aether_manifest.json").exists());
+        assert!(pkg_dir.join("platform_config.json").exists());
+        assert!(pkg_dir.join("run_game.bat").exists());
+        assert!(pkg_dir.join("run_game.sh").exists());
+        let _ = fs::remove_dir_all(&pkg_dir);
+
+        // 13. native_live_profiler
+        let prof = session.call("native_live_profiler", json!({})).unwrap();
+        assert_eq!(prof["ok"], true);
+        assert!(prof["vram_savings_ratio"].as_f64().unwrap() >= 3.9);
+        assert_eq!(prof["foliage_count"], 48);
+        assert_eq!(prof["gpu_particles"], 2048);
     }
 }

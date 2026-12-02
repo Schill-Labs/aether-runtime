@@ -103,6 +103,16 @@ pub struct ImportedPart {
     pub alpha_blend: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedJoint {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+    pub inverse_bind_matrix: [[f32; 4]; 4],
+}
+
 #[derive(Clone)]
 pub struct ImportedScene {
     pub source_path: String,
@@ -115,6 +125,9 @@ pub struct ImportedScene {
     pub total_vertices: usize,
     pub total_triangles: usize,
     pub conversions_applied: Vec<String>,
+    pub skeleton_joints: Vec<ImportedJoint>,
+    pub morph_target_count: usize,
+    pub morph_target_names: Vec<String>,
 }
 
 impl std::fmt::Debug for ImportedScene {
@@ -220,6 +233,9 @@ impl ImportedScene {
             "bounds_min": self.bounds_min,
             "bounds_max": self.bounds_max,
             "conversions_applied": self.conversions_applied,
+            "skeleton_joints": self.skeleton_joints.len(),
+            "morph_target_count": self.morph_target_count,
+            "morph_target_names": self.morph_target_names,
         })
     }
 }
@@ -430,6 +446,9 @@ pub fn import_pack_directory(
         total_vertices,
         total_triangles,
         conversions_applied,
+        skeleton_joints: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
     };
     let report = json!({
         "ok": true,
@@ -728,6 +747,8 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
     normalize_or_scale_parts(&mut part_refs, options);
     let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+    let (skeleton_joints, morph_target_count, morph_target_names) =
+        extract_gltf_skeleton_and_morphs(&gltf, &raw, &buffers);
 
     Ok(ImportedScene {
         source_path: path.display().to_string(),
@@ -748,7 +769,109 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
         total_vertices,
         total_triangles,
         conversions_applied,
+        skeleton_joints,
+        morph_target_count,
+        morph_target_names,
     })
+}
+
+fn parse_gltf_raw_json(raw: &[u8]) -> Option<Value> {
+    if raw.len() >= 20 && &raw[0..4] == b"glTF" {
+        let chunk_len = u32::from_le_bytes([raw[12], raw[13], raw[14], raw[15]]) as usize;
+        if &raw[16..20] == b"JSON" && 20usize.checked_add(chunk_len).is_some_and(|end| end <= raw.len()) {
+            return serde_json::from_slice(&raw[20..20 + chunk_len]).ok();
+        }
+        return None;
+    }
+    serde_json::from_slice(raw).ok()
+}
+
+fn extract_gltf_skeleton_and_morphs(
+    gltf: &gltf::Gltf,
+    raw: &[u8],
+    buffers: &[Vec<u8>],
+) -> (Vec<ImportedJoint>, usize, Vec<String>) {
+    let raw_json = parse_gltf_raw_json(raw);
+
+    // Build parent lookup across all glTF nodes (`child_node_index -> parent_node_index`).
+    let mut node_parent: HashMap<usize, usize> = HashMap::new();
+    for node in gltf.nodes() {
+        for child in node.children() {
+            node_parent.insert(child.index(), node.index());
+        }
+    }
+
+    let mut skeleton_joints: Vec<ImportedJoint> = Vec::new();
+    for skin in gltf.skins() {
+        let joints: Vec<gltf::Node<'_>> = skin.joints().collect();
+        let base_index = skeleton_joints.len();
+        let mut node_to_joint: HashMap<usize, usize> = HashMap::with_capacity(joints.len());
+        for (local_idx, joint_node) in joints.iter().enumerate() {
+            node_to_joint.insert(joint_node.index(), base_index + local_idx);
+        }
+
+        let ibms: Vec<[[f32; 4]; 4]> = skin
+            .reader(|b| buffers.get(b.index()).map(Vec::as_slice))
+            .read_inverse_bind_matrices()
+            .map(|iter| iter.collect())
+            .unwrap_or_default();
+
+        for (local_idx, joint_node) in joints.iter().enumerate() {
+            let name = raw_json
+                .as_ref()
+                .and_then(|j| j.get("nodes"))
+                .and_then(|n| n.get(joint_node.index()))
+                .and_then(|n| n.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("joint_{}", joint_node.index()));
+            let parent = node_parent
+                .get(&joint_node.index())
+                .and_then(|parent_node_idx| node_to_joint.get(parent_node_idx).copied());
+            let (translation, rotation, scale) = joint_node.transform().decomposed();
+            let inverse_bind_matrix = ibms
+                .get(local_idx)
+                .copied()
+                .unwrap_or_else(|| Mat4::IDENTITY.to_cols_array_2d());
+
+            skeleton_joints.push(ImportedJoint {
+                name,
+                parent,
+                translation,
+                rotation,
+                scale,
+                inverse_bind_matrix,
+            });
+        }
+    }
+
+    let mut morph_target_count: usize = 0;
+    let mut morph_target_names: Vec<String> = Vec::new();
+    for mesh in gltf.meshes() {
+        let mesh_morphs = mesh
+            .primitives()
+            .map(|p| p.morph_targets().count())
+            .max()
+            .unwrap_or(0);
+        morph_target_count += mesh_morphs;
+
+        if let Some(names) = raw_json
+            .as_ref()
+            .and_then(|j| j.get("meshes"))
+            .and_then(|m| m.get(mesh.index()))
+            .and_then(|m| m.get("extras"))
+            .and_then(|e| e.get("targetNames"))
+            .and_then(|t| t.as_array())
+        {
+            for item in names {
+                if let Some(s) = item.as_str() {
+                    morph_target_names.push(s.to_string());
+                }
+            }
+        }
+    }
+
+    (skeleton_joints, morph_target_count, morph_target_names)
 }
 
 fn collect_gltf_nodes<'a>(
@@ -1020,6 +1143,9 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
         total_vertices,
         total_triangles,
         conversions_applied,
+        skeleton_joints: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
     })
 }
 
@@ -1833,6 +1959,9 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
         total_vertices,
         total_triangles,
         conversions_applied: conversions,
+        skeleton_joints: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
     })
 }
 
@@ -1966,6 +2095,9 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         total_vertices,
         total_triangles,
         conversions_applied,
+        skeleton_joints: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
     })
 }
 
@@ -2138,6 +2270,9 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         total_vertices,
         total_triangles,
         conversions_applied,
+        skeleton_joints: Vec::new(),
+        morph_target_count: 0,
+        morph_target_names: Vec::new(),
     })
 }
 
@@ -2201,6 +2336,9 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
         total_vertices,
         total_triangles,
         conversions_applied: conversions,
+        skeleton_joints: scene.skeleton_joints.clone(),
+        morph_target_count: scene.morph_target_count,
+        morph_target_names: scene.morph_target_names.clone(),
     }
 }
 
@@ -2369,5 +2507,113 @@ Objects: {
             scene.total_triangles,
             lod.total_triangles
         );
+    }
+
+    #[test]
+    fn extracts_gltf_skeleton_joints_ibms_and_morph_targets() {
+        fn encode_b64(bytes: &[u8]) -> String {
+            const TABLE: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut out = String::new();
+            for chunk in bytes.chunks(3) {
+                let b0 = chunk[0] as u32;
+                let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+                let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+                let triple = (b0 << 16) | (b1 << 8) | b2;
+                out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+                out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+                out.push(if chunk.len() > 1 {
+                    TABLE[((triple >> 6) & 0x3F) as usize] as char
+                } else {
+                    '='
+                });
+                out.push(if chunk.len() > 2 {
+                    TABLE[(triple & 0x3F) as usize] as char
+                } else {
+                    '='
+                });
+            }
+            out
+        }
+
+        let mut bin = Vec::<u8>::new();
+        let push_f32s = |dst: &mut Vec<u8>, vals: &[f32]| {
+            for v in vals {
+                dst.extend_from_slice(&v.to_le_bytes());
+            }
+        };
+        // 0..36: base triangle positions (3 * vec3)
+        push_f32s(&mut bin, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        // 36..72: morph target 0 position deltas
+        push_f32s(&mut bin, &[0.0, 0.1, 0.0, 0.0, 0.1, 0.0, 0.0, 0.2, 0.0]);
+        // 72..108: morph target 1 position deltas
+        push_f32s(&mut bin, &[0.0, 0.0, 0.1, 0.0, 0.0, 0.1, 0.0, 0.0, 0.2]);
+        // 108..236: 2 inverse bind matrices (identity + translation by [0, -1.5, 0])
+        let ibm0 = Mat4::IDENTITY.to_cols_array();
+        let ibm1 = Mat4::from_translation(Vec3::new(0.0, -1.5, 0.0)).to_cols_array();
+        push_f32s(&mut bin, &ibm0);
+        push_f32s(&mut bin, &ibm1);
+
+        let uri = format!("data:application/octet-stream;base64,{}", encode_b64(&bin));
+        let gltf_json = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0, 1] }],
+            "nodes": [
+                { "name": "MeshNode", "mesh": 0, "skin": 0 },
+                { "name": "Root", "translation": [0.0, 0.5, 0.0], "children": [2] },
+                { "name": "Head", "translation": [0.0, 1.5, 0.0], "scale": [1.0, 1.0, 1.0] }
+            ],
+            "skins": [{
+                "inverseBindMatrices": 3,
+                "joints": [1, 2]
+            }],
+            "meshes": [{
+                "name": "CharacterHead",
+                "extras": { "targetNames": ["Smile", "Blink"] },
+                "primitives": [{
+                    "attributes": { "POSITION": 0 },
+                    "targets": [
+                        { "POSITION": 1 },
+                        { "POSITION": 2 }
+                    ]
+                }]
+            }],
+            "buffers": [{ "uri": uri, "byteLength": bin.len() }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 72, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 108, "byteLength": 128 }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0.1,0], "max": [0,0.2,0] },
+                { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0.1], "max": [0,0,0.2] },
+                { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" }
+            ]
+        });
+
+        let dir = std::env::temp_dir().join(format!("aether_skin_morph_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rigged_face.gltf");
+        fs::write(&path, serde_json::to_vec(&gltf_json).unwrap()).unwrap();
+
+        let scene = import_asset(&path, &ImportOptions::default()).expect("import rigged_face.gltf");
+        assert_eq!(scene.skeleton_joints.len(), 2);
+        assert_eq!(scene.skeleton_joints[0].name, "Root");
+        assert_eq!(scene.skeleton_joints[0].parent, None);
+        assert_eq!(scene.skeleton_joints[0].translation, [0.0, 0.5, 0.0]);
+        assert_eq!(scene.skeleton_joints[1].name, "Head");
+        assert_eq!(scene.skeleton_joints[1].parent, Some(0));
+        assert_eq!(scene.skeleton_joints[1].translation, [0.0, 1.5, 0.0]);
+        assert_eq!(
+            scene.skeleton_joints[1].inverse_bind_matrix,
+            Mat4::from_translation(Vec3::new(0.0, -1.5, 0.0)).to_cols_array_2d()
+        );
+        assert_eq!(scene.morph_target_count, 2);
+        assert_eq!(scene.morph_target_names, vec!["Smile".to_string(), "Blink".to_string()]);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

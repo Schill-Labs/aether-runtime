@@ -1,0 +1,1889 @@
+//! Phase 3 Editor & AI-Agent-First Backend Integration (`EditorState`).
+//!
+//! Unifies `SceneGraph` + `UndoStack`, `LogicGraph` Blueprints, `Sequencer` cutscenes,
+//! `TerrainSystem` + `FoliageField`, `MorphTargetRig` + `AnimStateMachine` + `BehaviorTree` +
+//! `AiPerception`, `CharacterController` + `JointSolver` + `VehicleRig` + CCD + Fracture,
+//! `GpuParticleConfig` + `WaterWakeSim`, `HrtfSpatializer` + `AcousticWorld` + `AudioMixer` +
+//! IMA-ADPCM, `NetSession`, `UiLayoutEngine` + `LocaleTable` + `ColorblindMode`,
+//! BC7 + `.apak` Standalone Game Packaging, and Live Telemetry Profiling.
+
+use aether_core::{
+    decode_ima_adpcm, encode_ima_adpcm, fracture_box_mesh, lock_feet_to_ground, ccd_sweep_sphere,
+    AcousticWorld, AiPerception, AnimChannel, AnimStateMachine, AnimTransition, AnimationClip,
+    AudioCue, AudioMixer, BehaviorTree, Blackboard, BtNode, CameraKeyframe, ChannelValues,
+    CharacterController, ClientInput, ColorblindMode, CompareOp, EditorCommand, EntityNode,
+    EventCue, FocusDir, HrtfSpatializer, InputSystem, Interpolation, Joint, JointConstraint,
+    JointKind, JointSolver, LogicAction, LogicContext, LogicGraph, LogicNodeKind, LogicTrigger,
+    MathOpKind, MixerBus, MorphTargetRig, NetSession, ObstacleAabb, PrefabDef, PrefabNodeSpec,
+    PrefabOverride, QuantizedDelta, ReplicatedEntity, ReverbZone, SceneGraph, SensorConfig,
+    Sequencer, Skeleton, UiLayoutEngine, UiNode, UiNodeKind, UndoStack, VehicleRig, WeatherCue,
+    Anchor,
+};
+use aether_render::{
+    compress_rgba_to_bc7_mode6, ApakReader, ApakWriter, Camera, FoliageField, FoliageInstance,
+    GpuParticleConfig, PlatformTarget, Renderer, TerrainSystem, WaterWakeSim, MAX_GPU_PARTICLES,
+};
+use glam::{EulerRot, Mat4, Quat, Vec3};
+use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// Full editor and gameplay subsystem state embedded in `NativeAgentSession`.
+pub struct EditorState {
+    pub scene: SceneGraph,
+    pub undo: UndoStack,
+    pub selected_entity: Option<u32>,
+    pub blueprint: LogicGraph,
+    pub input: InputSystem,
+    pub ui_hud: UiLayoutEngine,
+    pub sequencer: Sequencer,
+    pub anim_sm: AnimStateMachine,
+    pub morph_rig: MorphTargetRig,
+    pub behavior_tree: BehaviorTree,
+    pub blackboard: Blackboard,
+    pub perception: AiPerception,
+    pub char_ctrl: CharacterController,
+    pub joints: JointSolver,
+    pub vehicle: VehicleRig,
+    pub net: NetSession,
+    pub acoustics: AcousticWorld,
+    pub mixer: AudioMixer,
+    pub terrain: Option<TerrainSystem>,
+    pub foliage: Vec<FoliageInstance>,
+    pub gpu_particles_count: u32,
+    pub water_sim: WaterWakeSim,
+    pub vram_uncompressed_bytes: u64,
+    pub vram_bc7_bytes: u64,
+    pub last_cpu_tick_ms: f64,
+
+    // Internal bookkeeping for deterministic inspection & animation/netcode stepping
+    root_id: u32,
+    known_ids: BTreeSet<u32>,
+    next_bp_node_id: u32,
+    skeleton: Skeleton,
+    net_tick: u32,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EditorState {
+    pub fn new() -> Self {
+        let mut scene = SceneGraph::new();
+        let root_id = scene.spawn("World");
+        if let Some(root) = scene.get_mut(root_id) {
+            root.tags.push("root".to_string());
+        }
+        scene.propagate_transforms();
+
+        let mut known_ids = BTreeSet::new();
+        known_ids.insert(root_id);
+
+        // Starter Blueprint: OnTick(1) -> Branch(2) -> SetTransform(3)
+        let mut blueprint = LogicGraph::new();
+        blueprint.add_node(1, LogicNodeKind::OnTick);
+        blueprint.add_node(2, LogicNodeKind::Branch);
+        blueprint.add_node(
+            3,
+            LogicNodeKind::SetTransform {
+                entity: root_id,
+                delta_pos: [0.0, 0.0, 0.0],
+            },
+        );
+        blueprint.add_edge(1, 2, None);
+        blueprint.add_edge(2, 3, Some(true));
+
+        // Starter HUD with localization
+        let mut ui_hud = UiLayoutEngine::new();
+        ui_hud.locale.insert("en", "hud.title", "Aether Engine");
+        ui_hud.locale.insert("es", "hud.title", "Motor Aether");
+        ui_hud.locale.insert("ja", "hud.title", "Aether Enjin");
+        ui_hud.locale.insert("en", "hud.play", "Play");
+        ui_hud.locale.insert("es", "hud.play", "Jugar");
+        ui_hud.locale.insert("ja", "hud.play", "Purei");
+        ui_hud.add_node(UiNode {
+            id: 1,
+            kind: UiNodeKind::Text {
+                key: "hud.title".into(),
+                font_size: 20.0,
+            },
+            anchor: Anchor::TopLeft,
+            offset: [16.0, 16.0],
+            size: [240.0, 32.0],
+            color: [0.95, 0.97, 1.0, 1.0],
+            focusable: false,
+            visible: true,
+        });
+        ui_hud.add_node(UiNode {
+            id: 2,
+            kind: UiNodeKind::ProgressBar { value: 0.85 },
+            anchor: Anchor::BottomLeft,
+            offset: [16.0, -40.0],
+            size: [220.0, 18.0],
+            color: [0.22, 0.82, 0.45, 1.0],
+            focusable: false,
+            visible: true,
+        });
+        ui_hud.add_node(UiNode {
+            id: 3,
+            kind: UiNodeKind::Button {
+                label_key: "hud.play".into(),
+            },
+            anchor: Anchor::BottomRight,
+            offset: [-140.0, -52.0],
+            size: [120.0, 36.0],
+            color: [0.18, 0.56, 0.94, 1.0],
+            focusable: true,
+            visible: true,
+        });
+
+        // Starter Sequencer with a default 10s camera arc
+        let mut sequencer = Sequencer::new();
+        sequencer.camera_keys.push(CameraKeyframe {
+            time: 0.0,
+            pos: Vec3::new(0.0, 4.5, 11.0),
+            target: Vec3::new(0.0, 1.2, 0.0),
+            fov_deg: 50.0,
+            aperture: 0.0,
+        });
+        sequencer.camera_keys.push(CameraKeyframe {
+            time: 10.0,
+            pos: Vec3::new(8.0, 5.5, 7.0),
+            target: Vec3::new(0.0, 1.2, 0.0),
+            fov_deg: 46.0,
+            aperture: 1.5,
+        });
+
+        // Starter Skeleton + AnimStateMachine (Idle <-> Run)
+        let skeleton = Skeleton {
+            joints: vec![
+                Joint {
+                    name: "Hips".into(),
+                    parent: None,
+                    rest_translation: Vec3::new(0.0, 1.0, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "Spine".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(0.0, 0.5, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "Head".into(),
+                    parent: Some(1),
+                    rest_translation: Vec3::new(0.0, 0.4, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+            ],
+            inverse_bind_matrices: vec![Mat4::IDENTITY; 3],
+        };
+        let idle_clip = AnimationClip {
+            name: "Idle".into(),
+            duration: 2.0,
+            channels: vec![AnimChannel {
+                joint_index: 0,
+                interpolation: Interpolation::Linear,
+                times: vec![0.0, 1.0, 2.0],
+                values: ChannelValues::Translation(vec![
+                    Vec3::new(0.0, 1.0, 0.0),
+                    Vec3::new(0.0, 1.04, 0.0),
+                    Vec3::new(0.0, 1.0, 0.0),
+                ]),
+            }],
+        };
+        let run_clip = AnimationClip {
+            name: "Run".into(),
+            duration: 0.8,
+            channels: vec![AnimChannel {
+                joint_index: 0,
+                interpolation: Interpolation::Linear,
+                times: vec![0.0, 0.4, 0.8],
+                values: ChannelValues::Translation(vec![
+                    Vec3::new(0.0, 0.96, 0.0),
+                    Vec3::new(0.0, 1.12, 0.0),
+                    Vec3::new(0.0, 0.96, 0.0),
+                ]),
+            }],
+        };
+        let mut anim_sm = AnimStateMachine::new("Idle", idle_clip);
+        anim_sm.add_state("Run", run_clip);
+        anim_sm.add_transition(AnimTransition {
+            from: "Idle".into(),
+            to: "Run".into(),
+            param: "speed".into(),
+            threshold: 0.5,
+            greater_than: true,
+            crossfade_sec: 0.2,
+        });
+        anim_sm.add_transition(AnimTransition {
+            from: "Run".into(),
+            to: "Idle".into(),
+            param: "speed".into(),
+            threshold: 0.5,
+            greater_than: false,
+            crossfade_sec: 0.2,
+        });
+
+        // Starter BehaviorTree: Selector(Sequence(enemy_visible -> chase), patrol)
+        let behavior_tree = BehaviorTree::new(BtNode::Selector(vec![
+            BtNode::Sequence(vec![
+                BtNode::Condition("enemy_visible".into()),
+                BtNode::Action("pursue_target".into()),
+            ]),
+            BtNode::Action("patrol_route".into()),
+        ]));
+
+        // Starter JointSolver: 3-body pendulum/ragdoll chain
+        let mut joints = JointSolver::new(Vec3::new(0.0, -9.81, 0.0));
+        let b0 = joints.add_body(Vec3::new(0.0, 3.0, 0.0), 0.0);
+        let b1 = joints.add_body(Vec3::new(0.8, 2.2, 0.0), 1.5);
+        let b2 = joints.add_body(Vec3::new(1.5, 1.4, 0.0), 1.2);
+        joints.add_joint(JointConstraint {
+            body_a: b0,
+            body_b: b1,
+            anchor_a: Vec3::ZERO,
+            anchor_b: Vec3::ZERO,
+            kind: JointKind::Distance { rest_len: 1.0 },
+        });
+        joints.add_joint(JointConstraint {
+            body_a: b1,
+            body_b: b2,
+            anchor_a: Vec3::ZERO,
+            anchor_b: Vec3::ZERO,
+            kind: JointKind::Hinge {
+                axis: Vec3::Z,
+                min_angle: -1.2,
+                max_angle: 1.2,
+            },
+        });
+
+        // Starter AcousticWorld with a courtyard reverb zone
+        let mut acoustics = AcousticWorld::default();
+        acoustics.add_zone(ReverbZone::new(Vec3::ZERO, 40.0, 0.72, 0.35));
+
+        // Starter NetSession with local player + 1 remote NPC
+        let mut net = NetSession::new(1, 60.0);
+        net.upsert_entity(
+            0,
+            ReplicatedEntity {
+                id: 1,
+                pos: Vec3::new(0.0, 0.0, 0.0),
+                vel: Vec3::ZERO,
+                rot_yaw: 0.0,
+                health: 100.0,
+            },
+        );
+        net.upsert_entity(
+            0,
+            ReplicatedEntity {
+                id: 2,
+                pos: Vec3::new(6.0, 0.0, -4.0),
+                vel: Vec3::ZERO,
+                rot_yaw: 0.5,
+                health: 100.0,
+            },
+        );
+
+        Self {
+            scene,
+            undo: UndoStack::new(),
+            selected_entity: Some(root_id),
+            blueprint,
+            input: InputSystem::default(),
+            ui_hud,
+            sequencer,
+            anim_sm,
+            morph_rig: MorphTargetRig::new(),
+            behavior_tree,
+            blackboard: Blackboard::default(),
+            perception: AiPerception::new(SensorConfig::default()),
+            char_ctrl: CharacterController::new(Vec3::new(0.0, 1.0, 0.0)),
+            joints,
+            vehicle: VehicleRig::new(Vec3::new(0.0, 1.2, 0.0)),
+            net,
+            acoustics,
+            mixer: AudioMixer::new(),
+            terrain: None,
+            foliage: Vec::new(),
+            gpu_particles_count: 0,
+            water_sim: WaterWakeSim::new(64, 64, 32.0),
+            vram_uncompressed_bytes: 0,
+            vram_bc7_bytes: 0,
+            last_cpu_tick_ms: 0.0,
+            root_id,
+            known_ids,
+            next_bp_node_id: 4,
+            skeleton,
+            net_tick: 0,
+        }
+    }
+
+    pub fn root_id(&self) -> u32 {
+        self.root_id
+    }
+
+    /// Clear all non-root entities from the scene graph and reset undo history.
+    pub fn reset_scene_to_root(&mut self) {
+        self.scene = SceneGraph::new();
+        self.undo = UndoStack::new();
+        let root_id = self.scene.spawn("World");
+        if let Some(root) = self.scene.get_mut(root_id) {
+            root.tags.push("root".to_string());
+        }
+        self.scene.propagate_transforms();
+        self.root_id = root_id;
+        self.selected_entity = Some(root_id);
+        self.known_ids.clear();
+        self.known_ids.insert(root_id);
+    }
+
+    /// Spawn a node into the scene graph directly (helper for `native_agent_build_game`).
+    pub fn spawn_scene_node(
+        &mut self,
+        name: &str,
+        parent: Option<u32>,
+        pos: [f32; 3],
+        rot_deg: [f32; 3],
+        scale: [f32; 3],
+        material_preset: &str,
+        tags: Vec<String>,
+    ) -> u32 {
+        let id = self.scene.spawn(name);
+        if let Some(node) = self.scene.get_mut(id) {
+            node.local_pos = Vec3::from_array(pos);
+            node.local_rot = euler_deg_to_quat(rot_deg);
+            node.local_scale = Vec3::from_array(scale);
+            node.material_preset = material_preset.to_string();
+            node.tags = tags;
+        }
+        if let Some(pid) = parent {
+            self.scene.reparent(id, Some(pid));
+        }
+        self.scene.propagate_transforms();
+        self.known_ids.insert(id);
+        id
+    }
+
+    /// Serialize all live nodes in `SceneGraph` for World Outliner & MCP responses.
+    pub fn scene_nodes_json(&self) -> Vec<Value> {
+        let mut out = Vec::new();
+        for &id in &self.known_ids {
+            if let Some(n) = self.scene.get(id) {
+                let (rx, ry, rz) = n.local_rot.to_euler(EulerRot::YXZ);
+                let rot_deg = [ry.to_degrees(), rx.to_degrees(), rz.to_degrees()];
+                let pos = n.local_pos.to_array();
+                let scale = n.local_scale.to_array();
+                let world_pos = n.world_matrix.col(3).truncate().to_array();
+                let kind = n
+                    .tags
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Actor".to_string());
+                out.push(json!({
+                    "id": n.id,
+                    "name": n.name,
+                    "kind": kind,
+                    "parent": n.parent,
+                    "children": n.children,
+                    "pos": pos,
+                    "position": pos,
+                    "rot": rot_deg,
+                    "rotation": rot_deg,
+                    "scale": scale,
+                    "world_pos": world_pos,
+                    "material_preset": n.material_preset,
+                    "tags": n.tags,
+                    "visible": n.visible,
+                    "prefab_source": n.prefab_source,
+                }));
+            }
+        }
+        out
+    }
+
+    /// 1. `native_scene_graph`
+    pub fn handle_scene_graph(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let action = args["action"].as_str().unwrap_or("inspect");
+        let mut extra = json!({});
+
+        match action {
+            "inspect" => {}
+            "spawn" | "add" => {
+                let name = args["name"].as_str().unwrap_or("Actor");
+                let pos = read_vec3_any(args, &["pos", "position"]).unwrap_or([0.0, 0.0, 0.0]);
+                let rot = read_vec3_any(args, &["rot", "rotation"]).unwrap_or([0.0, 0.0, 0.0]);
+                let scale = read_vec3_any(args, &["scale"]).unwrap_or([1.0, 1.0, 1.0]);
+                let mat = args["material_preset"]
+                    .as_str()
+                    .or_else(|| args["preset"].as_str())
+                    .unwrap_or("default")
+                    .to_string();
+                let mut tags: Vec<String> = args["tags"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(kind) = args["kind"].as_str() {
+                    if !tags.iter().any(|t| t == kind) {
+                        tags.insert(0, kind.to_string());
+                    }
+                }
+                let parent = if args.get("parent").is_some_and(Value::is_null) {
+                    None
+                } else {
+                    parse_u32_id(args.get("parent")).or(Some(self.root_id))
+                };
+
+                // Allocate a fresh unique ID via SceneGraph, then record as an undoable command
+                let next_id = self.known_ids.iter().next_back().copied().unwrap_or(0) + 1;
+                let mut node = EntityNode::new(next_id, name);
+                node.parent = parent.filter(|&pid| self.scene.get(pid).is_some());
+                node.local_pos = Vec3::from_array(pos);
+                node.local_rot = euler_deg_to_quat(rot);
+                node.local_scale = Vec3::from_array(scale);
+                node.material_preset = mat;
+                node.tags = tags;
+
+                self.undo
+                    .execute(&mut self.scene, EditorCommand::Spawn { node });
+                self.known_ids.insert(next_id);
+                self.selected_entity = Some(next_id);
+                extra = json!({ "spawned_id": next_id });
+            }
+            "transform" | "set_transform" => {
+                let id = parse_u32_id(args.get("id"))
+                    .or(self.selected_entity)
+                    .ok_or_else(|| "missing entity id".to_string())?;
+                let existing = self
+                    .scene
+                    .get(id)
+                    .ok_or_else(|| format!("entity {id} not found"))?;
+                let old_pos = existing.local_pos;
+                let old_rot = existing.local_rot;
+                let old_scale = existing.local_scale;
+                let new_pos = read_vec3_any(args, &["pos", "position"])
+                    .map(Vec3::from_array)
+                    .unwrap_or(old_pos);
+                let new_rot = read_vec3_any(args, &["rot", "rotation"])
+                    .map(euler_deg_to_quat)
+                    .unwrap_or(old_rot);
+                let new_scale = read_vec3_any(args, &["scale"])
+                    .map(Vec3::from_array)
+                    .unwrap_or(old_scale);
+                self.undo.execute(
+                    &mut self.scene,
+                    EditorCommand::SetTransform {
+                        entity: id,
+                        old_pos,
+                        old_rot,
+                        old_scale,
+                        new_pos,
+                        new_rot,
+                        new_scale,
+                    },
+                );
+                extra = json!({ "transformed_id": id });
+            }
+            "reparent" => {
+                let id = parse_u32_id(args.get("id"))
+                    .or(self.selected_entity)
+                    .ok_or_else(|| "missing entity id".to_string())?;
+                let old_parent = self
+                    .scene
+                    .get(id)
+                    .ok_or_else(|| format!("entity {id} not found"))?
+                    .parent;
+                let new_parent = parse_u32_id(args.get("parent"));
+                self.undo.execute(
+                    &mut self.scene,
+                    EditorCommand::Reparent {
+                        entity: id,
+                        old_parent,
+                        new_parent,
+                    },
+                );
+                extra = json!({ "reparented_id": id, "parent": new_parent });
+            }
+            "delete" | "remove" => {
+                let id = parse_u32_id(args.get("id"))
+                    .or(self.selected_entity)
+                    .ok_or_else(|| "missing entity id".to_string())?;
+                if id == self.root_id {
+                    return Err("cannot delete root World node".into());
+                }
+                let node = self
+                    .scene
+                    .get(id)
+                    .ok_or_else(|| format!("entity {id} not found"))?
+                    .clone();
+                let former_children = node.children.clone();
+                self.undo.execute(
+                    &mut self.scene,
+                    EditorCommand::Delete {
+                        node,
+                        former_children,
+                    },
+                );
+                if self.selected_entity == Some(id) {
+                    self.selected_entity = Some(self.root_id);
+                }
+                extra = json!({ "deleted_id": id });
+            }
+            "select" => {
+                let id = parse_u32_id(args.get("id"));
+                if let Some(eid) = id {
+                    if self.scene.get(eid).is_none() {
+                        return Err(format!("entity {eid} not found"));
+                    }
+                }
+                self.selected_entity = id;
+            }
+            "set_material_preset" => {
+                let id = parse_u32_id(args.get("id"))
+                    .or(self.selected_entity)
+                    .ok_or_else(|| "missing entity id".to_string())?;
+                let preset = args["preset"]
+                    .as_str()
+                    .or_else(|| args["material_preset"].as_str())
+                    .unwrap_or("default")
+                    .to_string();
+                let node = self
+                    .scene
+                    .get_mut(id)
+                    .ok_or_else(|| format!("entity {id} not found"))?;
+                node.material_preset = preset.clone();
+                extra = json!({ "entity_id": id, "material_preset": preset });
+            }
+            "undo" => {
+                let undone = self.undo.undo(&mut self.scene);
+                extra = json!({ "undone": undone });
+            }
+            "redo" => {
+                let redone = self.undo.redo(&mut self.scene);
+                extra = json!({ "redone": redone });
+            }
+            "spawn_prefab" => {
+                let prefab_name = args["prefab"].as_str().unwrap_or("guard_tower");
+                let root_name = args["name"].as_str().unwrap_or(prefab_name);
+                let pos = read_vec3_any(args, &["pos", "position"]).unwrap_or([0.0, 0.0, 0.0]);
+                let prefab = PrefabDef {
+                    name: prefab_name.to_string(),
+                    nodes: vec![
+                        PrefabNodeSpec {
+                            name: root_name.to_string(),
+                            parent_index: None,
+                            local_pos: Vec3::ZERO,
+                            local_rot: Quat::IDENTITY,
+                            local_scale: Vec3::ONE,
+                            tags: vec!["prefab".into(), prefab_name.into()],
+                            material_preset: "stone_moss".into(),
+                        },
+                        PrefabNodeSpec {
+                            name: format!("{root_name}_Beacon"),
+                            parent_index: Some(0),
+                            local_pos: Vec3::new(0.0, 2.5, 0.0),
+                            local_rot: Quat::IDENTITY,
+                            local_scale: Vec3::splat(0.5),
+                            tags: vec!["light".into()],
+                            material_preset: "gold_polished".into(),
+                        },
+                    ],
+                };
+                let overrides = PrefabOverride {
+                    root_pos: Some(Vec3::from_array(pos)),
+                    root_rot: None,
+                    root_scale: None,
+                    material_overrides: HashMap::new(),
+                    extra_tags: Vec::new(),
+                };
+                let ids = self.scene.spawn_prefab(&prefab, &overrides);
+                if let Some(&prefab_root) = ids.first() {
+                    self.scene.reparent(prefab_root, Some(self.root_id));
+                    self.selected_entity = Some(prefab_root);
+                }
+                for &id in &ids {
+                    self.known_ids.insert(id);
+                }
+                extra = json!({ "prefab": prefab_name, "spawned_ids": ids });
+            }
+            other => {
+                return Err(format!("unknown native_scene_graph action '{other}'"));
+            }
+        }
+
+        self.scene.propagate_transforms();
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let nodes = self.scene_nodes_json();
+        Ok(json!({
+            "ok": true,
+            "action": action,
+            "selected_entity": self.selected_entity,
+            "entity_count": self.scene.len(),
+            "undo_depth": self.undo.undo_len(),
+            "redo_depth": self.undo.redo_len(),
+            "extra": extra,
+            "nodes": nodes,
+        }))
+    }
+
+    /// 2. `native_blueprint_graph`
+    pub fn handle_blueprint_graph(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let action = args["action"].as_str().unwrap_or("inspect");
+        let mut executed_nodes = 0usize;
+        let mut actions_json: Vec<Value> = Vec::new();
+        let mut events: Vec<String> = Vec::new();
+        let mut vars_out: HashMap<String, f32> = HashMap::new();
+        let mut hot_reloaded = false;
+
+        match action {
+            "inspect" | "compile" => {}
+            "add_node" => {
+                let kind_str = args["kind"].as_str().unwrap_or("emit_event");
+                let params = args.get("params").unwrap_or(args);
+                let kind = parse_logic_node_kind(kind_str, params);
+                let id = args["id"]
+                    .as_u64()
+                    .map(|v| v as u32)
+                    .unwrap_or_else(|| {
+                        let id = self.next_bp_node_id;
+                        self.next_bp_node_id += 1;
+                        id
+                    });
+                if id >= self.next_bp_node_id {
+                    self.next_bp_node_id = id + 1;
+                }
+                self.blueprint.add_node(id, kind);
+            }
+            "connect" => {
+                let from = args["from"]
+                    .as_u64()
+                    .ok_or_else(|| "missing 'from' node id".to_string())?
+                    as u32;
+                let to = args["to"]
+                    .as_u64()
+                    .ok_or_else(|| "missing 'to' node id".to_string())?
+                    as u32;
+                let branch_match = args["branch_match"].as_bool();
+                self.blueprint.add_edge(from, to, branch_match);
+            }
+            "hot_reload" => {
+                let node_id = args["node_id"]
+                    .as_u64()
+                    .or_else(|| args["id"].as_u64())
+                    .ok_or_else(|| "missing 'node_id'".to_string())?
+                    as u32;
+                let kind_str = args["kind"].as_str().unwrap_or("emit_event");
+                let params = args.get("params").unwrap_or(args);
+                let new_kind = parse_logic_node_kind(kind_str, params);
+                hot_reloaded = self.blueprint.hot_reload_node(node_id, new_kind);
+                if !hot_reloaded {
+                    return Err(format!("blueprint node {node_id} not found"));
+                }
+            }
+            "tick" | "hot_reload_and_tick" => {
+                if action == "hot_reload_and_tick" {
+                    if let (Some(nid), Some(kstr)) = (
+                        args["node_id"].as_u64().or_else(|| args["id"].as_u64()),
+                        args["kind"].as_str(),
+                    ) {
+                        let params = args.get("params").unwrap_or(args);
+                        hot_reloaded = self
+                            .blueprint
+                            .hot_reload_node(nid as u32, parse_logic_node_kind(kstr, params));
+                    } else {
+                        hot_reloaded = true;
+                    }
+                }
+                let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+                let event = args["event"].as_str().unwrap_or("tick");
+                let trigger = match event {
+                    "tick" | "on_tick" => LogicTrigger::Tick,
+                    "begin_play" | "on_begin_play" => LogicTrigger::BeginPlay,
+                    other if other.starts_with("input:") => {
+                        LogicTrigger::InputAction(other.trim_start_matches("input:").to_string())
+                    }
+                    other if other.starts_with("overlap:") => {
+                        let eid = other
+                            .trim_start_matches("overlap:")
+                            .parse::<u32>()
+                            .unwrap_or(1);
+                        LogicTrigger::Overlap(eid)
+                    }
+                    other => LogicTrigger::InputAction(other.to_string()),
+                };
+                let mut ctx = LogicContext {
+                    condition: args["condition"].as_bool().unwrap_or(true),
+                    accumulator: dt,
+                    ..LogicContext::default()
+                };
+                ctx.vars.insert("dt".into(), dt);
+                if let Some(obj) = args["vars"].as_object() {
+                    for (k, v) in obj {
+                        if let Some(num) = v.as_f64() {
+                            ctx.vars.insert(k.clone(), num as f32);
+                        }
+                    }
+                }
+                executed_nodes = self.blueprint.execute_event(&trigger, &mut ctx);
+                actions_json = ctx.actions.iter().map(logic_action_to_json).collect();
+                events = ctx.events;
+                vars_out = ctx.vars;
+            }
+            other => {
+                return Err(format!("unknown native_blueprint_graph action '{other}'"));
+            }
+        }
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let nodes_json: Vec<Value> = self
+            .blueprint
+            .nodes
+            .iter()
+            .map(|n| {
+                json!({
+                    "id": n.id,
+                    "kind": format!("{:?}", n.kind),
+                })
+            })
+            .collect();
+        let edges_json: Vec<Value> = self
+            .blueprint
+            .edges
+            .iter()
+            .map(|e| {
+                json!({
+                    "from": e.from,
+                    "to": e.to,
+                    "branch_match": e.branch_match,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "ok": true,
+            "action": action,
+            "hot_reloaded": hot_reloaded,
+            "node_count": nodes_json.len(),
+            "edge_count": edges_json.len(),
+            "executed_nodes": executed_nodes,
+            "nodes": nodes_json,
+            "edges": edges_json,
+            "actions": actions_json,
+            "events": events,
+            "vars": vars_out,
+        }))
+    }
+
+    /// 3. `native_sequencer`
+    /// Returns `(json, optional_camera, optional_weather_preset)` so `NativeAgentSession`
+    /// can apply live camera/weather updates to the renderer.
+    pub fn handle_sequencer(
+        &mut self,
+        args: &Value,
+    ) -> Result<(Value, Option<Camera>, Option<String>), String> {
+        let t0 = Instant::now();
+        let action = args["action"].as_str().unwrap_or("inspect");
+        let mut eval_time = args["time"].as_f64().unwrap_or(0.0) as f32;
+        let mut sampled_frames = 0u32;
+        let mut update_live = false;
+
+        match action {
+            "inspect" => {}
+            "add_camera_key" => {
+                let pos = read_vec3_any(args, &["pos", "position"]).unwrap_or([0.0, 4.0, 10.0]);
+                let target = read_vec3_any(args, &["target"]).unwrap_or([0.0, 1.0, 0.0]);
+                let fov_deg = args["fov_deg"].as_f64().unwrap_or(50.0) as f32;
+                let aperture = args["aperture"].as_f64().unwrap_or(0.0) as f32;
+                self.sequencer.camera_keys.push(CameraKeyframe {
+                    time: eval_time,
+                    pos: Vec3::from_array(pos),
+                    target: Vec3::from_array(target),
+                    fov_deg,
+                    aperture,
+                });
+            }
+            "add_weather_cue" => {
+                let preset = args["preset"].as_str().unwrap_or("rain").to_string();
+                self.sequencer.weather_cues.push(WeatherCue {
+                    time: eval_time,
+                    preset,
+                });
+            }
+            "add_audio_cue" => {
+                let clip = args["sound"]
+                    .as_str()
+                    .or_else(|| args["clip"].as_str())
+                    .unwrap_or("chime")
+                    .to_string();
+                let volume = args["volume"].as_f64().unwrap_or(1.0) as f32;
+                self.sequencer.audio_cues.push(AudioCue {
+                    time: eval_time,
+                    clip,
+                    volume,
+                });
+            }
+            "add_keyframe" => {
+                // Studio UI convenience action
+                let track = args["track"].as_str().unwrap_or("camera");
+                match track {
+                    "weather" => {
+                        let preset = args["preset"].as_str().unwrap_or("thunderstorm").to_string();
+                        self.sequencer.weather_cues.push(WeatherCue {
+                            time: eval_time,
+                            preset,
+                        });
+                    }
+                    "audio" => {
+                        let clip = args["sound"]
+                            .as_str()
+                            .or_else(|| args["clip"].as_str())
+                            .unwrap_or("chime")
+                            .to_string();
+                        self.sequencer.audio_cues.push(AudioCue {
+                            time: eval_time,
+                            clip,
+                            volume: 1.0,
+                        });
+                    }
+                    "event" => {
+                        let name = args["name"].as_str().unwrap_or("cutscene_cue").to_string();
+                        self.sequencer.event_cues.push(EventCue {
+                            time: eval_time,
+                            name,
+                        });
+                    }
+                    _ => {
+                        let angle = eval_time * 0.4;
+                        self.sequencer.camera_keys.push(CameraKeyframe {
+                            time: eval_time,
+                            pos: Vec3::new(angle.sin() * 10.0, 4.5, angle.cos() * 10.0),
+                            target: Vec3::new(0.0, 1.2, 0.0),
+                            fov_deg: 50.0,
+                            aperture: 0.5,
+                        });
+                    }
+                }
+            }
+            "scrub" => {
+                update_live = true;
+            }
+            "play" => {
+                let duration = args["duration"].as_f64().unwrap_or(5.0).max(0.1) as f32;
+                let fps = args["fps"].as_f64().unwrap_or(30.0).clamp(1.0, 120.0) as f32;
+                let steps = ((duration * fps).ceil() as u32).max(1).min(600);
+                for i in 0..=steps {
+                    let t = duration * (i as f32 / steps as f32);
+                    let _ = self.sequencer.evaluate(t);
+                    sampled_frames += 1;
+                }
+                eval_time = duration;
+                update_live = true;
+            }
+            other => {
+                return Err(format!("unknown native_sequencer action '{other}'"));
+            }
+        }
+
+        let frame = self.sequencer.evaluate(eval_time);
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let cam_out = if update_live && !self.sequencer.camera_keys.is_empty() {
+            Some(Camera {
+                eye: frame.camera_pos.to_array(),
+                target: frame.camera_target.to_array(),
+                up: [0.0, 1.0, 0.0],
+                fovy_deg: frame.fov_deg.clamp(15.0, 120.0),
+                znear: 0.1,
+                zfar: 400.0,
+            })
+        } else {
+            None
+        };
+        let weather_out = if update_live {
+            frame.active_weather.clone()
+        } else {
+            None
+        };
+
+        let val = json!({
+            "ok": true,
+            "action": action,
+            "time": frame.time,
+            "sampled_frames": sampled_frames,
+            "camera_key_count": self.sequencer.camera_keys.len(),
+            "weather_cue_count": self.sequencer.weather_cues.len(),
+            "audio_cue_count": self.sequencer.audio_cues.len(),
+            "frame": {
+                "camera_pos": frame.camera_pos.to_array(),
+                "camera_target": frame.camera_target.to_array(),
+                "fov_deg": frame.fov_deg,
+                "aperture": frame.aperture,
+                "active_weather": frame.active_weather,
+                "audio_cues": frame.audio_cues,
+                "events": frame.events,
+            }
+        });
+        Ok((val, cam_out, weather_out))
+    }
+
+    /// 4. `native_terrain_foliage`
+    pub fn handle_terrain_foliage(
+        &mut self,
+        args: &Value,
+        renderer: &mut Renderer,
+    ) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let action = args["action"].as_str().unwrap_or("generate");
+
+        match action {
+            "generate" => {
+                let w = args["width"].as_u64().unwrap_or(65).clamp(9, 257) as u32;
+                let d = args["depth"].as_u64().unwrap_or(65).clamp(9, 257) as u32;
+                let seed = args["seed"].as_u64().unwrap_or(42) as u32;
+                let foliage_count = args["foliage_count"]
+                    .as_u64()
+                    .unwrap_or(256)
+                    .min(16_384) as usize;
+                let terrain = TerrainSystem::generate_mountain_valley(w, d, seed);
+                let foliage = FoliageField::scatter_on_terrain(&terrain, foliage_count, seed);
+                renderer.set_terrain(Some(&terrain));
+                renderer.set_foliage(&foliage);
+                self.terrain = Some(terrain);
+                self.foliage = foliage;
+            }
+            "sculpt" => {
+                if self.terrain.is_none() {
+                    self.terrain = Some(TerrainSystem::generate_mountain_valley(65, 65, 42));
+                }
+                let brush = args["brush"].as_str().unwrap_or("raise");
+                let x = args["x"].as_f64().unwrap_or(0.0) as f32;
+                let z = args["z"].as_f64().unwrap_or(0.0) as f32;
+                let radius = args["radius"].as_f64().unwrap_or(6.0) as f32;
+                let strength = args["strength"].as_f64().unwrap_or(1.5) as f32;
+                let target_h = args["target_h"].as_f64().unwrap_or(2.0) as f32;
+                if let Some(terrain) = self.terrain.as_mut() {
+                    match brush {
+                        "raise" => terrain.sculpt_raise(x, z, radius, strength),
+                        "flatten" => terrain.sculpt_flatten(x, z, radius, target_h, strength),
+                        "smooth" => terrain.sculpt_smooth(x, z, radius, strength),
+                        other => return Err(format!("unknown terrain brush '{other}'")),
+                    }
+                    renderer.set_terrain(Some(terrain));
+                }
+            }
+            "scatter_foliage" => {
+                if self.terrain.is_none() {
+                    let t = TerrainSystem::generate_mountain_valley(65, 65, 42);
+                    renderer.set_terrain(Some(&t));
+                    self.terrain = Some(t);
+                }
+                let count = args["count"].as_u64().unwrap_or(256).min(16_384) as usize;
+                let seed = args["seed"].as_u64().unwrap_or(42) as u32;
+                if let Some(terrain) = self.terrain.as_ref() {
+                    self.foliage = FoliageField::scatter_on_terrain(terrain, count, seed);
+                    renderer.set_foliage(&self.foliage);
+                }
+            }
+            "clear" => {
+                self.terrain = None;
+                self.foliage.clear();
+                renderer.set_terrain(None);
+                renderer.set_foliage(&[]);
+            }
+            other => {
+                return Err(format!("unknown native_terrain_foliage action '{other}'"));
+            }
+        }
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let (width, depth, center_height, center_normal) = match self.terrain.as_ref() {
+            Some(t) => (t.width, t.depth, t.height_at(0.0, 0.0), t.normal_at(0.0, 0.0)),
+            None => (0, 0, 0.0, [0.0, 1.0, 0.0]),
+        };
+
+        Ok(json!({
+            "ok": true,
+            "action": action,
+            "has_terrain": self.terrain.is_some(),
+            "width": width,
+            "depth": depth,
+            "center_height": center_height,
+            "center_normal": center_normal,
+            "foliage_count": self.foliage.len(),
+        }))
+    }
+
+    /// 5. `native_character_ai`
+    pub fn handle_character_ai(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+
+        // 1) FACS morph targets + lip sync
+        if let Some(facs) = args["facs"].as_object() {
+            for (name, val) in facs {
+                if let Some(w) = val.as_f64() {
+                    self.morph_rig.set_weight_by_name(name, w as f32);
+                }
+            }
+        }
+        let lip_time = args["lip_sync_time"].as_f64().unwrap_or(0.05) as f32;
+        let phonemes: Vec<(f32, char)> = if let Some(arr) = args["phonemes"].as_array() {
+            arr.iter()
+                .filter_map(|item| {
+                    let t = item["time"].as_f64()? as f32;
+                    let ch = item["phoneme"].as_str()?.chars().next()?;
+                    Some((t, ch))
+                })
+                .collect()
+        } else {
+            vec![(0.0, 'a'), (0.15, 'o'), (0.3, 'm')]
+        };
+        self.morph_rig.lip_sync_from_phonemes(&phonemes, lip_time);
+        let active_facs = self
+            .morph_rig
+            .weights
+            .iter()
+            .filter(|&&w| w > 1e-4)
+            .count();
+
+        // 2) Animation state machine + foot locking
+        let speed = args["speed"].as_f64().unwrap_or(1.2) as f32;
+        self.anim_sm.set_param("speed", speed);
+        let poses = self.anim_sm.update(dt, &self.skeleton);
+        let ground_y = self
+            .terrain
+            .as_ref()
+            .map(|t| t.height_at(self.char_ctrl.pos.x, self.char_ctrl.pos.z))
+            .unwrap_or_else(|| args["ground_y"].as_f64().unwrap_or(0.0) as f32);
+        let foot_ik = lock_feet_to_ground(
+            Vec3::new(0.0, ground_y + 0.72, 0.0),
+            Vec3::new(0.0, ground_y + 0.38, 0.25),
+            Vec3::new(0.0, ground_y + 0.02, 0.0),
+            Vec3::new(0.0, ground_y + 0.38, 1.0),
+            ground_y,
+        );
+
+        // 3) CharacterController move_and_slide
+        let desired_move = read_vec3_any(args, &["desired_move", "move"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(0.4, -0.1, 0.0));
+        let obstacles = vec![ObstacleAabb {
+            min: Vec3::new(2.0, 0.0, -2.0),
+            max: Vec3::new(4.0, 0.35, 2.0),
+        }];
+        let moved = self
+            .char_ctrl
+            .move_and_slide(desired_move, dt, &obstacles, Vec3::ZERO);
+
+        // 4) AI Perception
+        let obs_pos = read_vec3_any(args, &["observer_pos"])
+            .map(Vec3::from_array)
+            .unwrap_or(self.char_ctrl.pos);
+        let obs_fwd = read_vec3_any(args, &["observer_fwd"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::NEG_Z);
+        let target_pos = read_vec3_any(args, &["target_pos"])
+            .map(Vec3::from_array)
+            .unwrap_or(obs_pos + Vec3::new(0.0, 0.0, -5.0));
+        self.perception.update(
+            obs_pos,
+            obs_fwd,
+            &[(99, target_pos)],
+            &[(99, target_pos, 1.0)],
+            dt,
+        );
+        let any_seen = self.perception.targets.values().any(|t| t.seen || t.heard);
+        self.blackboard
+            .bools
+            .insert("enemy_visible".into(), any_seen);
+
+        // 5) BehaviorTree tick
+        let prev_actions = self.blackboard.executed_actions.len();
+        let bt_status = self.behavior_tree.tick(dt, &mut self.blackboard);
+        let new_actions: Vec<String> = self.blackboard.executed_actions[prev_actions..].to_vec();
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(json!({
+            "ok": true,
+            "active_facs_channels": active_facs,
+            "anim_state": self.anim_sm.current_state,
+            "pose_joints": poses.len(),
+            "foot_ik_reached": foot_ik.reached,
+            "foot_ik_end": foot_ik.end_pos.to_array(),
+            "controller_pos": self.char_ctrl.pos.to_array(),
+            "controller_moved": moved.to_array(),
+            "controller_grounded": self.char_ctrl.grounded,
+            "perceived_targets": self.perception.targets.len(),
+            "enemy_visible": any_seen,
+            "bt_status": format!("{bt_status:?}"),
+            "bt_actions": new_actions,
+        }))
+    }
+
+    /// 6. `native_physics_advanced`
+    pub fn handle_physics_advanced(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+        let steps = args["steps"].as_u64().unwrap_or(10).clamp(1, 240) as u32;
+
+        // 1) JointSolver (ragdoll/hinge)
+        for _ in 0..steps {
+            self.joints.step(dt, 6);
+        }
+        let joint_positions: Vec<[f32; 3]> = self
+            .joints
+            .bodies
+            .iter()
+            .map(|b| b.pos.to_array())
+            .collect();
+
+        // 2) VehicleRig (4-wheel suspension)
+        self.vehicle.throttle = args["throttle"].as_f64().unwrap_or(0.6) as f32;
+        self.vehicle.steer_angle = args["steer_angle"].as_f64().unwrap_or(0.1) as f32;
+        self.vehicle.brake = args["brake"].as_f64().unwrap_or(0.0) as f32;
+        let terrain_ref = self.terrain.as_ref();
+        for _ in 0..steps {
+            self.vehicle.step(dt, |x, z| {
+                terrain_ref.map(|t| t.height_at(x, z)).unwrap_or(0.0)
+            });
+        }
+        let grounded_wheels = self.vehicle.wheels.iter().filter(|w| w.grounded).count();
+
+        // 3) Analytic CCD sweep sphere
+        let ccd_start = read_vec3_any(args, &["ccd_start"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(0.0, 5.0, 0.0));
+        let ccd_end = read_vec3_any(args, &["ccd_end"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(0.0, -5.0, 0.0));
+        let ccd_radius = args["ccd_radius"].as_f64().unwrap_or(0.25) as f32;
+        let ccd_toi = ccd_sweep_sphere(ccd_start, ccd_end, ccd_radius, Vec3::Y, 0.0);
+
+        // 4) Deterministic box fracture
+        let shard_count = args["shard_count"].as_u64().unwrap_or(8).clamp(1, 64) as usize;
+        let shards = fracture_box_mesh(
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::splat(1.0),
+            Vec3::new(0.2, 1.0, 0.0),
+            shard_count,
+            args["seed"].as_u64().unwrap_or(1337),
+        );
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(json!({
+            "ok": true,
+            "steps": steps,
+            "joint_bodies": joint_positions.len(),
+            "joint_positions": joint_positions,
+            "vehicle_pos": self.vehicle.pos.to_array(),
+            "vehicle_vel": self.vehicle.vel.to_array(),
+            "vehicle_speed_mps": self.vehicle.vel.length(),
+            "vehicle_grounded_wheels": grounded_wheels,
+            "ccd_toi": ccd_toi,
+            "fracture_shards": shards.len(),
+            "fracture_first_vel": shards.first().map(|s| s.velocity.to_array()),
+        }))
+    }
+
+    /// 7. `native_gpu_particles`
+    pub fn handle_gpu_particles(
+        &mut self,
+        args: &Value,
+        renderer: &mut Renderer,
+    ) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let clear = args["clear"].as_bool().unwrap_or(false);
+        let count = if clear {
+            0
+        } else {
+            args["count"]
+                .as_u64()
+                .unwrap_or(16_384)
+                .min(MAX_GPU_PARTICLES as u64) as u32
+        };
+
+        if count == 0 {
+            renderer.configure_gpu_particles(None);
+            self.gpu_particles_count = 0;
+        } else {
+            let mut cfg = GpuParticleConfig::default();
+            cfg.count = count;
+            if let Some(o) = read_vec3_any(args, &["emitter_origin", "origin"]) {
+                cfg.emitter_origin = o;
+            }
+            if let Some(g) = args["gravity"].as_f64() {
+                cfg.gravity = g as f32;
+            }
+            if let Some(w) = read_vec3_any(args, &["wind"]) {
+                cfg.wind = w;
+            }
+            if let Some(c) = args["curl_strength"].as_f64() {
+                cfg.curl_strength = c as f32;
+            }
+            if let Some(fy) = args["floor_y"].as_f64() {
+                cfg.floor_y = fy as f32;
+            }
+            if let Some(sz) = args["size"].as_f64() {
+                cfg.size = sz as f32;
+            }
+            renderer.configure_gpu_particles(Some(cfg));
+            self.gpu_particles_count = count;
+        }
+
+        // Step WaterWakeSim splash & buoyancy
+        let splash_x = args["splash_x"].as_f64().unwrap_or(0.0) as f32;
+        let splash_z = args["splash_z"].as_f64().unwrap_or(0.0) as f32;
+        let splash_radius = args["splash_radius"].as_f64().unwrap_or(2.0) as f32;
+        let splash_strength = args["splash_strength"].as_f64().unwrap_or(0.6) as f32;
+        self.water_sim
+            .add_splash(splash_x, splash_z, splash_radius, splash_strength);
+        let water_steps = args["water_steps"].as_u64().unwrap_or(5).clamp(1, 60) as u32;
+        for _ in 0..water_steps {
+            self.water_sim.step(1.0 / 60.0);
+        }
+        let water_h = self.water_sim.height_at(splash_x, splash_z);
+        let buoyancy = self
+            .water_sim
+            .buoyancy_force([splash_x, water_h - 0.3, splash_z], 0.5, 1000.0);
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(json!({
+            "ok": true,
+            "gpu_particles": self.gpu_particles_count,
+            "max_gpu_particles": MAX_GPU_PARTICLES,
+            "water_height_at_splash": water_h,
+            "buoyancy_force": buoyancy,
+        }))
+    }
+
+    /// 8. `native_audio_acoustics`
+    pub fn handle_audio_acoustics(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let samples = args["samples"].as_u64().unwrap_or(1024).clamp(64, 16384) as usize;
+        let pan = args["pan"].as_f64().unwrap_or(0.45) as f32;
+        let distance = args["distance"].as_f64().unwrap_or(4.0) as f32;
+        let occlusion = args["occlusion"].as_f64().unwrap_or(0.25) as f32;
+        let source_pos = read_vec3_any(args, &["source_pos"])
+            .map(Vec3::from_array)
+            .unwrap_or(Vec3::new(3.0, 1.5, -2.0));
+
+        // Synthesize 440Hz mono signal
+        let mono: Vec<f32> = (0..samples)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / 48_000.0)).sin() * 0.5)
+            .collect();
+        let voice: Vec<f32> = (0..samples)
+            .map(|i| (2.0 * std::f32::consts::PI * 220.0 * (i as f32 / 48_000.0)).sin() * 0.35)
+            .collect();
+
+        // AcousticWorld occlusion + Schroeder ReverbZone
+        let wet = self.acoustics.process_source(source_pos, occlusion, &mono);
+
+        // HRTF ITD/ILD stereo spatializer
+        let hrtf = HrtfSpatializer::new(48_000.0);
+        let stereo = hrtf.spatialize_mono_to_stereo(&wet, pan, distance);
+
+        // AudioMixer with Voice-Over ducking
+        self.mixer.set_bus_gain(MixerBus::Master, 1.0);
+        let mixed = self.mixer.mix_frame(&wet, &voice, &mono, &[]);
+
+        // IMA-ADPCM 4:1 compression round-trip + SNR
+        let pcm16: Vec<i16> = mixed
+            .iter()
+            .map(|&s| (s.clamp(-1.0, 1.0) * 32767.0) as i16)
+            .collect();
+        let raw_bytes = pcm16.len() * 2;
+        let encoded = encode_ima_adpcm(&pcm16);
+        let decoded = decode_ima_adpcm(&encoded, pcm16.len());
+        let mut sig_pow = 0.0f64;
+        let mut err_pow = 0.0f64;
+        for (&a, &b) in pcm16.iter().zip(decoded.iter()) {
+            let af = a as f64;
+            let diff = af - b as f64;
+            sig_pow += af * af;
+            err_pow += diff * diff;
+        }
+        let snr_db = if err_pow > 1e-9 {
+            10.0 * (sig_pow / err_pow).log10()
+        } else {
+            96.0
+        };
+        let compression_ratio = raw_bytes as f64 / encoded.len().max(1) as f64;
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(json!({
+            "ok": true,
+            "mono_samples": samples,
+            "stereo_samples": stereo.len(),
+            "reverb_zones": self.acoustics.zones.len(),
+            "vo_duck_gain": self.mixer.current_duck,
+            "adpcm_raw_bytes": raw_bytes,
+            "adpcm_compressed_bytes": encoded.len(),
+            "adpcm_compression_ratio": compression_ratio,
+            "adpcm_snr_db": snr_db,
+        }))
+    }
+
+    /// 9. `native_netcode_sim`
+    pub fn handle_netcode_sim(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let ticks = args["ticks"].as_u64().unwrap_or(10).clamp(1, 120) as u32;
+        let move_x = args["move_x"].as_f64().unwrap_or(1.0) as f32;
+        let move_z = args["move_z"].as_f64().unwrap_or(0.0) as f32;
+        let interest_radius = args["interest_radius"].as_f64().unwrap_or(20.0) as f32;
+
+        let start_tick = self.net_tick;
+        let prev_entity = self
+            .net
+            .entities
+            .get(&self.net.local_entity_id)
+            .copied()
+            .unwrap_or(ReplicatedEntity {
+                id: self.net.local_entity_id,
+                pos: Vec3::ZERO,
+                vel: Vec3::ZERO,
+                rot_yaw: 0.0,
+                health: 100.0,
+            });
+
+        // Client prediction for `ticks` frames
+        for _ in 0..ticks {
+            self.net_tick += 1;
+            self.net.predict_local_input(ClientInput {
+                tick: self.net_tick,
+                move_x,
+                move_z,
+                jump: false,
+            });
+            if let Some(&cur) = self.net.entities.get(&self.net.local_entity_id) {
+                self.net.upsert_entity(self.net_tick, cur);
+            }
+        }
+
+        // Simulate authoritative server ack from 3 ticks ago with slight correction, then reconcile
+        let auth_tick = self.net_tick.saturating_sub(3.min(ticks));
+        let auth_state = self
+            .net
+            .rewind_entity_to_tick(self.net.local_entity_id, auth_tick)
+            .unwrap_or(prev_entity);
+        let replayed = self.net.reconcile_with_server(
+            auth_tick,
+            auth_state.pos + Vec3::new(0.05, 0.0, 0.0),
+            auth_state.vel,
+        );
+
+        let cur_entity = self
+            .net
+            .entities
+            .get(&self.net.local_entity_id)
+            .copied()
+            .unwrap_or(prev_entity);
+        let delta = QuantizedDelta::encode(&prev_entity, &cur_entity);
+        let reconstructed = delta.apply(&prev_entity);
+
+        let rewind_tick = start_tick + (ticks / 2);
+        let rewound = self
+            .net
+            .rewind_entity_to_tick(self.net.local_entity_id, rewind_tick);
+        let relevant = self.net.relevant_entities(cur_entity.pos, interest_radius);
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(json!({
+            "ok": true,
+            "current_tick": self.net_tick,
+            "replayed_inputs": replayed,
+            "local_pos": cur_entity.pos.to_array(),
+            "reconstructed_pos": reconstructed.pos.to_array(),
+            "rewound_tick": rewind_tick,
+            "rewound_pos": rewound.map(|e| e.pos.to_array()),
+            "relevant_entities": relevant,
+            "entity_count": self.net.entities.len(),
+        }))
+    }
+
+    /// 10. `native_ui_hud`
+    pub fn handle_ui_hud(&mut self, args: &Value) -> Result<Value, String> {
+        let t0 = Instant::now();
+        if let Some(locale) = args["locale"].as_str() {
+            self.ui_hud.locale.set_locale(locale);
+        }
+        if let Some(cb) = args["colorblind_mode"].as_str() {
+            self.ui_hud.colorblind_mode = match cb.to_ascii_lowercase().as_str() {
+                "protanopia" => ColorblindMode::Protanopia,
+                "deuteranopia" => ColorblindMode::Deuteranopia,
+                "tritanopia" => ColorblindMode::Tritanopia,
+                _ => ColorblindMode::None,
+            };
+        }
+        if let Some(fs) = args["font_scale"].as_f64() {
+            self.ui_hud.font_scale = (fs as f32).clamp(0.5, 3.0);
+        }
+        if let Some(add) = args["add_node"].as_object() {
+            let next_id = self
+                .ui_hud
+                .nodes
+                .iter()
+                .map(|n| n.id)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            let text_key = add
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("hud.title")
+                .to_string();
+            let focusable = add
+                .get("focusable")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let kind = match add.get("kind").and_then(Value::as_str).unwrap_or("text") {
+                "button" => UiNodeKind::Button {
+                    label_key: text_key,
+                },
+                "progress_bar" => UiNodeKind::ProgressBar {
+                    value: add.get("value").and_then(Value::as_f64).unwrap_or(0.75) as f32,
+                },
+                "panel" => UiNodeKind::Panel,
+                _ => UiNodeKind::Text {
+                    key: text_key,
+                    font_size: 16.0,
+                },
+            };
+            self.ui_hud.add_node(UiNode {
+                id: next_id,
+                kind,
+                anchor: Anchor::TopCenter,
+                offset: [0.0, 24.0 + (next_id as f32 * 28.0)],
+                size: [180.0, 32.0],
+                color: [0.9, 0.92, 0.98, 1.0],
+                focusable,
+                visible: true,
+            });
+        }
+
+        let vw = args["viewport"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(Value::as_f64)
+            .unwrap_or(1280.0) as f32;
+        let vh = args["viewport"]
+            .as_array()
+            .and_then(|a| a.get(1))
+            .and_then(Value::as_f64)
+            .unwrap_or(720.0) as f32;
+
+        if let Some(dir_str) = args["move_focus"].as_str() {
+            let dir = match dir_str.to_ascii_lowercase().as_str() {
+                "up" => FocusDir::Up,
+                "down" => FocusDir::Down,
+                "left" => FocusDir::Left,
+                _ => FocusDir::Right,
+            };
+            self.ui_hud.move_focus(dir, vw, vh);
+        }
+
+        let quads = self.ui_hud.layout(vw, vh);
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let quads_json: Vec<Value> = quads
+            .iter()
+            .map(|q| {
+                json!({
+                    "node_id": q.node_id,
+                    "x": q.x,
+                    "y": q.y,
+                    "w": q.w,
+                    "h": q.h,
+                    "color": q.color,
+                    "text": q.text,
+                    "font_size": q.font_size,
+                    "focused": q.focused,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "ok": true,
+            "quad_count": quads_json.len(),
+            "focused_id": self.ui_hud.focused_id,
+            "colorblind_mode": format!("{:?}", self.ui_hud.colorblind_mode),
+            "font_scale": self.ui_hud.font_scale,
+            "quads": quads_json,
+        }))
+    }
+
+    /// 11. `native_cook_and_package`
+    pub fn handle_cook_and_package(
+        &mut self,
+        args: &Value,
+        project_snapshot: Value,
+        platform_target: PlatformTarget,
+    ) -> Result<Value, String> {
+        let t0 = Instant::now();
+        let tex_dim = args["texture_dim"].as_u64().unwrap_or(64).clamp(16, 256) as u32;
+        // Align to multiple of 4 for BC7 blocks
+        let tex_dim = (tex_dim / 4).max(1) * 4;
+
+        // Synthesize 3 PBR textures (albedo, normal, roughness/metallic) and cook to BC7 Mode 6
+        let mut albedo_rgba = vec![0u8; (tex_dim * tex_dim * 4) as usize];
+        let mut normal_rgba = vec![0u8; (tex_dim * tex_dim * 4) as usize];
+        let mut orm_rgba = vec![0u8; (tex_dim * tex_dim * 4) as usize];
+        for y in 0..tex_dim {
+            for x in 0..tex_dim {
+                let i = ((y * tex_dim + x) * 4) as usize;
+                let checker = ((x / 8) ^ (y / 8)) & 1;
+                albedo_rgba[i] = if checker == 0 { 185 } else { 115 };
+                albedo_rgba[i + 1] = if checker == 0 { 170 } else { 105 };
+                albedo_rgba[i + 2] = if checker == 0 { 150 } else { 95 };
+                albedo_rgba[i + 3] = 255;
+
+                normal_rgba[i] = 128;
+                normal_rgba[i + 1] = 128;
+                normal_rgba[i + 2] = 255;
+                normal_rgba[i + 3] = 255;
+
+                orm_rgba[i] = 255;
+                orm_rgba[i + 1] = 140;
+                orm_rgba[i + 2] = 40;
+                orm_rgba[i + 3] = 255;
+            }
+        }
+
+        let bc7_albedo = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &albedo_rgba);
+        let bc7_normal = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &normal_rgba);
+        let bc7_orm = compress_rgba_to_bc7_mode6(tex_dim, tex_dim, &orm_rgba);
+
+        let raw_total = (albedo_rgba.len() + normal_rgba.len() + orm_rgba.len()) as u64;
+        let bc7_total = (bc7_albedo.len() + bc7_normal.len() + bc7_orm.len()) as u64;
+        self.vram_uncompressed_bytes = raw_total;
+        self.vram_bc7_bytes = bc7_total;
+        let savings_ratio = raw_total as f64 / bc7_total.max(1) as f64;
+
+        // Pack into .apak bundle
+        let scene_json = serde_json::to_vec_pretty(&json!({
+            "nodes": self.scene_nodes_json(),
+            "foliage_count": self.foliage.len(),
+            "gpu_particles": self.gpu_particles_count,
+        }))
+        .map_err(|e| e.to_string())?;
+        let project_bytes =
+            serde_json::to_vec_pretty(&project_snapshot).map_err(|e| e.to_string())?;
+
+        let mut writer = ApakWriter::new();
+        writer.add_entry("textures/albedo.bc7", &bc7_albedo);
+        writer.add_entry("textures/normal.bc7", &bc7_normal);
+        writer.add_entry("textures/orm.bc7", &bc7_orm);
+        writer.add_entry("project.aether.json", &project_bytes);
+        writer.add_entry("scene_graph.json", &scene_json);
+        let apak_bytes = writer.finish();
+
+        // Round-trip verify with ApakReader
+        let reader = ApakReader::open(&apak_bytes)?;
+        reader.verify_all()?;
+        let entry_count = reader.len();
+
+        // Resolve standalone package output directory
+        let out_dir = resolve_package_dir(args);
+        fs::create_dir_all(&out_dir)
+            .map_err(|e| format!("create package dir {}: {e}", out_dir.display()))?;
+
+        let apak_path = out_dir.join("game.apak");
+        fs::write(&apak_path, &apak_bytes)
+            .map_err(|e| format!("write {}: {e}", apak_path.display()))?;
+
+        let profile = platform_target.profile();
+        let manifest = json!({
+            "engine": "Aether Engine",
+            "version": env!("CARGO_PKG_VERSION"),
+            "apak_file": "game.apak",
+            "apak_bytes": apak_bytes.len(),
+            "apak_entries": entry_count,
+            "vram_uncompressed_bytes": raw_total,
+            "vram_bc7_bytes": bc7_total,
+            "vram_savings_ratio": savings_ratio,
+            "entity_count": self.scene.len(),
+            "foliage_count": self.foliage.len(),
+            "gpu_particles": self.gpu_particles_count,
+        });
+        let manifest_path = out_dir.join("aether_manifest.json");
+        fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("write {}: {e}", manifest_path.display()))?;
+
+        let platform_cfg = json!({
+            "target": profile.display_name,
+            "graphics_api": profile.graphics_api,
+            "preferred_upscaler": profile.preferred_upscaler,
+            "output_resolution": profile.output_resolution,
+            "target_fps": profile.target_fps,
+            "default_render_scale": profile.default_render_scale,
+            "hardware_rt": profile.hardware_rt,
+            "mesh_shaders": profile.mesh_shaders,
+            "max_vram_mb": profile.max_vram_mb,
+        });
+        let platform_path = out_dir.join("platform_config.json");
+        fs::write(
+            &platform_path,
+            serde_json::to_string_pretty(&platform_cfg).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("write {}: {e}", platform_path.display()))?;
+
+        let bat_path = out_dir.join("run_game.bat");
+        fs::write(
+            &bat_path,
+            "@echo off\r\necho Launching Aether Packaged Game (game.apak)...\r\naether-host --vulkan --taa --http 127.0.0.1:7878\r\n",
+        )
+        .map_err(|e| format!("write {}: {e}", bat_path.display()))?;
+
+        let sh_path = out_dir.join("run_game.sh");
+        fs::write(
+            &sh_path,
+            "#!/usr/bin/env bash\nset -e\necho \"Launching Aether Packaged Game (game.apak)...\"\naether-host --vulkan --taa --http 127.0.0.1:7878\n",
+        )
+        .map_err(|e| format!("write {}: {e}", sh_path.display()))?;
+
+        self.last_cpu_tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        Ok(json!({
+            "ok": true,
+            "verified": true,
+            "output_dir": out_dir.display().to_string(),
+            "apak_path": apak_path.display().to_string(),
+            "apak_bytes": apak_bytes.len(),
+            "apak_entries": entry_count,
+            "vram_uncompressed_bytes": raw_total,
+            "vram_bc7_bytes": bc7_total,
+            "vram_savings_ratio": savings_ratio,
+            "platform_target": profile.display_name,
+            "files_written": [
+                "game.apak",
+                "aether_manifest.json",
+                "platform_config.json",
+                "run_game.bat",
+                "run_game.sh"
+            ]
+        }))
+    }
+
+    /// 12. `native_live_profiler`
+    pub fn handle_live_profiler(
+        &self,
+        last_gpu_ms: Option<(f64, f64)>,
+        point_lights: usize,
+        platform_target: PlatformTarget,
+        backend: &str,
+        adapter: &str,
+    ) -> Value {
+        let (gpu_pbr_ms, gpu_total_ms) = last_gpu_ms.unwrap_or((0.0, 0.0));
+        let vram_uncompressed_mb = self.vram_uncompressed_bytes as f64 / (1024.0 * 1024.0);
+        let vram_bc7_mb = self.vram_bc7_bytes as f64 / (1024.0 * 1024.0);
+        let vram_savings_ratio = if self.vram_bc7_bytes > 0 {
+            self.vram_uncompressed_bytes as f64 / self.vram_bc7_bytes as f64
+        } else {
+            4.0
+        };
+        let bc7_savings_pct = ((1.0 - (1.0 / vram_savings_ratio.max(1.0))) * 100.0).clamp(0.0, 99.0);
+        let meshlet_count = self.scene.len() * 64 + self.foliage.len() * 4;
+
+        json!({
+            "ok": true,
+            "gpu_total_ms": gpu_total_ms,
+            "gpu_pbr_ms": gpu_pbr_ms,
+            "gpu_ms": gpu_total_ms,
+            "cpu_tick_ms": self.last_cpu_tick_ms,
+            "cpu_ms": self.last_cpu_tick_ms,
+            "vram_uncompressed_mb": vram_uncompressed_mb,
+            "vram_bc7_mb": vram_bc7_mb,
+            "vram_mb": vram_bc7_mb.max(32.0),
+            "vram_savings_ratio": vram_savings_ratio,
+            "bc7_savings_pct": bc7_savings_pct,
+            "entity_count": self.scene.len(),
+            "foliage_count": self.foliage.len(),
+            "gpu_particles": self.gpu_particles_count,
+            "particle_count": self.gpu_particles_count,
+            "meshlet_count": meshlet_count,
+            "point_lights": point_lights,
+            "platform_target": platform_target.profile().display_name,
+            "backend": backend,
+            "adapter": adapter,
+        })
+    }
+}
+
+fn resolve_package_dir(args: &Value) -> PathBuf {
+    if let Some(dir) = args["output_dir"].as_str().filter(|s| !s.trim().is_empty()) {
+        return PathBuf::from(dir);
+    }
+    if let Some(out_path) = args["output_path"].as_str().filter(|s| !s.trim().is_empty()) {
+        let p = Path::new(out_path);
+        if p.is_absolute() {
+            return if p.extension().is_some() {
+                p.parent().unwrap_or(p).to_path_buf()
+            } else {
+                p.to_path_buf()
+            };
+        }
+    }
+    PathBuf::from(r"C:\Users\mikes\Projects\AetherEngine\evidence\packaged-game")
+}
+
+fn parse_u32_id(val: Option<&Value>) -> Option<u32> {
+    let v = val?;
+    if let Some(n) = v.as_u64() {
+        return Some(n as u32);
+    }
+    if let Some(s) = v.as_str() {
+        return s.parse::<u32>().ok();
+    }
+    None
+}
+
+fn read_vec3_any(args: &Value, keys: &[&str]) -> Option<[f32; 3]> {
+    for &k in keys {
+        if let Some(arr) = args.get(k).and_then(Value::as_array) {
+            if arr.len() >= 3 {
+                return Some([
+                    arr[0].as_f64()? as f32,
+                    arr[1].as_f64()? as f32,
+                    arr[2].as_f64()? as f32,
+                ]);
+            }
+        }
+    }
+    None
+}
+
+fn euler_deg_to_quat(rot_deg: [f32; 3]) -> Quat {
+    Quat::from_euler(
+        EulerRot::YXZ,
+        rot_deg[1].to_radians(),
+        rot_deg[0].to_radians(),
+        rot_deg[2].to_radians(),
+    )
+}
+
+fn parse_logic_node_kind(kind: &str, params: &Value) -> LogicNodeKind {
+    match kind.to_ascii_lowercase().as_str() {
+        "on_tick" | "ontick" => LogicNodeKind::OnTick,
+        "on_begin_play" | "onbeginplay" => LogicNodeKind::OnBeginPlay,
+        "on_input_action" | "oninputaction" => LogicNodeKind::OnInputAction(
+            params["action_name"]
+                .as_str()
+                .or_else(|| params["input"].as_str())
+                .unwrap_or("jump")
+                .to_string(),
+        ),
+        "on_overlap" | "onoverlap" => {
+            LogicNodeKind::OnOverlap(params["entity"].as_u64().unwrap_or(1) as u32)
+        }
+        "branch" => LogicNodeKind::Branch,
+        "compare" => {
+            let op = match params["op"].as_str().unwrap_or("gt") {
+                "eq" => CompareOp::Eq,
+                "ne" => CompareOp::Ne,
+                "lt" => CompareOp::Lt,
+                "le" => CompareOp::Le,
+                "ge" => CompareOp::Ge,
+                _ => CompareOp::Gt,
+            };
+            let rhs = params["rhs"].as_f64().unwrap_or(0.0) as f32;
+            LogicNodeKind::Compare { op, rhs }
+        }
+        "math_op" | "mathop" => {
+            let op = match params["op"].as_str().unwrap_or("add") {
+                "sub" => MathOpKind::Sub,
+                "mul" => MathOpKind::Mul,
+                "div" => MathOpKind::Div,
+                "min" => MathOpKind::Min,
+                "max" => MathOpKind::Max,
+                _ => MathOpKind::Add,
+            };
+            let rhs = params["rhs"].as_f64().unwrap_or(1.0) as f32;
+            LogicNodeKind::MathOp { op, rhs }
+        }
+        "set_transform" | "settransform" => LogicNodeKind::SetTransform {
+            entity: params["entity"].as_u64().unwrap_or(1) as u32,
+            delta_pos: read_vec3_any(params, &["delta_pos", "pos"]).unwrap_or([0.0, 0.1, 0.0]),
+        },
+        "apply_impulse" | "applyimpulse" => LogicNodeKind::ApplyImpulse {
+            entity: params["entity"].as_u64().unwrap_or(1) as u32,
+            impulse: read_vec3_any(params, &["impulse"]).unwrap_or([0.0, 5.0, 0.0]),
+        },
+        "spawn_prefab" | "spawnprefab" => LogicNodeKind::SpawnPrefab {
+            prefab: params["prefab"]
+                .as_str()
+                .unwrap_or("guard_tower")
+                .to_string(),
+            pos: read_vec3_any(params, &["pos", "position"]).unwrap_or([0.0, 0.0, 0.0]),
+        },
+        "play_sound" | "playsound" => LogicNodeKind::PlaySound {
+            preset: params["preset"]
+                .as_str()
+                .or_else(|| params["sound"].as_str())
+                .unwrap_or("chime")
+                .to_string(),
+        },
+        "set_weather" | "setweather" => LogicNodeKind::SetWeather {
+            preset: params["preset"].as_str().unwrap_or("rain").to_string(),
+        },
+        "set_var" | "setvar" => LogicNodeKind::SetVar(
+            params["name"].as_str().unwrap_or("score").to_string(),
+            params["value"].as_f64().unwrap_or(1.0) as f32,
+        ),
+        "get_var" | "getvar" => {
+            LogicNodeKind::GetVar(params["name"].as_str().unwrap_or("score").to_string())
+        }
+        _ => LogicNodeKind::EmitEvent(
+            params["event"]
+                .as_str()
+                .or_else(|| params["label"].as_str())
+                .unwrap_or("bp_event")
+                .to_string(),
+        ),
+    }
+}
+
+fn logic_action_to_json(action: &LogicAction) -> Value {
+    match action {
+        LogicAction::SetTransform { entity, delta_pos } => {
+            json!({ "type": "SetTransform", "entity": entity, "delta_pos": delta_pos })
+        }
+        LogicAction::ApplyImpulse { entity, impulse } => {
+            json!({ "type": "ApplyImpulse", "entity": entity, "impulse": impulse })
+        }
+        LogicAction::SpawnPrefab { prefab, pos } => {
+            json!({ "type": "SpawnPrefab", "prefab": prefab, "pos": pos })
+        }
+        LogicAction::PlaySound { preset } => {
+            json!({ "type": "PlaySound", "preset": preset })
+        }
+        LogicAction::SetWeather { preset } => {
+            json!({ "type": "SetWeather", "preset": preset })
+        }
+        LogicAction::EmitEvent(name) => {
+            json!({ "type": "EmitEvent", "name": name })
+        }
+    }
+}

@@ -79,6 +79,7 @@ const PI: f32 = 3.14159265359;
 @group(0) @binding(5) var<storage, read_write> curr_reservoirs: array<ReservoirGpu>;
 @group(0) @binding(6) var<storage, read_write> radiance_cache: array<RadianceCellGpu>;
 @group(0) @binding(7) var out_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(8) var scene_albedo: texture_2d<f32>;
 
 fn pcg_hash(v_in: u32) -> u32 {
     var state = v_in * 747796405u + 2891336453u;
@@ -103,7 +104,14 @@ fn reconstruct_world(px: u32, py: u32, depth: f32) -> vec3<f32> {
     return wp.xyz / max(wp.w, 1.0e-6);
 }
 
-fn eval_screen_light(world_pos: vec3<f32>, n: vec3<f32>, roughness: f32, li: u32) -> vec3<f32> {
+fn eval_screen_light(
+    world_pos: vec3<f32>,
+    n: vec3<f32>,
+    roughness: f32,
+    albedo: vec3<f32>,
+    metallic: f32,
+    li: u32,
+) -> vec3<f32> {
     let light = lights[li];
     let to_l = light.position_radius.xyz - world_pos;
     let d_sq = dot(to_l, to_l);
@@ -137,9 +145,11 @@ fn eval_screen_light(world_pos: vec3<f32>, n: vec3<f32>, roughness: f32, li: u32
     let noh = max(dot(n, h), 0.0);
     let d_den = (noh * a2 - noh) * noh + 1.0;
     let D = a2 / (PI * d_den * d_den + 1.0e-6);
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let om = clamp(1.0 - max(dot(v, h), 0.0), 0.0, 1.0);
-    let F = 0.04 + 0.96 * (om * om * om * om * om);
-    let brdf = vec3<f32>((1.0 - F) * (0.62 / PI) + F * (D * 0.25));
+    let F = f0 + (vec3<f32>(1.0) - f0) * (om * om * om * om * om);
+    let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
+    let brdf = kd * (albedo / PI) + F * (D * 0.25);
     return brdf * light.color_intensity.rgb * light.color_intensity.w * atten * ndl;
 }
 
@@ -241,6 +251,9 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     let aux = textureLoad(scene_aux, coord, 0);
     let n = normalize(aux.xyz * 2.0 - 1.0);
     let roughness = max(aux.w, 0.06);
+    let alb_met = textureLoad(scene_albedo, coord, 0);
+    let albedo = alb_met.rgb;
+    let metallic = alb_met.a;
     let world_pos = reconstruct_world(gid.x, gid.y, depth);
 
     let light_count = u.extent_counts.z;
@@ -252,7 +265,7 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let inv_pdf = f32(light_count);
         for (var k = 0u; k < m_cands; k += 1u) {
             let li = min(u32(rand01(&seed) * f32(light_count)), light_count - 1u);
-            let contrib = eval_screen_light(world_pos, n, roughness, li);
+            let contrib = eval_screen_light(world_pos, n, roughness, albedo, metallic, li);
             let p_hat = luma(contrib);
             update_reservoir(&r, li, p_hat * inv_pdf, p_hat, 1.0, &seed);
         }
@@ -272,7 +285,7 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let prev_pos = vec3<f32>(prev.pos_x, prev.pos_y, prev.pos_z);
                     if length(prev_pos - world_pos) < 0.35 {
                         let m_clamped = min(prev.m_count, max(u.params.x, 1.0));
-                        let p_hat_curr = luma(eval_screen_light(world_pos, n, roughness, prev.sample_idx));
+                        let p_hat_curr = luma(eval_screen_light(world_pos, n, roughness, albedo, metallic, prev.sample_idx));
                         update_reservoir(&r, prev.sample_idx, p_hat_curr * prev.w_out * m_clamped, p_hat_curr, m_clamped, &seed);
                     }
                 }
@@ -293,7 +306,7 @@ fn cs_screen_initial_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let dist = length(to_l);
         let vis = select(0.0, restir_visibility(world_pos + n * 0.02, to_l / max(dist, 1.0e-4), dist), dist > 1.0e-3);
         if vis > 0.0 {
-            let direct_est = eval_screen_light(world_pos, n, roughness, r.sample_idx) * (r.w_out * vis);
+            let direct_est = eval_screen_light(world_pos, n, roughness, albedo, metallic, r.sample_idx) * (r.w_out * vis);
             cache_inject(world_pos, n, direct_est);
         }
     }
@@ -316,6 +329,9 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
     let aux = textureLoad(scene_aux, coord, 0);
     let n = normalize(aux.xyz * 2.0 - 1.0);
     let roughness = max(aux.w, 0.06);
+    let alb_met = textureLoad(scene_albedo, coord, 0);
+    let albedo = alb_met.rgb;
+    let metallic = alb_met.a;
     let world_pos = reconstruct_world(gid.x, gid.y, depth);
     let light_count = u.extent_counts.z;
     var seed = pcg_hash((px ^ 0xA511E9B3u) + u32(u.camera_pos_time.w) * 2654435761u);
@@ -362,18 +378,19 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             let n_world = reconstruct_world(u32(nx), u32(ny), nd);
             let n_rough = max(n_aux.w, 0.06);
+            let n_alb_met = textureLoad(scene_albedo, ncoord, 0);
             let m_n = min(nr.m_count, max(u.params.x, 1.0));
             valid_neighbors += 1.0;
 
             if center_r.w_out > 0.0 && center_r.target_pdf > 1.0e-6 {
-                let p_n_at_c = luma(eval_screen_light(n_world, n_norm, n_rough, center_r.sample_idx));
+                let p_n_at_c = luma(eval_screen_light(n_world, n_norm, n_rough, n_alb_met.rgb, n_alb_met.a, center_r.sample_idx));
                 let denom_c = m_c * center_r.target_pdf + m_n * p_n_at_c;
                 if denom_c > 1.0e-8 {
                     c_mis_sum += (m_c * center_r.target_pdf) / denom_c;
                 }
             }
             if nr.w_out > 0.0 {
-                let p_c_at_n = luma(eval_screen_light(world_pos, n, roughness, nr.sample_idx));
+                let p_c_at_n = luma(eval_screen_light(world_pos, n, roughness, albedo, metallic, nr.sample_idx));
                 if p_c_at_n > 1.0e-6 {
                     let denom_n = m_n * nr.target_pdf + m_c * p_c_at_n;
                     if denom_n > 1.0e-8 {
@@ -410,7 +427,7 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
         if dist > 1.0e-3 {
             let vis = restir_visibility(world_pos + n * 0.02, to_l / dist, dist);
             if vis > 0.0 {
-                direct = eval_screen_light(world_pos, n, roughness, combined.sample_idx) * (combined.w_out * vis);
+                direct = eval_screen_light(world_pos, n, roughness, albedo, metallic, combined.sample_idx) * (combined.w_out * vis);
             }
         }
     }
@@ -430,7 +447,7 @@ fn cs_screen_spatial_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
     let j_b = cross(n, j_t);
     let jitter_pos = world_pos + (j_t * (rand01(&seed) - 0.5) + j_b * (rand01(&seed) - 0.5)) * (cell_sz * 0.95);
     let cache_irrad = cache_query(jitter_pos, n);
-    let indirect_gi = cache_irrad * 0.28;
+    let indirect_gi = albedo * (1.0 - metallic) * cache_irrad * 0.35;
     let total = min(direct + indirect_gi, vec3<f32>(24.0));
     textureStore(out_tex, coord, vec4<f32>(total, 0.0));
 }
@@ -936,6 +953,7 @@ impl RestirScreenPass {
         height: u32,
         depth_view: &wgpu::TextureView,
         aux_view: &wgpu::TextureView,
+        albedo_view: &wgpu::TextureView,
         enable_hw_rt: bool,
     ) -> Self {
         let w = width.max(1);
@@ -1072,6 +1090,16 @@ impl RestirScreenPass {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -1136,6 +1164,7 @@ impl RestirScreenPass {
             &lights_buf,
             depth_view,
             aux_view,
+            albedo_view,
             &reservoir_a,
             &reservoir_b,
             &radiance_cache_buf,
@@ -1282,6 +1311,7 @@ impl RestirScreenPass {
         lights_buf: &wgpu::Buffer,
         depth_view: &wgpu::TextureView,
         aux_view: &wgpu::TextureView,
+        albedo_view: &wgpu::TextureView,
         res_a: &wgpu::Buffer,
         res_b: &wgpu::Buffer,
         cache_buf: &wgpu::Buffer,
@@ -1300,6 +1330,7 @@ impl RestirScreenPass {
                     wgpu::BindGroupEntry { binding: 5, resource: curr.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 6, resource: cache_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(out_view) },
+                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(albedo_view) },
                 ],
             })
         };
@@ -1316,6 +1347,7 @@ impl RestirScreenPass {
         height: u32,
         depth_view: &wgpu::TextureView,
         aux_view: &wgpu::TextureView,
+        albedo_view: &wgpu::TextureView,
     ) {
         let w = width.max(1);
         let h = height.max(1);
@@ -1378,6 +1410,7 @@ impl RestirScreenPass {
             &self.lights_buf,
             depth_view,
             aux_view,
+            albedo_view,
             &self.reservoir_a,
             &self.reservoir_b,
             &self.radiance_cache_buf,

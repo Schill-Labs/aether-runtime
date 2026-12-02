@@ -560,6 +560,28 @@ struct TemporalOut {
     @location(3) motion: vec2<f32>,
 };
 
+struct RestirFsOut {
+    @location(0) color: vec4<f32>,
+    @location(1) aux: vec4<f32>,
+    @location(2) albedo_metallic: vec4<f32>,
+};
+
+struct RestirTemporalOut {
+    @location(0) color: vec4<f32>,
+    @location(1) aux: vec4<f32>,
+    @location(2) hdr: vec4<f32>,
+    @location(3) motion: vec2<f32>,
+    @location(4) albedo_metallic: vec4<f32>,
+};
+
+struct ShadeCoreOut {
+    color: vec4<f32>,
+    aux: vec4<f32>,
+    hdr: vec4<f32>,
+    motion: vec2<f32>,
+    albedo_metallic: vec4<f32>,
+};
+
 fn vertex(in: VsIn) -> VsOut {
     let model = mat4x4<f32>(in.i_model0, in.i_model1, in.i_model2, in.i_model3);
     let world = model * vec4<f32>(in.position, 1.0);
@@ -909,7 +931,7 @@ fn shade_core(
     base_sample: vec4<f32>,
     uv_dx: vec2<f32>,
     uv_dy: vec2<f32>,
-) -> TemporalOut {
+) -> ShadeCoreOut {
     let mr = textureSampleGrad(metallic_roughness_map, material_sampler, in.uv, uv_dx, uv_dy);
     let emissive_sample = textureSampleGrad(emissive_map, material_sampler, in.uv, uv_dx, uv_dy);
     let encoded_normal = textureSampleGrad(normal_map, material_sampler, in.uv, uv_dx, uv_dy).xyz;
@@ -1144,16 +1166,17 @@ fn shade_core(
         out_alpha = clamp(mix(base_sample.a, 1.0, fresnel_a * 0.85), 0.08, 1.0);
     }
 
-    var out: TemporalOut;
+    var out: ShadeCoreOut;
     out.color = vec4<f32>(mapped, out_alpha);
     // aux: encoded normal + roughness for MirrorDepth / BounceField
     out.aux = vec4<f32>(n * 0.5 + 0.5, roughness);
     out.hdr = vec4<f32>(color, out_alpha);
     out.motion = vec2<f32>(0.0);
+    out.albedo_metallic = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(metallic, 0.0, 1.0));
     return out;
 }
 
-fn finish_temporal(in: VsOut, shaded: TemporalOut) -> TemporalOut {
+fn finish_temporal(in: VsOut, shaded: ShadeCoreOut) -> ShadeCoreOut {
     var out = shaded;
     if (in.history_valid > 0.5 && in.previous_clip.w > 1e-4) {
         let previous_ndc = in.previous_clip.xy / in.previous_clip.w;
@@ -1187,8 +1210,8 @@ fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> Temporal
     if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
         discard;
     }
-    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
-    return finish_temporal(in, shaded);
+    let shaded = finish_temporal(in, shade_core(in, front_facing, base_sample, uv_dx, uv_dy));
+    return TemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion);
 }
 
 @fragment
@@ -1205,8 +1228,50 @@ fn fs_temporal_earlyz(in: VsOut, @builtin(front_facing) front_facing: bool) -> T
     let uv_dx = dpdx(in.uv);
     let uv_dy = dpdy(in.uv);
     let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let shaded = finish_temporal(in, shade_core(in, front_facing, base_sample, uv_dx, uv_dy));
+    return TemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion);
+}
+
+@fragment
+fn fs_main_restir(in: VsOut, @builtin(front_facing) front_facing: bool) -> RestirFsOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
+        discard;
+    }
     let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
-    return finish_temporal(in, shaded);
+    return RestirFsOut(shaded.color, shaded.aux, shaded.albedo_metallic);
+}
+
+@fragment
+fn fs_temporal_restir(in: VsOut, @builtin(front_facing) front_facing: bool) -> RestirTemporalOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
+        discard;
+    }
+    let shaded = finish_temporal(in, shade_core(in, front_facing, base_sample, uv_dx, uv_dy));
+    return RestirTemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion, shaded.albedo_metallic);
+}
+
+@fragment
+fn fs_main_earlyz_restir(in: VsOut, @builtin(front_facing) front_facing: bool) -> RestirFsOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
+    return RestirFsOut(shaded.color, shaded.aux, shaded.albedo_metallic);
+}
+
+@fragment
+fn fs_temporal_earlyz_restir(in: VsOut, @builtin(front_facing) front_facing: bool) -> RestirTemporalOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let shaded = finish_temporal(in, shade_core(in, front_facing, base_sample, uv_dx, uv_dy));
+    return RestirTemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion, shaded.albedo_metallic);
 }
 "#;
 
