@@ -245,7 +245,143 @@ fn bench_sponza_resolution(
         });
     }
 
+    if width == 1920 {
+        session.call(
+            "native_set_render_scale",
+            json!({ "render_scale": 0.67, "rcas_sharpness": 0.35, "rt_denoise": 0.65 }),
+        )?;
+        session.call(
+            "native_set_atmosphere",
+            json!({
+                "fog_density": 0.014,
+                "fog_height_falloff": 0.14,
+                "fog_color": [0.68, 0.76, 0.88],
+                "bloom_intensity": 0.28,
+                "godray_strength": 0.30
+            }),
+        )?;
+        session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [-4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
+        let vfx_prof = session.call("native_profile_gpu", json!({ "warmup": 12, "frames": 48 }))?;
+        let vfx_png = out_dir.join("sponza_1920x1080_aaa_vfx.png");
+        let vfx_cap = session.call(
+            "native_capture_png",
+            json!({ "frames": 8, "path": vfx_png.display().to_string() }),
+        )?;
+        entry["aaa_vfx_fog_bloom_embers_aethersr"] = json!({
+            "profile": vfx_prof,
+            "quality": vfx_cap["quality"],
+            "png": vfx_png.display().to_string(),
+        });
+    }
+
     Ok(entry)
+}
+
+fn bench_cpu_subsystems() -> Result<Value, String> {
+    use std::time::Instant;
+
+    // 1. 1,000-body 3D rigid-body physics step
+    let mut world = aether_core::PhysicsWorld::default();
+    world.add_body(aether_core::RigidBody::static_body(
+        0,
+        [0.0; 3],
+        aether_core::Collider::Plane { normal: [0.0, 1.0, 0.0], offset: 0.0 },
+    ));
+    for i in 1..=1000u32 {
+        let x = (i % 32) as f32 * 1.3 - 20.0;
+        let z = (i / 32) as f32 * 1.3 - 20.0;
+        world.add_body(aether_core::RigidBody::dynamic(
+            i,
+            [x, 1.0 + (i % 5) as f32 * 0.8, z],
+            1.0,
+            aether_core::Collider::Sphere { radius: 0.35 },
+        ));
+    }
+    let t0 = Instant::now();
+    for _ in 0..20 {
+        world.step(1.0 / 60.0);
+    }
+    let physics_ms = t0.elapsed().as_secs_f64() * 1000.0 / 20.0;
+
+    // 2. 10,000-vertex 2-bone LBS skeletal skinning
+    let skeleton = aether_core::Skeleton {
+        joints: vec![
+            aether_core::Joint {
+                name: "root".into(),
+                parent: None,
+                rest_translation: glam::Vec3::ZERO,
+                rest_rotation: glam::Quat::IDENTITY,
+                rest_scale: glam::Vec3::ONE,
+            },
+            aether_core::Joint {
+                name: "child".into(),
+                parent: Some(0),
+                rest_translation: glam::Vec3::new(0.0, 1.0, 0.0),
+                rest_rotation: glam::Quat::from_rotation_z(0.6),
+                rest_scale: glam::Vec3::ONE,
+            },
+        ],
+        inverse_bind_matrices: vec![
+            glam::Mat4::IDENTITY,
+            glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.0, 0.0)),
+        ],
+    };
+    let mats = skeleton.compute_skin_matrices(&skeleton.rest_poses());
+    let verts: Vec<aether_core::SkinnedVertex> = (0..10_000)
+        .map(|i| aether_core::SkinnedVertex {
+            position: [(i % 100) as f32 * 0.01, (i / 100) as f32 * 0.02, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            joints: [0, 1, 0, 0],
+            weights: [0.4, 0.6, 0.0, 0.0],
+        })
+        .collect();
+    let t1 = Instant::now();
+    let mut skinned_count = 0usize;
+    for _ in 0..20 {
+        skinned_count = aether_core::skin_vertices(&verts, &mats).len();
+    }
+    let skinning_ms = t1.elapsed().as_secs_f64() * 1000.0 / 20.0;
+
+    // 3. 48 kHz 3D spatial audio mix (512 frames x 8 voices + RIFF/WAV encode)
+    let mut audio = aether_core::AudioEngine::new(48_000);
+    let sfx = aether_core::synth_sfx(aether_core::SfxPreset::FireCrackle, 48_000);
+    for i in 0..8u32 {
+        let mut src = aether_core::AudioSource::new(i, [i as f32 - 3.5, 0.0, -2.0], sfx.clone(), 48_000);
+        src.looping = true;
+        audio.add_source(src);
+    }
+    let t2 = Instant::now();
+    let mut wav_bytes = 0usize;
+    for _ in 0..50 {
+        let mix = audio.mix_stereo(512);
+        wav_bytes = aether_core::encode_wav(&mix, 48_000).len();
+    }
+    let audio_mix_ms = t2.elapsed().as_secs_f64() * 1000.0 / 50.0;
+
+    // 4. Real Lantern.glb 40% LOD decimation
+    let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../public/scenes/photoreal-studio/Lantern.glb");
+    let imported = aether_host::asset_import::import_asset(
+        &lantern,
+        &aether_host::asset_import::ImportOptions::default(),
+    )?;
+    let t3 = Instant::now();
+    let lod = aether_host::asset_import::generate_lod_for_scene(&imported, 0.4);
+    let lod_ms = t3.elapsed().as_secs_f64() * 1000.0;
+
+    Ok(json!({
+        "physics_1000_bodies_step_ms": physics_ms,
+        "skeletal_lbs_10k_verts_ms": skinning_ms,
+        "skeletal_lbs_verts": skinned_count,
+        "spatial_audio_8voices_512frames_wav_ms": audio_mix_ms,
+        "spatial_audio_wav_bytes": wav_bytes,
+        "lantern_glb_lod_40pct_ms": lod_ms,
+        "lantern_glb_triangles_before": imported.total_triangles,
+        "lantern_glb_triangles_after": lod.total_triangles
+    }))
 }
 
 fn bench_framegen_1080p() -> Result<Value, String> {
@@ -285,11 +421,14 @@ fn main() -> Result<(), String> {
 
     eprintln!("benchmarking Aether Compute Multi-FrameGen 2x/4x at 1920x1080...");
     let framegen_1080p = bench_framegen_1080p()?;
+    eprintln!("benchmarking pure-Rust CPU AAA subsystems (physics, skinning, spatial audio, LOD)...");
+    let cpu_subsystems = bench_cpu_subsystems()?;
 
     let summary = json!({
         "studio": studio_results,
         "sponza_262k": sponza_results,
         "aether_framegen_1080p": framegen_1080p,
+        "cpu_aaa_subsystems": cpu_subsystems,
     });
     let json_text = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
     fs::write(out_dir.join("summary.json"), &json_text).map_err(|e| e.to_string())?;

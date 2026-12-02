@@ -280,5 +280,44 @@ From-scratch bidirectional block/neighbor motion-vector optical reprojection (`c
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Vulkan 1280×720 (`aether_fg_quality`) | 0.855 | 0.02870 | 0.06636 | 0.02603 / 0.02861 / 0.02291 | 0.05704 / 0.06473 / 0.05575 |
 | DX12 1280×720 (`aether_fg_quality`) | 0.850 | 0.02870 | 0.06636 | 0.02603 / 0.02861 / 0.02291 | 0.05704 / 0.06473 / 0.05575 |
-| Vulkan 1920×1080 (`native_benchmark`) | 1.502 (2×) / 1.509 per interp (4×) | — | — | — | — |
+| Vulkan 1920×1080 (`native_benchmark`) | 1.508 (2×) / 1.519 per interp (4×) | — | — | — | — |
+
+## Path-Tracer-Grade Renderer, Sponza AAA VFX & Pure-Rust AAA Subsystems (RTX 5060 Ti, Vulkan)
+
+Upgrades integrated in `691bb65`, `9ba6baa`, `9f462e8`, and `9cc1ac1`:
+- **64×64 GPU-Integrated Split-Sum GGX BRDF LUT** (`brdf_lut.wgsl`) + Turquin/Fdez-Agüera multi-scattering energy compensation (`FmsEms`) + **2,048-sample 2D stratified diffuse IBL** (`environment.wgsl`) + 512-sample GGX specular prefilter.
+- **Per-Triangle Textured 2-Bounce HW RT GI** (`BounceTriangle` SSBO + zero-variance ratio control variate + solid-angle mip-filtered sky) and **Heitz 2018 GGX VNDF** hardware ray-traced specular reflections (`ray_shadows.rs`).
+- **128 Dynamic Point & Spot Lights** with Cook-Torrance GGX, spot cone falloff, and ReSTIR-style stochastic RT shadow budget, **translucent/glass alpha-blend PBR**, **volumetric exponential height fog + Henyey-Greenstein sun god-rays + 9-tap HDR bloom**, **automatic bounding-sphere frustum culling**, **GPU instanced additive emissive particles** (up to 4,096 billboards), and **scene-linear RGBA16F HDR readback** (`capture_hdr_rgba16f`).
+
+### Head-to-Head vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti)
+
+| Engine & Config | GPU p50 (ms) | Effective FPS | Speedup vs Unreal | Lantern `model_and_fittings` HDR RMSE | Full-Frame SSIM | Full-Frame HDR RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Aether Native Vulkan** (12-ray 2-bounce RT GI + 4-ray Heitz VNDF + 64×64 BRDF LUT + TAA) | **1.649** | **606.5** | **2.07× faster** | **0.01650** (31% better than prior WebGL Studio `0.02384`) | 0.9563 | 0.02142 |
+| **Aether Native Vulkan** (4-ray 2-bounce RT GI + 1-ray VNDF + TAA, `native_benchmark`) | **0.702** | **1,424.9** | **4.85× faster** | — | — | — |
+| Unreal Engine 5.8.4 HW Lumen (100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.9844 | 0.00834 |
+
+*Note: `PathConverged.0000.exr` and `Lumen.0000.exr` include Unreal's default `CineCamera` optical vignette (`VignetteIntensity = 0.4`, ~20% corner darkening). Aether intentionally applies zero vignette hack to preserve pure physical radiance.*
+
+### Updated Studio 4K & Sponza 262k AAA VFX (`native_benchmark`, RTX 5060 Ti Vulkan)
+
+| Scene & Mode | Output / Render Extent | GPU p50 / p95 (ms) | Effective GPU FPS | Quality Gates |
+| --- | --- | ---: | ---: | --- |
+| Studio 720p — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 1280×720 / 1280×720 | 0.702 / 1.374 | **1,424.9** | Pass |
+| Studio 1080p — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 1920×1080 / 1920×1080 | 1.442 / 2.864 | **693.5** | Pass |
+| Studio 4K Native — 4-ray 2-bounce RT GI + VNDF + BRDF LUT + TAA | 3840×2160 / 3840×2160 | 5.550 / 8.686 | **180.2** (**1.69× faster** than UE5.8 4K Lumen `9.398 ms`) | Pass |
+| Studio 4K AetherSR Perf (50%) — 4-ray 2-bounce RT GI + RCAS | 3840×2160 / 1920×1080 | 2.633 / 4.914 | **379.7** (**1.93× faster** than UE5.8 4K TSR 50% `5.095 ms`) | Pass |
+| Sponza 262k 1080p — AetherSR Qual (67%) + 2-bounce RT GI + 4 RT Lights | 1920×1080 / 1286×724 | 7.863 / 7.882 | **127.2** | Pass |
+| Sponza 262k 1080p — **Full AAA VFX** (RT GI + 4 RT Lights + Fog + Bloom + God-Rays + 256 Embers + AetherSR) | 1920×1080 / 1286×724 | **8.236 / 11.351** | **121.4** | Pass (`sponza_1920x1080_aaa_vfx.png`) |
+| Sponza 262k 4K — AetherSR Perf (50%) + 2-bounce RT GI + 4 RT Lights | 3840×2160 / 1920×1080 | 18.157 / 20.950 | **55.1** | Pass |
+
+### Pure-Rust AAA CPU Engine Subsystems (`aether-core` + `aether-host`, zero new crates)
+
+| Subsystem & Workload | Measured CPU Time | Throughput / Output |
+| --- | ---: | --- |
+| 3D Rigid-Body Physics (`PhysicsWorld::step`, 1,000 dynamic spheres + ground plane) | **0.647 ms** | 1,545 Hz |
+| Skeletal Animation LBS (`skin_vertices`, 10,000 vertices × 2-bone articulated rig) | **0.102 ms** | 9,758 Hz |
+| 3D Spatial Audio (`AudioEngine::mix_stereo`, 8 looping voices × 512 frames @ 48 kHz + RIFF/WAV encode) | **0.0155 ms** | 15.5 µs (2,092-byte WAV) |
+| Pure-Rust Mesh LOD Decimator (`generate_lod_for_scene` on real `Lantern.glb`, 40% target) | **10.45 ms** | `5,394 -> 530` triangles |
+
 
