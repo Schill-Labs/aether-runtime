@@ -488,6 +488,8 @@ struct PointLightBlock {
 @group(2) @binding(0) var environment_diffuse: texture_cube<f32>;
 @group(2) @binding(1) var environment_reflection: texture_cube<f32>;
 @group(2) @binding(2) var environment_sampler: sampler;
+@group(2) @binding(3) var brdf_lut: texture_2d<f32>;
+@group(2) @binding(4) var brdf_sampler: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -629,9 +631,9 @@ fn env_brdf_approx(roughness: f32, NoV: f32) -> vec2<f32> {
 }
 
 fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32, screen_xy: vec2f) -> vec3<f32> {
-    let NoV = max(dot(n, v), 1.0e-4);
+    let NoV = clamp(dot(n, v), 1.0e-4, 1.0);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
-    let dfg = env_brdf_approx(roughness, NoV);
+    let dfg = textureSampleLevel(brdf_lut, brdf_sampler, vec2<f32>(NoV, clamp(roughness, 0.01, 1.0)), 0.0).rg;
     let FssEss = f0 * dfg.x + vec3<f32>(dfg.y);
     let Ess = dfg.x + dfg.y;
     let Ems = max(1.0 - Ess, 0.0);
@@ -642,11 +644,14 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
 
     if frame.environment.w != 0.0 {
         let irradiance = textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(n), 0.0).rgb;
-        let direction = panorama_direction(reflect(-v, n));
+        let refl_dir = reflect(-v, n);
+        let smoothness = clamp(1.0 - roughness, 0.0, 1.0);
+        let dom_dir = normalize(mix(n, refl_dir, smoothness * (sqrt(smoothness) + roughness)));
+        let direction = panorama_direction(dom_dir);
         let env_spec = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
         var diffuse: vec3f;
         if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
-            diffuse = kd * skylight_gi_radiance(position, geometric, n, screen_xy);
+            diffuse = kd * skylight_gi_radiance(position, geometric, n, screen_xy, irradiance);
         } else {
             let sky = skylight_visibility(position, geometric, n, screen_xy);
             diffuse = kd * irradiance * sky;
@@ -666,7 +671,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
 
     var diffuse_ibl: vec3f;
     if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
-        diffuse_ibl = kd * skylight_gi_radiance(position, geometric, n, screen_xy) * frame.ibl_sky.w;
+        diffuse_ibl = kd * skylight_gi_radiance(position, geometric, n, screen_xy, hemi) * frame.ibl_sky.w;
     } else {
         diffuse_ibl = kd * irradiance * skylight_visibility(position, geometric, n, screen_xy);
     }

@@ -48,6 +48,8 @@ pub(crate) struct EnvironmentGpu {
     pub layout: wgpu::BindGroupLayout,
     pub group: wgpu::BindGroup,
     sampler: wgpu::Sampler,
+    brdf_sampler: wgpu::Sampler,
+    brdf_lut: wgpu::TextureView,
     fallback: wgpu::TextureView,
     pipeline: OnceLock<wgpu::ComputePipeline>,
     loaded: bool,
@@ -55,7 +57,7 @@ pub(crate) struct EnvironmentGpu {
 }
 
 impl EnvironmentGpu {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -77,6 +79,22 @@ impl EnvironmentGpu {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -85,12 +103,31 @@ impl EnvironmentGpu {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let brdf_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aether-brdf-lut-sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let brdf_lut = compute_brdf_lut(device, queue);
         let fallback = cube_view(&make_cube(device, 1, 1, false));
-        let group = bind(device, &layout, &sampler, &fallback, &fallback);
+        let group = bind(
+            device,
+            &layout,
+            &sampler,
+            &fallback,
+            &fallback,
+            &brdf_lut,
+            &brdf_sampler,
+        );
         Self {
             layout,
             group,
             sampler,
+            brdf_sampler,
+            brdf_lut,
             fallback,
             pipeline: OnceLock::new(),
             loaded: false,
@@ -111,6 +148,8 @@ impl EnvironmentGpu {
                 &self.sampler,
                 &self.fallback,
                 &self.fallback,
+                &self.brdf_lut,
+                &self.brdf_sampler,
             );
             self.loaded = false;
             return Ok(());
@@ -176,7 +215,7 @@ impl EnvironmentGpu {
                 Params {
                     size: DIFFUSE_SIZE,
                     mode: 0,
-                    samples: 256,
+                    samples: 2048,
                     roughness: 0.0,
                 },
             );
@@ -188,7 +227,7 @@ impl EnvironmentGpu {
                     Params {
                         size: REFLECTION_SIZE >> level,
                         mode: 1,
-                        samples: if level == 0 { 0 } else { 128 },
+                        samples: if level == 0 { 0 } else { 512 },
                         roughness: level as f32 / (REFLECTION_LEVELS - 1) as f32,
                     },
                 );
@@ -201,6 +240,8 @@ impl EnvironmentGpu {
             &self.sampler,
             &cube_view(&diffuse),
             &cube_view(&reflections),
+            &self.brdf_lut,
+            &self.brdf_sampler,
         );
         self.loaded = true;
         Ok(())
@@ -254,12 +295,66 @@ fn cube_view(texture: &wgpu::Texture) -> wgpu::TextureView {
     })
 }
 
+fn compute_brdf_lut(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    const LUT_SIZE: u32 = 64;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("aether-ggx-brdf-lut"),
+        size: wgpu::Extent3d {
+            width: LUT_SIZE,
+            height: LUT_SIZE,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+        view_formats: &[],
+    });
+    let storage_view = texture.create_view(&wgpu::TextureViewDescriptor {
+        usage: Some(wgpu::TextureUsages::STORAGE_BINDING),
+        ..Default::default()
+    });
+    let shader = device.create_shader_module(wgpu::include_wgsl!("brdf_lut.wgsl"));
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("aether-ggx-brdf-lut-pipeline"),
+        layout: None,
+        module: &shader,
+        entry_point: Some("integrate_brdf"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-ggx-brdf-lut-bg"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&storage_view),
+        }],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        let groups = LUT_SIZE.div_ceil(8);
+        pass.dispatch_workgroups(groups, groups, 1);
+    }
+    queue.submit([encoder.finish()]);
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        usage: Some(wgpu::TextureUsages::TEXTURE_BINDING),
+        ..Default::default()
+    })
+}
+
 fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     diffuse: &wgpu::TextureView,
     reflection: &wgpu::TextureView,
+    brdf_lut: &wgpu::TextureView,
+    brdf_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("aether-hdr-environment"),
@@ -276,6 +371,14 @@ fn bind(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(brdf_lut),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(brdf_sampler),
             },
         ],
     })

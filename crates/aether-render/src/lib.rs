@@ -619,7 +619,7 @@ impl Renderer {
         });
 
         let material = MaterialGpu::new(&device, &queue);
-        let environment = EnvironmentGpu::new(&device);
+        let environment = EnvironmentGpu::new(&device, &queue);
         let mut bindings = vec![Some(&bind_layout), Some(&material.layout), Some(&environment.layout)];
         if let Some(ray_shadows) = &ray_shadows {
             bindings.push(Some(&ray_shadows.layout));

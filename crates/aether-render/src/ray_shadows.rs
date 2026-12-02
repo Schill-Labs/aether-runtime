@@ -53,8 +53,8 @@ fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f
 fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
     return vec3f(1.0);
 }
-fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
-    return vec3f(0.0);
+fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f, base_irradiance: vec3f) -> vec3f {
+    return base_irradiance;
 }
 fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
     return 1.0;
@@ -163,8 +163,9 @@ fn shade_bounce_hit(
             direct_hit = (frame.light_color.xyz * frame.light_dir.w / PI) * ndotl * sun_vis;
         }
     }
-    let diffuse_bounce = albedo * (1.0 - metallic) * (sky_irrad * mix(0.25, 1.0, sky_vis2) + direct_hit);
-    return diffuse_bounce + emissive;
+    let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
+    let diffuse_bounce = albedo * (1.0 - metallic) * (sky_irrad * mix(0.25, 1.0, sky_vis2) + direct_hit * inv_ibl);
+    return diffuse_bounce + emissive * inv_ibl;
 }
 
 fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
@@ -228,11 +229,12 @@ fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_
 }
 
 // Physically-based cosine-weighted 2-bounce hardware ray-traced diffuse GI:
-// Unoccluded rays integrate exact HDR sky radiance; occluded rays integrate per-triangle textured 2-bounce radiance.
-fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f) -> vec3f {
+// Uses a ratio control variate against prefiltered irradiance for zero-variance unoccluded sky,
+// plus exact per-triangle textured 2-bounce radiance on occluded rays.
+fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f, base_irradiance: vec3f) -> vec3f {
     let count = u32(frame.rt_params.x);
     if count == 0u || frame.rt_params.w <= 0.5 {
-        return vec3f(0.0);
+        return base_irradiance;
     }
     let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(normal.y) > 0.9);
     let tangent = normalize(cross(axis, normal));
@@ -241,27 +243,33 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
     let phase = ign_phase(screen_xy, frame.rt_params.z);
     let radial_offset = select(0.5, fract(phase + 0.5), frame.rt_params.z != 0.0);
     let phi_offset = phase * 6.2831853;
-    var accum = vec3f(0.0);
+    var unoccluded_sky = vec3f(0.0);
+    var visible_sky = vec3f(0.0);
+    var bounce_accum = vec3f(0.0);
+    let sample_mip = clamp(3.5 - 0.5 * log2(f32(count)), 1.0, 3.0);
     for (var i = 0u; i < count; i++) {
         let radial_sq = (f32(i) + radial_offset) / f32(count);
         let phi = f32(i) * 2.39996323 + phi_offset;
         let direction = sqrt(1.0 - radial_sq) * normal
             + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
+        var sky_sample: vec3f;
+        if frame.environment.w != 0.0 {
+            let lookup = panorama_direction(direction);
+            sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sample_mip).rgb;
+        } else {
+            sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+        }
+        unoccluded_sky += sky_sample;
         if dot(direction, geometric) > 0.0 {
             var ray: ray_query;
             rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, direction));
             rayQueryProceed(&ray);
             let hit = rayQueryGetCommittedIntersection(&ray);
             if hit.kind == RAY_QUERY_INTERSECTION_NONE {
-                if frame.environment.w != 0.0 {
-                    let lookup = panorama_direction(direction);
-                    accum += textureSampleLevel(environment_reflection, environment_sampler, lookup, 0.0).rgb;
-                } else {
-                    accum += mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
-                }
+                visible_sky += sky_sample;
             } else {
                 let hit_pos = origin + direction * hit.t;
-                accum += shade_bounce_hit(
+                bounce_accum += shade_bounce_hit(
                     hit.instance_custom_data,
                     hit.primitive_index,
                     hit_pos,
@@ -271,7 +279,8 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
             }
         }
     }
-    return accum / f32(count);
+    let sky_ratio = clamp((visible_sky + vec3f(1.0e-6)) / (unoccluded_sky + vec3f(1.0e-6)), vec3f(0.0), vec3f(1.0));
+    return base_irradiance * sky_ratio + bounce_accum / f32(count);
 }
 
 fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
@@ -307,7 +316,24 @@ fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: v
     return visible / f32(count);
 }
 
-// GGX microfacet importance-sampled hardware ray-traced specular reflections with per-triangle hit shading.
+// Heitz (2018) isotropic GGX Visible Normal Distribution Function (VNDF) importance sampler.
+// Guarantees dot(v_local, h_local) > 0 with zero wasted back-facing microfacet samples.
+fn sample_ggx_vndf(v_local: vec3f, alpha: f32, u1: f32, u2: f32) -> vec3f {
+    let vh = normalize(vec3f(alpha * v_local.x, alpha * v_local.y, max(v_local.z, 1.0e-4)));
+    let lensq = vh.x * vh.x + vh.y * vh.y;
+    let t1 = select(vec3f(1.0, 0.0, 0.0), vec3f(-vh.y, vh.x, 0.0) * inverseSqrt(lensq), lensq > 1.0e-7);
+    let t2 = cross(vh, t1);
+    let r = sqrt(clamp(u1, 0.0, 0.9999));
+    let phi = 6.2831853 * u2;
+    let p1 = r * cos(phi);
+    var p2 = r * sin(phi);
+    let s = 0.5 * (1.0 + vh.z);
+    p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * p2;
+    let nh = p1 * t1 + p2 * t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
+    return normalize(vec3f(alpha * nh.x, alpha * nh.y, max(nh.z, 0.0)));
+}
+
+// Heitz 2018 GGX VNDF importance-sampled hardware ray-traced specular reflections with per-triangle hit shading.
 fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f, env_spec: vec3f) -> vec3f {
     let count = u32(frame.rt_params.y);
     if count == 0u || frame.rt_params.w <= 0.5 {
@@ -315,22 +341,20 @@ fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view:
     }
     let origin = position + 0.006 * geometric;
     let a = max(roughness * roughness, 0.002);
-    let a2 = a * a;
     let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
     let tangent = normalize(cross(axis, normal));
     let bitangent = cross(normal, tangent);
+    let v_local = vec3f(dot(view, tangent), dot(view, bitangent), max(dot(view, normal), 1.0e-4));
     let phase = ign_phase(screen_xy + vec2f(17.0, 31.0), frame.rt_params.z);
     let radial_offset = select(0.5, fract(phase + 0.5), frame.rt_params.z != 0.0);
-    let phi_offset = phase * 6.2831853;
+    let spec_mip = clamp(roughness * frame.environment.z * 0.65, 0.0, frame.environment.z);
     var accum = vec3f(0.0);
     var valid_w = 0.0;
     for (var i = 0u; i < count; i++) {
-        // Clamp xi slightly below 1.0 to suppress grazing GGX fireflies at low spp.
-        let xi = min((f32(i) + radial_offset) / f32(count), 0.92);
-        let phi = f32(i) * 2.39996323 + phi_offset;
-        let cos_h = sqrt((1.0 - xi) / max(1.0 + (a2 - 1.0) * xi, 1.0e-5));
-        let sin_h = sqrt(max(1.0 - cos_h * cos_h, 0.0));
-        let half_v = normalize(normal * cos_h + sin_h * (cos(phi) * tangent + sin(phi) * bitangent));
+        let u1 = min((f32(i) + radial_offset) / f32(count), 0.96);
+        let u2 = fract(f32(i) * 0.38196601 + phase);
+        let h_local = sample_ggx_vndf(v_local, a, u1, u2);
+        let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
         let dir = reflect(-view, half_v);
         if dot(dir, geometric) > 0.0 {
             var ray: ray_query;
@@ -338,7 +362,12 @@ fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view:
             rayQueryProceed(&ray);
             let hit = rayQueryGetCommittedIntersection(&ray);
             if hit.kind == RAY_QUERY_INTERSECTION_NONE {
-                accum += env_spec;
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(dir);
+                    accum += textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
+                } else {
+                    accum += env_spec;
+                }
             } else {
                 let hit_pos = origin + dir * hit.t;
                 accum += shade_bounce_hit(

@@ -45,9 +45,17 @@ fn prefilter(@builtin(global_invocation_id) id: vec3u) {
         var sum = vec3f(0.0);
         var weight = 0.0;
         for (var i = 0u; i < params.samples; i += 1u) {
-            let phi = 2.0 * PI * (f32(i) + 0.5) / f32(params.samples);
-            let xi = (f32(reverseBits(i)) + 0.5) * 2.3283064365386963e-10;
-            var cos_theta = sqrt(1.0 - xi);
+            var phi = 2.0 * PI * (f32(i) + 0.5) / f32(params.samples);
+            var xi = (f32(reverseBits(i)) + 0.5) * 2.3283064365386963e-10;
+            if params.mode == 0u {
+                let ny = 32u;
+                let nx = max(params.samples / ny, 1u);
+                let ix = i % nx;
+                let iy = i / nx;
+                phi = 2.0 * PI * (f32(ix) + 0.5) / f32(nx);
+                xi = (f32(iy) + 0.5) / f32(ny);
+            }
+            var cos_theta = sqrt(max(0.0, 1.0 - xi));
             if params.mode == 1u {
                 let alpha = params.roughness * params.roughness;
                 cos_theta = sqrt((1.0 - xi) / (1.0 + (alpha * alpha - 1.0) * xi));
