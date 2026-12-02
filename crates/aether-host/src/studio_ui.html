@@ -181,21 +181,25 @@
 
   <main>
     <section class="card">
-      <div class="viewport-wrap">
-        <img id="viewport" alt="Aether Live Viewport" src="/frame.png">
+      <div class="viewport-wrap" id="viewport-wrap" title="Drag to orbit, scroll to zoom, WASD/QE to fly">
+        <img id="viewport" alt="Aether Live Viewport" src="/frame.png" draggable="false" style="cursor:grab;user-select:none;">
       </div>
       <div class="hud-row">
         <span class="hud-pill">Extent: <strong id="hud-extent">--</strong></span>
+        <span class="hud-pill">Render: <strong id="hud-render">--</strong></span>
         <span class="hud-pill">Tone Map: <strong id="hud-tone">--</strong></span>
-        <span class="hud-pill">TAA: <strong id="hud-taa">--</strong></span>
+        <span class="hud-pill">TAA/SR: <strong id="hud-taa">--</strong></span>
         <span class="hud-pill">RT Skylight: <strong id="hud-rt">--</strong></span>
         <span class="hud-pill">RT GI: <strong id="hud-gi">--</strong></span>
+        <span class="hud-pill">Lights: <strong id="hud-lights">0</strong></span>
         <span class="hud-pill">Last GPU: <strong id="hud-ms">--</strong></span>
       </div>
-      <div class="row">
+      <div class="row" style="flex-wrap:wrap;">
         <button class="accent" onclick="refreshFrame()">Capture Frame</button>
         <button id="live-btn" onclick="toggleLive()">Live Stream: Off</button>
-        <button onclick="profileGpu()">Run 60-Frame GPU Profile</button>
+        <button onclick="profileGpu()">60-Frame GPU Profile</button>
+        <button onclick="benchFrameGen()">Aether FrameGen 2x/4x Bench</button>
+        <button onclick="copyMcpConfig()">Copy MCP Config</button>
       </div>
     </section>
 
@@ -203,22 +207,46 @@
       <h2>Quick Scenes &amp; Pipeline</h2>
       <div class="btn-grid">
         <button onclick="loadStudio()">Photoreal Studio</button>
+        <button class="accent" onclick="loadSponza()">Sponza 262k + RT Lights</button>
         <button onclick="loadOrbRush()">Boot Orb Rush</button>
         <button id="btn-taa" onclick="toggleBool('taa')">Toggle TAA</button>
         <button id="btn-gi" onclick="toggleBool('rt_gi')">Toggle RT 1-Bounce GI</button>
-        <button onclick="setRt(4, 1)">RT Skylight + Refl</button>
         <button onclick="toggleToneMap()">Switch ACES / Reinhard</button>
       </div>
 
+      <h2>AetherSR Upscaling, Denoiser &amp; RCAS</h2>
+      <div class="row">
+        <button onclick="setRenderScale(0.50)">50% Perf</button>
+        <button onclick="setRenderScale(0.67)">67% Qual</button>
+        <button onclick="setRenderScale(0.75)">75% Ultra</button>
+        <button onclick="setRenderScale(1.00)">100% Native</button>
+      </div>
+      <label class="ctrl">
+        <span>RCAS Sharpness (<span id="rcas-val">0.00</span>)</span>
+        <input id="rcas-slider" type="range" min="0.0" max="1.0" step="0.05" value="0.0"
+               oninput="setRcas(this.value)">
+      </label>
+      <label class="ctrl">
+        <span>RT Bilateral Denoise (<span id="denoise-val">0.00</span>)</span>
+        <input id="denoise-slider" type="range" min="0.0" max="1.0" step="0.05" value="0.0"
+               oninput="setDenoise(this.value)">
+      </label>
       <label class="ctrl">
         <span>Exposure (<span id="exp-val">1.00</span>)</span>
         <input id="exp-slider" type="range" min="0.4" max="2.2" step="0.05" value="1.0"
                oninput="setExposure(this.value)">
       </label>
 
-      <h2>Cross-Engine Legal Asset Import (glTF / GLB / OBJ)</h2>
+      <h2>Dynamic Point Lights (HW RT Shadows)</h2>
       <div class="row">
-        <input id="import-path" type="text" placeholder="Path to .gltf, .glb, .obj, or pack dir">
+        <button onclick="addPointLight([1.0, 0.62, 0.25], 14)">+ Warm Torch</button>
+        <button onclick="addPointLight([0.35, 0.72, 1.0], 12)">+ Cool Fill</button>
+        <button onclick="clearPointLights()">Clear Lights</button>
+      </div>
+
+      <h2>Legal Asset Import (glTF / GLB / OBJ / FBX / STL / PLY)</h2>
+      <div class="row">
+        <input id="import-path" type="text" placeholder="Path to .gltf, .glb, .obj, .fbx, .stl, .ply, or pack dir">
         <select id="import-conv" style="width:120px">
           <option value="gltf">glTF PBR</option>
           <option value="unity">Unity</option>
@@ -239,7 +267,14 @@
           <option value="bevy">Bevy</option>
         </select>
       </div>
-      <button onclick="portGame()">Port Scene into World</button>
+      <button onclick="portGame()">Port Scene + Lights into World</button>
+
+      <h2>Project Persistence (.aether.json)</h2>
+      <div class="row">
+        <input id="project-path" type="text" value="scene.aether.json">
+        <button onclick="saveProject()">Save</button>
+        <button onclick="loadProject()">Load</button>
+      </div>
 
       <h2>AI Agent Tool Console (POST /aether/call)</h2>
       <input id="tool-name" type="text" value="native_list_providers">
@@ -289,10 +324,14 @@
       document.getElementById('adapter-badge').textContent = 'GPU: ' + (s.adapter || 'Stub');
       document.getElementById('backend-badge').textContent = 'Backend: ' + (s.backend || '--');
       document.getElementById('hud-extent').textContent = (s.extent || []).join('x');
+      const rExt = (s.render_extent || s.extent || []).join('x');
+      const rScale = typeof s.render_scale === 'number' ? Math.round(s.render_scale * 100) + '%' : '100%';
+      document.getElementById('hud-render').textContent = rExt + ' (' + rScale + ')';
       document.getElementById('hud-tone').textContent = s.tone_map || 'reinhard';
       document.getElementById('hud-taa').textContent = s.taa ? 'ON' : 'OFF';
       document.getElementById('hud-rt').textContent = (s.ray_traced_skylight_samples || 0) + ' spp';
       document.getElementById('hud-gi').textContent = s.ray_traced_gi ? 'ON' : 'OFF';
+      document.getElementById('hud-lights').textContent = String(s.point_light_count || 0);
       if (s.last_gpu_ms) {
         document.getElementById('hud-ms').textContent =
           s.last_gpu_ms.total_ms.toFixed(3) + ' ms';
@@ -300,6 +339,14 @@
       if (typeof s.exposure === 'number') {
         document.getElementById('exp-slider').value = s.exposure;
         document.getElementById('exp-val').textContent = s.exposure.toFixed(2);
+      }
+      if (typeof s.rcas_sharpness === 'number') {
+        document.getElementById('rcas-slider').value = s.rcas_sharpness;
+        document.getElementById('rcas-val').textContent = s.rcas_sharpness.toFixed(2);
+      }
+      if (typeof s.rt_denoise === 'number') {
+        document.getElementById('denoise-slider').value = s.rt_denoise;
+        document.getElementById('denoise-val').textContent = s.rt_denoise.toFixed(2);
       }
     }
 
@@ -323,6 +370,122 @@
       await refreshStatus();
       refreshFrame();
     }
+
+    async function loadSponza() {
+      await callTool('native_load_sponza', { with_lights: true });
+      await callTool('native_render_config', { taa: true, skylight_samples: 2, reflection_samples: 1, rt_gi: true, tone_map: 'aces', rt_denoise: 0.6 });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function setRenderScale(scale) {
+      const rcas = scale < 0.99 ? 0.35 : 0.0;
+      await callTool('native_set_render_scale', { render_scale: scale, rcas_sharpness: rcas });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function setRcas(val) {
+      const num = parseFloat(val);
+      document.getElementById('rcas-val').textContent = num.toFixed(2);
+      await callTool('native_set_render_scale', { rcas_sharpness: num });
+      refreshFrame();
+    }
+
+    async function setDenoise(val) {
+      const num = parseFloat(val);
+      document.getElementById('denoise-val').textContent = num.toFixed(2);
+      await callTool('native_set_render_scale', { rt_denoise: num });
+      refreshFrame();
+    }
+
+    let lightSpawnIndex = 0;
+    async function addPointLight(color, intensity) {
+      const angle = (lightSpawnIndex++) * 1.3;
+      const pos = [Math.cos(angle) * 3.0, 2.2, Math.sin(angle) * 3.0];
+      await callTool('native_set_point_lights', {
+        add: { position: pos, color, intensity, radius: 12.0, cast_shadows: !!statusState.ray_traced_gi }
+      });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function clearPointLights() {
+      await callTool('native_set_point_lights', { clear: true });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    async function benchFrameGen() {
+      await callTool('native_framegen_benchmark', { frames: 12 });
+    }
+
+    async function saveProject() {
+      const path = document.getElementById('project-path').value.trim();
+      await callTool('native_save_project', { path });
+    }
+
+    async function loadProject() {
+      const path = document.getElementById('project-path').value.trim();
+      await callTool('native_load_project', { path });
+      await refreshStatus();
+      refreshFrame();
+    }
+
+    function copyMcpConfig() {
+      const snippet = JSON.stringify({
+        mcpServers: {
+          aether: {
+            command: "aether-host",
+            args: ["--mcp", "--vulkan", "--ray-shadows", "--taa"]
+          }
+        }
+      }, null, 2);
+      document.getElementById('console-out').textContent = snippet;
+      if (navigator.clipboard) navigator.clipboard.writeText(snippet).catch(() => {});
+    }
+
+    // Interactive viewport drag-to-orbit, scroll-to-zoom, and WASD/QE fly camera.
+    let dragging = false, lastX = 0, lastY = 0, flyBusy = false;
+    const vp = document.getElementById('viewport');
+    vp.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; vp.style.cursor = 'grabbing'; });
+    window.addEventListener('mouseup', () => { dragging = false; vp.style.cursor = 'grab'; });
+    window.addEventListener('mousemove', async (e) => {
+      if (!dragging || flyBusy) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      if (Math.abs(dx) + Math.abs(dy) < 2) return;
+      flyBusy = true;
+      try {
+        await callTool('native_fly_camera', { orbit_yaw: -dx * 0.006, orbit_pitch: dy * 0.005 });
+        refreshFrame();
+      } finally { flyBusy = false; }
+    });
+    vp.addEventListener('wheel', async (e) => {
+      e.preventDefault();
+      if (flyBusy) return;
+      flyBusy = true;
+      try {
+        await callTool('native_fly_camera', { zoom_delta: e.deltaY > 0 ? 0.12 : -0.12 });
+        refreshFrame();
+      } finally { flyBusy = false; }
+    }, { passive: false });
+    window.addEventListener('keydown', async (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || flyBusy) return;
+      const step = 0.6;
+      const map = {
+        w: { move_forward: step }, s: { move_forward: -step },
+        d: { move_right: step }, a: { move_right: -step },
+        e: { move_up: step }, q: { move_up: -step }
+      };
+      const delta = map[e.key.toLowerCase()];
+      if (!delta) return;
+      flyBusy = true;
+      try {
+        await callTool('native_fly_camera', delta);
+        refreshFrame();
+      } finally { flyBusy = false; }
+    });
 
     async function loadOrbRush() {
       await callTool('boot_playable', { goal: 'orb rush' });
