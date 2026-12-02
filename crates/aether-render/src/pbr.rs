@@ -649,6 +649,17 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
         let dom_dir = normalize(mix(n, refl_dir, smoothness * (sqrt(smoothness) + roughness)));
         let direction = panorama_direction(dom_dir);
         let env_spec = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
+        if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
+            let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy);
+            let kd_rt = albedo * (1.0 - metallic) * (1.0 - sg.a);
+            let diff_rad = select(
+                irradiance,
+                skylight_gi_radiance(position, geometric, n, screen_xy, irradiance),
+                frame.rt_params.x > 0.0,
+            );
+            let spec_total = sg.rgb + FmsEms * env_spec * metallic;
+            return (kd_rt * diff_rad + spec_total) * frame.ibl_sky.w;
+        }
         var diffuse: vec3f;
         if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
             diffuse = kd * skylight_gi_radiance(position, geometric, n, screen_xy, irradiance);
@@ -656,12 +667,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
             let sky = skylight_visibility(position, geometric, n, screen_xy);
             diffuse = kd * irradiance * sky;
         }
-        var spec_rad = env_spec;
-        if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
-            spec_rad = specular_hit_radiance(position, geometric, n, v, roughness, screen_xy, env_spec);
-        } else {
-            spec_rad = env_spec * specular_visibility(position, geometric, n, v, roughness, screen_xy);
-        }
+        let spec_rad = env_spec * specular_visibility(position, geometric, n, v, roughness, screen_xy);
         return (diffuse + spec_brdf * spec_rad) * frame.ibl_sky.w;
     }
     let up = frame.ibl_sky.xyz;
@@ -669,23 +675,30 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     let hemi = mix(down, up, n.y * 0.5 + 0.5);
     let irradiance = hemi * frame.ibl_sky.w;
 
+    // Specular: sample env along reflection with roughness lobe blur (analytic).
+    let r = reflect(-v, n);
+    let spec_env = mix(down, up, r.y * 0.5 + 0.5);
+    let spec_intensity = frame.ibl_sky.w * (1.0 - roughness * 0.85);
+    let spec_rad_base = spec_env * spec_intensity * mix(0.35, 1.0, metallic);
+
+    if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
+        let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy);
+        let kd_rt = albedo * (1.0 - metallic) * (1.0 - sg.a);
+        let diff_rad = select(
+            hemi,
+            skylight_gi_radiance(position, geometric, n, screen_xy, hemi),
+            frame.rt_params.x > 0.0,
+        );
+        return (kd_rt * diff_rad + sg.rgb) * frame.ibl_sky.w + FmsEms * spec_rad_base * metallic;
+    }
+
     var diffuse_ibl: vec3f;
     if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
         diffuse_ibl = kd * skylight_gi_radiance(position, geometric, n, screen_xy, hemi) * frame.ibl_sky.w;
     } else {
         diffuse_ibl = kd * irradiance * skylight_visibility(position, geometric, n, screen_xy);
     }
-
-    // Specular: sample env along reflection with roughness lobe blur (analytic).
-    let r = reflect(-v, n);
-    let spec_env = mix(down, up, r.y * 0.5 + 0.5);
-    let spec_intensity = frame.ibl_sky.w * (1.0 - roughness * 0.85);
-    var spec_rad = spec_env * spec_intensity * mix(0.35, 1.0, metallic);
-    if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
-        spec_rad = specular_hit_radiance(position, geometric, n, v, roughness, screen_xy, spec_rad);
-    } else {
-        spec_rad = spec_rad * specular_visibility(position, geometric, n, v, roughness, screen_xy);
-    }
+    let spec_rad = spec_rad_base * specular_visibility(position, geometric, n, v, roughness, screen_xy);
     let specular_ibl = spec_brdf * spec_rad;
 
     return diffuse_ibl + specular_ibl;

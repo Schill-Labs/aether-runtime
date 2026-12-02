@@ -3,14 +3,13 @@
 const PI: f32 = 3.14159265359;
 const SAMPLES: u32 = 512u;
 
-fn g_schlick_ggx_ibl(n_dot_v: f32, roughness: f32) -> f32 {
-    let a = roughness;
-    let k = (a * a) * 0.5;
-    return n_dot_v / max(n_dot_v * (1.0 - k) + k, 1.0e-5);
+fn lambda_ggx(cos_t: f32, a2: f32) -> f32 {
+    let c2 = max(cos_t * cos_t, 1.0e-6);
+    return 0.5 * (sqrt(1.0 + a2 * (1.0 - c2) / c2) - 1.0);
 }
 
-fn g_smith_ibl(n_dot_v: f32, n_dot_l: f32, roughness: f32) -> f32 {
-    return g_schlick_ggx_ibl(n_dot_v, roughness) * g_schlick_ggx_ibl(n_dot_l, roughness);
+fn g2_smith_ggx(n_dot_v: f32, n_dot_l: f32, a2: f32) -> f32 {
+    return 1.0 / (1.0 + lambda_ggx(n_dot_v, a2) + lambda_ggx(n_dot_l, a2));
 }
 
 @compute @workgroup_size(8, 8)
@@ -42,7 +41,7 @@ fn integrate_brdf(@builtin(global_invocation_id) id: vec3u) {
         let v_dot_h = max(dot(v, h), 0.0);
 
         if n_dot_l > 0.0 {
-            let g = g_smith_ibl(n_dot_v, n_dot_l, roughness);
+            let g = g2_smith_ggx(n_dot_v, n_dot_l, a2);
             let g_vis = (g * v_dot_h) / max(n_dot_h * n_dot_v, 1.0e-5);
             let fc = pow(clamp(1.0 - v_dot_h, 0.0, 1.0), 5.0);
             scale += (1.0 - fc) * g_vis;

@@ -1877,7 +1877,7 @@ impl Renderer {
         let rt_phase = if self.taa_enabled {
             gpu.taa
                 .as_ref()
-                .map_or(0.0, |taa| (taa.frame_index() % 64) as f32 + 1.0)
+                .map_or(0.0, |taa| (taa.frame_index() % 4096) as f32 + 1.0)
         } else {
             0.0
         };

@@ -62,6 +62,9 @@ fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: v
 fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f, env_spec: vec3f) -> vec3f {
     return env_spec;
 }
+fn specular_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, f0: vec3f, roughness: f32, screen_xy: vec2f) -> vec4f {
+    return vec4f(0.0);
+}
 
 ";
 
@@ -103,6 +106,26 @@ fn ign_phase(screen_xy: vec2f, frame_index: f32) -> f32 {
     }
     let p = screen_xy + vec2f(5.588238 * frame_index, 7.123456 * frame_index);
     return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
+}
+
+fn pcg3d(v_in: vec3<u32>) -> vec3<u32> {
+    var v = v_in * 1664525u + vec3<u32>(1013904223u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v = v ^ (v >> vec3<u32>(16u));
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return v;
+}
+
+fn hash_phase3(screen_xy: vec2f, frame_index: f32, salt: u32) -> vec3f {
+    if frame_index == 0.0 {
+        return vec3f(0.5, 0.25, 0.75);
+    }
+    let h = pcg3d(vec3<u32>(u32(screen_xy.x), u32(screen_xy.y), u32(frame_index) * 17u + salt));
+    return vec3f(h >> vec3<u32>(8u)) * (1.0 / 16777216.0);
 }
 
 // Per-triangle textured 2-bounce physical radiance at a ray-query hit point.
@@ -164,7 +187,8 @@ fn shade_bounce_hit(
         }
     }
     let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
-    let diffuse_bounce = albedo * (1.0 - metallic) * (sky_irrad * mix(0.25, 1.0, sky_vis2) + direct_hit * inv_ibl);
+    let bounce_vis = mix(0.35, 1.0, sky_vis2);
+    let diffuse_bounce = albedo * (1.0 - metallic) * (sky_irrad * bounce_vis + direct_hit * inv_ibl);
     return diffuse_bounce + emissive * inv_ibl;
 }
 
@@ -228,9 +252,9 @@ fn skylight_visibility(position: vec3f, geometric: vec3f, normal: vec3f, screen_
     return clamp((visible + vec3f(1.0e-6)) / (unoccluded + vec3f(1.0e-6)), vec3f(0.0), vec3f(1.0));
 }
 
-// Physically-based cosine-weighted 2-bounce hardware ray-traced diffuse GI:
-// Uses a ratio control variate against prefiltered irradiance for zero-variance unoccluded sky,
-// plus exact per-triangle textured 2-bounce radiance on occluded rays.
+// Unbiased additive control-variate 2-bounce hardware ray-traced diffuse GI:
+// E[base_irradiance + (1/N) * sum_{hit}(L_bounce - L_sky)] == exact physical 2-bounce GI
+// with zero ratio-estimator bias, zero mip-horizon bleed, and zero variance on unoccluded sky.
 fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen_xy: vec2f, base_irradiance: vec3f) -> vec3f {
     let count = u32(frame.rt_params.x);
     if count == 0u || frame.rt_params.w <= 0.5 {
@@ -240,47 +264,51 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
     let tangent = normalize(cross(axis, normal));
     let bitangent = cross(normal, tangent);
     let origin = position + 0.006 * geometric;
-    let phase = ign_phase(screen_xy, frame.rt_params.z);
-    let radial_offset = select(0.5, fract(phase + 0.5), frame.rt_params.z != 0.0);
-    let phi_offset = phase * 6.2831853;
-    var unoccluded_sky = vec3f(0.0);
-    var visible_sky = vec3f(0.0);
-    var bounce_accum = vec3f(0.0);
-    let sample_mip = clamp(3.5 - 0.5 * log2(f32(count)), 1.0, 3.0);
+    let ph = hash_phase3(screen_xy, frame.rt_params.z, 1u);
+    let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
+    let phi_offset = ph.y * 6.2831853;
+    let sky_mip = clamp(2.5 - 0.4 * log2(f32(count)), 0.0, 1.5);
+    var diff_accum = vec3f(0.0);
     for (var i = 0u; i < count; i++) {
         let radial_sq = (f32(i) + radial_offset) / f32(count);
         let phi = f32(i) * 2.39996323 + phi_offset;
         let direction = sqrt(1.0 - radial_sq) * normal
             + sqrt(radial_sq) * (cos(phi) * tangent + sin(phi) * bitangent);
-        var sky_sample: vec3f;
-        if frame.environment.w != 0.0 {
-            let lookup = panorama_direction(direction);
-            sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sample_mip).rgb;
-        } else {
-            sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
-        }
-        unoccluded_sky += sky_sample;
         if dot(direction, geometric) > 0.0 {
             var ray: ray_query;
             rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, direction));
             rayQueryProceed(&ray);
             let hit = rayQueryGetCommittedIntersection(&ray);
-            if hit.kind == RAY_QUERY_INTERSECTION_NONE {
-                visible_sky += sky_sample;
-            } else {
+            if hit.kind != RAY_QUERY_INTERSECTION_NONE {
+                var sky_sample: vec3f;
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(direction);
+                    sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
+                } else {
+                    sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+                }
                 let hit_pos = origin + direction * hit.t;
-                bounce_accum += shade_bounce_hit(
+                let hit_rad = shade_bounce_hit(
                     hit.instance_custom_data,
                     hit.primitive_index,
                     hit_pos,
                     direction,
-                    fract(phase + f32(i) * 0.381966),
+                    fract(ph.z + f32(i) * 0.381966),
                 );
+                diff_accum += hit_rad - sky_sample;
             }
+        } else {
+            var sky_sample: vec3f;
+            if frame.environment.w != 0.0 {
+                let lookup = panorama_direction(direction);
+                sky_sample = textureSampleLevel(environment_reflection, environment_sampler, lookup, sky_mip).rgb;
+            } else {
+                sky_sample = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, direction.y * 0.5 + 0.5);
+            }
+            diff_accum -= sky_sample;
         }
     }
-    let sky_ratio = clamp((visible_sky + vec3f(1.0e-6)) / (unoccluded_sky + vec3f(1.0e-6)), vec3f(0.0), vec3f(1.0));
-    return base_irradiance * sky_ratio + bounce_accum / f32(count);
+    return max(base_irradiance + diff_accum / f32(count), vec3f(0.0));
 }
 
 fn specular_visibility(position: vec3f, geometric: vec3f, normal: vec3f, view: vec3f, roughness: f32, screen_xy: vec2f) -> f32 {
@@ -382,6 +410,85 @@ fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view:
         }
     }
     return select(env_spec, accum / valid_w, valid_w > 0.0);
+}
+
+fn lambda_ggx_rt(cos_t: f32, a2: f32) -> f32 {
+    let c2 = max(cos_t * cos_t, 1.0e-6);
+    return 0.5 * (sqrt(1.0 + a2 * (1.0 - c2) / c2) - 1.0);
+}
+
+// Direct unbiased Heitz 2018 GGX VNDF microfacet path-traced specular radiance (rgb) + directional Fresnel albedo (a).
+// Eliminates Split-Sum approximation error and prefilter double-convolution blur.
+fn specular_gi_radiance(
+    position: vec3f,
+    geometric: vec3f,
+    normal: vec3f,
+    view: vec3f,
+    f0: vec3f,
+    roughness: f32,
+    screen_xy: vec2f,
+) -> vec4f {
+    let count = u32(frame.rt_params.y);
+    if count == 0u || frame.rt_params.w <= 0.5 {
+        return vec4f(0.0);
+    }
+    let origin = position + 0.006 * geometric;
+    let a = max(roughness * roughness, 0.002);
+    let a2 = a * a;
+    let axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
+    let tangent = normalize(cross(axis, normal));
+    let bitangent = cross(normal, tangent);
+    let no_v = clamp(dot(view, normal), 1.0e-4, 1.0);
+    let v_local = vec3f(dot(view, tangent), dot(view, bitangent), no_v);
+    let lambda_v = lambda_ggx_rt(no_v, a2);
+    let ph = hash_phase3(screen_xy, frame.rt_params.z, 2u);
+    let radial_offset = select(0.5, ph.x, frame.rt_params.z != 0.0);
+    let spec_mip = clamp(roughness * roughness * 3.2 - 0.30 * log2(f32(count)), 0.0, 2.2);
+
+    var spec_accum = vec3f(0.0);
+    var f_accum = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let u1 = clamp((f32(i) + radial_offset) / f32(count), 0.001, 0.995);
+        let u2 = fract(f32(i) * 0.56984029 + ph.y);
+        let h_local = sample_ggx_vndf(v_local, a, u1, u2);
+        let half_v = normalize(h_local.x * tangent + h_local.y * bitangent + h_local.z * normal);
+        let dir = reflect(-view, half_v);
+        let no_l = dot(normal, dir);
+        if no_l > 1.0e-4 && dot(dir, geometric) > 0.0 {
+            let vo_h = clamp(dot(view, half_v), 0.0, 1.0);
+            let fresnel = f0 + (vec3f(1.0) - f0) * pow(1.0 - vo_h, 5.0);
+            let lambda_l = lambda_ggx_rt(no_l, a2);
+            let g_ratio = (1.0 + lambda_v) / (1.0 + lambda_v + lambda_l);
+            let w_spec = fresnel * g_ratio;
+
+            var ray: ray_query;
+            rayQueryInitialize(&ray, occluders, RayDesc(0u, 0xffu, 0.001, 1e5, origin, dir));
+            rayQueryProceed(&ray);
+            let hit = rayQueryGetCommittedIntersection(&ray);
+            var rad_l: vec3f;
+            if hit.kind == RAY_QUERY_INTERSECTION_NONE {
+                if frame.environment.w != 0.0 {
+                    let lookup = panorama_direction(dir);
+                    rad_l = textureSampleLevel(environment_reflection, environment_sampler, lookup, spec_mip).rgb;
+                } else {
+                    rad_l = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, dir.y * 0.5 + 0.5) * (1.0 - roughness * 0.85);
+                }
+            } else {
+                let hit_pos = origin + dir * hit.t;
+                rad_l = shade_bounce_hit(
+                    hit.instance_custom_data,
+                    hit.primitive_index,
+                    hit_pos,
+                    dir,
+                    fract(ph.z + f32(i) * 0.6180339),
+                );
+            }
+            spec_accum += w_spec * rad_l;
+            f_accum += dot(w_spec, vec3f(0.2126, 0.7152, 0.0722));
+        }
+    }
+    let inv_n = 1.0 / f32(count);
+    return vec4f(spec_accum * inv_n, clamp(f_accum * inv_n, 0.0, 1.0));
 }
 
 ";

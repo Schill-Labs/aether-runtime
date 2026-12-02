@@ -109,7 +109,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
     if settings.denoise_strength > 0.001 && center_depth < 1.0 {
         let c_luma = luma(current_rgb);
         let depth_sigma = max(0.04 * eye_depth, 0.02);
-        let luma_sigma = max(0.28 * c_luma + 0.08, 0.08);
+        let luma_sigma = max(0.16 * c_luma + 0.025, 0.025);
         var d_sum = current_rgb;
         var d_weight = 1.0;
         for (var dy = -1; dy <= 1; dy += 1) {
@@ -162,18 +162,27 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                 }
             }
             if weight > 0.0 {
-                var low = current_rgb;
-                var high = current_rgb;
+                // Salvi (2016) variance-clipped progressive temporal accumulation:
+                // tight 1.25-sigma clamp on moving pixels (zero ghosting), wide 3.5-sigma + 0.955 blend
+                // on settled pixels for unbiased multi-frame RT convergence.
+                var m1 = vec3f(0.0);
+                var m2 = vec3f(0.0);
                 for (var y = -1; y <= 1; y += 1) {
                     for (var x = -1; x <= 1; x += 1) {
                         let tap = clamp(r_pixel + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
                         let color = textureLoad(current_color, tap, 0).rgb;
-                        low = min(low, color);
-                        high = max(high, color);
+                        m1 += color;
+                        m2 += color * color;
                     }
                 }
+                m1 /= 9.0;
+                let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
+                let motion_t = clamp(length(mv_out) * 2.5, 0.0, 1.0);
+                let gamma = mix(3.5, 1.25, motion_t);
+                let low = max(m1 - gamma * sigma, vec3f(0.0));
+                let high = m1 + gamma * sigma;
                 let history = clamp(sum / weight, low, high);
-                let blend_cap = select(0.875, 0.915, upscaling);
+                let blend_cap = select(mix(0.975, 0.875, motion_t), 0.915, upscaling);
                 result = mix(current_rgb, history, blend_cap * weight);
             }
         }

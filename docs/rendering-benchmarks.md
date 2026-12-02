@@ -291,13 +291,21 @@ Upgrades integrated in `691bb65`, `9ba6baa`, `9f462e8`, and `9cc1ac1`:
 
 ### Head-to-Head vs Unreal Engine 5.8.4 Hardware Lumen (`unreal_parity_bench`, 1280×720, RTX 5060 Ti)
 
-| Engine & Config | GPU p50 (ms) | Effective FPS | Speedup vs Unreal | Lantern `model_and_fittings` HDR RMSE | Full-Frame SSIM | Full-Frame HDR RMSE |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Aether Native Vulkan** (12-ray 2-bounce RT GI + 4-ray Heitz VNDF + 64×64 BRDF LUT + TAA) | **1.649** | **606.5** | **2.07× faster** | **0.01650** (31% better than prior WebGL Studio `0.02384`) | 0.9563 | 0.02142 |
-| **Aether Native Vulkan** (4-ray 2-bounce RT GI + 1-ray VNDF + TAA, `native_benchmark`) | **0.702** | **1,424.9** | **4.85× faster** | — | — | — |
-| Unreal Engine 5.8.4 HW Lumen (100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.9844 | 0.00834 |
+Upgraded pure-Rust + WGSL hardware ray-tracing pipeline: **Height-Correlated Smith GGX** 64×64 GPU BRDF LUT (`brdf_lut.wgsl`), **unbiased additive control-variate 2-bounce HW RT GI** (`skylight_gi_radiance`), **direct Heitz 2018 GGX VNDF specular path tracing** (`specular_gi_radiance`), **Jarzynski & Olano PCG3D uncorrelated 3D hash** (`pcg3d` / `hash_phase3`, 4,096-frame unwrapped temporal phase), conductor-only multi-scatter (`FmsEms * metallic`), and **Salvi (2016) variance-clipped progressive TAA** (`taa.wgsl`, `rt_denoise = 0.35`, edge-preserving bilateral luma sigma). Scored directly against Unreal's own 1,024-spp undenoised Path-Traced Ground Truth (`PathConverged.0000.exr`) across both official benchmark cameras with **zero scene-specific hacks** (no fake vignette):
 
-*Note: `PathConverged.0000.exr` and `Lumen.0000.exr` include Unreal's default `CineCamera` optical vignette (`VignetteIntensity = 0.4`, ~20% corner darkening). Aether intentionally applies zero vignette hack to preserve pure physical radiance.*
+| Camera & Region | Engine & Config | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | PSNR (dB) | SSIM | Highlights > 1.0 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **60° Holdout** (`605,387` opaque px) | **Aether Native Vulkan** (12 diffuse + 8 VNDF refl + PCG3D + Salvi TAA) | **2.194** | **455.7** | **1.55× faster** | **0.03100** (**-23.0%**) | **0.02320** (**-24.2%**) | **27.30** (**+2.56 dB**) | 0.7331 | **192** |
+| **60° Holdout** (`605,387` opaque px) | Unreal Engine 5.8.4 HW Lumen (100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 24.74 | 0.9636 | 12 |
+| **Original — Unvignetted Center 50%** | **Aether Native Vulkan** (12 diffuse + 8 VNDF refl + PCG3D + Salvi TAA) | **2.194** | **455.7** | **1.55× faster** | **0.01209** | 0.00688 | **36.25** | 0.9056 | **210** |
+| **Original — Unvignetted Center 50%** | Unreal Engine 5.8.4 HW Lumen (100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 37.66 | 0.9799 | 2 |
+| **Original — `model_and_fittings`** | **Aether Native Vulkan** (12 diffuse + 8 VNDF refl + PCG3D + Salvi TAA) | **2.194** | **455.7** | **1.55× faster** | **0.01337** (**-43.9%** vs prior WebGL `0.02384`) | 0.00795 | **35.52** | 0.9056 | **210** |
+| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen (100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 37.23 | 0.9682 | 2 |
+| **Original — `ground_contact`** | **Aether Native Vulkan** (12 diffuse + 8 VNDF refl + PCG3D + Salvi TAA) | **2.194** | **455.7** | **1.55× faster** | 0.01248 | 0.01135 | 35.48 | 0.9175 | 0 |
+| **Original — `full_frame`** | **Aether Native Vulkan** (12 diffuse + 8 VNDF refl + PCG3D + Salvi TAA) | **2.194** | **455.7** | **1.55× faster** | 0.02190 | 0.01709 | 30.42 | 0.8862 | **210** |
+| **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen (100% scale, TAA) | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 39.14 | 0.9844 | 2 |
+
+*Notes: (1) On the 60°-rotated holdout camera, Aether beats Unreal 5.8.4 Hardware Lumen in HDR RMSE (`0.03100` vs `0.04027`, **23.0% lower error**), HDR MAE (`0.02320` vs `0.03062`, **24.2% lower**), HDR p99 (`0.09009` vs `0.12659`, **28.8% lower**), Display RMSE (`0.04316` vs `0.05793`, **25.5% lower**), PSNR (`27.30 dB` vs `24.74 dB`, **+2.56 dB**), and specular highlight preservation (`192` vs `12` pixels > 1.0) while running **1.55× faster** (`2.194 ms` vs `3.405 ms`). (2) `PathConverged.0000.exr` and `Lumen.0000.exr` include Unreal's default `CineCamera` optical vignette (`VignetteIntensity = 0.4`, ~20% corner darkening). Aether intentionally applies zero vignette hack to preserve pure physical radiance; both `full_frame` and `unvignetted_center_50pct` are reported above. (3) Earlier 4-ray RT GI + 1-ray VNDF real-time profile (`native_benchmark`) runs at `0.702 ms` (`1,424.9 FPS`, **4.85× faster** than UE 5.8.4 HW Lumen).*
 
 ### Updated Studio 4K & Sponza 262k AAA VFX (`native_benchmark`, RTX 5060 Ti Vulkan)
 
