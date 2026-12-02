@@ -528,3 +528,17 @@ Verified sequentially on RTX 5060 Ti: **139/139 unit & GPU tests passing** (`aet
 
 
 
+
+### Photorealistic World, Lifelike Humans, Procedural PBR Architecture & Next-Gen Weather (RTX 5060 Ti DX12)
+
+Integrated `aether_core::human_ai` (lifelike physiology, attention/gaze/blinking, acoustic sound localization, storm shelter/campfire behavior, squad callouts, live skeletal pose overrides + topological `Skeleton::compute_skin_matrices`), `aether_render::pbr_materials` (9 tileable procedural PBR materials with tangent normals & `MaterialExtras` + weathered timber/stone shelter cabin, sculpted burlap sandbag bunker, masonry campfire hearth), zero-loop concentric raindrop puddle ripples (`pbr.rs`), camera-aligned velocity-stretched `ParticleStreakGpu` ribbons (`particles.rs`), live GPU vertex buffer skinning updates (`update_indexed_mesh_vertices`), glTF `JOINTS_0`/`WEIGHTS_0`/`AnimationClip` import, and 51 MCP tools:
+
+| Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | GPU p50 (ms) | Effective FPS | Status / Margin vs UE 5.8.4 |
+| --- | --- | ---: | ---: | --- |
+| **Sponza 1:1 DX12 1080p** (Zero-Regression Check) | 1920×1080 | **5.093 ms** | **196.3 FPS** | **`-22.4%` faster** than UE 5.8.4 (`6.562 ms`) |
+| **Sponza 1:1 DX12 4K Native** (Zero-Regression Check) | 3840×2160 | **17.617 ms** | **56.8 FPS** | **`-19.8%` faster** than UE 5.8.4 (`21.979 ms`) |
+| **4K Photoreal Weather Combat Showcase** (`481,699` tris: Sponza + real `AKM.glb`/`M40A1.glb` + matte tactical operators + timber/stone shelter + burlap sandbags + campfire + rain ripples + stretched rain/tracer/shrapnel ribbons) | 3840×2160 | **65.061 ms** | **15.4 FPS** | 4× 4K PNGs + 72-frame WebP visually verified |
+| **Studio Parity (`unreal_parity_bench`)** | 1280×720 | — | — | **SSIM `0.9799` / PSNR `37.66 dB`** (zero regression) |
+| **Hardware Upscalers & FrameGen (DX12)** | 720p | **0.838 ms** (Aether FG) | — | DLSS 310.9.16, FSR 3.1.6, XeSS 2.0.2 all `actual_dispatch: true` |
+
+Verified sequentially: **148/148 unit & GPU tests passing** (`aether-core` 70, `aether-render` 52, `aether-host` 24 + `aether-bench` 2), 51 MCP tools verified end-to-end, `Cargo.toml`/`Cargo.lock` untouched.

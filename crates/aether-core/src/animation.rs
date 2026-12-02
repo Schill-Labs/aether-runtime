@@ -52,27 +52,46 @@ impl Skeleton {
             .collect()
     }
 
-    /// Compute final skinning matrices (`world_joint * inverse_bind`) in topological joint order.
+    /// Compute final skinning matrices (`world_joint * inverse_bind`) for any joint ordering
+    /// (including glTF skins where a parent joint appears after a child joint in the array).
     pub fn compute_skin_matrices(&self, local_poses: &[JointPose]) -> Vec<Mat4> {
         let n = self.joints.len();
-        let mut world = vec![Mat4::IDENTITY; n];
-        let mut skin = vec![Mat4::IDENTITY; n];
-        for i in 0..n {
-            let local = local_poses
-                .get(i)
-                .map_or(Mat4::IDENTITY, |p| p.to_mat4());
-            world[i] = match self.joints[i].parent {
-                Some(p) if p < i => world[p] * local,
-                _ => local,
-            };
-            let ibm = self
-                .inverse_bind_matrices
-                .get(i)
-                .copied()
-                .unwrap_or(Mat4::IDENTITY);
-            skin[i] = world[i] * ibm;
+        let locals: Vec<Mat4> = (0..n)
+            .map(|i| local_poses.get(i).map_or(Mat4::IDENTITY, |p| p.to_mat4()))
+            .collect();
+        let mut world: Vec<Option<Mat4>> = vec![None; n];
+        let mut stack: Vec<usize> = Vec::with_capacity(16);
+        for start in 0..n {
+            if world[start].is_some() {
+                continue;
+            }
+            stack.clear();
+            let mut cur = start;
+            while world[cur].is_none() {
+                stack.push(cur);
+                match self.joints[cur].parent {
+                    Some(p) if p < n && !stack.contains(&p) => cur = p,
+                    _ => break,
+                }
+            }
+            while let Some(idx) = stack.pop() {
+                let w = match self.joints[idx].parent {
+                    Some(p) if p < n => world[p].unwrap_or(Mat4::IDENTITY) * locals[idx],
+                    _ => locals[idx],
+                };
+                world[idx] = Some(w);
+            }
         }
-        skin
+        (0..n)
+            .map(|i| {
+                let ibm = self
+                    .inverse_bind_matrices
+                    .get(i)
+                    .copied()
+                    .unwrap_or(Mat4::IDENTITY);
+                world[i].unwrap_or(Mat4::IDENTITY) * ibm
+            })
+            .collect()
     }
 }
 

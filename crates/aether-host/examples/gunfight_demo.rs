@@ -16,23 +16,27 @@
 //!   gunfight_demo --capture-showcase    # Capture 72-frame 720p live animated combat clip
 
 use aether_core::{
-    BallisticCollider, BallisticSim, HitRegTimeline, PlayerSnapshot, SurfaceMaterial,
-    TacticalSquadAi, WeaponAttachments, WeaponInstance, WeaponSpec, WeatherPreset, WeatherSystem,
-    WindField3D,
+    apply_human_pose_overrides, skin_vertices, BallisticCollider, BallisticSim, HitRegTimeline,
+    HumanAgent, HumanAutonomySystem, PlayerSnapshot, Skeleton, SkinnedVertex, SoundStimulus,
+    SoundStimulusKind, SurfaceMaterial, TacticalSquadAi, WeaponAttachments, WeaponInstance,
+    WeaponSpec, WeatherPreset, WeatherSystem, WindField3D,
 };
 use aether_host::asset_import::{
     import_asset, ChannelConvention, DecodedImage, ImportOptions, ImportedScene,
 };
 use aether_render::{
-    preferred_instance_descriptor, Camera, CinematicPostConfig, ClearColor, HdrEnvironment,
-    IndexedMaterial, IndexedMesh, Light, LocalFogVolume, MeshInstance, ParticleGpu, PbrTextureSet,
-    PointLight, ProjectedDecal, Renderer, RgbaMap, SurfaceRenderer, TangentNormalMap,
-    TemporalInstance, ToneMap, Vertex, VolumetricCloudsConfig, MAX_PROJECTED_DECALS,
+    build_photoreal_campfire_hearth, build_photoreal_sandbag_bunker,
+    build_photoreal_shelter_cabin, preferred_instance_descriptor, synthesize_pbr_material, Camera,
+    CinematicPostConfig, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, Light,
+    LocalFogVolume, MaterialExtras, MeshInstance, ParticleGpu, ParticleStreakGpu, PbrTextureSet,
+    PhotorealMaterialKind, PointLight, ProceduralBuildingPart, ProjectedDecal, Renderer, RgbaMap,
+    SurfaceRenderer, TangentNormalMap, TemporalInstance, ToneMap, Vertex, VolumetricCloudsConfig,
+    MAX_PROJECTED_DECALS,
 };
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
 use serde_json::json;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fs;
 use std::io::{BufWriter, Cursor};
@@ -56,6 +60,7 @@ struct OwnedPartSpec {
     alpha_cutoff: f32,
     double_sided: bool,
     alpha_blend: bool,
+    extras: MaterialExtras,
 }
 
 struct SceneAssembler {
@@ -139,6 +144,7 @@ impl SceneAssembler {
                 alpha_cutoff: p.alpha_cutoff,
                 double_sided: p.double_sided,
                 alpha_blend: p.alpha_blend,
+                extras: ImportedScene::infer_material_extras(&p.name),
             });
             self.instances.push(TemporalInstance {
                 id: self.next_id,
@@ -156,8 +162,49 @@ impl SceneAssembler {
         start..self.instances.len()
     }
 
+    /// Add procedural PBR building parts (timber/stone cabin, burlap sandbags, campfire hearth)
+    /// using cached tileable Albedo + Tangent Normal + Metallic-Roughness texture sets.
+    fn add_procedural_building(
+        &mut self,
+        parts: &[ProceduralBuildingPart],
+        mat_cache: &HashMap<PhotorealMaterialKind, (usize, usize, usize, MaterialExtras)>,
+    ) -> Range<usize> {
+        let start = self.instances.len();
+        for p in parts {
+            let &(alb_i, nrm_i, mr_i, extras) = &mat_cache[&p.material];
+            self.parts.push(OwnedPartSpec {
+                mesh: p.mesh.clone(),
+                texcoords: p.texcoords.clone(),
+                tangents: p.tangents.clone(),
+                base_color: Some(alb_i),
+                metallic_roughness: Some(mr_i),
+                emissive: None,
+                normal: Some(nrm_i),
+                normal_scale: 1.0,
+                alpha_cutoff: 0.0,
+                double_sided: false,
+                alpha_blend: false,
+                extras,
+            });
+            self.instances.push(TemporalInstance {
+                id: self.next_id,
+                mesh: MeshInstance {
+                    position: [0.0, 0.0, 0.0],
+                    scale: 1.0,
+                    yaw: 0.0,
+                    albedo: [1.0, 1.0, 1.0],
+                    metallic: 1.0,
+                    roughness: 1.0,
+                },
+            });
+            self.next_id += 1;
+        }
+        start..self.instances.len()
+    }
+
     fn upload_to_renderer(&self, renderer: &mut Renderer) -> Result<(), Box<dyn Error>> {
         let meshes: Vec<IndexedMesh> = self.parts.iter().map(|p| p.mesh.clone()).collect();
+        let extras: Vec<MaterialExtras> = self.parts.iter().map(|p| p.extras).collect();
         let img_map = |opt: Option<usize>| -> Option<RgbaMap<'_>> {
             opt.and_then(|idx| self.images.get(idx)).map(|t| RgbaMap {
                 width: t.width,
@@ -197,7 +244,7 @@ impl SceneAssembler {
                 })
             })
             .collect();
-        renderer.set_indexed_materials(&meshes, &materials)?;
+        renderer.set_indexed_materials_with_extras(&meshes, &materials, &extras)?;
         Ok(())
     }
 }
@@ -229,6 +276,97 @@ struct MuzzleFlashLight {
     max_ttl_s: f32,
 }
 
+struct SkinnedHumanRig {
+    skeleton: Skeleton,
+    /// Optional root transform (e.g. Mixamo Armature cm->m scale + 90deg X rotation) applied to root joints.
+    root_xform: Mat4,
+    /// Post-skinning normalization transform so feet sit at Y = 0 and height = ~1.72 m.
+    post_xform: Mat4,
+    /// If true, lower Mixamo T-pose arms down into a natural combat-ready stance before pose overrides.
+    is_mixamo_tpose: bool,
+    /// Pairs of `(draw_index, bind_vertices)` updated live every frame via `update_indexed_mesh_vertices`.
+    parts: Vec<(usize, Vec<SkinnedVertex>)>,
+}
+
+impl SkinnedHumanRig {
+    fn from_imported(
+        scene: &ImportedScene,
+        body_draw_range: Range<usize>,
+        root_xform: Mat4,
+        post_xform: Mat4,
+        is_mixamo_tpose: bool,
+    ) -> Self {
+        let skeleton = scene.to_skeleton();
+        let mut parts = Vec::new();
+        for (offset, p) in scene.parts.iter().enumerate() {
+            let draw_idx = body_draw_range.start + offset;
+            if draw_idx >= body_draw_range.end || p.skin_joints.is_empty() || p.bind_vertices.is_empty() {
+                continue;
+            }
+            let skinned: Vec<SkinnedVertex> = p
+                .bind_vertices
+                .iter()
+                .zip(p.skin_joints.iter().zip(p.skin_weights.iter()))
+                .map(|(v, (&joints, &weights))| SkinnedVertex {
+                    position: v.position,
+                    normal: v.normal,
+                    joints,
+                    weights,
+                })
+                .collect();
+            parts.push((draw_idx, skinned));
+        }
+        Self {
+            skeleton,
+            root_xform,
+            post_xform,
+            is_mixamo_tpose,
+            parts,
+        }
+    }
+
+    fn apply_live_pose(&self, driver: &aether_core::HumanPoseDriver, renderer: &mut Renderer) {
+        if self.parts.is_empty() || self.skeleton.joints.is_empty() {
+            return;
+        }
+        let mut poses = self.skeleton.rest_poses();
+        // Drop Mixamo T-pose arms into a natural rifle-ready posture before layering live HumanPoseDriver.
+        if self.is_mixamo_tpose {
+            for (i, j) in self.skeleton.joints.iter().enumerate() {
+                let nm = j.name.to_ascii_lowercase();
+                if nm.contains("leftarm") && !nm.contains("fore") {
+                    poses[i].rotation = (poses[i].rotation * Quat::from_euler(glam::EulerRot::XYZ, 0.45, 0.25, 0.72)).normalize();
+                } else if nm.contains("rightarm") && !nm.contains("fore") {
+                    poses[i].rotation = (poses[i].rotation * Quat::from_euler(glam::EulerRot::XYZ, 0.45, -0.25, -0.72)).normalize();
+                } else if nm.contains("leftforearm") {
+                    poses[i].rotation = (poses[i].rotation * Quat::from_euler(glam::EulerRot::XYZ, 0.0, 0.65, 0.0)).normalize();
+                } else if nm.contains("rightforearm") {
+                    poses[i].rotation = (poses[i].rotation * Quat::from_euler(glam::EulerRot::XYZ, 0.0, -0.65, 0.0)).normalize();
+                }
+            }
+        }
+        apply_human_pose_overrides(&self.skeleton, &mut poses, driver);
+
+        // Compute world matrices with optional root_xform for Mixamo Armature nodes.
+        let mut skin_mats = self.skeleton.compute_skin_matrices(&poses);
+        let pre_post = self.post_xform * self.root_xform;
+        if pre_post != Mat4::IDENTITY {
+            for m in &mut skin_mats {
+                *m = pre_post * *m;
+            }
+        }
+
+        for (draw_idx, bind_verts) in &self.parts {
+            let deformed = skin_vertices(bind_verts, &skin_mats);
+            let verts: Vec<Vertex> = deformed
+                .into_iter()
+                .map(|(position, normal)| Vertex { position, normal })
+                .collect();
+            let _ = renderer.update_indexed_mesh_vertices(*draw_idx, &verts);
+        }
+    }
+}
+
 struct OperatorActor {
     id: u32,
     is_alpha: bool,
@@ -240,8 +378,12 @@ struct OperatorActor {
     burst_cooldown_s: f32,
     burst_left: u8,
     peek_phase: f32,
-    /// Instance range covering both the Soldier PBR parts AND mounted AKM/M40A1 PBR parts!
+    /// Instance range covering both the real human PBR parts AND mounted AKM/M40A1 PBR parts!
     inst_range: Range<usize>,
+    /// Live skeletal skinning rig driven every frame by `HumanAutonomySystem`.
+    rig: SkinnedHumanRig,
+    /// Index into `GunfightSim::human_ai.agents`.
+    human_idx: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -255,6 +397,7 @@ struct FragGrenade {
 struct GunfightSim {
     ballistics: BallisticSim,
     squad_bravo: TacticalSquadAi,
+    human_ai: HumanAutonomySystem,
     timeline: HitRegTimeline,
     wind: WindField3D,
     weather: WeatherSystem,
@@ -446,26 +589,26 @@ impl GunfightSim {
         if self.smoke_plumes.len() > 6 {
             self.smoke_plumes.remove(0);
         }
-        // Tight incandescent fireball core + 150 fine high-speed shrapnel sparks
-        for i in 0..150 {
-            let is_core = i < 22;
+        // Tight incandescent detonation flash + 160 high-speed velocity-stretched shrapnel spark streaks!
+        for i in 0..160 {
+            let is_core = i < 8;
             let theta = self.next_f32() * std::f32::consts::TAU;
-            let elev = if is_core { self.next_f32() * 0.85 } else { 0.06 + self.next_f32() * 1.05 };
+            let elev = if is_core { self.next_f32() * 0.65 } else { 0.05 + self.next_f32() * 1.15 };
             let dir = Vec3::new(theta.cos() * elev.cos(), elev.sin(), theta.sin() * elev.cos()).normalize();
-            let spd = if is_core { 1.4 + self.next_f32() * 3.8 } else { 8.0 + self.next_f32() * 18.0 };
-            let off_r = self.next_f32() * 0.28;
-            let life = if is_core { 0.20 + self.next_f32() * 0.18 } else { 0.38 + self.next_f32() * 0.72 };
-            let size_start = if is_core { 0.30 + self.next_f32() * 0.22 } else { 0.012 + self.next_f32() * 0.008 };
+            let spd = if is_core { 1.0 + self.next_f32() * 2.2 } else { 9.0 + self.next_f32() * 20.0 };
+            let off_r = self.next_f32() * 0.22;
+            let life = if is_core { 0.14 + self.next_f32() * 0.10 } else { 0.35 + self.next_f32() * 0.65 };
+            let size_start = if is_core { 0.12 + self.next_f32() * 0.06 } else { 0.010 + self.next_f32() * 0.007 };
             self.spawn_spark(SparkParticle {
-                pos: pos + Vec3::new(0.0, 0.35, 0.0) + dir * off_r,
+                pos: pos + Vec3::new(0.0, 0.28, 0.0) + dir * off_r,
                 vel: dir * spd,
                 age: 0.0,
                 life,
                 size_start,
-                size_end: if is_core { 0.06 } else { 0.003 },
-                color_start: if is_core { [44.0, 20.0, 4.0] } else { [32.0, 13.0, 2.0] },
-                color_end: [5.0, 0.9, 0.1],
-                gravity_scale: if is_core { -0.22 } else { 1.0 },
+                size_end: if is_core { 0.02 } else { 0.003 },
+                color_start: if is_core { [38.0, 16.0, 3.0] } else { [34.0, 14.0, 2.2] },
+                color_end: [6.0, 1.0, 0.1],
+                gravity_scale: if is_core { -0.15 } else { 1.0 },
             });
         }
     }
@@ -620,9 +763,57 @@ impl GunfightSim {
                 }
             }
         }
-        for (_, muzzle, dir, is_heavy) in pending_shots {
+        for (op_id, muzzle, dir, is_heavy) in pending_shots {
             self.trigger_muzzle_vfx(muzzle, dir, is_heavy);
+            if let Some(op) = self.operators.iter().find(|o| o.id == op_id) {
+                if let Some(agent) = self.human_ai.agents.get_mut(op.human_idx) {
+                    agent.inject_recoil(if is_heavy { 0.14 } else { 0.08 });
+                }
+            }
         }
+
+        // Step lifelike HumanAutonomySystem (heart rate, breathing, blinking, acoustic head-turn, shivering, recoil)
+        let rain_amt = if self.weather_mode == 0 { 0.95 } else { 0.0 };
+        let snow_amt = if self.weather_mode == 1 { 0.90 } else { 0.0 };
+        let ambient_temp = match self.weather_mode {
+            0 => 7.0,
+            1 => -6.0,
+            _ => 17.0,
+        };
+        let shelters = [Vec3::new(1.8, 0.0, -1.65)];
+        let campfires = [Vec3::new(-1.8, 0.0, 1.25)];
+        let covers = [Vec3::new(-3.4, 0.0, -0.95), Vec3::new(3.7, 0.0, 0.75)];
+        let mut sounds = Vec::new();
+        for fl in &self.flash_lights {
+            sounds.push(SoundStimulus {
+                position: fl.pos,
+                loudness: 1.0,
+                kind: SoundStimulusKind::Gunshot,
+            });
+        }
+        let threats: Vec<Vec3> = self
+            .operators
+            .iter()
+            .filter(|o| !o.is_alpha)
+            .map(|o| o.pos)
+            .collect();
+        for op in &self.operators {
+            if let Some(a) = self.human_ai.agents.get_mut(op.human_idx) {
+                a.position = op.pos;
+                a.facing_yaw_rad = op.yaw;
+            }
+        }
+        let _ = self.human_ai.step(
+            dt,
+            rain_amt,
+            snow_amt,
+            ambient_temp,
+            &shelters,
+            &campfires,
+            &covers,
+            &threats,
+            &sounds,
+        );
 
         let hits: Vec<_> = self.ballistics.step(dt, self.time_s, &self.wind).to_vec();
         for h in hits {
@@ -708,27 +899,15 @@ impl GunfightSim {
         }
     }
 
+    /// Soft volumetric billboard particles: muzzle flames, campfire embers, and blizzard snowflakes.
     fn build_gpu_particles(&self) -> Vec<ParticleGpu> {
-        let mut out = Vec::with_capacity(self.sparks.len() + self.ballistics.projectiles.len() * 22 + 1200);
+        let mut out = Vec::with_capacity(640);
 
-        // 1. Razor-thin continuous 22-segment supersonic 3D HDR tracer lines!
-        for p in &self.ballistics.projectiles {
-            let dir = p.velocity.normalize_or_zero();
-            let streak_len = (p.velocity.length() * 0.0028).clamp(0.45, 1.85);
-            for seg in 0..22 {
-                let frac = seg as f32 / 21.0;
-                let pos = p.position - dir * (frac * streak_len);
-                let size = 0.0085 * (1.0 - 0.65 * frac);
-                let glow = 1.0 - 0.76 * frac;
-                out.push(ParticleGpu {
-                    pos_size: [pos.x, pos.y, pos.z, size],
-                    color_alpha: [34.0 * glow, 13.0 * glow * glow, 2.0 * glow * glow, 0.96 * glow],
-                });
-            }
-        }
-
-        // 2. Fine molten sparks, directional muzzle flames & grenade shrapnel
+        // 1. Soft muzzle flame cores & slow embers (fast sparks/tracers/rain use velocity-stretched ribbons!)
         for s in &self.sparks {
+            if s.vel.length_squared() > 25.0 {
+                continue;
+            }
             let t = (s.age / s.life.max(1e-4)).clamp(0.0, 1.0);
             let sz = s.size_start + (s.size_end - s.size_start) * t;
             let c = [
@@ -743,44 +922,103 @@ impl GunfightSim {
             });
         }
 
-        // 3. Hairline atmospheric rain threads (Thunderstorm) or fine snowflakes (Blizzard)
-        if self.weather_mode == 0 || self.weather_mode == 1 {
-            let is_snow = self.weather_mode == 1;
-            let count = if is_snow { 420u32 } else { 220u32 };
+        // 2. Warm rising campfire hearth embers at (-1.8, 0.12, 1.25)
+        for i in 0..32u32 {
+            let phase = (self.time_s * (0.55 + (i % 5) as f32 * 0.12) + i as f32 * 0.37).fract();
+            let ang = i as f32 * 2.399 + self.time_s * 1.4;
+            let rad = 0.08 + phase * 0.24;
+            let px = -1.8 + ang.cos() * rad;
+            let py = 0.16 + phase * 1.35;
+            let pz = 1.25 + ang.sin() * rad;
+            let fade = (1.0 - phase) * (phase * 6.0).min(1.0);
+            out.push(ParticleGpu {
+                pos_size: [px, py, pz, 0.012 * (1.0 - 0.5 * phase)],
+                color_alpha: [16.0 * fade, 5.2 * fade, 0.7 * fade, 0.9 * fade],
+            });
+        }
+
+        // 3. Blizzard snowflakes (rain uses crisp velocity-stretched ribbons below!)
+        if self.weather_mode == 1 {
             let wind_v = self.weather.wind.sample(Vec3::new(0.0, 3.0, 0.0), self.time_s);
-            let fall_dir = Vec3::new(
-                wind_v.x * if is_snow { 0.25 } else { 0.14 },
-                if is_snow { -2.4 } else { -14.0 },
-                wind_v.z * if is_snow { 0.25 } else { 0.14 },
-            );
-            let streak_dir = fall_dir.normalize_or_zero();
-            let flash_tint = 1.0 + self.lightning_boost * 1.8;
-            for i in 0..count {
+            for i in 0..420u32 {
                 let h1 = i.wrapping_mul(2654435761) ^ 0x517CC1B7;
                 let h2 = h1.wrapping_mul(2246822519);
                 let h3 = h2.wrapping_mul(3266489917);
                 let rx = ((h1 & 0xFFFF) as f32 / 65535.0) * 18.0 - 9.0;
                 let rz = ((h2 & 0xFFFF) as f32 / 65535.0) * 4.2 - 2.1;
                 let ry0 = ((h3 & 0xFFFF) as f32 / 65535.0) * 9.5;
-                let fall_speed = if is_snow { 1.6 } else { 11.5 };
-                let y = (ry0 - self.time_s * fall_speed).rem_euclid(9.5) + 0.20;
-                let x = (rx + self.time_s * fall_dir.x * 0.22 + 9.0).rem_euclid(18.0) - 9.0;
-                let z = (rz + (self.time_s * 1.4 + i as f32).sin() * if is_snow { 0.35 } else { 0.03 }).clamp(-2.3, 2.3);
-                let base = Vec3::new(x, y, z);
-                if is_snow {
-                    out.push(ParticleGpu {
-                        pos_size: [base.x, base.y, base.z, 0.008 + (i % 3) as f32 * 0.0025],
-                        color_alpha: [1.35, 1.50, 1.80, 0.45],
-                    });
-                } else {
-                    for s in 0..5 {
-                        let p = base - streak_dir * (s as f32 * 0.045);
-                        out.push(ParticleGpu {
-                            pos_size: [p.x, p.y, p.z, 0.0032],
-                            color_alpha: [0.45 * flash_tint, 0.62 * flash_tint, 0.92 * flash_tint, 0.20],
-                        });
-                    }
-                }
+                let y = (ry0 - self.time_s * 1.6).rem_euclid(9.5) + 0.20;
+                let x = (rx + self.time_s * wind_v.x * 0.06 + 9.0).rem_euclid(18.0) - 9.0;
+                let z = (rz + (self.time_s * 1.4 + i as f32).sin() * 0.35).clamp(-2.3, 2.3);
+                out.push(ParticleGpu {
+                    pos_size: [x, y, z, 0.008 + (i % 3) as f32 * 0.0025],
+                    color_alpha: [1.35, 1.50, 1.80, 0.45],
+                });
+            }
+        }
+        out
+    }
+
+    /// Velocity-stretched camera-aligned streak ribbons: supersonic ballistic tracers,
+    /// incandescent ricochet spark arcs, and wind-slanted rain streaks (zero circular dots!).
+    fn build_gpu_streaks(&self) -> Vec<ParticleStreakGpu> {
+        let mut out = Vec::with_capacity(self.ballistics.projectiles.len() + self.sparks.len() + 420);
+
+        // 1. Supersonic golden-orange ballistic tracer needles
+        for p in &self.ballistics.projectiles {
+            let dir = p.velocity.normalize_or_zero();
+            let streak_len = (p.velocity.length() * 0.0032).clamp(0.55, 2.10);
+            let tail = p.position - dir * streak_len;
+            out.push(ParticleStreakGpu {
+                start_width: [p.position.x, p.position.y, p.position.z, 0.012],
+                end_sharpness: [tail.x, tail.y, tail.z, 2.6],
+                color_alpha: [36.0, 14.5, 2.4, 0.98],
+            });
+        }
+
+        // 2. Incandescent velocity-stretched ricochet & muzzle spark streaks
+        for s in &self.sparks {
+            let spd = s.vel.length();
+            if spd <= 5.0 {
+                continue;
+            }
+            let t = (s.age / s.life.max(1e-4)).clamp(0.0, 1.0);
+            let alpha = (1.0 - t * t).clamp(0.0, 1.0);
+            let tail = s.pos - s.vel * 0.032;
+            let c = [
+                s.color_start[0] + (s.color_end[0] - s.color_start[0]) * t,
+                s.color_start[1] + (s.color_end[1] - s.color_start[1]) * t,
+                s.color_start[2] + (s.color_end[2] - s.color_start[2]) * t,
+            ];
+            out.push(ParticleStreakGpu {
+                start_width: [s.pos.x, s.pos.y, s.pos.z, (s.size_start * 0.75).max(0.0045)],
+                end_sharpness: [tail.x, tail.y, tail.z, 2.2],
+                color_alpha: [c[0], c[1], c[2], alpha],
+            });
+        }
+
+        // 3. Razor-sharp wind-slanted thunderstorm rain streaks
+        if self.weather_mode == 0 {
+            let wind_v = self.weather.wind.sample(Vec3::new(0.0, 3.0, 0.0), self.time_s);
+            let fall_dir = Vec3::new(wind_v.x * 0.16, -15.5, wind_v.z * 0.14).normalize();
+            let flash_tint = 1.0 + self.lightning_boost * 2.1;
+            for i in 0..380u32 {
+                let h1 = i.wrapping_mul(2654435761) ^ 0x517CC1B7;
+                let h2 = h1.wrapping_mul(2246822519);
+                let h3 = h2.wrapping_mul(3266489917);
+                let rx = ((h1 & 0xFFFF) as f32 / 65535.0) * 18.0 - 9.0;
+                let rz = ((h2 & 0xFFFF) as f32 / 65535.0) * 4.2 - 2.1;
+                let ry0 = ((h3 & 0xFFFF) as f32 / 65535.0) * 9.5;
+                let y = (ry0 - self.time_s * 13.0).rem_euclid(9.5) + 0.18;
+                let x = (rx + self.time_s * fall_dir.x * 3.0 + 9.0).rem_euclid(18.0) - 9.0;
+                let z = (rz + (self.time_s * 1.4 + i as f32).sin() * 0.03).clamp(-2.3, 2.3);
+                let head = Vec3::new(x, y, z);
+                let tail = head - fall_dir * (0.36 + (i % 4) as f32 * 0.08);
+                out.push(ParticleStreakGpu {
+                    start_width: [head.x, head.y, head.z, 0.0028],
+                    end_sharpness: [tail.x, tail.y, tail.z, 1.8],
+                    color_alpha: [0.58 * flash_tint, 0.78 * flash_tint, 1.15 * flash_tint, 0.42],
+                });
             }
         }
         out
@@ -881,9 +1119,12 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let engine_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let sponza_path = engine_root.join("../evidence/sponza-source/Sponza.gltf");
     let hdr_path = engine_root.join("../evidence/unreal-sponza-traversal/Input/Courtyard.hdr");
-    let assets_dir = engine_root.join("../evidence/gunfight-assets");
-    let soldier_stand_path = assets_dir.join("Soldier_AimStanding.glb");
-    let soldier_crouch_path = assets_dir.join("Soldier_AimCrouch.glb");
+    let human_dir = engine_root.join("../evidence/human-assets");
+    let olive_stand_path = human_dir.join("Operator_Olive_Stand.glb");
+    let olive_crouch_path = human_dir.join("Operator_Olive_Crouch.glb");
+    let slate_stand_path = human_dir.join("Operator_Slate_Stand.glb");
+    let slate_crouch_path = human_dir.join("Operator_Slate_Crouch.glb");
+    let barrel_path = human_dir.join("ExplodingBarrel_png.glb");
     let akm_path = Path::new(r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\AKM\Builds\Default\AKM.glb");
     let m40_path = Path::new(r"C:\Users\mikes\Documents\ChatGPT\Gun building harness\Examples\M40A1\Builds\Default\M40A1.glb");
 
@@ -894,20 +1135,85 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     };
 
     let sponza = import_asset(&sponza_path, &opts)?;
-    let soldier_stand = import_asset(&soldier_stand_path, &opts)?;
-    let soldier_crouch = import_asset(&soldier_crouch_path, &opts)?;
+    let olive_stand = import_asset(&olive_stand_path, &opts)?;
+    let olive_crouch = import_asset(&olive_crouch_path, &opts)?;
+    let slate_stand = import_asset(&slate_stand_path, &opts)?;
+    let slate_crouch = import_asset(&slate_crouch_path, &opts)?;
+    let barrel = import_asset(&barrel_path, &opts)?;
     let akm = import_asset(&akm_path, &opts)?;
     let m40 = import_asset(&m40_path, &opts)?;
 
     let mut asm = SceneAssembler::new();
     let img_sponza = asm.add_images(&sponza.images);
-    let img_s_stand = asm.add_images(&soldier_stand.images);
-    let img_s_crouch = asm.add_images(&soldier_crouch.images);
+    let img_o_stand = asm.add_images(&olive_stand.images);
+    let img_o_crouch = asm.add_images(&olive_crouch.images);
+    let img_s_stand = asm.add_images(&slate_stand.images);
+    let img_s_crouch = asm.add_images(&slate_crouch.images);
+    let img_barrel = asm.add_images(&barrel.images);
     let img_akm = asm.add_images(&akm.images);
     let img_m40 = asm.add_images(&m40.images);
 
-    // 1. 262,267-triangle PBR Khronos Sponza Courtyard (zero blocky boxes!)
+    // Synthesize tileable 256x256 photoreal PBR material sets (Albedo + Tangent Normal + Metallic-Roughness)
+    // for the timber/stone field shelter, sculpted burlap sandbag bunkers, and campfire hearth.
+    let mut mat_cache: HashMap<PhotorealMaterialKind, (usize, usize, usize, MaterialExtras)> =
+        HashMap::new();
+    for (idx, kind) in [
+        PhotorealMaterialKind::WeatheredTimber,
+        PhotorealMaterialKind::MasonryStone,
+        PhotorealMaterialKind::CorrugatedSteel,
+        PhotorealMaterialKind::BurlapSandbag,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tex = synthesize_pbr_material(kind, 256, 700 + idx as u32);
+        let alb_i = asm.images.len();
+        asm.images.push(DecodedImage {
+            width: tex.width,
+            height: tex.height,
+            rgba: tex.albedo_rgba,
+        });
+        let nrm_i = asm.images.len();
+        asm.images.push(DecodedImage {
+            width: tex.width,
+            height: tex.height,
+            rgba: tex.normal_rgba,
+        });
+        let mr_i = asm.images.len();
+        asm.images.push(DecodedImage {
+            width: tex.width,
+            height: tex.height,
+            rgba: tex.metallic_roughness_rgba,
+        });
+        mat_cache.insert(kind, (alb_i, nrm_i, mr_i, tex.extras));
+    }
+
+    // 1. 262,267-triangle PBR Khronos Sponza Courtyard
     asm.add_asset_instance(&sponza, img_sponza, Mat4::IDENTITY, Vec3::ZERO, 0.0, [1.0, 1.0, 1.0], &[]);
+
+    // 1B. Photorealistic PBR Survival Architecture & Cover inside the Courtyard:
+    // - Weathered timber + masonry stone field shelter cabin along north colonnade edge
+    let shelter_parts = build_photoreal_shelter_cabin([1.6, 0.0, -1.55], -0.18, 2.35, 1.75, 2.30);
+    asm.add_procedural_building(&shelter_parts, &mat_cache);
+    // - Sculpted burlap sandbag bunkers with woven tangent normals & timber stakes
+    let bunker_west = build_photoreal_sandbag_bunker([-3.2, 0.0, -0.85], 1.38, 4, 3);
+    asm.add_procedural_building(&bunker_west, &mat_cache);
+    let bunker_east = build_photoreal_sandbag_bunker([3.4, 0.0, 0.72], -1.42, 4, 3);
+    asm.add_procedural_building(&bunker_east, &mat_cache);
+    // - Survival campfire hearth (masonry stones + split firewood + glowing coal bed)
+    let campfire_parts = build_photoreal_campfire_hearth([-1.8, 0.0, 1.25]);
+    asm.add_procedural_building(&campfire_parts, &mat_cache);
+    // - Real PBR steel barrels (ExplodingBarrel_png.glb normalized to 0.92 m height)
+    let barrel_h = (barrel.bounds_max[1] - barrel.bounds_min[1]).max(1e-3);
+    let barrel_scale = 0.92 / barrel_h;
+    let barrel_xform = Mat4::from_scale(Vec3::splat(barrel_scale))
+        * Mat4::from_translation(Vec3::new(
+            -(barrel.bounds_min[0] + barrel.bounds_max[0]) * 0.5,
+            -barrel.bounds_min[1],
+            -(barrel.bounds_min[2] + barrel.bounds_max[2]) * 0.5,
+        ));
+    asm.add_asset_instance(&barrel, img_barrel, barrel_xform, Vec3::new(-2.85, 0.0, 0.15), 0.4, [1.0, 1.0, 1.0], &[]);
+    asm.add_asset_instance(&barrel, img_barrel, barrel_xform, Vec3::new(3.15, 0.0, -0.35), -0.9, [1.0, 1.0, 1.0], &[]);
 
     // Ballistic colliders matching Sponza's marble courtyard floor & limestone colonnade pillars
     let mut ballistics = BallisticSim::new();
@@ -934,34 +1240,39 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let gun_to_plus_z = Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2);
     let skip_fx = ["casingfx", "trailfx", "fxbrass", "fxtracer"];
 
-    // 2. 6 Real Artist-Sculpted PBR Soldiers holding Real High-Poly PBR AKM / M40A1 Rifles!
-    let op_configs: [(u32, bool, Vec3, bool, [f32; 3], bool, f32); 6] = [
-        // Alpha Squad (West side, peeking around Sponza's real limestone pillars, Ranger-Olive tint)
-        (101, true,  Vec3::new(-4.3, 0.0, -1.25), true,  [0.88, 0.96, 0.82], false, 0.0),
-        (102, true,  Vec3::new(-3.7, 0.0,  1.25), false, [0.90, 0.96, 0.85], false, 1.9),
-        (103, true,  Vec3::new(-6.6, 0.0,  0.95), false, [0.86, 0.94, 0.82], false, 3.7),
-        // Bravo Squad (East side + 2nd-floor vaulted balcony sniper with M40A1!)
-        (201, false, Vec3::new( 4.5, 0.0,  1.05), true,  [1.00, 0.90, 0.84], false, 0.7),
-        (202, false, Vec3::new( 4.9, 0.0, -1.10), false, [0.82, 0.84, 0.90], false, 2.4),
-        (203, false, Vec3::new( 5.4, 4.55, -2.35), true, [0.80, 0.82, 0.88], true,  4.2),
+    // 2. 6 Matte Tactical PBR Human Operators (Ranger-Olive Alpha vs Urban-Slate Bravo)
+    //    holding Real High-Poly PBR AKM.glb / M40A1.glb squarely in both hands!
+    // (id, is_alpha, pos, crouching, tint, use_m40, phase, name)
+    let op_configs: [(u32, bool, Vec3, bool, [f32; 3], bool, f32, &str); 6] = [
+        // Alpha Squad (West side beside sandbags & campfire)
+        (101, true,  Vec3::new(-3.8, 0.0, -0.82), true,  [1.00, 1.00, 1.00], false, 0.0, "Marcus"),
+        (102, true,  Vec3::new(-3.3, 0.0,  1.05), false, [1.00, 1.00, 1.00], false, 1.9, "Elena"),
+        (103, true,  Vec3::new(-6.2, 0.0,  0.85), false, [0.96, 0.98, 1.00], false, 3.7, "Devon"),
+        // Bravo Squad (East side beside shelter cabin & sandbags + 2nd-floor balcony sniper with M40A1)
+        (201, false, Vec3::new( 4.0, 0.0,  0.70), true,  [1.00, 1.00, 1.00], false, 0.7, "Viktor"),
+        (202, false, Vec3::new( 3.2, 0.0, -0.95), false, [1.00, 1.00, 1.00], false, 2.4, "Maya"),
+        (203, false, Vec3::new( 5.4, 4.55, -2.35), true, [1.00, 1.00, 1.00], true,  4.2, "Sniper"),
     ];
 
     let mut squad_bravo = TacticalSquadAi::new();
-    squad_bravo.add_cover(1, Vec3::new(4.5, 0.0, 1.05), Vec3::NEG_X, false);
-    squad_bravo.add_cover(2, Vec3::new(4.9, 0.0, -1.10), Vec3::NEG_X, false);
+    squad_bravo.add_cover(1, Vec3::new(4.0, 0.0, 0.70), Vec3::NEG_X, false);
+    squad_bravo.add_cover(2, Vec3::new(3.2, 0.0, -0.95), Vec3::NEG_X, false);
     squad_bravo.add_cover(3, Vec3::new(7.2, 0.0, 0.15), Vec3::NEG_X, true);
 
+    let mut human_ai = HumanAutonomySystem::new();
     let mut operators = Vec::new();
-    for (id, is_alpha, pos, crouching, tint, use_m40, phase) in op_configs {
+    for (id, is_alpha, pos, crouching, tint, use_m40, phase, name) in op_configs {
         let yaw = if is_alpha { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 };
-        let (s_scene, s_img) = if crouching {
-            (&soldier_crouch, img_s_crouch)
-        } else {
-            (&soldier_stand, img_s_stand)
+        let (h_scene, h_img) = match (is_alpha, crouching) {
+            (true, true) => (&olive_crouch, img_o_crouch),
+            (true, false) => (&olive_stand, img_o_stand),
+            (false, true) => (&slate_crouch, img_s_crouch),
+            (false, false) => (&slate_stand, img_s_stand),
         };
-        let r_body = asm.add_asset_instance(s_scene, s_img, Mat4::IDENTITY, pos, yaw, tint, &[]);
+        let r_body = asm.add_asset_instance(h_scene, h_img, Mat4::IDENTITY, pos, yaw, tint, &[]);
+        let rig = SkinnedHumanRig::from_imported(h_scene, r_body.clone(), Mat4::IDENTITY, Mat4::IDENTITY, false);
 
-        // Mount real PBR AKM.glb or M40A1.glb squarely into the soldier's hands!
+        // Mount real PBR AKM.glb or M40A1.glb squarely into the operator's two-handed grip!
         let gun_off = if crouching {
             Vec3::new(-0.12, 1.05, 0.36)
         } else {
@@ -976,6 +1287,13 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
         let r_gun = asm.add_asset_instance(g_scene, g_img, gun_xform, pos, yaw, [1.0, 1.0, 1.0], &skip_fx);
         let inst_range = r_body.start..r_gun.end;
 
+        let human_idx = human_ai.add_agent(HumanAgent::new(
+            id,
+            name,
+            if is_alpha { 0 } else { 1 },
+            pos,
+            yaw,
+        ));
         if !is_alpha && pos.y < 1.0 {
             squad_bravo.spawn_agent(id, pos);
         }
@@ -991,6 +1309,8 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
             burst_left: 0,
             peek_phase: phase,
             inst_range,
+            rig,
+            human_idx,
         });
     }
 
@@ -1012,14 +1332,14 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let total_triangles: usize = asm.parts.iter().map(|p| p.mesh.indices.len() / 3).sum();
     asm.upload_to_renderer(renderer)?;
 
-    // Lighting: Moody Courtyard.hdr + Storm Sky + 4 Warm Sponza Braziers
+    // Lighting: Moody Courtyard.hdr + Storm Sky + Warm Shelter Lantern + Campfire Hearth + Sponza Braziers
     let (hdr_w, hdr_h, hdr_rgb) = load_hdr_panorama(&hdr_path)?;
     renderer.set_hdr_environment(Some(HdrEnvironment {
         width: hdr_w,
         height: hdr_h,
         rgb: &hdr_rgb,
     }))?;
-    renderer.set_ibl_intensity(0.45);
+    renderer.set_ibl_intensity(0.48);
     renderer.set_clear(ClearColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 });
     renderer.set_light(Light {
         direction: [-0.28, 0.84, 0.42],
@@ -1029,9 +1349,12 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let _ = renderer.set_sun_angular_radius(1.4);
 
     let base_braziers = vec![
+        // Warm campfire hearth firelight (casts warm orange bounce onto nearby human faces & wet stone!)
+        PointLight::point([-1.8, 0.55, 1.25], [1.0, 0.48, 0.14], 12.0, 8.5, false),
+        // Warm interior shelter cabin lantern light
+        PointLight::point([1.6, 1.75, -1.45], [1.0, 0.64, 0.28], 10.0, 7.5, false),
+        // Courtyard braziers
         PointLight::point([-5.8, 1.65, -2.5], [1.0, 0.52, 0.16], 5.5, 8.0, false),
-        PointLight::point([-5.8, 1.65,  2.5], [1.0, 0.52, 0.16], 5.5, 8.0, false),
-        PointLight::point([ 5.8, 1.65, -2.5], [1.0, 0.52, 0.16], 5.5, 8.0, false),
         PointLight::point([ 5.8, 1.65,  2.5], [1.0, 0.52, 0.16], 5.5, 8.0, false),
     ];
     renderer.set_point_lights(&base_braziers);
@@ -1054,6 +1377,7 @@ fn setup_gunfight_scene(renderer: &mut Renderer) -> Result<LoadedGunfightWorld, 
     let sim = GunfightSim {
         ballistics,
         squad_bravo,
+        human_ai,
         timeline: HitRegTimeline::new(64),
         wind: storm.wind,
         weather: storm,
@@ -1110,8 +1434,16 @@ fn push_frame_vfx(
     thermal: bool,
     ads: bool,
 ) {
+    // Live per-frame GPU vertex skinning for all real human characters!
+    for op in &world.sim.operators {
+        if let Some(agent) = world.sim.human_ai.agents.get(op.human_idx) {
+            op.rig.apply_live_pose(&agent.pose, renderer);
+        }
+    }
     let parts = world.sim.build_gpu_particles();
     renderer.set_particles(&parts);
+    let streaks = world.sim.build_gpu_streaks();
+    renderer.set_particle_streaks(&streaks);
     let pls = world.sim.build_point_lights(&world.base_braziers);
     renderer.set_point_lights(&pls);
     let decs = world.sim.build_decals();
@@ -1122,7 +1454,7 @@ fn push_frame_vfx(
     let w = &world.sim.weather;
     let lb = world.sim.lightning_boost;
     renderer.set_weather_params(
-        w.wind.speed,
+        world.sim.time_s,
         w.surface_wetness,
         w.snow_coverage,
         w.puddle_level,
@@ -1261,9 +1593,9 @@ fn run_capture_4k_weather(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let rgba1 = pollster::block_on(r.capture_rgba())?;
     save_rgba_png(&out_dir.join("01_4k_thunderstorm_fps_gunfight.png"), w, h, &rgba1)?;
 
-    // 2. 4K Native Thunderstorm: Over-the-Shoulder Real PBR Soldiers + Lightning Strike!
-    let cross_eye = Vec3::new(-5.2, 1.72, 0.35);
-    let cross_target = Vec3::new(4.2, 1.35, -0.15);
+    // 2. 4K Native Thunderstorm: Over-the-Shoulder Matte Tactical Operators + Timber Shelter + Burlap Sandbags + Campfire + Lightning!
+    let cross_eye = Vec3::new(-5.1, 1.68, 0.35);
+    let cross_target = Vec3::new(3.8, 1.32, -0.25);
     let (cfwd, cright, cup) = camera_basis(cross_eye, cross_target);
     r.reset_temporal_history();
     for i in 0..22 {

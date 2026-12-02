@@ -6,6 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
 pub const MAX_PARTICLES: usize = 4096;
+pub const MAX_PARTICLE_STREAKS: usize = 8192;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -13,6 +14,19 @@ pub struct ParticleGpu {
     /// xyz = world position, w = billboard radius in world units.
     pub pos_size: [f32; 4],
     /// rgb = linear HDR emissive color, a = opacity [0, 1].
+    pub color_alpha: [f32; 4],
+}
+
+/// Camera-aligned velocity-stretched world-space streak ribbon (rain streaks, supersonic tracers,
+/// incandescent ricochet sparks). Rendered with zero overhead when empty.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct ParticleStreakGpu {
+    /// xyz = world-space head position, w = ribbon half-width in world units.
+    pub start_width: [f32; 4],
+    /// xyz = world-space tail position, w = core sharpness exponent (typically 1.5..4.0).
+    pub end_sharpness: [f32; 4],
+    /// rgb = linear HDR emissive/scattered color, a = opacity [0, 1].
     pub color_alpha: [f32; 4],
 }
 
@@ -346,10 +360,124 @@ fn fs_temporal(in: VsOut) -> TemporalFsOut {
 }
 "#;
 
+const STREAK_WGSL: &str = r#"
+struct FrameUniforms {
+    view_proj: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+    light_dir: vec4<f32>,
+    light_color: vec4<f32>,
+    ibl_sky: vec4<f32>,
+    ibl_ground: vec4<f32>,
+    environment: vec4<f32>,
+    previous_view_proj: mat4x4<f32>,
+    viewport_jitter: vec4<f32>,
+    rt_params: vec4<f32>,
+    weather_params: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) color_alpha: vec4<f32>,
+    @location(2) sharpness: f32,
+};
+
+@vertex
+fn vs_streak(
+    @builtin(vertex_index) vid: u32,
+    @location(0) start_width: vec4<f32>,
+    @location(1) end_sharpness: vec4<f32>,
+    @location(2) color_alpha: vec4<f32>,
+) -> VsOut {
+    // u in [-1, 1] across ribbon width; v in [0, 1] from head (0) to tail (1).
+    let corners = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, 0.0),
+        vec2<f32>( 1.0, 0.0),
+        vec2<f32>( 1.0, 1.0),
+        vec2<f32>(-1.0, 0.0),
+        vec2<f32>( 1.0, 1.0),
+        vec2<f32>(-1.0, 1.0),
+    );
+    let c = corners[vid];
+    let p0 = start_width.xyz;
+    let p1 = end_sharpness.xyz;
+    let mid = (p0 + p1) * 0.5;
+    let seg = p1 - p0;
+    let seg_len = length(seg);
+    let axis = select(vec3<f32>(0.0, 1.0, 0.0), seg / seg_len, seg_len > 1.0e-4);
+    let to_cam = normalize(frame.camera_pos.xyz - mid);
+    var side = cross(to_cam, axis);
+    let side_len = length(side);
+    side = select(vec3<f32>(1.0, 0.0, 0.0), side / side_len, side_len > 1.0e-4);
+
+    let base_pos = mix(p0, p1, c.y);
+    // Subtle taper toward the tail for realistic rain streaks and ballistic tracers.
+    let width_taper = mix(1.0, 0.35, c.y);
+    let world = base_pos + side * (c.x * start_width.w * width_taper);
+
+    var out: VsOut;
+    out.clip = frame.view_proj * vec4<f32>(world, 1.0);
+    out.uv = c;
+    out.color_alpha = color_alpha;
+    out.sharpness = max(end_sharpness.w, 1.0);
+    return out;
+}
+
+fn tone_map(hdr: vec3<f32>, mode_exposure: f32) -> vec3<f32> {
+    let c = max(hdr, vec3<f32>(0.0)) * abs(mode_exposure);
+    if mode_exposure < 0.0 {
+        return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return c / (c + vec3<f32>(1.0));
+}
+
+struct FsOut {
+    @location(0) color: vec4<f32>,
+    @location(1) aux: vec4<f32>,
+};
+
+struct TemporalFsOut {
+    @location(0) color: vec4<f32>,
+    @location(1) aux: vec4<f32>,
+    @location(2) hdr: vec4<f32>,
+    @location(3) motion: vec2<f32>,
+};
+
+fn streak_glow(uv: vec2<f32>, color_alpha: vec4<f32>, sharpness: f32) -> vec3<f32> {
+    let across = 1.0 - abs(uv.x);
+    if across <= 0.0 {
+        discard;
+    }
+    let core = pow(clamp(across, 0.0, 1.0), sharpness);
+    let along = smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.15, uv.y);
+    let falloff = core * along * color_alpha.a;
+    return color_alpha.rgb * falloff;
+}
+
+@fragment
+fn fs_streak_main(in: VsOut) -> FsOut {
+    let glow = streak_glow(in.uv, in.color_alpha, in.sharpness);
+    let mapped = tone_map(glow, frame.ibl_ground.w);
+    return FsOut(vec4<f32>(mapped, 1.0), vec4<f32>(0.0));
+}
+
+@fragment
+fn fs_streak_temporal(in: VsOut) -> TemporalFsOut {
+    let glow = streak_glow(in.uv, in.color_alpha, in.sharpness);
+    let mapped = tone_map(glow, frame.ibl_ground.w);
+    return TemporalFsOut(vec4<f32>(mapped, 1.0), vec4<f32>(0.0), vec4<f32>(glow, 0.0), vec2<f32>(0.0));
+}
+"#;
+
 pub(crate) struct ParticleGpuPipeline {
     pipeline: wgpu::RenderPipeline,
     buffer: wgpu::Buffer,
     count: u32,
+    streak_pipeline: wgpu::RenderPipeline,
+    streak_buffer: wgpu::Buffer,
+    streak_count: u32,
 }
 
 impl ParticleGpuPipeline {
@@ -455,10 +583,80 @@ impl ParticleGpuPipeline {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+
+        let streak_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("aether-particle-streaks-wgsl"),
+            source: wgpu::ShaderSource::Wgsl(STREAK_WGSL.into()),
+        });
+        let streak_attrs = [
+            wgpu::VertexAttribute {
+                offset: 0,
+                shader_location: 0,
+                format: wgpu::VertexFormat::Float32x4,
+            },
+            wgpu::VertexAttribute {
+                offset: 16,
+                shader_location: 1,
+                format: wgpu::VertexFormat::Float32x4,
+            },
+            wgpu::VertexAttribute {
+                offset: 32,
+                shader_location: 2,
+                format: wgpu::VertexFormat::Float32x4,
+            },
+        ];
+        let streak_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("aether-particle-streaks-pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &streak_shader,
+                entry_point: Some("vs_streak"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<ParticleStreakGpu>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &streak_attrs,
+                })],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &streak_shader,
+                entry_point: Some(if temporal {
+                    "fs_streak_temporal"
+                } else {
+                    "fs_streak_main"
+                }),
+                targets: &targets,
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let streak_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-particle-streaks-instances"),
+            size: (MAX_PARTICLE_STREAKS * size_of::<ParticleStreakGpu>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Self {
             pipeline,
             buffer,
             count: 0,
+            streak_pipeline,
+            streak_buffer,
+            streak_count: 0,
         }
     }
 
@@ -470,17 +668,30 @@ impl ParticleGpuPipeline {
         self.count = n as u32;
     }
 
+    pub fn upload_streaks(&mut self, queue: &wgpu::Queue, streaks: &[ParticleStreakGpu]) {
+        let n = streaks.len().min(MAX_PARTICLE_STREAKS);
+        if n > 0 {
+            queue.write_buffer(&self.streak_buffer, 0, bytemuck::cast_slice(&streaks[..n]));
+        }
+        self.streak_count = n as u32;
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.count == 0
+        self.count == 0 && self.streak_count == 0
     }
 
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, frame_bg: &'a wgpu::BindGroup) {
-        if self.count == 0 {
-            return;
+        if self.count > 0 {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, frame_bg, &[]);
+            pass.set_vertex_buffer(0, self.buffer.slice(..));
+            pass.draw(0..6, 0..self.count);
         }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, frame_bg, &[]);
-        pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.draw(0..6, 0..self.count);
+        if self.streak_count > 0 {
+            pass.set_pipeline(&self.streak_pipeline);
+            pass.set_bind_group(0, frame_bg, &[]);
+            pass.set_vertex_buffer(0, self.streak_buffer.slice(..));
+            pass.draw(0..6, 0..self.streak_count);
+        }
     }
 }

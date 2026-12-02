@@ -1009,6 +1009,18 @@ fn shade_core(
         water_caustic = water_caustics_rgb(p_xz, w_t) * water_str;
     }
 
+    // Zero-loop animated concentric raindrop puddle ripples on wet horizontal surfaces (zero VGPR/runtime cost when dry).
+    if frame.weather_params.y > 0.12 && n.y > 0.65 && frame.weather_params.z < 0.35 {
+        let pm = smoothstep(0.12, 0.85, frame.weather_params.y) * smoothstep(0.65, 0.92, n.y) * (1.0 - frame.weather_params.z);
+        let cell_uv = in.world_pos.xz * 2.15;
+        let d = fract(cell_uv) - vec2<f32>(0.5);
+        let r = length(d);
+        let age = fract(frame.weather_params.x * 1.45 + fract(dot(floor(cell_uv), vec2<f32>(0.3183, 0.7113))));
+        let ring = cos((r - age * 0.48) * 28.0) * exp(-abs(r - age * 0.48) * 11.0) * (1.0 - age);
+        let g = (d / max(r, 1.0e-4)) * ring;
+        n = normalize(n + vec3<f32>(g.x, 0.0, g.y) * (pm * 0.24));
+    }
+
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
     let l = normalize(frame.light_dir.xyz);
     let h = normalize(v + l);
@@ -1030,8 +1042,8 @@ fn shade_core(
         let porous = 1.0 - metallic;
         albedo *= mix(1.0, 0.48, wetness * porous);
         roughness = mix(roughness, 0.06, wetness * 0.78);
-        coat_strength = max(coat_strength, wetness * 0.72 * smoothstep(0.15, 0.75, n.y));
-        coat_roughness = min(coat_roughness, 0.05);
+        coat_strength = max(coat_strength, wetness * 0.85 * smoothstep(0.15, 0.75, n.y));
+        coat_roughness = min(coat_roughness, 0.03);
     }
     let snow_cov = clamp(frame.weather_params.z, 0.0, 1.0);
     if snow_cov > 0.001 {

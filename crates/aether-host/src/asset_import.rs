@@ -1,11 +1,14 @@
 //! Real cross-engine asset importer for legal exports (glTF/GLB, OBJ/MTL, PNG, JPG, TGA, BMP, HDR)
 //! with Unity/Unreal PBR channel conversions, strict DRM refusal, and GPU upload adapters.
 
-use aether_render::{
-    Camera, IndexedMaterial, IndexedMesh, MeshInstance, PbrTextureSet, RgbaMap, TangentNormalMap,
-    TemporalInstance, Vertex, MAX_INSTANCES,
+use aether_core::{
+    AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, Skeleton,
 };
-use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
+use aether_render::{
+    Camera, IndexedMaterial, IndexedMesh, MaterialExtras, MeshInstance, PbrTextureSet, RgbaMap,
+    TangentNormalMap, TemporalInstance, Vertex, MAX_INSTANCES,
+};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -104,6 +107,12 @@ pub struct ImportedPart {
     pub base_color_factor: [f32; 3],
     pub metallic_factor: f32,
     pub roughness_factor: f32,
+    /// Optional per-vertex glTF skinning joint indices (`JOINTS_0`).
+    pub skin_joints: Vec<[u16; 4]>,
+    /// Optional per-vertex glTF skinning bone weights (`WEIGHTS_0`).
+    pub skin_weights: Vec<[f32; 4]>,
+    /// Mesh-local bind-pose vertices (positions + normals before node `world` transform) for exact glTF 2.0 skinning.
+    pub bind_vertices: Vec<Vertex>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,6 +138,7 @@ pub struct ImportedScene {
     pub total_triangles: usize,
     pub conversions_applied: Vec<String>,
     pub skeleton_joints: Vec<ImportedJoint>,
+    pub animations: Vec<AnimationClip>,
     pub morph_target_count: usize,
     pub morph_target_names: Vec<String>,
 }
@@ -223,6 +233,70 @@ impl ImportedScene {
         (meshes, materials, instances)
     }
 
+    /// Build an `aether_core::Skeleton` ready for real-time `AnimationClip` sampling and CPU/GPU skinning.
+    pub fn to_skeleton(&self) -> Skeleton {
+        let mut joints = Vec::with_capacity(self.skeleton_joints.len());
+        let mut inverse_bind_matrices = Vec::with_capacity(self.skeleton_joints.len());
+        for j in &self.skeleton_joints {
+            joints.push(Joint {
+                name: j.name.clone(),
+                parent: j.parent,
+                rest_translation: Vec3::from_array(j.translation),
+                rest_rotation: Quat::from_xyzw(
+                    j.rotation[0],
+                    j.rotation[1],
+                    j.rotation[2],
+                    j.rotation[3],
+                )
+                .normalize(),
+                rest_scale: Vec3::from_array(j.scale),
+            });
+            inverse_bind_matrices.push(Mat4::from_cols_array_2d(&j.inverse_bind_matrix));
+        }
+        Skeleton {
+            joints,
+            inverse_bind_matrices,
+        }
+    }
+
+    /// Infer physically based `MaterialExtras` (human SSS skin, Marschner hair, wet clearcoat eyes, water)
+    /// from an imported part/material name so photoreal humans render realistically out of the box.
+    pub fn infer_material_extras(part_name: &str) -> MaterialExtras {
+        let lower = part_name.to_ascii_lowercase();
+        if lower.contains("hair")
+            || lower.contains("beard")
+            || lower.contains("eyebrow")
+            || lower.contains("eyelash")
+            || lower.contains("ponytail")
+        {
+            return MaterialExtras::strand_hair();
+        }
+        if lower.contains("eye")
+            || lower.contains("cornea")
+            || lower.contains("lens")
+            || lower.contains("visor")
+            || lower.contains("glass")
+        {
+            return MaterialExtras {
+                ior: 1.40,
+                clearcoat: 0.90,
+                clearcoat_roughness: 0.03,
+                ..MaterialExtras::default()
+            };
+        }
+        if lower.contains("skin")
+            || lower.contains("flesh")
+            || lower.contains("human_skin")
+            || lower.contains("leeperry")
+        {
+            return MaterialExtras::skin();
+        }
+        if lower.contains("water") || lower.contains("puddle") {
+            return MaterialExtras::water();
+        }
+        MaterialExtras::default()
+    }
+
     pub fn summary_json(&self) -> Value {
         json!({
             "ok": true,
@@ -237,6 +311,7 @@ impl ImportedScene {
             "bounds_max": self.bounds_max,
             "conversions_applied": self.conversions_applied,
             "skeleton_joints": self.skeleton_joints.len(),
+            "animations": self.animations.len(),
             "morph_target_count": self.morph_target_count,
             "morph_target_names": self.morph_target_names,
         })
@@ -437,6 +512,9 @@ pub fn import_pack_directory(
         base_color_factor: [1.0; 3],
         metallic_factor: 0.0,
         roughness_factor: 0.85,
+        skin_joints: Vec::new(),
+        skin_weights: Vec::new(),
+        bind_vertices: Vec::new(),
     };
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
@@ -453,6 +531,7 @@ pub fn import_pack_directory(
         total_triangles,
         conversions_applied,
         skeleton_joints: Vec::new(),
+        animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
     };
@@ -620,6 +699,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
         id
     };
 
+    let raw_json_for_names = parse_gltf_raw_json(&raw);
     let mut parts: Vec<ImportedPart> = Vec::new();
     for (node_idx, (world, mesh)) in mesh_instances.into_iter().enumerate() {
         let normal_mat = Mat3::from_mat4(world).inverse().transpose();
@@ -709,13 +789,59 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 Vec::new()
             };
 
+            let skin_joints: Vec<[u16; 4]> = match reader.read_joints(0) {
+                Some(j_iter) => j_iter.into_u16().collect(),
+                None => Vec::new(),
+            };
+            let skin_weights: Vec<[f32; 4]> = match reader.read_weights(0) {
+                Some(w_iter) => w_iter.into_f32().collect(),
+                None => Vec::new(),
+            };
+            let bind_vertices: Vec<Vertex> = if !skin_joints.is_empty() {
+                let raw_normals: Vec<[f32; 3]> = match reader.read_normals() {
+                    Some(n_iter) => n_iter.collect(),
+                    None => compute_smooth_normals(&raw_positions, &indices),
+                };
+                raw_positions
+                    .iter()
+                    .copied()
+                    .zip(raw_normals)
+                    .map(|(position, normal)| Vertex { position, normal })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+
             let vertices: Vec<Vertex> = positions
                 .into_iter()
                 .zip(normals)
                 .map(|(position, normal)| Vertex { position, normal })
                 .collect();
 
-            let name = format!("node{node_idx}_mesh{}_p{prim_idx}", mesh.index());
+            let mesh_label = raw_json_for_names
+                .as_ref()
+                .and_then(|j| j.get("meshes"))
+                .and_then(|m| m.get(mesh.index()))
+                .and_then(|m| m.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let mat_label = material
+                .index()
+                .and_then(|mi| {
+                    raw_json_for_names
+                        .as_ref()
+                        .and_then(|j| j.get("materials"))
+                        .and_then(|m| m.get(mi))
+                        .and_then(|m| m.get("name"))
+                        .and_then(Value::as_str)
+                })
+                .unwrap_or("");
+            let name = match (mesh_label.is_empty(), mat_label.is_empty()) {
+                (false, false) => format!("node{node_idx}_{mesh_label}_{mat_label}_p{prim_idx}"),
+                (false, true) => format!("node{node_idx}_{mesh_label}_p{prim_idx}"),
+                (true, false) => format!("node{node_idx}_mesh{}_{mat_label}_p{prim_idx}", mesh.index()),
+                (true, true) => format!("node{node_idx}_mesh{}_p{prim_idx}", mesh.index()),
+            };
 
             let alpha_cutoff = match material.alpha_mode() {
                 gltf::material::AlphaMode::Mask => material.alpha_cutoff().unwrap_or(0.5),
@@ -749,6 +875,9 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 base_color_factor,
                 metallic_factor,
                 roughness_factor,
+                skin_joints,
+                skin_weights,
+                bind_vertices,
             });
         }
     }
@@ -761,7 +890,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
     normalize_or_scale_parts(&mut part_refs, options);
     let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
-    let (skeleton_joints, morph_target_count, morph_target_names) =
+    let (skeleton_joints, animations, morph_target_count, morph_target_names) =
         extract_gltf_skeleton_and_morphs(&gltf, &raw, &buffers);
 
     Ok(ImportedScene {
@@ -784,6 +913,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
         total_triangles,
         conversions_applied,
         skeleton_joints,
+        animations,
         morph_target_count,
         morph_target_names,
     })
@@ -804,7 +934,7 @@ fn extract_gltf_skeleton_and_morphs(
     gltf: &gltf::Gltf,
     raw: &[u8],
     buffers: &[Vec<u8>],
-) -> (Vec<ImportedJoint>, usize, Vec<String>) {
+) -> (Vec<ImportedJoint>, Vec<AnimationClip>, usize, Vec<String>) {
     let raw_json = parse_gltf_raw_json(raw);
 
     // Build parent lookup across all glTF nodes (`child_node_index -> parent_node_index`).
@@ -816,12 +946,14 @@ fn extract_gltf_skeleton_and_morphs(
     }
 
     let mut skeleton_joints: Vec<ImportedJoint> = Vec::new();
+    let mut global_node_to_joint: HashMap<usize, usize> = HashMap::new();
     for skin in gltf.skins() {
         let joints: Vec<gltf::Node<'_>> = skin.joints().collect();
         let base_index = skeleton_joints.len();
         let mut node_to_joint: HashMap<usize, usize> = HashMap::with_capacity(joints.len());
         for (local_idx, joint_node) in joints.iter().enumerate() {
             node_to_joint.insert(joint_node.index(), base_index + local_idx);
+            global_node_to_joint.insert(joint_node.index(), base_index + local_idx);
         }
 
         let ibms: Vec<[[f32; 4]; 4]> = skin
@@ -885,7 +1017,71 @@ fn extract_gltf_skeleton_and_morphs(
         }
     }
 
-    (skeleton_joints, morph_target_count, morph_target_names)
+    // Extract skeletal AnimationClips mapped to joint indices.
+    let mut animations: Vec<AnimationClip> = Vec::new();
+    for anim in gltf.animations() {
+        let mut channels = Vec::new();
+        let mut duration = 0.0f32;
+        for ch in anim.channels() {
+            let target_node = ch.target().node().index();
+            let Some(&joint_index) = global_node_to_joint.get(&target_node) else {
+                continue;
+            };
+            let interp = match ch.sampler().interpolation() {
+                gltf::animation::Interpolation::Step => Interpolation::Step,
+                gltf::animation::Interpolation::Linear => Interpolation::Linear,
+                gltf::animation::Interpolation::CubicSpline => Interpolation::CubicSpline,
+            };
+            let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+            let Some(inputs) = reader.read_inputs() else {
+                continue;
+            };
+            let times: Vec<f32> = inputs.collect();
+            if let Some(&last_t) = times.last() {
+                duration = duration.max(last_t);
+            }
+            let Some(outputs) = reader.read_outputs() else {
+                continue;
+            };
+            let values = match outputs {
+                gltf::animation::util::ReadOutputs::Translations(it) => {
+                    ChannelValues::Translation(it.map(Vec3::from_array).collect())
+                }
+                gltf::animation::util::ReadOutputs::Rotations(it) => ChannelValues::Rotation(
+                    it.into_f32()
+                        .map(|q| Quat::from_xyzw(q[0], q[1], q[2], q[3]).normalize())
+                        .collect(),
+                ),
+                gltf::animation::util::ReadOutputs::Scales(it) => {
+                    ChannelValues::Scale(it.map(Vec3::from_array).collect())
+                }
+                gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => continue,
+            };
+            channels.push(AnimChannel {
+                joint_index,
+                interpolation: interp,
+                times,
+                values,
+            });
+        }
+        if !channels.is_empty() {
+            let anim_name = raw_json
+                .as_ref()
+                .and_then(|j| j.get("animations"))
+                .and_then(|a| a.get(anim.index()))
+                .and_then(|a| a.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("anim_{}", anim.index()));
+            animations.push(AnimationClip {
+                name: anim_name,
+                duration,
+                channels,
+            });
+        }
+    }
+
+    (skeleton_joints, animations, morph_target_count, morph_target_names)
 }
 
 fn collect_gltf_nodes<'a>(
@@ -1141,6 +1337,9 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             base_color_factor: [1.0; 3],
             metallic_factor: 0.0,
             roughness_factor: 0.85,
+            skin_joints: Vec::new(),
+            skin_weights: Vec::new(),
+            bind_vertices: Vec::new(),
         });
     }
 
@@ -1161,6 +1360,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
         total_triangles,
         conversions_applied,
         skeleton_joints: Vec::new(),
+        animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
     })
@@ -1958,6 +2158,9 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             base_color_factor: [1.0; 3],
             metallic_factor: 0.0,
             roughness_factor: 0.85,
+            skin_joints: Vec::new(),
+            skin_weights: Vec::new(),
+            bind_vertices: Vec::new(),
         });
     }
 
@@ -1980,6 +2183,7 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
         total_triangles,
         conversions_applied: conversions,
         skeleton_joints: Vec::new(),
+        animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
     })
@@ -2102,6 +2306,9 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         base_color_factor: [1.0; 3],
         metallic_factor: 0.0,
         roughness_factor: 0.85,
+        skin_joints: Vec::new(),
+        skin_weights: Vec::new(),
+        bind_vertices: Vec::new(),
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2119,6 +2326,7 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         total_triangles,
         conversions_applied,
         skeleton_joints: Vec::new(),
+        animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
     })
@@ -2280,6 +2488,9 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         base_color_factor: [1.0; 3],
         metallic_factor: 0.0,
         roughness_factor: 0.85,
+        skin_joints: Vec::new(),
+        skin_weights: Vec::new(),
+        bind_vertices: Vec::new(),
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2297,6 +2508,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         total_triangles,
         conversions_applied,
         skeleton_joints: Vec::new(),
+        animations: Vec::new(),
         morph_target_count: 0,
         morph_target_names: Vec::new(),
     })
@@ -2350,6 +2562,9 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
             base_color_factor: part.base_color_factor,
             metallic_factor: part.metallic_factor,
             roughness_factor: part.roughness_factor,
+            skin_joints: Vec::new(),
+            skin_weights: Vec::new(),
+            bind_vertices: Vec::new(),
         });
     }
     let mut conversions = scene.conversions_applied.clone();
@@ -2366,6 +2581,7 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
         total_triangles,
         conversions_applied: conversions,
         skeleton_joints: scene.skeleton_joints.clone(),
+        animations: scene.animations.clone(),
         morph_target_count: scene.morph_target_count,
         morph_target_names: scene.morph_target_names.clone(),
     }

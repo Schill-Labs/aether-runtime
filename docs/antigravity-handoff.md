@@ -101,3 +101,15 @@ The user requires strict **1:1 comparisons**. Match the observed geometry and ma
 - `aether-host` (`crates/aether-host/src/app.rs`, `src/main.rs`) runs as a cross-platform Windows/macOS live native engine session via `--mcp` (MCP JSON-RPC 2.0 stdio), `--agent-stdio` (NDJSON JSON-RPC), or `--agent-http HOST:PORT` (`GET /` embedded Studio UI, `GET /health`, `GET /agent/tools.json`, `POST /aether/call`, `GET /frame.png`), bridging `native_import_asset`, `native_import_pack`, `native_port_game`, `native_list_providers`, rendering configuration, and all `aether.agent.v1` tools directly to hardware `wgpu`.
 
 These branches preserve the unfinished source so the next agent can inspect each patch against its parent. Rebase or merge selectively with `codex/browser-boot` as work is verified.
+
+
+## Photorealistic World, Lifelike Humans, Procedural PBR Architecture & Next-Gen Weather Update
+
+- **Lifelike Human Autonomy & Pose Driver (`crates/aether-core/src/human_ai.rs`)**: Added `HumanAutonomySystem`, `HumanPhysiology` (heart rate `65–185 BPM`, adrenaline, fatigue, breathing depth/rate, thermoregulation, cold shivering, flinch), `HumanAttention` (spontaneous blinking, eye saccades, acoustic gunshot/footstep head-turn localization), `HumanBehaviorState` (cover, corner peeking, bounding overwatch, wounded ally rescue, storm shelter-seeking, campfire warming), `SocialCallout`, and `apply_human_pose_overrides` + topological `Skeleton::compute_skin_matrices` in `animation.rs`.
+- **Procedural PBR Material & Architectural Synthesizer (`crates/aether-render/src/pbr_materials.rs`)**: Added tileable Albedo + Tangent-Space Normal + glTF Metallic-Roughness synthesis for 9 physical materials (`WeatheredTimber`, `MasonryStone`, `ReinforcedConcrete`, `CorrugatedSteel`, `BrushedSteel`, `RipstopTacticalFabric`, `HumanSkinPores` with Christensen-Burley SSS, `BurlapSandbag`, `WetAsphalt`) plus `build_photoreal_shelter_cabin`, `build_photoreal_sandbag_bunker`, and `build_photoreal_campfire_hearth`.
+- **Zero-Regression Weather, Streaks & Live Vertex Skinning (`pbr.rs`, `particles.rs`, `lib.rs`, `asset_import.rs`, `app.rs`)**:
+  - Zero-loop animated concentric raindrop puddle ripples in `pbr.rs` (0.00 ms when dry; Sponza 1:1 DX12 verified at `5.093 ms` 1080p / `17.617 ms` 4K Native).
+  - Velocity-stretched camera-aligned `ParticleStreakGpu` ribbons (`MAX_PARTICLE_STREAKS = 8192`) for wind-slanted rain, supersonic tracers, and incandescent sparks.
+  - Live per-frame GPU vertex buffer updates (`Renderer::update_indexed_mesh_vertices`) + glTF `JOINTS_0`/`WEIGHTS_0`/`AnimationClip` import and `ImportedScene::to_skeleton()`/`infer_material_extras()`.
+  - Expanded MCP control surface from 48 to **51 tools** (`native_human_ai_step`, `native_generate_pbr_building`, `native_spawn_photoreal_item`).
+  - Verified 148/148 workspace tests, Studio parity (`0.9799` SSIM), Sponza 1:1 DX12 (`5.093 ms` 1080p / `17.617 ms` 4K), all 4 hardware probes (DLSS 310.9.16, FSR 3.1.6, XeSS 2.0.2, Aether FG `0.838 ms`), and visually inspected 4× Native 4K DX12 HW-RT showcase captures (`481,699` tris).

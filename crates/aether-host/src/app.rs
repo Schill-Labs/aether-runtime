@@ -75,6 +75,7 @@ pub struct NativeAgentSession {
     editor: crate::editor::EditorState,
     shooter: aether_core::TacticalSandbox,
     survival: aether_core::SurvivalWorld,
+    human_ai: aether_core::HumanAutonomySystem,
 }
 
 impl NativeAgentSession {
@@ -150,6 +151,7 @@ impl NativeAgentSession {
             editor: crate::editor::EditorState::new(),
             shooter: aether_core::TacticalSandbox::default(),
             survival: aether_core::SurvivalWorld::default(),
+            human_ai: default_human_camp(),
         })
     }
 
@@ -211,7 +213,10 @@ impl NativeAgentSession {
                     "native_shooter_step",
                     "native_fire_weapon",
                     "native_survival_step",
-                    "native_survival_build"
+                    "native_survival_build",
+                    "native_human_ai_step",
+                    "native_generate_pbr_building",
+                    "native_spawn_photoreal_item"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -259,6 +264,9 @@ impl NativeAgentSession {
             "native_fire_weapon" => self.fire_weapon_cmd(&args),
             "native_survival_step" => self.survival_step_cmd(&args),
             "native_survival_build" => self.survival_build_cmd(&args),
+            "native_human_ai_step" => self.human_ai_step_cmd(&args),
+            "native_generate_pbr_building" => self.generate_pbr_building_cmd(&args),
+            "native_spawn_photoreal_item" => self.spawn_photoreal_item_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -2142,6 +2150,223 @@ impl NativeAgentSession {
             other => Err(format!("unknown native_survival_build action '{other}'")),
         }
     }
+
+    fn human_ai_step_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let dt_s = args["dt_s"].as_f64().unwrap_or(0.05) as f32;
+        let steps = args["steps"].as_u64().unwrap_or(1).clamp(1, 240);
+        let rain = args["weather_rain"].as_f64().unwrap_or(0.0) as f32;
+        let snow = args["weather_snow"].as_f64().unwrap_or(0.0) as f32;
+        let temp_c = args["ambient_temp_c"].as_f64().unwrap_or(16.0) as f32;
+        let shelters = [Vec3::new(-4.0, 0.0, -2.0)];
+        let campfires = [Vec3::new(0.0, 0.0, 0.0)];
+        let covers = [Vec3::new(3.0, 0.0, -1.5), Vec3::new(-2.0, 0.0, 2.0)];
+        let threats: Vec<Vec3> = parse_vec3_opt(&args["threat_pos"])
+            .map(|p| vec![Vec3::from_array(p)])
+            .unwrap_or_default();
+        let sounds: Vec<aether_core::SoundStimulus> = parse_vec3_opt(&args["sound_pos"])
+            .map(|p| {
+                let kind = match args["sound_kind"].as_str().unwrap_or("gunshot") {
+                    "explosion" => aether_core::SoundStimulusKind::Explosion,
+                    "footstep" => aether_core::SoundStimulusKind::Footstep,
+                    "voice" => aether_core::SoundStimulusKind::VoiceCallout,
+                    "thunder" => aether_core::SoundStimulusKind::Thunder,
+                    _ => aether_core::SoundStimulusKind::Gunshot,
+                };
+                vec![aether_core::SoundStimulus {
+                    position: Vec3::from_array(p),
+                    loudness: args["sound_loudness"].as_f64().unwrap_or(1.0) as f32,
+                    kind,
+                }]
+            })
+            .unwrap_or_default();
+
+        let mut all_callouts = Vec::new();
+        for _ in 0..steps {
+            all_callouts.extend(self.human_ai.step(
+                dt_s,
+                rain,
+                snow,
+                temp_c,
+                &shelters,
+                &campfires,
+                &covers,
+                &threats,
+                &sounds,
+            ));
+        }
+        let agents_json: Vec<Value> = self
+            .human_ai
+            .agents
+            .iter()
+            .map(|a| {
+                json!({
+                    "id": a.id,
+                    "name": a.name,
+                    "behavior": a.behavior.as_str(),
+                    "position": a.position.to_array(),
+                    "heart_rate_bpm": a.physiology.heart_rate_bpm,
+                    "adrenaline": a.physiology.adrenaline,
+                    "shiver_intensity": a.physiology.shiver_intensity,
+                    "blink_weight": a.attention.blink_weight,
+                    "head_yaw_rad": a.attention.head_yaw_rad,
+                    "head_pitch_rad": a.attention.head_pitch_rad,
+                    "hip_drop_m": a.pose.hip_drop_m,
+                })
+            })
+            .collect();
+        let callouts_json: Vec<Value> = all_callouts
+            .iter()
+            .map(|c| {
+                json!({
+                    "speaker_id": c.speaker_id,
+                    "kind": c.kind.as_str(),
+                    "timestamp_s": c.timestamp_s,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "ok": true,
+            "sim_time_s": self.human_ai.sim_time_s,
+            "agents": agents_json,
+            "callouts": callouts_json,
+        }))
+    }
+
+    fn generate_pbr_building_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let kind = args["kind"].as_str().unwrap_or("cabin");
+        let origin = parse_vec3_opt(&args["origin"]).unwrap_or([0.0, 0.0, 0.0]);
+        let yaw = args["yaw"].as_f64().unwrap_or(0.0) as f32;
+        let tex_dim = args["texture_dim"].as_u64().unwrap_or(256).clamp(32, 512) as u32;
+        let parts = match kind {
+            "sandbag_bunker" | "bunker" => aether_render::build_photoreal_sandbag_bunker(
+                origin,
+                yaw,
+                args["segments"].as_u64().unwrap_or(5) as usize,
+                args["layers"].as_u64().unwrap_or(3) as usize,
+            ),
+            "campfire_hearth" | "campfire" => aether_render::build_photoreal_campfire_hearth(origin),
+            _ => aether_render::build_photoreal_shelter_cabin(
+                origin,
+                yaw,
+                args["width"].as_f64().unwrap_or(3.2) as f32,
+                args["depth"].as_f64().unwrap_or(2.6) as f32,
+                args["height"].as_f64().unwrap_or(2.5) as f32,
+            ),
+        };
+        let total_tris: usize = parts.iter().map(|p| p.mesh.indices.len() / 3).sum();
+        let material_names: Vec<&str> = parts.iter().map(|p| p.material.as_str()).collect();
+        if args["upload_gpu"].as_bool().unwrap_or(false) {
+            let mut tex_sets = Vec::with_capacity(parts.len());
+            for (idx, p) in parts.iter().enumerate() {
+                tex_sets.push(aether_render::synthesize_pbr_material(
+                    p.material,
+                    tex_dim,
+                    100 + idx as u32,
+                ));
+            }
+            let meshes: Vec<aether_render::IndexedMesh> =
+                parts.iter().map(|p| p.mesh.clone()).collect();
+            let extras: Vec<aether_render::MaterialExtras> =
+                tex_sets.iter().map(|t| t.extras).collect();
+            let mats: Vec<Option<aether_render::IndexedMaterial<'_>>> = parts
+                .iter()
+                .zip(&tex_sets)
+                .map(|(p, t)| {
+                    Some(aether_render::IndexedMaterial {
+                        textures: aether_render::PbrTextureSet {
+                            texcoords: &p.texcoords,
+                            base_color: Some(aether_render::RgbaMap {
+                                width: t.width,
+                                height: t.height,
+                                rgba: &t.albedo_rgba,
+                            }),
+                            metallic_roughness: Some(aether_render::RgbaMap {
+                                width: t.width,
+                                height: t.height,
+                                rgba: &t.metallic_roughness_rgba,
+                            }),
+                            emissive: None,
+                        },
+                        normal_map: Some(aether_render::TangentNormalMap {
+                            map: aether_render::RgbaMap {
+                                width: t.width,
+                                height: t.height,
+                                rgba: &t.normal_rgba,
+                            },
+                            tangents: &p.tangents,
+                            scale: 1.0,
+                        }),
+                        alpha_cutoff: 0.0,
+                        double_sided: false,
+                        alpha_blend: false,
+                    })
+                })
+                .collect();
+            let _ = self
+                .renderer
+                .set_indexed_materials_with_extras(&meshes, &mats, &extras);
+        }
+        Ok(json!({
+            "ok": true,
+            "kind": kind,
+            "parts": parts.len(),
+            "triangles": total_tris,
+            "materials": material_names,
+            "texture_dim": tex_dim,
+        }))
+    }
+
+    fn spawn_photoreal_item_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let raw_mat = args["material"].as_str().unwrap_or("weathered_timber");
+        let kind = aether_render::PhotorealMaterialKind::parse(raw_mat)
+            .ok_or_else(|| format!("unknown photoreal material '{raw_mat}'"))?;
+        let dim = args["texture_dim"].as_u64().unwrap_or(128).clamp(32, 512) as u32;
+        let seed = args["seed"].as_u64().unwrap_or(42) as u32;
+        let set = aether_render::synthesize_pbr_material(kind, dim, seed);
+        Ok(json!({
+            "ok": true,
+            "material": kind.as_str(),
+            "texture_dim": set.width,
+            "albedo_bytes": set.albedo_rgba.len(),
+            "normal_bytes": set.normal_rgba.len(),
+            "metallic_roughness_bytes": set.metallic_roughness_rgba.len(),
+            "sss_strength": set.extras.sss_strength,
+            "clearcoat": set.extras.clearcoat,
+        }))
+    }
+}
+
+fn default_human_camp() -> aether_core::HumanAutonomySystem {
+    let mut sys = aether_core::HumanAutonomySystem::new();
+    sys.add_agent(aether_core::HumanAgent::new(
+        1,
+        "Elena",
+        0,
+        Vec3::new(-1.5, 0.0, 0.5),
+        0.4,
+    ));
+    sys.add_agent(aether_core::HumanAgent::new(
+        2,
+        "Marcus",
+        0,
+        Vec3::new(1.5, 0.0, -0.5),
+        -0.6,
+    ));
+    sys.add_agent(aether_core::HumanAgent::new(
+        3,
+        "Maya",
+        0,
+        Vec3::new(-0.5, 0.0, -2.0),
+        0.0,
+    ));
+    sys.add_agent(aether_core::HumanAgent::new(
+        4,
+        "Devon",
+        0,
+        Vec3::new(2.2, 0.0, 1.4),
+        -1.2,
+    ));
+    sys
 }
 
 fn parse_vec3_opt(v: &Value) -> Option<[f32; 3]> {
@@ -2871,6 +3096,52 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "native_human_ai_step",
+            "description": "Step lifelike human autonomy: heart-rate/breathing physiology, acoustic sound localization, eye blinking, cold shivering, weather shelter-seeking, squad callouts, and live skeletal pose drivers.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt_s": { "type": "number" },
+                    "steps": { "type": "integer" },
+                    "weather_rain": { "type": "number" },
+                    "weather_snow": { "type": "number" },
+                    "ambient_temp_c": { "type": "number" },
+                    "sound_pos": { "type": "array", "items": { "type": "number" } },
+                    "sound_kind": { "type": "string" },
+                    "threat_pos": { "type": "array", "items": { "type": "number" } }
+                }
+            }
+        }),
+        json!({
+            "name": "native_generate_pbr_building",
+            "description": "Synthesize photorealistic multi-material PBR architecture (cabin shelter, sculpted burlap sandbag bunker, or masonry campfire hearth) with tileable Albedo+Normal+MR maps.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["cabin", "sandbag_bunker", "campfire_hearth"] },
+                    "origin": { "type": "array", "items": { "type": "number" } },
+                    "yaw": { "type": "number" },
+                    "width": { "type": "number" },
+                    "depth": { "type": "number" },
+                    "height": { "type": "number" },
+                    "texture_dim": { "type": "integer" },
+                    "upload_gpu": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_spawn_photoreal_item",
+            "description": "Synthesize and inspect tileable photoreal PBR material texture sets (timber, stone, concrete, corrugated_steel, brushed_steel, ripstop, skin, burlap, wet_asphalt) with MaterialExtras.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "material": { "type": "string" },
+                    "texture_dim": { "type": "integer" },
+                    "seed": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
             "name": "world_hash",
             "description": "Return deterministic world hash over entity transforms and materials.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -3547,7 +3818,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 48, "expected 48 MCP tools");
+        assert_eq!(tools.len(), 51, "expected 51 MCP tools");
 
         let atmo = session
             .call(
@@ -3674,7 +3945,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 48, "expected 48 MCP tools");
+        assert_eq!(tools.len(), 51, "expected 51 MCP tools");
 
         // 1. native_scene_graph: inspect -> spawn -> transform -> reparent -> undo -> redo -> spawn_prefab -> delete
         let sg0 = session
@@ -3898,7 +4169,7 @@ End Actor"#,
     #[test]
     fn mcp_shooter_and_survival_tools_work_end_to_end() {
         let defs = mcp_tool_definitions();
-        assert_eq!(defs.len(), 48, "expected 48 MCP tool definitions, got {}", defs.len());
+        assert_eq!(defs.len(), 51, "expected 51 MCP tool definitions, got {}", defs.len());
 
         let mut session = NativeAgentSession::open(AppConfig {
             width: 160,
@@ -3975,5 +4246,42 @@ End Actor"#,
             .unwrap();
         assert!((post["damage_vignette"].as_f64().unwrap() - 0.35).abs() < 1e-4);
         assert!((post["scope_zoom_mask"].as_f64().unwrap() - 0.8).abs() < 1e-4);
+
+        // 4. Photoreal World & Lifelike Humans MCP Tools (51 total)
+        assert!(mcp_tool_definitions().len() >= 51);
+        let human = session
+            .call(
+                "native_human_ai_step",
+                json!({
+                    "dt_s": 0.1,
+                    "steps": 10,
+                    "weather_rain": 0.9,
+                    "ambient_temp_c": 1.0,
+                    "sound_pos": [5.0, 1.5, 0.0],
+                    "sound_kind": "gunshot"
+                }),
+            )
+            .unwrap();
+        assert_eq!(human["ok"], true);
+        assert_eq!(human["agents"].as_array().unwrap().len(), 4);
+
+        let bld = session
+            .call(
+                "native_generate_pbr_building",
+                json!({ "kind": "cabin", "texture_dim": 64, "upload_gpu": false }),
+            )
+            .unwrap();
+        assert_eq!(bld["ok"], true);
+        assert_eq!(bld["parts"], 3);
+        assert!(bld["triangles"].as_u64().unwrap() > 100);
+
+        let skin = session
+            .call(
+                "native_spawn_photoreal_item",
+                json!({ "material": "skin", "texture_dim": 64 }),
+            )
+            .unwrap();
+        assert_eq!(skin["ok"], true);
+        assert!(skin["sss_strength"].as_f64().unwrap() > 0.5);
     }
 }

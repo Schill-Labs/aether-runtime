@@ -40,6 +40,7 @@ pub mod nvidia_framegen;
 pub mod oit;
 mod particles;
 mod pbr;
+pub mod pbr_materials;
 pub mod platform;
 mod post;
 mod quality;
@@ -76,7 +77,15 @@ pub use meshlet::{
     MAX_MESHLET_VERTICES,
 };
 pub use oit::{OitGlassDraw, OitGlassPass, OitVertex};
-pub use particles::{ParticleEmitter, ParticleGpu, ParticleSystem, MAX_PARTICLES};
+pub use particles::{
+    ParticleEmitter, ParticleGpu, ParticleStreakGpu, ParticleSystem, MAX_PARTICLES,
+    MAX_PARTICLE_STREAKS,
+};
+pub use pbr_materials::{
+    build_photoreal_campfire_hearth, build_photoreal_sandbag_bunker,
+    build_photoreal_shelter_cabin, synthesize_pbr_material, PhotorealMaterialKind,
+    ProceduralBuildingPart, ProceduralPbrTextureSet,
+};
 
 pub use pbr::{
     neon_grid, reflection_scene, Camera, Light, MeshInstance, PointLight, Vertex, MAX_INSTANCES,
@@ -2670,7 +2679,7 @@ impl Renderer {
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("aether-scene-vertices"),
                     contents: cast_slice(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX | blas_usage,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | blas_usage,
                 }),
             indices: gpu
                 .device
@@ -2740,10 +2749,55 @@ impl Renderer {
         gpu.pbr.environment.set_yaw(degrees)
     }
 
+    /// Update vertex positions and normals for a single indexed draw in-place on GPU (e.g. live
+    /// per-frame skeletal character skinning) without re-uploading textures or rebuilding pipelines.
+    pub fn update_indexed_mesh_vertices(
+        &mut self,
+        draw_index: usize,
+        vertices: &[Vertex],
+    ) -> Result<(), RenderError> {
+        let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
+        let indexed = gpu
+            .pbr
+            .indexed
+            .as_mut()
+            .ok_or(RenderError::Geometry("no indexed geometry uploaded"))?;
+        let draw = indexed
+            .draws
+            .get_mut(draw_index)
+            .ok_or(RenderError::Geometry("draw_index out of bounds"))?;
+        let start = draw.vertices.start as usize;
+        let end = draw.vertices.end as usize;
+        if vertices.len() != end.saturating_sub(start) {
+            return Err(RenderError::Geometry(
+                "updated vertex count must match existing indexed draw",
+            ));
+        }
+        let slice = &mut indexed.cpu_vertices[start..end];
+        for (dst, &src) in slice.iter_mut().zip(vertices.iter()) {
+            dst.vertex = src;
+        }
+        let (center, radius) = compute_bounding_sphere(vertices);
+        draw.bounds_center = center;
+        draw.bounds_radius = radius;
+        let byte_offset = (start * std::mem::size_of::<DrawVertex>()) as u64;
+        gpu.queue
+            .write_buffer(&indexed.vertices, byte_offset, cast_slice(slice));
+        Ok(())
+    }
+
     /// Upload up to `MAX_PARTICLES` (4,096) GPU instanced emissive billboard particles.
     pub fn set_particles(&mut self, particles: &[ParticleGpu]) {
         if let Some(gpu) = &mut self.gpu {
             gpu.pbr.particles.upload(&gpu.queue, particles);
+        }
+    }
+
+    /// Upload up to `MAX_PARTICLE_STREAKS` (8,192) camera-aligned velocity-stretched streak ribbons
+    /// (wind-slanted rain, supersonic tracers, ricochet sparks). Zero GPU cost when empty.
+    pub fn set_particle_streaks(&mut self, streaks: &[ParticleStreakGpu]) {
+        if let Some(gpu) = &mut self.gpu {
+            gpu.pbr.particles.upload_streaks(&gpu.queue, streaks);
         }
     }
 
@@ -5760,5 +5814,75 @@ mod tests {
             fr > fg.saturating_add(25) && fr > fb.saturating_add(25) && fr > 60,
             "Half-res RT-GI must bounce warm red illumination onto neutral floor: ({fr}, {fg}, {fb})"
         );
+    }
+
+    #[test]
+    fn gpu_raindrop_ripples_stretched_streaks_and_live_vertex_skinning_render_cleanly() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let Ok(mut r) = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            128, 128, &adapter, true,
+        )) else {
+            return;
+        };
+        let mut bunker = build_photoreal_sandbag_bunker([0.0, 0.0, 0.0], 0.0, 3, 2);
+        let floor = IndexedMesh {
+            vertices: vec![
+                Vertex { position: [-4.0, 0.0, 4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [4.0, 0.0, 4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+                Vertex { position: [-4.0, 0.0, -4.0], normal: [0.0, 1.0, 0.0] },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        };
+        let mut meshes = vec![floor];
+        meshes.push(bunker.remove(0).mesh);
+        r.set_indexed_meshes(&meshes).expect("upload meshes");
+
+        // Exercise live per-frame vertex update (simulating skeletal skinning deformation).
+        let mut moved = meshes[1].vertices.clone();
+        for v in &mut moved {
+            v.position[1] += 0.05;
+        }
+        r.update_indexed_mesh_vertices(1, &moved)
+            .expect("live vertex buffer update");
+
+        // Exercise raindrop puddle ripples + velocity-stretched rain/tracer streaks.
+        r.set_weather_params(1.25, 0.92, 0.0, 1.0);
+        r.set_particle_streaks(&[ParticleStreakGpu {
+            start_width: [-0.2, 1.4, 0.0, 0.02],
+            end_sharpness: [0.2, 0.4, 0.0, 2.5],
+            color_alpha: [2.4, 2.8, 3.4, 0.9],
+        }]);
+        let inst = [
+            TemporalInstance {
+                id: 1,
+                mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.45, 0.45, 0.48], 0.6),
+            },
+            TemporalInstance {
+                id: 2,
+                mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.55, 0.48, 0.36], 0.85),
+            },
+        ];
+        let cam = Camera {
+            eye: [0.0, 1.6, 3.2],
+            target: [0.0, 0.4, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 40.0,
+        };
+        r.set_temporal_scene(cam, &inst).expect("set temporal scene");
+        r.frame();
+        let img = pollster::block_on(r.capture_rgba()).expect("capture ripple+streak frame");
+        assert!(img.iter().any(|&b| b > 20), "rendered frame should be non-black");
     }
 }

@@ -11,6 +11,7 @@ pub mod acoustics;
 pub mod animation;
 pub mod audio;
 pub mod character_ai;
+pub mod human_ai;
 pub mod motion;
 pub mod nav;
 pub mod netcode;
@@ -39,6 +40,11 @@ pub use character_ai::{
     extract_root_motion, lock_feet_to_ground, AiPerception, AnimStateMachine, AnimTransition,
     BehaviorTree, Blackboard, BtNode, BtStatus, LayerMask, MorphTarget, MorphTargetRig,
     PerceivedTarget, SensorConfig, FACS_CHANNELS,
+};
+pub use human_ai::{
+    apply_human_pose_overrides, HumanAgent, HumanAttention, HumanAutonomySystem,
+    HumanBehaviorState, HumanPhysiology, HumanPoseDriver, SocialCallout, SocialCalloutKind,
+    SoundStimulus, SoundStimulusKind,
 };
 pub use motion::{
     solve_fabrik, solve_two_bone_ik, ClothGrid, Inertializer, MotionDatabase, MotionFeature,
