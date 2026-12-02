@@ -70,6 +70,8 @@ pub struct NativeAgentSession {
     audio: aether_core::AudioEngine,
     particles: aether_render::ParticleSystem,
     world_partition: aether_core::WorldPartition,
+    weather: aether_core::WeatherSystem,
+    platform_target: aether_render::PlatformTarget,
 }
 
 impl NativeAgentSession {
@@ -140,6 +142,8 @@ impl NativeAgentSession {
             audio: aether_core::AudioEngine::new(48_000),
             particles: aether_render::ParticleSystem::new(),
             world_partition: aether_core::WorldPartition::new(16.0, 32.0, 48.0),
+            weather: aether_core::WeatherSystem::default(),
+            platform_target: aether_render::PlatformTarget::PcDx12Ultra,
         })
     }
 
@@ -180,7 +184,11 @@ impl NativeAgentSession {
                     "native_raycast",
                     "native_audio_mix",
                     "native_spawn_particles",
-                    "native_generate_lod"
+                    "native_generate_lod",
+                    "native_set_weather",
+                    "native_set_cinematic_post",
+                    "native_set_platform_target",
+                    "native_solve_ik_and_motion"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -207,6 +215,10 @@ impl NativeAgentSession {
             "native_audio_mix" => self.audio_mix_cmd(&args),
             "native_spawn_particles" => self.spawn_particles_cmd(&args),
             "native_generate_lod" => self.generate_lod_cmd(&args),
+            "native_set_weather" => self.set_weather_cmd(&args),
+            "native_set_cinematic_post" => self.set_cinematic_post_cmd(&args),
+            "native_set_platform_target" => self.set_platform_target_cmd(&args),
+            "native_solve_ik_and_motion" => self.solve_ik_and_motion_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -1304,6 +1316,181 @@ impl NativeAgentSession {
             "target_ratio": ratio
         }))
     }
+
+    fn set_weather_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(name) = args["preset"].as_str() {
+            let preset = aether_core::WeatherPreset::from_name(name)
+                .ok_or_else(|| format!("unknown weather preset: {name}"))?;
+            let transition = args["transition_seconds"].as_f64().unwrap_or(0.0) as f32;
+            self.weather.set_target_preset(preset, transition);
+            if transition <= 0.0 {
+                self.weather = aether_core::WeatherSystem::from_preset(preset);
+            }
+        }
+        if let Some(hour) = args["hour"].as_f64() {
+            self.weather.time_of_day.hour = (hour as f32).rem_euclid(24.0);
+        }
+        if let Some(lat) = args["latitude_deg"].as_f64() {
+            self.weather.time_of_day.latitude_deg = (lat as f32).clamp(-89.0, 89.0);
+        }
+        let step_dt = args["step_dt"].as_f64().unwrap_or(0.1) as f32;
+        let cam_pos = self
+            .camera_override
+            .map(|c| glam::Vec3::from_array(c.eye))
+            .unwrap_or(glam::Vec3::new(0.0, 2.0, 6.0));
+        let solar = self.weather.step(step_dt, cam_pos);
+
+        // Apply live weather outputs directly to renderer sun, atmosphere, volumetric clouds, and material wetness/snow.
+        self.active_light = Light {
+            direction: solar.sun_direction,
+            color: solar.sun_color,
+            intensity: solar.sun_intensity,
+        };
+        self.renderer.set_light(self.active_light);
+        self.renderer.set_ibl_intensity(solar.ibl_intensity);
+        self.renderer.set_atmosphere(
+            self.weather.current.fog_density,
+            self.weather.current.fog_height_falloff,
+            self.weather.current.fog_color,
+            0.20,
+            0.45,
+        );
+        self.renderer.set_volumetric_clouds(aether_render::VolumetricCloudsConfig {
+            coverage: self.weather.current.cloud_coverage,
+            density: self.weather.current.cloud_density,
+            altitude_m: 1400.0,
+            time_s: self.weather.time_s,
+            wind_xz: [
+                self.weather.wind.direction_xz[0] * self.weather.wind.speed,
+                self.weather.wind.direction_xz[1] * self.weather.wind.speed,
+            ],
+            silver_lining: 0.9,
+            steps: self.platform_target.profile().cloud_steps,
+        });
+        let wu = self.weather.gpu_uniforms();
+        self.renderer.set_weather_params(wu[0], wu[1], wu[2], wu[3]);
+
+        // Upload live rain/snow streaks when precipitating.
+        let precip = self.weather.generate_precipitation_particles(cam_pos, 512);
+        if !precip.is_empty() {
+            let gpu_p: Vec<aether_render::ParticleGpu> = precip
+                .into_iter()
+                .map(|(pos, col, sz)| aether_render::ParticleGpu {
+                    pos_size: [pos[0], pos[1], pos[2], sz],
+                    color_alpha: col,
+                })
+                .collect();
+            self.renderer.set_particles(&gpu_p);
+        }
+
+        Ok(json!({
+            "time_s": self.weather.time_s,
+            "hour": self.weather.time_of_day.hour,
+            "solar_elevation_deg": solar.elevation_deg,
+            "sun_intensity": solar.sun_intensity,
+            "cloud_coverage": self.weather.current.cloud_coverage,
+            "surface_wetness": self.weather.surface_wetness,
+            "puddle_level": self.weather.puddle_level,
+            "snow_coverage": self.weather.snow_coverage,
+            "wind_speed_mps": self.weather.wind.speed,
+            "lightning_flash": self.weather.active_lightning.map(|l| l.flash_intensity).unwrap_or(0.0)
+        }))
+    }
+
+    fn set_cinematic_post_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let cfg = aether_render::CinematicPostConfig {
+            dof_focus_distance: args["dof_focus_distance"].as_f64().unwrap_or(8.0) as f32,
+            dof_aperture: args["dof_aperture"].as_f64().unwrap_or(0.0) as f32,
+            motion_blur_strength: args["motion_blur_strength"].as_f64().unwrap_or(0.0) as f32,
+            motion_blur_max_px: args["motion_blur_max_px"].as_f64().unwrap_or(18.0) as f32,
+        };
+        self.renderer.set_cinematic_post(cfg);
+        if let Some(arr) = args["local_fog_volumes"].as_array() {
+            let mut vols = Vec::new();
+            for item in arr.iter().take(aether_render::MAX_LOCAL_FOG_VOLUMES) {
+                vols.push(aether_render::LocalFogVolume {
+                    center: parse_vec3_opt(&item["center"]).unwrap_or([0.0; 3]),
+                    radius: item["radius"].as_f64().unwrap_or(2.0) as f32,
+                    color: parse_vec3_opt(&item["color"]).unwrap_or([0.75, 0.80, 0.88]),
+                    density: item["density"].as_f64().unwrap_or(0.25) as f32,
+                });
+            }
+            self.renderer.set_local_fog_volumes(&vols);
+        }
+        if let Some(arr) = args["decals"].as_array() {
+            let mut decs = Vec::new();
+            for item in arr.iter().take(aether_render::MAX_PROJECTED_DECALS) {
+                decs.push(aether_render::ProjectedDecal {
+                    center: parse_vec3_opt(&item["center"]).unwrap_or([0.0; 3]),
+                    radius: item["radius"].as_f64().unwrap_or(0.8) as f32,
+                    normal: parse_vec3_opt(&item["normal"]).unwrap_or([0.0, 1.0, 0.0]),
+                    opacity: item["opacity"].as_f64().unwrap_or(0.8) as f32,
+                    color: parse_vec3_opt(&item["color"]).unwrap_or([0.1, 0.08, 0.07]),
+                    emissive: item["emissive"].as_f64().unwrap_or(0.0) as f32,
+                });
+            }
+            self.renderer.set_decals(&decs);
+        }
+        Ok(json!({
+            "dof_focus_distance": cfg.dof_focus_distance,
+            "dof_aperture": cfg.dof_aperture,
+            "motion_blur_strength": cfg.motion_blur_strength,
+            "motion_blur_max_px": cfg.motion_blur_max_px
+        }))
+    }
+
+    fn set_platform_target_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let name = args["target"].as_str().unwrap_or("pc_dx12_ultra");
+        let target = aether_render::PlatformTarget::from_name(name)
+            .ok_or_else(|| format!("unknown platform target: {name}"))?;
+        self.platform_target = target;
+        let p = self.renderer.apply_platform_profile(target);
+        Ok(json!({
+            "target": p.display_name,
+            "graphics_api": p.graphics_api,
+            "preferred_upscaler": p.preferred_upscaler,
+            "output_resolution": p.output_resolution,
+            "target_fps": p.target_fps,
+            "frame_budget_ms": p.frame_budget_ms(),
+            "default_render_scale": p.default_render_scale,
+            "max_vram_mb": p.max_vram_mb,
+            "max_ram_mb": p.max_ram_mb,
+            "hardware_rt": p.hardware_rt,
+            "mesh_shaders": p.mesh_shaders,
+            "meshlet_pixel_error": p.meshlet_pixel_error,
+            "cloud_steps": p.cloud_steps,
+            "max_dynamic_lights": p.max_dynamic_lights
+        }))
+    }
+
+    fn solve_ik_and_motion_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let root = glam::Vec3::from_array(parse_vec3_opt(&args["root"]).unwrap_or([0.0, 1.8, 0.0]));
+        let target = glam::Vec3::from_array(parse_vec3_opt(&args["target"]).unwrap_or([0.3, 0.4, 0.4]));
+        let pole = glam::Vec3::from_array(parse_vec3_opt(&args["pole"]).unwrap_or([0.0, 1.0, 2.0]));
+        let upper_len = args["upper_len"].as_f64().unwrap_or(0.9) as f32;
+        let lower_len = args["lower_len"].as_f64().unwrap_or(0.9) as f32;
+        let ik = aether_core::solve_two_bone_ik(root, upper_len, lower_len, target, pole);
+        let wind_v = self.weather.wind.sample(root, self.weather.time_s);
+        let mut strand = aether_core::VerletChain::new(root, 6, 0.12, glam::Vec3::NEG_Y);
+        for _ in 0..8 {
+            strand.step(
+                root,
+                1.0 / 60.0,
+                glam::Vec3::new(0.0, -9.81, 0.0),
+                &self.weather.wind,
+                self.weather.time_s,
+                &[],
+                3,
+            );
+        }
+        Ok(json!({
+            "mid_pos": ik.mid_pos.to_array(),
+            "end_pos": ik.end_pos.to_array(),
+            "reached": ik.reached,
+            "wind_mps": wind_v.to_array(),
+            "hair_tip_pos": strand.positions.last().copied().unwrap_or(root).to_array()
+        }))
+    }
 }
 
 fn parse_vec3_opt(v: &Value) -> Option<[f32; 3]> {
@@ -1730,6 +1917,58 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": { "target_ratio": { "type": "number" } }
+            }
+        }),
+        json!({
+            "name": "native_set_weather",
+            "description": "Configure real-life dynamic weather (Clear/Rain/Thunderstorm/Snow/Blizzard/Fog/Sandstorm), astronomical time-of-day, volumetric clouds, surface wetness/snow, and 3D wind precipitation.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string" },
+                    "hour": { "type": "number" },
+                    "latitude_deg": { "type": "number" },
+                    "transition_seconds": { "type": "number" },
+                    "step_dt": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_set_cinematic_post",
+            "description": "Configure physical Bokeh Depth of Field, camera Motion Blur, local 3D volumetric fog volumes, and world-space projected decals.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dof_focus_distance": { "type": "number" },
+                    "dof_aperture": { "type": "number" },
+                    "motion_blur_strength": { "type": "number" },
+                    "motion_blur_max_px": { "type": "number" },
+                    "local_fog_volumes": { "type": "array" },
+                    "decals": { "type": "array" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_set_platform_target",
+            "description": "Apply shipping AAA/AAAA hardware budgets & rendering profiles for PC (DX12/Vulkan), Mac (Apple Silicon), Xbox Series X|S, PlayStation 5 / Pro, and Nintendo Switch / Switch 2.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "target": { "type": "string" } },
+                "required": ["target"]
+            }
+        }),
+        json!({
+            "name": "native_solve_ik_and_motion",
+            "description": "Solve real-time two-bone analytical IK with pole vector and step Verlet hair/cloth secondary motion under live 3D weather wind.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "root": { "type": "array", "items": { "type": "number" } },
+                    "target": { "type": "array", "items": { "type": "number" } },
+                    "pole": { "type": "array", "items": { "type": "number" } },
+                    "upper_len": { "type": "number" },
+                    "lower_len": { "type": "number" }
+                }
             }
         }),
         json!({
@@ -2409,7 +2648,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 27, "expected 27 MCP tools");
+        assert_eq!(tools.len(), 31, "expected 31 MCP tools");
 
         let atmo = session
             .call(
@@ -2481,5 +2720,46 @@ End Actor"#,
             .call("native_generate_lod", json!({ "target_ratio": 0.4 }))
             .unwrap();
         assert!(lod["after_triangles"].as_u64().unwrap() < lod["before_triangles"].as_u64().unwrap());
+
+        let wx = session
+            .call(
+                "native_set_weather",
+                json!({ "preset": "thunderstorm", "hour": 16.5, "step_dt": 0.2 }),
+            )
+            .unwrap();
+        assert!(wx["surface_wetness"].as_f64().unwrap() > 0.5);
+        assert!(wx["cloud_coverage"].as_f64().unwrap() > 0.9);
+
+        let cine = session
+            .call(
+                "native_set_cinematic_post",
+                json!({
+                    "dof_focus_distance": 6.0,
+                    "dof_aperture": 4.0,
+                    "motion_blur_strength": 0.5,
+                    "local_fog_volumes": [{ "center": [0.0, 1.0, 0.0], "radius": 3.0, "density": 0.3 }],
+                    "decals": [{ "center": [0.0, 0.0, 0.0], "radius": 1.0, "opacity": 0.8 }]
+                }),
+            )
+            .unwrap();
+        assert_eq!(cine["dof_aperture"], 4.0);
+
+        let plat = session
+            .call("native_set_platform_target", json!({ "target": "ps5_pro" }))
+            .unwrap();
+        assert_eq!(plat["target_fps"], 60);
+        assert_eq!(plat["hardware_rt"], true);
+
+        let ik = session
+            .call(
+                "native_solve_ik_and_motion",
+                json!({
+                    "root": [0.0, 1.8, 0.0],
+                    "target": [0.2, 0.3, 0.3],
+                    "pole": [0.0, 1.0, 2.0]
+                }),
+            )
+            .unwrap();
+        assert_eq!(ik["reached"], true);
     }
 }

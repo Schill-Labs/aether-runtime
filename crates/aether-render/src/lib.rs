@@ -29,15 +29,18 @@ pub mod intel_xess;
 #[cfg(all(windows, feature = "intel-xess-framegen"))]
 pub mod intel_framegen;
 mod knee_frame;
+pub mod meshlet;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
 pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
 mod particles;
 mod pbr;
+pub mod platform;
 mod post;
 mod quality;
 mod ray_shadows;
+pub mod restir;
 mod rt;
 mod rt_engine;
 mod surface;
@@ -54,31 +57,49 @@ pub use density::{
 pub use environment::HdrEnvironment;
 pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
+pub use meshlet::{
+    build_meshlet_dag, displace_mesh_micro, generate_displaced_icosphere, MeshletCullStats,
+    MeshletDag, MeshletGpu, MeshletGpuEngine, MeshletInstanceGpu, MAX_MESHLET_TRIANGLES,
+    MAX_MESHLET_VERTICES,
+};
 pub use particles::{ParticleEmitter, ParticleGpu, ParticleSystem, MAX_PARTICLES};
 
 pub use pbr::{
     neon_grid, reflection_scene, Camera, Light, MeshInstance, PointLight, Vertex, MAX_INSTANCES,
     MAX_POINT_LIGHTS,
 };
+pub use platform::{FrameBudgetGovernor, PlatformProfile, PlatformTarget};
+pub use post::{
+    CinematicPostConfig, LocalFogVolume, ProjectedDecal, VolumetricCloudsConfig,
+    MAX_LOCAL_FOG_VOLUMES, MAX_PROJECTED_DECALS,
+};
 pub use quality::{
     measure_capture_quality, photoreal_index, CaptureQuality, PhotorealFeatures,
     PHOTOREAL_INDEX_GGX_ONLY, PHOTOREAL_INDEX_MEASURED,
+};
+pub use restir::{
+    DynamicLightGpu, RestirGiEngine, SurfaceSampleGpu, MAX_DYNAMIC_LIGHTS, RADIANCE_CACHE_CELLS,
 };
 pub use rt::{estimate_rays, RtBackend, RtFrameStats, RtMode, MAX_RT_INSTANCES};
 pub use rt_engine::{TraceSealStats, TraceSealer};
 pub use surface::SurfaceRenderer;
 pub use temporal::{TemporalFrame, TemporalInstance};
-pub use texture::{IndexedMaterial, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap};
+pub use texture::{
+    IndexedMaterial, MaterialExtras, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap,
+};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 
 use bytemuck::{cast_slice, Pod};
 use environment::EnvironmentGpu;
+use meshlet::{MicroMeshInputSlice, MicroMeshSceneGpu};
 use pbr::{
     ground_plane, instance_layout, unit_cube, vertex_layout, DrawVertex, FrameUniforms, InstanceGpu,
     PointLightBlockGpu, PBR_WGSL,
 };
-use post::{PostUniformsV2, POST_WGSL_V2};
+use post::{DecalGpu, FogVolumeGpu, PostUniformsV2, PostVolumesGpu, POST_WGSL_LEAN, POST_WGSL_V2};
 use ray_shadows::{BounceTriangle, RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
+use restir::RestirScreenPass;
+use std::sync::Arc;
 use taa::TaaGpu;
 use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
 use texture::{MaterialGpu, UploadedMaps};
@@ -182,6 +203,8 @@ pub struct IndexedMesh {
 struct IndexedGeometry {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    cpu_vertices: Vec<DrawVertex>,
+    cpu_indices: Vec<u32>,
     draws: Vec<IndexedDraw>,
     uploaded_maps: usize,
 }
@@ -190,7 +213,7 @@ struct IndexedDraw {
     vertices: std::ops::Range<u32>,
     indices: std::ops::Range<u32>,
     emission: [f32; 3],
-    material: Option<wgpu::BindGroup>,
+    material: Option<Arc<wgpu::BindGroup>>,
     double_sided: bool,
     alpha_blend: bool,
     alpha_masked: bool,
@@ -235,10 +258,14 @@ struct PbrGpu {
 
 struct PostGpu {
     pipeline: wgpu::RenderPipeline,
+    pipeline_lean: wgpu::RenderPipeline,
     bgl: wgpu::BindGroupLayout,
     bind_group_pbr: wgpu::BindGroup,
     bind_group_taa: wgpu::BindGroup,
     uniform_buf: wgpu::Buffer,
+    volumes_buf: wgpu::Buffer,
+    _dummy_motion_tex: wgpu::Texture,
+    _dummy_motion_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
 }
 
@@ -254,6 +281,8 @@ struct GpuState {
     post: PostGpu,
     temporal: Option<TemporalGpu>,
     taa: Option<TaaGpu>,
+    micromesh: Option<MicroMeshSceneGpu>,
+    restir: Option<RestirScreenPass>,
 }
 
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
@@ -286,6 +315,18 @@ pub struct Renderer {
     fog_color: [f32; 3],
     bloom_intensity: f32,
     godray_strength: f32,
+    weather_params: [f32; 4],
+    clouds: VolumetricCloudsConfig,
+    cinematic: CinematicPostConfig,
+    local_fog_volumes: Vec<LocalFogVolume>,
+    decals: Vec<ProjectedDecal>,
+    post_volumes_dirty: bool,
+    micromesh_enabled: bool,
+    micromesh_pixel_error: f32,
+    dynamic_lights: Vec<DynamicLightGpu>,
+    restir_gi_enabled: bool,
+    restir_candidates: u32,
+    prev_view_proj_post: Option<glam::Mat4>,
     last_culled_draws: u32,
     taa_enabled: bool,
     gpu: Option<GpuState>,
@@ -331,6 +372,18 @@ impl Renderer {
             fog_color: [0.68, 0.76, 0.86],
             bloom_intensity: 0.0,
             godray_strength: 0.0,
+            weather_params: [0.0; 4],
+            clouds: VolumetricCloudsConfig::default(),
+            cinematic: CinematicPostConfig::default(),
+            local_fog_volumes: Vec::new(),
+            decals: Vec::new(),
+            post_volumes_dirty: true,
+            micromesh_enabled: false,
+            micromesh_pixel_error: 1.5,
+            dynamic_lights: Vec::new(),
+            restir_gi_enabled: false,
+            restir_candidates: 16,
+            prev_view_proj_post: None,
             last_culled_draws: 0,
             taa_enabled: false,
             gpu: None,
@@ -488,7 +541,16 @@ impl Renderer {
         ray_traced_shadows: bool,
         allow_profiling: bool,
     ) -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
-        let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let adapter_limits = adapter.limits();
+        let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter_limits.clone());
+        limits.max_storage_buffers_per_shader_stage = limits
+            .max_storage_buffers_per_shader_stage
+            .max(8)
+            .min(adapter_limits.max_storage_buffers_per_shader_stage);
+        limits.max_storage_buffer_binding_size = limits
+            .max_storage_buffer_binding_size
+            .max(256 * 1024 * 1024)
+            .min(adapter_limits.max_storage_buffer_binding_size);
         let (features, limits, experimental_features) = if ray_traced_shadows {
             if !adapter
                 .features()
@@ -515,10 +577,11 @@ impl Renderer {
         } else {
             wgpu::Features::empty()
         };
+        let multi_draw = adapter.features() & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
         adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("aether-render"),
-                required_features: features | timestamps,
+                required_features: features | timestamps | multi_draw,
                 required_limits: limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
@@ -927,12 +990,37 @@ impl Renderer {
             label: Some("aether-post"),
             source: wgpu::ShaderSource::Wgsl(POST_WGSL_V2.into()),
         });
+        let post_lean_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("aether-post-lean"),
+            source: wgpu::ShaderSource::Wgsl(POST_WGSL_LEAN.into()),
+        });
         let post_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-post-uniforms"),
             size: std::mem::size_of::<PostUniformsV2>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let post_volumes_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-post-volumes"),
+            size: std::mem::size_of::<PostVolumesGpu>() as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let dummy_motion_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-post-dummy-motion"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: MOTION_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let dummy_motion_view = dummy_motion_tex.create_view(&Default::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("aether-post-samp"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -992,8 +1080,31 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
+        let post_motion_view = temporal
+            .as_ref()
+            .map_or(&dummy_motion_view, |t| &t.motion_view);
         let post_bind_group_pbr = create_post_bind_group(
             &device,
             &post_bgl,
@@ -1002,6 +1113,8 @@ impl Renderer {
             &scene_aux_view,
             &depth_view,
             &sampler,
+            &post_volumes_buf,
+            post_motion_view,
         );
         let post_bind_group_taa = create_post_bind_group(
             &device,
@@ -1011,6 +1124,8 @@ impl Renderer {
             &scene_aux_view,
             &depth_view,
             &sampler,
+            &post_volumes_buf,
+            post_motion_view,
         );
         let post_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aether-post-pl"),
@@ -1028,6 +1143,34 @@ impl Renderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &post_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: output_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let post_pipeline_lean = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("aether-post-pipeline-lean"),
+            layout: Some(&post_pl),
+            vertex: wgpu::VertexState {
+                module: &post_lean_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &post_lean_shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
@@ -1075,6 +1218,18 @@ impl Renderer {
             fog_color: [0.68, 0.76, 0.86],
             bloom_intensity: 0.0,
             godray_strength: 0.0,
+            weather_params: [0.0; 4],
+            clouds: VolumetricCloudsConfig::default(),
+            cinematic: CinematicPostConfig::default(),
+            local_fog_volumes: Vec::new(),
+            decals: Vec::new(),
+            post_volumes_dirty: true,
+            micromesh_enabled: false,
+            micromesh_pixel_error: 1.5,
+            dynamic_lights: Vec::new(),
+            restir_gi_enabled: false,
+            restir_candidates: 16,
+            prev_view_proj_post: None,
             last_culled_draws: 0,
             taa_enabled: false,
             gpu: Some(GpuState {
@@ -1120,14 +1275,20 @@ impl Renderer {
                 },
                 post: PostGpu {
                     pipeline: post_pipeline,
+                    pipeline_lean: post_pipeline_lean,
                     bgl: post_bgl,
                     bind_group_pbr: post_bind_group_pbr,
                     bind_group_taa: post_bind_group_taa,
                     uniform_buf: post_uniform_buf,
+                    volumes_buf: post_volumes_buf,
+                    _dummy_motion_tex: dummy_motion_tex,
+                    _dummy_motion_view: dummy_motion_view,
                     sampler,
                 },
                 temporal,
                 taa: None,
+                micromesh: None,
+                restir: None,
             }),
             stub_rgba: None,
         })
@@ -1243,12 +1404,19 @@ impl Renderer {
 
     /// Clear prior transforms after a scene change, camera cut, or consumer failure.
     pub fn reset_temporal_history(&mut self) {
+        self.prev_view_proj_post = None;
         if let Some(gpu) = self.gpu.as_mut() {
             if let Some(temporal) = gpu.temporal.as_mut() {
                 temporal.reset();
             }
             if let Some(taa) = gpu.taa.as_mut() {
                 taa.reset();
+            }
+            if let Some(mm) = gpu.micromesh.as_mut() {
+                mm.reset_hiz();
+            }
+            if let Some(restir) = gpu.restir.as_mut() {
+                restir.reset();
             }
         }
     }
@@ -1411,6 +1579,8 @@ impl Renderer {
             &scene_aux_view,
             &depth_view,
             &gpu.post.sampler,
+            &gpu.post.volumes_buf,
+            &new_temporal.motion_view,
         );
         gpu.post.bind_group_taa = create_post_bind_group(
             &gpu.device,
@@ -1420,6 +1590,8 @@ impl Renderer {
             &scene_aux_view,
             &depth_view,
             &gpu.post.sampler,
+            &gpu.post.volumes_buf,
+            &new_temporal.motion_view,
         );
         if let Some(taa) = &mut gpu.taa {
             taa.rebind_inputs(
@@ -1429,6 +1601,12 @@ impl Renderer {
                 &new_temporal.motion_view,
                 &scene_aux_view,
             );
+        }
+        if let Some(mm) = &mut gpu.micromesh {
+            mm.resize_hiz(&gpu.device, target_w, target_h, &depth_view);
+        }
+        if let Some(restir) = &mut gpu.restir {
+            restir.rebind_targets(&gpu.device, target_w, target_h, &depth_view, &scene_aux_view);
         }
         gpu.pbr._scene_color = scene_color;
         gpu.pbr.scene_color_view = scene_color_view;
@@ -1507,6 +1685,198 @@ impl Renderer {
         } else {
             0.0
         };
+    }
+
+    /// Set dynamic weather material & animation parameters `[time_s, wetness, snow_coverage, wind_strength]`.
+    pub fn set_weather_params(
+        &mut self,
+        time_s: f32,
+        wetness: f32,
+        snow_coverage: f32,
+        wind_strength: f32,
+    ) {
+        self.weather_params = [
+            if time_s.is_finite() { time_s } else { 0.0 },
+            if wetness.is_finite() { wetness.clamp(0.0, 1.0) } else { 0.0 },
+            if snow_coverage.is_finite() { snow_coverage.clamp(0.0, 1.0) } else { 0.0 },
+            if wind_strength.is_finite() { wind_strength.clamp(0.0, 2.0) } else { 0.0 },
+        ];
+    }
+
+    /// Configure ray-marched volumetric cumulus/stratus clouds (`coverage == 0.0` disables).
+    pub fn set_volumetric_clouds(&mut self, config: VolumetricCloudsConfig) {
+        self.clouds = config;
+    }
+
+    /// Configure physical Bokeh Depth of Field and Per-Pixel Motion Blur (`0.0` disables).
+    pub fn set_cinematic_post(&mut self, config: CinematicPostConfig) {
+        self.cinematic = config;
+    }
+
+    /// Set up to 8 localized 3D volumetric fog/mist/steam volumes.
+    pub fn set_local_fog_volumes(&mut self, volumes: &[LocalFogVolume]) {
+        self.local_fog_volumes.clear();
+        self.local_fog_volumes
+            .extend_from_slice(&volumes[..volumes.len().min(MAX_LOCAL_FOG_VOLUMES)]);
+        self.post_volumes_dirty = true;
+    }
+
+    /// Set up to 16 world-space projected decals (scorch marks, puddles, moss, emissive cracks).
+    pub fn set_decals(&mut self, decals: &[ProjectedDecal]) {
+        self.decals.clear();
+        self.decals
+            .extend_from_slice(&decals[..decals.len().min(MAX_PROJECTED_DECALS)]);
+        self.post_volumes_dirty = true;
+    }
+
+    /// Enable or disable unified GPU-driven MicroMesh Cluster LOD + Hi-Z occlusion culling
+    /// inside `Renderer::draw_timed` for indexed meshes.
+    pub fn set_micromesh_enabled(&mut self, enabled: bool) {
+        self.micromesh_enabled = enabled;
+        if enabled {
+            self.rebuild_micromesh_scene();
+        } else if let Some(gpu) = self.gpu.as_mut() {
+            gpu.micromesh = None;
+        }
+    }
+
+    pub fn micromesh_enabled(&self) -> bool {
+        self.micromesh_enabled
+    }
+
+    /// Set screen-space pixel error threshold for MicroMesh DAG LOD cuts (default `1.5` px).
+    pub fn set_micromesh_pixel_error(&mut self, pixel_error: f32) {
+        self.micromesh_pixel_error = if pixel_error.is_finite() {
+            pixel_error.clamp(0.1, 16.0)
+        } else {
+            1.5
+        };
+    }
+
+    /// Read back the last frame's MicroMesh GPU culling telemetry (visible meshlets/tris, frustum/cone/LOD/Hi-Z culled).
+    pub fn micromesh_stats(&self) -> Result<Option<MeshletCullStats>, RenderError> {
+        let Some(gpu) = self.gpu.as_ref() else {
+            return Ok(None);
+        };
+        let Some(mm) = gpu.micromesh.as_ref() else {
+            return Ok(None);
+        };
+        mm.readback_stats(&gpu.device, &gpu.queue).map(Some)
+    }
+
+    /// Total LOD0 virtualized triangles loaded in the active integrated MicroMesh scene.
+    pub fn micromesh_lod0_triangles(&self) -> u32 {
+        self.gpu
+            .as_ref()
+            .and_then(|g| g.micromesh.as_ref())
+            .map_or(0, |m| m.lod0_triangles)
+    }
+
+    fn rebuild_micromesh_scene(&mut self) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        let Some(indexed) = gpu.pbr.indexed.as_ref() else {
+            gpu.micromesh = None;
+            return;
+        };
+        let slices: Vec<_> = indexed
+            .draws
+            .iter()
+            .map(|d| MicroMeshInputSlice {
+                vertices: d.vertices.start as usize..d.vertices.end as usize,
+                indices: d.indices.clone(),
+                material: d.material.clone(),
+                double_sided: d.double_sided,
+                alpha_masked: d.alpha_masked,
+                alpha_blend: d.alpha_blend,
+            })
+            .collect();
+        gpu.micromesh = MicroMeshSceneGpu::build(
+            &gpu.device,
+            self.render_width,
+            self.render_height,
+            &gpu.pbr.depth_view,
+            &indexed.cpu_vertices,
+            &indexed.cpu_indices,
+            &slices,
+        );
+    }
+
+    /// Upload up to 4,096 dynamic lights for integrated ReSTIR DI/GI + World Radiance Cache.
+    pub fn set_dynamic_lights(&mut self, lights: &[DynamicLightGpu]) {
+        self.dynamic_lights.clear();
+        self.dynamic_lights
+            .extend_from_slice(&lights[..lights.len().min(MAX_DYNAMIC_LIGHTS)]);
+        if !self.dynamic_lights.is_empty() && !self.restir_gi_enabled {
+            self.restir_gi_enabled = true;
+        }
+        self.ensure_restir_screen_pass();
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(restir) = gpu.restir.as_mut() {
+                restir.update_lights(&gpu.queue, &self.dynamic_lights);
+            }
+        }
+    }
+
+    /// Enable or disable integrated screen-space ReSTIR DI/GI + World Radiance Cache in `Renderer::draw_timed`.
+    pub fn set_restir_gi_enabled(&mut self, enabled: bool) {
+        self.restir_gi_enabled = enabled;
+        if enabled {
+            self.ensure_restir_screen_pass();
+            if let Some(gpu) = self.gpu.as_mut() {
+                if let Some(restir) = gpu.restir.as_mut() {
+                    restir.update_lights(&gpu.queue, &self.dynamic_lights);
+                }
+            }
+        }
+    }
+
+    pub fn restir_gi_enabled(&self) -> bool {
+        self.restir_gi_enabled
+    }
+
+    /// Set ReSTIR initial RIS candidate count per pixel (`1..=32`, default `16`).
+    pub fn set_restir_candidates(&mut self, candidates: u32) {
+        self.restir_candidates = candidates.clamp(1, 32);
+    }
+
+    fn ensure_restir_screen_pass(&mut self) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        if gpu.restir.is_none() {
+            let enable_hw_rt = gpu.pbr.ray_shadows.is_some();
+            let mut pass = RestirScreenPass::new(
+                &gpu.device,
+                self.render_width,
+                self.render_height,
+                &gpu.pbr.depth_view,
+                &gpu.pbr.scene_aux_view,
+                enable_hw_rt,
+            );
+            if !self.dynamic_lights.is_empty() {
+                pass.update_lights(&gpu.queue, &self.dynamic_lights);
+            }
+            gpu.restir = Some(pass);
+        }
+    }
+
+    /// Apply a shipping hardware platform profile (PC, Mac, Xbox, PlayStation, Switch) to this renderer.
+    pub fn apply_platform_profile(&mut self, target: PlatformTarget) -> PlatformProfile {
+        let p = target.profile();
+        let _ = self.set_render_scale(p.default_render_scale);
+        self.set_rcas_sharpness(p.rcas_sharpness);
+        self.set_rt_denoise(p.rt_denoise_strength);
+        self.set_micromesh_pixel_error(p.meshlet_pixel_error);
+        self.set_restir_candidates(p.restir_candidates);
+        self.clouds.steps = p.cloud_steps;
+        if p.hardware_rt && self.gpu.as_ref().and_then(|g| g.pbr.ray_shadows.as_ref()).is_some() {
+            let _ = self.set_ray_traced_skylight_samples(p.rt_skylight_rays);
+            let _ = self.set_ray_traced_reflections(p.rt_reflection_rays);
+            let _ = self.set_ray_traced_gi(p.rt_skylight_rays > 0);
+        }
+        p
     }
 
     pub fn culled_draws(&self) -> u32 {
@@ -1649,7 +2019,7 @@ impl Renderer {
     /// Upload static geometry once. Subsequent scene updates supply one pose per mesh in this order.
     /// An empty slice restores the built-in cube and ground geometry.
     pub fn set_indexed_meshes(&mut self, meshes: &[IndexedMesh]) -> Result<(), RenderError> {
-        self.replace_indexed_meshes(meshes, None)
+        self.replace_indexed_meshes(meshes, None, None)
     }
 
     /// Attach optional opaque sRGB base-color maps in indexed mesh order.
@@ -1687,7 +2057,20 @@ impl Renderer {
         if materials.len() != meshes.len() {
             return Err(RenderError::Geometry("material count must match meshes"));
         }
-        self.replace_indexed_meshes(meshes, Some(materials))
+        self.replace_indexed_meshes(meshes, Some(materials), None)
+    }
+
+    /// Attach indexed materials with extended photoreal properties (SSS, Clearcoat, Strand Hair, Water/Caustics).
+    pub fn set_indexed_materials_with_extras(
+        &mut self,
+        meshes: &[IndexedMesh],
+        materials: &[Option<IndexedMaterial<'_>>],
+        extras: &[MaterialExtras],
+    ) -> Result<(), RenderError> {
+        if materials.len() != meshes.len() || extras.len() != meshes.len() {
+            return Err(RenderError::Geometry("material and extras counts must match meshes"));
+        }
+        self.replace_indexed_meshes(meshes, Some(materials), Some(extras))
     }
 
     /// Number of unique authored texture uploads in the current indexed scene.
@@ -1700,10 +2083,12 @@ impl Renderer {
         &mut self,
         meshes: &[IndexedMesh],
         materials: Option<&[Option<IndexedMaterial<'_>>]>,
+        extras_list: Option<&[MaterialExtras]>,
     ) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
         if meshes.is_empty() {
             gpu.pbr.indexed = None;
+            gpu.micromesh = None;
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
                 shadows.replace(
                     &gpu.device,
@@ -1833,13 +2218,27 @@ impl Renderer {
             bounce_tri_ranges.push((tri_offset, if gpu.pbr.ray_shadows.is_some() { tri_count } else { 0 }));
 
             let (bounds_center, bounds_radius) = compute_bounding_sphere(&mesh.vertices);
+            let mat_extras = extras_list
+                .and_then(|list| list.get(index).copied())
+                .unwrap_or_default();
+            let bound_mat = match material {
+                Some(maps) => Some(Arc::new(gpu.pbr.material.upload_with_extras(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut uploaded_maps,
+                    maps,
+                    mat_extras,
+                ))),
+                None if mat_extras.is_active() => {
+                    Some(Arc::new(gpu.pbr.material.bind_default_with_extras(&gpu.device, mat_extras)))
+                }
+                None => None,
+            };
             draws.push(IndexedDraw {
                 vertices: vertices.len() as u32..vertices_end as u32,
                 indices: indices.len() as u32..indices_end as u32,
                 emission: mesh.emission,
-                material: material.map(|maps| {
-                    gpu.pbr.material.upload(&gpu.device, &gpu.queue, &mut uploaded_maps, maps)
-                }),
+                material: bound_mat,
                 double_sided: material.is_some_and(|m| m.double_sided),
                 alpha_blend: material.is_some_and(|m| m.alpha_blend),
                 alpha_masked: material.is_some_and(|m| m.alpha_cutoff > 0.0),
@@ -1870,6 +2269,8 @@ impl Renderer {
                     contents: cast_slice(&indices),
                     usage: wgpu::BufferUsages::INDEX | blas_usage,
                 }),
+            cpu_vertices: vertices,
+            cpu_indices: indices,
             draws,
             uploaded_maps: uploaded_maps.len(),
         });
@@ -1883,6 +2284,11 @@ impl Renderer {
                 bounce_triangles,
                 bounce_tri_ranges,
             );
+        }
+        if self.micromesh_enabled {
+            self.rebuild_micromesh_scene();
+        } else if let Some(gpu) = self.gpu.as_mut() {
+            gpu.micromesh = None;
         }
         Ok(())
     }
@@ -2097,11 +2503,45 @@ impl Renderer {
                 rt_phase,
                 if self.ray_traced_gi { 1.0 } else { 0.0 },
             ],
+            weather_params: self.weather_params,
         };
+
+        let prev_vp_post = self.prev_view_proj_post.unwrap_or(unjittered);
+        self.prev_view_proj_post = Some(unjittered);
+
+        if self.post_volumes_dirty {
+            let mut fog_volumes_gpu = [FogVolumeGpu {
+                center_radius: [0.0; 4],
+                color_density: [0.0; 4],
+            }; MAX_LOCAL_FOG_VOLUMES];
+            for (dst, src) in fog_volumes_gpu.iter_mut().zip(&self.local_fog_volumes) {
+                dst.center_radius = [src.center[0], src.center[1], src.center[2], src.radius.max(0.0)];
+                dst.color_density = [src.color[0], src.color[1], src.color[2], src.density.max(0.0)];
+            }
+            let mut decals_gpu = [DecalGpu {
+                center_radius: [0.0; 4],
+                normal_opacity: [0.0; 4],
+                color_emissive: [0.0; 4],
+            }; MAX_PROJECTED_DECALS];
+            for (dst, src) in decals_gpu.iter_mut().zip(&self.decals) {
+                let n = glam::Vec3::from_array(src.normal).try_normalize().unwrap_or(glam::Vec3::Y);
+                dst.center_radius = [src.center[0], src.center[1], src.center[2], src.radius.max(0.0)];
+                dst.normal_opacity = [n.x, n.y, n.z, src.opacity.clamp(0.0, 1.0)];
+                dst.color_emissive = [src.color[0], src.color[1], src.color[2], src.emissive.max(0.0)];
+            }
+            let post_volumes = PostVolumesGpu {
+                fog_volumes: fog_volumes_gpu,
+                decals: decals_gpu,
+            };
+            gpu.queue
+                .write_buffer(&gpu.post.volumes_buf, 0, bytes_of(&post_volumes));
+            self.post_volumes_dirty = false;
+        }
 
         let post_u = PostUniformsV2 {
             view_proj: vp.to_cols_array_2d(),
             inv_view_proj: inv_vp.to_cols_array_2d(),
+            prev_view_proj: prev_vp_post.to_cols_array_2d(),
             camera_pos: [eye.x, eye.y, eye.z, 1.0],
             params: [
                 self.width as f32,
@@ -2110,7 +2550,12 @@ impl Renderer {
                 if self.bounce_enabled { 1.0 } else { 0.0 },
             ],
             tune: [48.0, 2.0, 12.0, 0.28],
-            rcas: [self.rcas_sharpness, 0.0, 0.0, 0.0],
+            rcas: [
+                self.rcas_sharpness,
+                self.camera.znear.max(0.01),
+                self.camera.zfar.max(self.camera.znear + 1.0),
+                if gpu.temporal.is_some() { 1.0 } else { 0.0 },
+            ],
             atmosphere: [
                 self.fog_density,
                 self.fog_height_falloff,
@@ -2119,6 +2564,30 @@ impl Renderer {
             ],
             fog_color: [self.fog_color[0], self.fog_color[1], self.fog_color[2], 0.72],
             sun_dir: [dir.x, dir.y, dir.z, self.light.intensity],
+            cloud_params: [
+                self.clouds.coverage.clamp(0.0, 1.0),
+                self.clouds.density.max(0.05),
+                self.clouds.altitude_m.max(200.0),
+                self.clouds.time_s,
+            ],
+            cloud_wind: [
+                self.clouds.wind_xz[0],
+                self.clouds.wind_xz[1],
+                self.clouds.silver_lining.clamp(0.0, 2.5),
+                self.clouds.steps.clamp(8, 32) as f32,
+            ],
+            cinematic: [
+                self.cinematic.dof_focus_distance.max(0.1),
+                self.cinematic.dof_aperture.max(0.0),
+                self.cinematic.motion_blur_strength.clamp(0.0, 2.0),
+                self.cinematic.motion_blur_max_px.clamp(1.0, 64.0),
+            ],
+            volume_counts: [
+                self.local_fog_volumes.len().min(MAX_LOCAL_FOG_VOLUMES) as u32,
+                self.decals.len().min(MAX_PROJECTED_DECALS) as u32,
+                0,
+                0,
+            ],
         };
 
         let point_block = PointLightBlockGpu::from_slice(&self.point_lights);
@@ -2167,9 +2636,33 @@ impl Renderer {
             shadows.prepare(&gpu.queue, &mut encoder, &self.instances);
         }
 
-        let use_prepass = gpu.pbr.indexed.as_ref().is_some_and(|indexed| {
-            count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
-        });
+        let use_micromesh = self.micromesh_enabled
+            && gpu.micromesh.is_some()
+            && count > 0
+            && gpu
+                .device
+                .features()
+                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
+        if use_micromesh {
+            if let Some(mm) = &gpu.micromesh {
+                mm.cull(
+                    &gpu.queue,
+                    &mut encoder,
+                    unjittered,
+                    eye,
+                    self.camera.fovy_deg,
+                    self.camera.znear,
+                    self.render_height,
+                    &self.instances,
+                    self.micromesh_pixel_error,
+                );
+            }
+        }
+
+        let use_prepass = !use_micromesh
+            && gpu.pbr.indexed.as_ref().is_some_and(|indexed| {
+                count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
+            });
         if use_prepass {
             if let Some(indexed) = &gpu.pbr.indexed {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2227,7 +2720,7 @@ impl Renderer {
                     }
                     if draw.alpha_masked {
                         if let Some(material) = &draw.material {
-                            pass.set_bind_group(1, material, &[]);
+                            pass.set_bind_group(1, material.as_ref(), &[]);
                             textured = true;
                         } else if textured {
                             pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -2327,7 +2820,70 @@ impl Renderer {
                 if let Some(temporal) = &gpu.temporal {
                     pass.set_vertex_buffer(2, temporal.prior_buffer.slice(..));
                 }
-                if let Some(indexed) = &gpu.pbr.indexed {
+                if use_micromesh {
+                    if let Some(mm) = &gpu.micromesh {
+                        pass.set_vertex_buffer(0, mm.vertex_buf.slice(..));
+                        pass.set_index_buffer(mm.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                        let mut current_double_sided = false;
+                        let mut textured = false;
+                        let mut has_blend = false;
+                        for (g, group) in mm.groups.iter().enumerate() {
+                            if group.alpha_blend {
+                                has_blend = true;
+                                continue;
+                            }
+                            if group.double_sided != current_double_sided {
+                                pass.set_pipeline(if group.double_sided {
+                                    &gpu.pbr.pipeline_double_sided
+                                } else {
+                                    &gpu.pbr.pipeline
+                                });
+                                current_double_sided = group.double_sided;
+                            }
+                            if let Some(mat) = &group.material {
+                                pass.set_bind_group(1, mat.as_ref(), &[]);
+                                textured = true;
+                            } else if textured {
+                                pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                                textured = false;
+                            }
+                            let indirect_offset = (g as u64) * u64::from(mm.group_stride) * 20;
+                            let count_offset = (g as u64) * 4;
+                            pass.multi_draw_indexed_indirect_count(
+                                &mm.indirect_buf,
+                                indirect_offset,
+                                &mm.group_counts_buf,
+                                count_offset,
+                                mm.group_stride,
+                            );
+                        }
+                        if has_blend {
+                            pass.set_pipeline(&gpu.pbr.pipeline_blend);
+                            for (g, group) in mm.groups.iter().enumerate() {
+                                if !group.alpha_blend {
+                                    continue;
+                                }
+                                if let Some(mat) = &group.material {
+                                    pass.set_bind_group(1, mat.as_ref(), &[]);
+                                    textured = true;
+                                } else if textured {
+                                    pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                                    textured = false;
+                                }
+                                let indirect_offset = (g as u64) * u64::from(mm.group_stride) * 20;
+                                let count_offset = (g as u64) * 4;
+                                pass.multi_draw_indexed_indirect_count(
+                                    &mm.indirect_buf,
+                                    indirect_offset,
+                                    &mm.group_counts_buf,
+                                    count_offset,
+                                    mm.group_stride,
+                                );
+                            }
+                        }
+                        self.last_culled_draws = 0;
+                    }
+                } else if let Some(indexed) = &gpu.pbr.indexed {
                     pass.set_vertex_buffer(0, indexed.vertices.slice(..));
                     pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
                     let frustum = extract_frustum_planes(unjittered);
@@ -2371,7 +2927,7 @@ impl Renderer {
                             current_double_sided = draw.double_sided;
                         }
                         if let Some(material) = &draw.material {
-                            pass.set_bind_group(1, material, &[]);
+                            pass.set_bind_group(1, material.as_ref(), &[]);
                             textured = true;
                         } else if textured {
                             pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -2406,7 +2962,7 @@ impl Renderer {
                                 }
                             }
                             if let Some(material) = &draw.material {
-                                pass.set_bind_group(1, material, &[]);
+                                pass.set_bind_group(1, material.as_ref(), &[]);
                                 textured = true;
                             } else if textured {
                                 pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
@@ -2427,6 +2983,39 @@ impl Renderer {
                 }
             }
             gpu.pbr.particles.draw(&mut pass, &gpu.pbr.bind_group);
+        }
+
+        // Rebuild Hi-Z depth pyramid for next frame's GPU-driven MicroMesh occlusion culling.
+        if use_micromesh {
+            if let Some(mm) = &mut gpu.micromesh {
+                mm.build_hiz(&mut encoder, unjittered);
+            }
+        }
+
+        // Integrated Screen-Space ReSTIR DI/GI (up to 4,096 dynamic lights + 4-cascade World Radiance Cache
+        // + optional HW RT visibility rays), composited directly into HDR/sRGB targets before TAA & Post.
+        if self.restir_gi_enabled && !self.dynamic_lights.is_empty() {
+            if let Some(restir) = &mut gpu.restir {
+                let tlas = gpu
+                    .pbr
+                    .ray_shadows
+                    .as_ref()
+                    .map(|s| (s.tlas(), s.tlas_gen()));
+                let hdr_target = gpu.temporal.as_ref().map(|t| &t.color_view);
+                let srgb_target = (!self.taa_enabled).then_some(&gpu.pbr.scene_color_view);
+                restir.execute_and_composite(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut encoder,
+                    unjittered,
+                    inv_vp,
+                    [eye.x, eye.y, eye.z],
+                    self.restir_candidates,
+                    tlas,
+                    hdr_target,
+                    srgb_target,
+                );
+            }
         }
 
         if self.taa_enabled {
@@ -2469,7 +3058,16 @@ impl Renderer {
                 occlusion_query_set: None,
                 ..Default::default()
             });
-            pass.set_pipeline(&gpu.post.pipeline);
+            let use_cinematic_post = self.clouds.coverage > 0.001
+                || !self.local_fog_volumes.is_empty()
+                || !self.decals.is_empty()
+                || self.cinematic.dof_aperture > 0.0001
+                || self.cinematic.motion_blur_strength > 0.001;
+            pass.set_pipeline(if use_cinematic_post {
+                &gpu.post.pipeline
+            } else {
+                &gpu.post.pipeline_lean
+            });
             pass.set_bind_group(
                 0,
                 if self.taa_enabled {
@@ -2678,6 +3276,7 @@ impl Renderer {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_post_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -2686,6 +3285,8 @@ fn create_post_bind_group(
     aux_view: &wgpu::TextureView,
     depth_view: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
+    volumes_buf: &wgpu::Buffer,
+    motion_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("aether-post-bg"),
@@ -2710,6 +3311,14 @@ fn create_post_bind_group(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: volumes_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(motion_view),
             },
         ],
     })
@@ -3119,5 +3728,408 @@ mod tests {
         r.set_temporal_scene(cam, &behind).expect("scene behind");
         r.frame();
         assert_eq!(r.culled_draws(), 1);
+    }
+
+    #[test]
+    fn photoreal_materials_clouds_decals_dof_and_motion_blur_gpu() {
+        let mut r = pollster::block_on(Renderer::open(160, 120, false));
+        if r.backend() != RenderBackend::Wgpu {
+            return;
+        }
+        r.set_ssr(false);
+        r.set_bounce_field(false);
+        r.set_ibl_intensity(0.25);
+        r.set_tone_map(ToneMap::AcesFilmic);
+        r.set_light(Light {
+            direction: [0.3, 0.4, -0.85], // backlit to strongly exercise SSS & hair!
+            color: [1.0, 0.95, 0.88],
+            intensity: 4.0,
+        });
+        let cam = Camera {
+            eye: [0.0, 1.4, 4.5],
+            target: [0.0, 0.6, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 200.0,
+        };
+        r.set_camera(cam);
+
+        let (sv, si) = generate_displaced_icosphere(16, 24, 0.85, 0.0);
+        let mesh = IndexedMesh {
+            vertices: sv,
+            indices: si,
+            emission: [0.0; 3],
+        };
+        let inst = [MeshInstance::dielectric([0.0, 0.6, 0.0], 1.0, [0.72, 0.52, 0.42], 0.42)];
+
+        // 1. Baseline plain dielectric vs SSS skin backlit.
+        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::default()])
+            .expect("plain");
+        r.set_instances(&inst);
+        r.frame();
+        let base_px = pollster::block_on(r.capture_rgba()).expect("base");
+
+        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::skin()])
+            .expect("skin");
+        r.frame();
+        let skin_px = pollster::block_on(r.capture_rgba()).expect("skin capture");
+        let center_idx = (60 * 160 + 80) * 4;
+        assert!(
+            skin_px[center_idx] > base_px[center_idx] + 10,
+            "backlit skin SSS must warm-scatter light through silhouette: skin={} vs base={}",
+            skin_px[center_idx],
+            base_px[center_idx]
+        );
+
+        // 2. Marschner strand hair vs plain.
+        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::strand_hair()])
+            .expect("hair");
+        r.frame();
+        let hair_px = pollster::block_on(r.capture_rgba()).expect("hair capture");
+        let diff_hair: u64 = hair_px.iter().zip(&base_px).map(|(&a, &b)| a.abs_diff(b) as u64).sum();
+        assert!(diff_hair > 2_000, "strand hair must alter shading: diff={diff_hair}");
+
+        // 3. Animated water + caustics changes cleanly over time.
+        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::water()])
+            .expect("water");
+        r.set_weather_params(0.0, 0.0, 0.0, 0.0);
+        r.frame();
+        let w0 = pollster::block_on(r.capture_rgba()).expect("w0");
+        r.set_weather_params(1.8, 0.0, 0.0, 0.0);
+        r.frame();
+        let w1 = pollster::block_on(r.capture_rgba()).expect("w1");
+        let diff_water: u64 = w0.iter().zip(&w1).map(|(&a, &b)| a.abs_diff(b) as u64).sum();
+        assert!(diff_water > 1_500, "water ripples & caustics must animate over time: diff={diff_water}");
+
+        // 4. Weather wetness & snow accumulation.
+        r.set_indexed_materials_with_extras(&[mesh], &[None], &[MaterialExtras::default()])
+            .expect("plain2");
+        r.set_weather_params(0.0, 0.0, 0.0, 0.0);
+        r.frame();
+        let dry = pollster::block_on(r.capture_rgba()).expect("dry");
+        r.set_weather_params(0.0, 0.0, 0.95, 0.5);
+        r.frame();
+        let snowy = pollster::block_on(r.capture_rgba()).expect("snowy");
+        let diff_snow: u64 = dry.iter().zip(&snowy).map(|(&a, &b)| a.abs_diff(b) as u64).sum();
+        assert!(diff_snow > 2_000, "snow coverage must brighten upward normals: diff={diff_snow}");
+
+        // 5. Volumetric Clouds + Local 3D Fog Volumes + Projected World-Space Decals.
+        r.set_weather_params(0.0, 0.0, 0.0, 0.0);
+        r.set_volumetric_clouds(VolumetricCloudsConfig {
+            coverage: 0.72,
+            density: 1.0,
+            altitude_m: 1200.0,
+            time_s: 4.0,
+            wind_xz: [10.0, 5.0],
+            silver_lining: 1.0,
+            steps: 16,
+        });
+        r.set_local_fog_volumes(&[LocalFogVolume {
+            center: [0.0, 0.6, 1.5],
+            radius: 2.2,
+            color: [0.85, 0.90, 0.98],
+            density: 0.45,
+        }]);
+        r.set_decals(&[ProjectedDecal {
+            center: [0.0, 0.6, 0.85],
+            radius: 0.55,
+            normal: [0.0, 0.0, 1.0],
+            opacity: 0.9,
+            color: [1.0, 0.2, 0.05],
+            emissive: 1.2,
+        }]);
+        r.frame();
+        let fx_px = pollster::block_on(r.capture_rgba()).expect("fx");
+        let diff_fx: u64 = dry.iter().zip(&fx_px).map(|(&a, &b)| a.abs_diff(b) as u64).sum();
+        assert!(diff_fx > 25_000, "clouds + local fog + emissive decal must transform frame: diff={diff_fx}");
+
+        // 6. Physical Bokeh DoF & Camera Motion Blur.
+        r.set_cinematic_post(CinematicPostConfig {
+            dof_focus_distance: 25.0, // sphere at ~4.5m is strongly out of focus
+            dof_aperture: 8.0,
+            motion_blur_strength: 0.85,
+            motion_blur_max_px: 16.0,
+        });
+        r.set_camera(Camera {
+            eye: [0.8, 1.4, 4.5], // rapid camera pan -> strong reprojected velocity
+            ..cam
+        });
+        r.frame();
+        let cine_px = pollster::block_on(r.capture_rgba()).expect("cine");
+        let diff_cine: u64 = fx_px.iter().zip(&cine_px).map(|(&a, &b)| a.abs_diff(b) as u64).sum();
+        assert!(diff_cine > 10_000, "DoF + camera motion blur must visibly transform frame: diff={diff_cine}");
+    }
+
+    #[test]
+    fn gpu_per_object_motion_blur_blurs_moving_object_on_stationary_camera() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(
+            wgpu::Backends::VULKAN | wgpu::Backends::DX12,
+        ));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let (w, h) = (320u32, 180u32);
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            w, h, &adapter, false,
+        ))
+        .expect("temporal renderer");
+        r.set_temporal_aa(false).expect("disable taa");
+        let (sv, si) = generate_displaced_icosphere(16, 32, 0.45, 0.0);
+        let sphere = IndexedMesh { vertices: sv, indices: si, emission: [0.0; 3] };
+        r.set_indexed_materials(&[sphere.clone(), sphere], &[None, None]).expect("meshes");
+        r.set_ssr(false);
+        r.set_bounce_field(false);
+
+        let cam = Camera {
+            eye: [0.0, 0.8, 4.8],
+            target: [0.0, 0.5, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 45.0,
+            znear: 0.1,
+            zfar: 100.0,
+        };
+        let frame1 = [
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([-1.35, 0.5, 0.0], 1.0, [0.95, 0.12, 0.08], 0.35) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([ 1.25, 0.5, 0.0], 1.0, [0.10, 0.35, 0.95], 0.35) },
+        ];
+        let frame2 = [
+            // Moving red sphere shifts +0.65m horizontally while camera and blue sphere stay 100% locked!
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([-0.70, 0.5, 0.0], 1.0, [0.95, 0.12, 0.08], 0.35) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([ 1.25, 0.5, 0.0], 1.0, [0.10, 0.35, 0.95], 0.35) },
+        ];
+
+        // Render without motion blur.
+        r.set_cinematic_post(CinematicPostConfig {
+            motion_blur_strength: 0.0,
+            ..Default::default()
+        });
+        r.set_temporal_scene(cam, &frame1).expect("f1");
+        r.frame();
+        r.set_temporal_scene(cam, &frame2).expect("f2");
+        r.frame();
+        let sharp = pollster::block_on(r.capture_rgba()).expect("sharp");
+
+        // Reset and render exact same motion WITH per-object motion blur enabled.
+        r.reset_temporal_history();
+        r.set_cinematic_post(CinematicPostConfig {
+            motion_blur_strength: 1.0,
+            motion_blur_max_px: 28.0,
+            ..Default::default()
+        });
+        r.set_temporal_scene(cam, &frame1).expect("f1 mb");
+        r.frame();
+        r.set_temporal_scene(cam, &frame2).expect("f2 mb");
+        r.frame();
+        let blurred = pollster::block_on(r.capture_rgba()).expect("blurred");
+
+        let mut left_diff = 0u64;
+        let mut right_diff = 0u64;
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let idx = (y * w as usize + x) * 4;
+                let d: u64 = (0..3).map(|c| sharp[idx + c].abs_diff(blurred[idx + c]) as u64).sum();
+                if x < (w as usize) / 2 {
+                    left_diff += d;
+                } else {
+                    right_diff += d;
+                }
+            }
+        }
+        assert!(
+            left_diff > 15_000,
+            "moving object on locked camera must produce strong per-object motion blur: left_diff={left_diff}"
+        );
+        assert!(
+            right_diff < left_diff / 10,
+            "stationary object half must remain sharp on locked camera: right_diff={right_diff} vs left_diff={left_diff}"
+        );
+    }
+
+    #[test]
+    fn gpu_renderer_integrated_micromesh_and_hiz_renders_and_culls() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(
+            wgpu::Backends::VULKAN | wgpu::Backends::DX12,
+        ));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            320, 180, &adapter, false,
+        ))
+        .expect("renderer");
+        r.set_temporal_aa(false).expect("disable taa");
+        let (sv, si) = generate_displaced_icosphere(24, 48, 1.0, 0.05);
+        let mesh = IndexedMesh { vertices: sv, indices: si, emission: [0.0; 3] };
+        let meshes = vec![mesh; 6];
+        let mats = vec![None; 6];
+        let extras = vec![
+            MaterialExtras::default(),
+            MaterialExtras::skin(),
+            MaterialExtras::car_paint(),
+            MaterialExtras::water(),
+            MaterialExtras::foliage(),
+            MaterialExtras::strand_hair(),
+        ];
+        r.set_indexed_materials_with_extras(&meshes, &mats, &extras).expect("meshes");
+        r.set_micromesh_enabled(true);
+
+        // Instance 0 is a big occluder at z = -4; instances 1..5 are tucked behind it at z = -12..-20.
+        let insts = [
+            MeshInstance::dielectric([0.0, 0.0, -4.0], 3.2, [0.55, 0.52, 0.50], 0.55),
+            MeshInstance::dielectric([0.0, 0.0, -12.0], 0.8, [0.85, 0.65, 0.55], 0.4),
+            MeshInstance::dielectric([0.2, 0.0, -14.0], 0.8, [0.85, 0.12, 0.14], 0.2),
+            MeshInstance::dielectric([-0.2, 0.0, -16.0], 0.8, [0.10, 0.40, 0.65], 0.08),
+            MeshInstance::dielectric([0.1, 0.1, -18.0], 0.8, [0.22, 0.58, 0.18], 0.55),
+            MeshInstance::dielectric([-0.1, -0.1, -20.0], 0.8, [0.35, 0.22, 0.14], 0.35),
+        ];
+        r.set_instances(&insts);
+        r.set_camera(Camera {
+            eye: [0.0, 0.0, 2.5],
+            target: [0.0, 0.0, -10.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 200.0,
+        });
+
+        // Frame 1 populates Renderer depth -> Hi-Z pyramid.
+        r.frame();
+        let s1 = r.micromesh_stats().expect("stats1").expect("micromesh active");
+        assert!(s1.visible_meshlets > 0, "integrated MicroMesh must draw visible meshlets");
+
+        // Frame 2 culls hidden instances behind the occluder via Renderer's Hi-Z depth pyramid.
+        r.frame();
+        let s2 = r.micromesh_stats().expect("stats2").expect("micromesh active");
+        assert!(
+            s2.occlusion_culled > 0,
+            "integrated Renderer MicroMesh Hi-Z must occlusion-cull hidden meshes: {s2:?}"
+        );
+        let rgba = pollster::block_on(r.capture_rgba()).expect("rgba");
+        let lit = rgba.chunks_exact(4).filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
+        assert!(lit > 1_000, "integrated MicroMesh frame must shade pixels: {lit}");
+    }
+
+    #[test]
+    fn gpu_renderer_integrated_restir_1024_lights_and_hw_rt_shadows() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(
+            wgpu::Backends::VULKAN | wgpu::Backends::DX12,
+        ));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let has_rt = adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            256, 144, &adapter, has_rt,
+        ))
+        .expect("renderer");
+
+        // Build a large floor + vertical shadow-casting wall at x = 0.
+        let floor_v = vec![
+            Vertex { position: [-10.0, 0.0, -10.0], normal: [0.0, 1.0, 0.0] },
+            Vertex { position: [-10.0, 0.0,  10.0], normal: [0.0, 1.0, 0.0] },
+            Vertex { position: [ 10.0, 0.0,  10.0], normal: [0.0, 1.0, 0.0] },
+            Vertex { position: [ 10.0, 0.0, -10.0], normal: [0.0, 1.0, 0.0] },
+        ];
+        let floor_i = vec![0, 1, 2, 0, 2, 3];
+        let wall_v = vec![
+            Vertex { position: [-0.08, 0.0, -5.0], normal: [-1.0, 0.0, 0.0] },
+            Vertex { position: [-0.08, 0.0,  5.0], normal: [-1.0, 0.0, 0.0] },
+            Vertex { position: [-0.08, 3.5,  5.0], normal: [-1.0, 0.0, 0.0] },
+            Vertex { position: [-0.08, 3.5, -5.0], normal: [-1.0, 0.0, 0.0] },
+            Vertex { position: [ 0.08, 0.0, -5.0], normal: [ 1.0, 0.0, 0.0] },
+            Vertex { position: [ 0.08, 3.5, -5.0], normal: [ 1.0, 0.0, 0.0] },
+            Vertex { position: [ 0.08, 3.5,  5.0], normal: [ 1.0, 0.0, 0.0] },
+            Vertex { position: [ 0.08, 0.0,  5.0], normal: [ 1.0, 0.0, 0.0] },
+        ];
+        let wall_i = vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        r.set_indexed_materials(
+            &[
+                IndexedMesh { vertices: floor_v, indices: floor_i, emission: [0.0; 3] },
+                IndexedMesh { vertices: wall_v, indices: wall_i, emission: [0.0; 3] },
+            ],
+            &[None, None],
+        )
+        .expect("scene");
+        r.set_light(Light { direction: [0.0, 1.0, 0.0], color: [1.0; 3], intensity: 0.0 });
+        r.set_ibl_intensity(0.01);
+        r.set_ssr(false);
+        r.set_bounce_field(false);
+        r.set_tone_map(ToneMap::AcesFilmic);
+
+        let cam = Camera {
+            eye: [0.0, 6.5, 6.5],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 100.0,
+        };
+        let insts = [
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([0.0, 0.0, 0.0], 1.0, [0.75, 0.75, 0.75], 0.6) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([0.0, 0.0, 0.0], 1.0, [0.35, 0.35, 0.35], 0.7) },
+        ];
+        r.set_temporal_scene(cam, &insts).expect("scene");
+        for _ in 0..3 {
+            r.frame();
+        }
+        let dark = pollster::block_on(r.capture_rgba()).expect("dark");
+
+        // Place 1,024 bright warm/cyan lights strictly on the LEFT side of the wall (x in [-4.5, -0.8]).
+        let mut lights = Vec::with_capacity(1024);
+        for i in 0..1024u32 {
+            let fx = (i % 32) as f32 / 31.0;
+            let fz = (i / 32) as f32 / 31.0;
+            lights.push(DynamicLightGpu {
+                position_radius: [-4.2 + fx * 3.2, 1.4, -3.5 + fz * 7.0, 9.0],
+                color_intensity: [1.0, 0.78, 0.48, 0.08],
+                normal_area: [0.0; 4],
+            });
+        }
+        r.set_dynamic_lights(&lights);
+        for _ in 0..8 {
+            r.frame();
+        }
+        let lit = pollster::block_on(r.capture_rgba()).expect("lit");
+
+        let mut dark_sum = 0u64;
+        let mut left_lit = 0u64;
+        let mut right_shadow = 0u64;
+        for y in 40..130usize {
+            for x in 20..100usize {
+                let idx = (y * 256 + x) * 4;
+                dark_sum += dark[idx] as u64 + dark[idx + 1] as u64 + dark[idx + 2] as u64;
+                left_lit += lit[idx] as u64 + lit[idx + 1] as u64 + lit[idx + 2] as u64;
+            }
+            for x in 156..236usize {
+                let idx = (y * 256 + x) * 4;
+                right_shadow += lit[idx] as u64 + lit[idx + 1] as u64 + lit[idx + 2] as u64;
+            }
+        }
+        assert!(
+            left_lit > dark_sum * 3 + 50_000,
+            "integrated 1,024-light ReSTIR must strongly illuminate the floor: lit={left_lit} vs dark={dark_sum}"
+        );
+        if has_rt {
+            assert!(
+                left_lit > right_shadow * 2,
+                "HW RT visibility rays in integrated ReSTIR must shadow the far side of the wall: left={left_lit} vs right={right_shadow}"
+            );
+        }
     }
 }

@@ -280,6 +280,8 @@ pub struct FrameUniforms {
     pub viewport_jitter: [f32; 4],
     /// x = skylight ray count (0 = off), y = reflection ray count (0 = off), z = temporal RT phase (0 = static), w = reserved.
     pub rt_params: [f32; 4],
+    /// x = sim_time_s, y = surface_wetness (0..1), z = snow_coverage (0..1), w = wind_strength (0..2).
+    pub weather_params: [f32; 4],
 }
 
 /// Unit cube (−0.5…0.5) with flat face normals. 36 verts (no index buffer — lean).
@@ -463,6 +465,15 @@ struct FrameUniforms {
     previous_view_proj: mat4x4<f32>,
     viewport_jitter: vec4<f32>,
     rt_params: vec4<f32>,
+    weather_params: vec4<f32>,
+};
+
+struct MaterialUniforms {
+    normal_alpha: vec4<f32>,
+    sss_color_strength: vec4<f32>,
+    coat_ior_aniso: vec4<f32>,
+    hair_params: vec4<f32>,
+    water_params: vec4<f32>,
 };
 
 struct PointLightGpu {
@@ -484,7 +495,7 @@ struct PointLightBlock {
 @group(1) @binding(2) var metallic_roughness_map: texture_2d<f32>;
 @group(1) @binding(3) var emissive_map: texture_2d<f32>;
 @group(1) @binding(4) var normal_map: texture_2d<f32>;
-@group(1) @binding(5) var<uniform> normal_settings: vec4<f32>;
+@group(1) @binding(5) var<uniform> mat_params: MaterialUniforms;
 struct EnvLightGpu {
     dir_sin_half: vec4<f32>,
     flux_pad: vec4<f32>,
@@ -603,7 +614,7 @@ fn vs_depth(in: VsIn) -> DepthVsOut {
 @fragment
 fn fs_depth_mask(in: DepthVsOut) {
     let alpha = textureSample(base_color_map, material_sampler, in.uv).a;
-    if normal_settings.y > 0.0 && alpha < normal_settings.y {
+    if mat_params.normal_alpha.y > 0.0 && alpha < mat_params.normal_alpha.y {
         discard;
     }
 }
@@ -833,6 +844,65 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     return diffuse_ibl + specular_ibl;
 }
 
+// Helper: Christensen-Burley wrapped diffuse + view-backlit subsurface scattering transmission.
+fn eval_sss_contrib(
+    n: vec3<f32>,
+    v: vec3<f32>,
+    l: vec3<f32>,
+    albedo: vec3<f32>,
+    sss_color: vec3<f32>,
+    sss_strength: f32,
+    wrap: f32,
+) -> vec3<f32> {
+    let w = clamp(wrap, 0.05, 0.95);
+    let ndl_wrap = clamp((dot(n, l) + w) / ((1.0 + w) * (1.0 + w)), 0.0, 1.0);
+    let scatter_wrap = sss_color * albedo * (ndl_wrap * 0.45 / PI);
+    // Thin-surface / skin-edge backlit transmission lobe.
+    let h_back = normalize(l + n * (0.35 + 0.45 * w));
+    let v_dot_back = pow(clamp(dot(v, -h_back), 0.0, 1.0), 3.0);
+    let back_trans = sss_color * (v_dot_back * 0.65);
+    return (scatter_wrap + back_trans) * sss_strength;
+}
+
+// Helper: Marschner / Kajiya-Kay dual-lobe strand hair & fur specular (R + colored TRT + TT forward).
+fn eval_hair_bsdf(
+    t_strand: vec3<f32>,
+    n: vec3<f32>,
+    v: vec3<f32>,
+    l: vec3<f32>,
+    albedo: vec3<f32>,
+    roughness: f32,
+    hp: vec4<f32>,
+) -> vec3<f32> {
+    let t1 = normalize(t_strand + n * hp.y);
+    let t2 = normalize(t_strand + n * hp.z);
+    let h = normalize(v + l);
+    let th1 = dot(t1, h);
+    let sin_th1 = sqrt(max(1.0 - th1 * th1, 0.0));
+    let spec_r = pow(sin_th1, mix(140.0, 18.0, roughness)) * 0.55;
+    let th2 = dot(t2, h);
+    let sin_th2 = sqrt(max(1.0 - th2 * th2, 0.0));
+    let spec_trt = pow(sin_th2, mix(60.0, 10.0, roughness)) * 0.45 * sqrt(max(albedo, vec3<f32>(0.02)));
+    let tt_forward = pow(clamp(dot(v, -l), 0.0, 1.0), 4.0) * albedo * hp.w;
+    let wrap_diff = albedo * (clamp((dot(n, l) + 0.5) / 1.5, 0.0, 1.0) / PI);
+    return (wrap_diff + vec3<f32>(spec_r) + spec_trt + tt_forward) * hp.x;
+}
+
+// Helper: Procedural multi-octave animated water wave normal & chromatic dispersion caustics.
+fn water_wave_height(xz: vec2<f32>, t: f32) -> f32 {
+    let w1 = sin(xz.x * 1.9 + t * 1.7 + cos(xz.y * 1.4 - t * 1.2)) * 0.5;
+    let w2 = sin(xz.y * 3.1 - t * 2.3 + sin(xz.x * 2.7 + t * 1.6)) * 0.3;
+    let w3 = cos((xz.x + xz.y) * 5.2 + t * 3.1) * 0.15;
+    return w1 + w2 + w3;
+}
+
+fn water_caustics_rgb(xz: vec2<f32>, t: f32) -> vec3<f32> {
+    let c_r = pow(clamp(0.5 + 0.5 * water_wave_height(xz * 1.45 + vec2<f32>(0.06, 0.0), t * 1.15), 0.0, 1.0), 5.0);
+    let c_g = pow(clamp(0.5 + 0.5 * water_wave_height(xz * 1.45, t * 1.15), 0.0, 1.0), 5.0);
+    let c_b = pow(clamp(0.5 + 0.5 * water_wave_height(xz * 1.45 - vec2<f32>(0.06, 0.04), t * 1.15), 0.0, 1.0), 5.0);
+    return vec3<f32>(c_r, c_g, c_b) * 1.35;
+}
+
 fn shade_core(
     in: VsOut,
     front_facing: bool,
@@ -849,13 +919,15 @@ fn shade_core(
         geometric = -geometric;
     }
     var n = geometric;
+    var strand_tangent = normalize(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(geometric.x) > 0.9));
     if in.tangent_sign != 0.0 {
         let t = in.tangent - geometric * dot(in.tangent, geometric);
         if dot(t, t) > 1.0e-12 {
             let tangent = normalize(t);
+            strand_tangent = tangent;
             let bitangent = cross(geometric, tangent) * in.tangent_sign;
             let local = encoded_normal * 2.0 - vec3f(1.0);
-            let scale = normal_settings.x;
+            let scale = mat_params.normal_alpha.x;
             let divisor = max(1.0, abs(scale));
             let mapped = (tangent * local.x + bitangent * local.y) * (scale / divisor)
                 + geometric * (local.z / divisor);
@@ -864,6 +936,23 @@ fn shade_core(
             }
         }
     }
+
+    // Animated physical water surface normal perturbation (zero cost when water_strength == 0).
+    let water_str = mat_params.water_params.x;
+    var water_caustic = vec3<f32>(0.0);
+    if water_str > 0.001 {
+        let w_scale = mat_params.water_params.y;
+        let w_t = frame.weather_params.x * mat_params.water_params.z;
+        let p_xz = in.world_pos.xz * w_scale;
+        let eps = 0.06;
+        let h0 = water_wave_height(p_xz, w_t);
+        let hx = water_wave_height(p_xz + vec2<f32>(eps, 0.0), w_t);
+        let hz = water_wave_height(p_xz + vec2<f32>(0.0, eps), w_t);
+        let ripple_n = normalize(vec3<f32>((h0 - hx) * 0.45, 1.0, (h0 - hz) * 0.45));
+        n = normalize(mix(n, ripple_n, water_str * 0.85));
+        water_caustic = water_caustics_rgb(p_xz, w_t) * water_str;
+    }
+
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
     let l = normalize(frame.light_dir.xyz);
     let h = normalize(v + l);
@@ -873,11 +962,45 @@ fn shade_core(
     let VoH = max(dot(v, h), 0.0);
 
     // Base color consumes sRGB RGB (alpha already handled by MASK cutoff above).
-    let albedo = in.albedo_metallic.xyz * base_sample.rgb;
-    let metallic = clamp(in.albedo_metallic.w * mr.b, 0.0, 1.0);
-    let roughness = max(in.roughness * mr.g, 0.04);
+    var albedo = in.albedo_metallic.xyz * base_sample.rgb;
+    var metallic = clamp(in.albedo_metallic.w * mr.b, 0.0, 1.0);
+    var roughness = max(in.roughness * mr.g, 0.04);
 
-    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    // Real-life dynamic weather material response (wet darkening + clearcoat film + snow coverage).
+    let wetness = clamp(frame.weather_params.y, 0.0, 1.0);
+    var coat_strength = mat_params.coat_ior_aniso.x;
+    var coat_roughness = max(mat_params.coat_ior_aniso.y, 0.02);
+    if wetness > 0.001 {
+        let porous = 1.0 - metallic;
+        albedo *= mix(1.0, 0.48, wetness * porous);
+        roughness = mix(roughness, 0.06, wetness * 0.78);
+        coat_strength = max(coat_strength, wetness * 0.72 * smoothstep(0.15, 0.75, n.y));
+        coat_roughness = min(coat_roughness, 0.05);
+    }
+    let snow_cov = clamp(frame.weather_params.z, 0.0, 1.0);
+    if snow_cov > 0.001 {
+        let snow_mask = smoothstep(0.52, 0.86, n.y) * snow_cov;
+        albedo = mix(albedo, vec3<f32>(0.91, 0.94, 0.98), snow_mask);
+        metallic = mix(metallic, 0.0, snow_mask);
+        roughness = mix(roughness, 0.48, snow_mask);
+    }
+
+    // Water Beer-Lambert depth absorption tinting.
+    if water_str > 0.001 {
+        let depth_est = mat_params.water_params.w / max(NoV, 0.15);
+        let beer = exp(-depth_est * vec3<f32>(0.42, 0.12, 0.06));
+        albedo = mix(albedo, albedo * beer + water_caustic * beer * 0.35, water_str);
+        roughness = mix(roughness, 0.04, water_str);
+    }
+
+    // Exact dielectric F0 from IOR when specified (water = 1.333 -> 0.020, glass = 1.5 -> 0.040).
+    let custom_ior = mat_params.coat_ior_aniso.z;
+    var f0_dielectric = 0.04;
+    if custom_ior > 1.0 {
+        let r0 = (custom_ior - 1.0) / (custom_ior + 1.0);
+        f0_dielectric = clamp(r0 * r0, 0.005, 0.5);
+    }
+    let f0 = mix(vec3<f32>(f0_dielectric), albedo, metallic);
     let D = D_GGX(NoH, roughness);
     let G = G_Smith(NoV, NoL, roughness);
     let F = F_Schlick(VoH, f0);
@@ -885,9 +1008,33 @@ fn shade_core(
     let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
     let diffuse = kd * albedo / PI;
     let radiance = frame.light_color.xyz * frame.light_dir.w;
+    let sss_str = mat_params.sss_color_strength.w;
+    let hair_str = mat_params.hair_params.x;
     var direct = vec3f(0.0);
-    if frame.light_dir.w != 0.0 && NoL > 0.0 {
-        direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l, in.clip.xy);
+    if frame.light_dir.w != 0.0 {
+        let sun_vis = select(0.0, sun_visibility(in.world_pos, geometric, l, in.clip.xy), NoL > 0.0 || sss_str > 0.001 || hair_str > 0.001);
+        if NoL > 0.0 {
+            var base_brdf = diffuse + spec;
+            if hair_str > 0.001 {
+                let hair_b = eval_hair_bsdf(strand_tangent, n, v, l, albedo, roughness, mat_params.hair_params);
+                base_brdf = mix(base_brdf, hair_b, hair_str);
+            }
+            if coat_strength > 0.001 {
+                let D_c = D_GGX(NoH, coat_roughness);
+                let G_c = G_Smith(NoV, NoL, coat_roughness);
+                let F_c = F_Schlick(VoH, vec3<f32>(0.04)).x * coat_strength;
+                let coat_spec = (D_c * G_c * F_c) / (4.0 * NoV * NoL + 1e-7);
+                base_brdf = base_brdf * (1.0 - F_c) + vec3<f32>(coat_spec);
+            }
+            direct = base_brdf * radiance * NoL * sun_vis;
+        }
+        if sss_str > 0.001 {
+            let sss_c = eval_sss_contrib(n, v, l, albedo, mat_params.sss_color_strength.rgb, sss_str, mat_params.coat_ior_aniso.w);
+            direct += sss_c * radiance * max(sun_vis, 0.25);
+        }
+        if water_str > 0.001 && NoL > 0.0 {
+            direct += water_caustic * radiance * (NoL * sun_vis * 0.28);
+        }
     }
 
     // Dynamic local point & spot lights (up to 128, Cook-Torrance GGX + spot cone + ReSTIR-style RT shadow budget).
@@ -907,7 +1054,7 @@ fn shade_core(
         let dist = sqrt(dist_sq);
         let l_p = to_light / dist;
         let NoL_p = max(dot(n, l_p), 0.0);
-        if NoL_p <= 0.0 || dot(l_p, geometric) <= -0.02 {
+        if (NoL_p <= 0.0 || dot(l_p, geometric) <= -0.02) && sss_str <= 0.001 {
             continue;
         }
         var cone_atten = 1.0;
@@ -951,31 +1098,48 @@ fn shade_core(
                 }
                 vis_p = point_visibility(in.world_pos + 0.01 * geometric, shadow_dir, shadow_dist);
                 shadow_rays_traced += 1u;
-                if vis_p <= 0.0 {
+                if vis_p <= 0.0 && sss_str <= 0.001 {
                     continue;
                 }
             }
         }
-        let h_p = normalize(v + l_p);
-        let NoH_p = max(dot(n, h_p), 0.0);
-        let VoH_p = max(dot(v, h_p), 0.0);
-        let D_p = D_GGX(NoH_p, roughness);
-        let G_p = G_Smith(NoV, NoL_p, roughness);
-        let F_p = F_Schlick(VoH_p, f0);
-        let spec_p = (D_p * G_p * F_p) / (4.0 * NoV * NoL_p + 1e-7);
-        let kd_p = (vec3<f32>(1.0) - F_p) * (1.0 - metallic);
-        let diff_p = kd_p * albedo / PI;
         let rad_p = pl.color_intensity.rgb * pl.color_intensity.w * atten * vis_p;
-        direct += (diff_p + spec_p) * rad_p * NoL_p;
+        if NoL_p > 0.0 {
+            let h_p = normalize(v + l_p);
+            let NoH_p = max(dot(n, h_p), 0.0);
+            let VoH_p = max(dot(v, h_p), 0.0);
+            let D_p = D_GGX(NoH_p, roughness);
+            let G_p = G_Smith(NoV, NoL_p, roughness);
+            let F_p = F_Schlick(VoH_p, f0);
+            let spec_p = (D_p * G_p * F_p) / (4.0 * NoV * NoL_p + 1e-7);
+            let kd_p = (vec3<f32>(1.0) - F_p) * (1.0 - metallic);
+            let diff_p = kd_p * albedo / PI;
+            direct += (diff_p + spec_p) * rad_p * NoL_p;
+        }
+        if sss_str > 0.001 {
+            let sss_p = eval_sss_contrib(n, v, l_p, albedo, mat_params.sss_color_strength.rgb, sss_str, mat_params.coat_ior_aniso.w);
+            direct += sss_p * pl.color_intensity.rgb * pl.color_intensity.w * atten * max(vis_p, 0.25);
+        }
     }
 
-    let ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness, in.clip.xy);
+    var ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness, in.clip.xy);
+    // Clearcoat IBL specular reflection lobe (zero cost when coat_strength == 0).
+    if coat_strength > 0.001 {
+        let coat_f = F_Schlick(NoV, vec3<f32>(0.04)).x * coat_strength;
+        let r_coat = reflect(-v, n);
+        let coat_env = select(
+            mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, r_coat.y * 0.5 + 0.5),
+            textureSampleLevel(environment_reflection, environment_sampler, panorama_direction(r_coat), coat_roughness * frame.environment.z).rgb,
+            frame.environment.w != 0.0,
+        );
+        ibl = ibl * (1.0 - coat_f * 0.5) + coat_env * (coat_f * frame.ibl_sky.w);
+    }
     let emission = in.emission * emissive_sample.rgb;
     let color = direct + ibl + emission;
     let mapped = tone_map(color, frame.ibl_ground.w);
 
     var out_alpha = 1.0;
-    if normal_settings.w > 0.5 {
+    if mat_params.normal_alpha.w > 0.5 {
         let fresnel_a = pow(clamp(1.0 - NoV, 0.0, 1.0), 5.0);
         out_alpha = clamp(mix(base_sample.a, 1.0, fresnel_a * 0.85), 0.08, 1.0);
     }
@@ -1008,7 +1172,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
     let uv_dx = dpdx(in.uv);
     let uv_dy = dpdy(in.uv);
     let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
-    if normal_settings.y > 0.0 && base_sample.a < normal_settings.y {
+    if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
         discard;
     }
     let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
@@ -1020,7 +1184,7 @@ fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> Temporal
     let uv_dx = dpdx(in.uv);
     let uv_dy = dpdy(in.uv);
     let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
-    if normal_settings.y > 0.0 && base_sample.a < normal_settings.y {
+    if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
         discard;
     }
     let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);

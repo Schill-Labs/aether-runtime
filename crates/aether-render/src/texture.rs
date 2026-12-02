@@ -1,6 +1,137 @@
 use crate::RenderError;
+use bytemuck::{Pod, Zeroable};
 use std::{collections::HashMap, sync::OnceLock};
 use wgpu::util::DeviceExt;
+
+/// Advanced photoreal material extensions (Subsurface Scattering, Clearcoat, Strand Hair, Water/Caustics).
+/// All fields default to `0.0` (disabled) so standard PBR materials pay zero runtime cost.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialExtras {
+    /// Linear subsurface scattering tint (skin, wax, jade, foliage) + strength `[0.0, 1.0]`.
+    pub sss_color: [f32; 3],
+    pub sss_strength: f32,
+    /// Subsurface wrap & view-backlit distortion `[0.0, 1.0]`.
+    pub sss_wrap: f32,
+    /// Dual-lobe energy-conserving GGX clearcoat strength `[0.0, 1.0]` & roughness `[0.02, 1.0]`.
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    /// Dielectric IOR (`0.0` = default 1.5, water = 1.333, diamond = 2.417).
+    pub ior: f32,
+    /// Marschner / Kajiya-Kay dual-lobe strand hair & fur shading strength `[0.0, 1.0]`.
+    pub hair_strength: f32,
+    pub hair_primary_shift: f32,
+    pub hair_secondary_shift: f32,
+    pub hair_scatter: f32,
+    /// Physical water surface (animated FBM ripples, Fresnel, Beer-Lambert depth absorption & caustics).
+    pub water_strength: f32,
+    pub water_wave_scale: f32,
+    pub water_wave_speed: f32,
+    pub water_absorption: f32,
+}
+
+impl Default for MaterialExtras {
+    fn default() -> Self {
+        Self {
+            sss_color: [1.0, 0.28, 0.14],
+            sss_strength: 0.0,
+            sss_wrap: 0.5,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.08,
+            ior: 0.0,
+            hair_strength: 0.0,
+            hair_primary_shift: -0.08,
+            hair_secondary_shift: 0.14,
+            hair_scatter: 0.35,
+            water_strength: 0.0,
+            water_wave_scale: 2.5,
+            water_wave_speed: 1.2,
+            water_absorption: 0.45,
+        }
+    }
+}
+
+impl MaterialExtras {
+    pub fn skin() -> Self {
+        Self {
+            sss_color: [0.95, 0.25, 0.14],
+            sss_strength: 0.65,
+            sss_wrap: 0.55,
+            clearcoat: 0.12,
+            clearcoat_roughness: 0.22,
+            ..Self::default()
+        }
+    }
+
+    pub fn foliage() -> Self {
+        Self {
+            sss_color: [0.42, 0.85, 0.16],
+            sss_strength: 0.72,
+            sss_wrap: 0.65,
+            ..Self::default()
+        }
+    }
+
+    pub fn wax() -> Self {
+        Self {
+            sss_color: [0.98, 0.68, 0.28],
+            sss_strength: 0.85,
+            sss_wrap: 0.75,
+            clearcoat: 0.25,
+            clearcoat_roughness: 0.18,
+            ..Self::default()
+        }
+    }
+
+    pub fn strand_hair() -> Self {
+        Self {
+            hair_strength: 1.0,
+            hair_primary_shift: -0.09,
+            hair_secondary_shift: 0.16,
+            hair_scatter: 0.45,
+            ..Self::default()
+        }
+    }
+
+    pub fn water() -> Self {
+        Self {
+            ior: 1.333,
+            clearcoat: 0.85,
+            clearcoat_roughness: 0.03,
+            water_strength: 1.0,
+            water_wave_scale: 3.2,
+            water_wave_speed: 1.4,
+            water_absorption: 0.55,
+            ..Self::default()
+        }
+    }
+
+    pub fn car_paint() -> Self {
+        Self {
+            clearcoat: 1.0,
+            clearcoat_roughness: 0.04,
+            ior: 1.55,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.sss_strength > 0.0
+            || self.clearcoat > 0.0
+            || self.ior > 0.0
+            || self.hair_strength > 0.0
+            || self.water_strength > 0.0
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct MaterialUniformsGpu {
+    pub normal_alpha: [f32; 4],
+    pub sss_color_strength: [f32; 4],
+    pub coat_ior_aniso: [f32; 4],
+    pub hair_params: [f32; 4],
+    pub water_params: [f32; 4],
+}
 
 /// Borrowed RGBA8 texels. The material slot determines the transfer function.
 #[derive(Clone, Copy)]
@@ -219,7 +350,8 @@ impl MaterialGpu {
             },
             wgpu::TextureFormat::Rgba8Unorm,
         );
-        let default_normal_scale = material_settings_buffer(device, 1.0, 0.0, false, false);
+        let default_normal_scale =
+            material_settings_buffer(device, 1.0, 0.0, false, false, MaterialExtras::default());
         let white = bind_material(
             device,
             &layout,
@@ -239,12 +371,24 @@ impl MaterialGpu {
         }
     }
 
+    #[allow(dead_code)]
     pub fn upload(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         uploaded: &mut UploadedMaps,
         material: IndexedMaterial<'_>,
+    ) -> wgpu::BindGroup {
+        self.upload_with_extras(device, queue, uploaded, material, MaterialExtras::default())
+    }
+
+    pub fn upload_with_extras(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uploaded: &mut UploadedMaps,
+        material: IndexedMaterial<'_>,
+        extras: MaterialExtras,
     ) -> wgpu::BindGroup {
         let maps = material.textures;
         let mut view =
@@ -274,7 +418,8 @@ impl MaterialGpu {
         let custom_settings = material.normal_map.is_some()
             || material.alpha_cutoff > 0.0
             || material.double_sided
-            || material.alpha_blend;
+            || material.alpha_blend
+            || extras.is_active();
         let settings_buf = custom_settings.then(|| {
             material_settings_buffer(
                 device,
@@ -282,6 +427,7 @@ impl MaterialGpu {
                 material.alpha_cutoff,
                 material.double_sided,
                 material.alpha_blend,
+                extras,
             )
         });
         bind_material(
@@ -290,6 +436,17 @@ impl MaterialGpu {
             &self.sampler,
             [&base, &mr, &emissive, &normal],
             settings_buf.as_ref().unwrap_or(&self.default_normal_scale),
+        )
+    }
+
+    pub fn bind_default_with_extras(&self, device: &wgpu::Device, extras: MaterialExtras) -> wgpu::BindGroup {
+        let settings_buf = material_settings_buffer(device, 1.0, 0.0, false, false, extras);
+        bind_material(
+            device,
+            &self.layout,
+            &self.sampler,
+            [&self.white_view, &self.white_view, &self.white_view, &self.neutral_normal],
+            &settings_buf,
         )
     }
 }
@@ -331,15 +488,43 @@ fn material_settings_buffer(
     alpha_cutoff: f32,
     double_sided: bool,
     alpha_blend: bool,
+    extras: MaterialExtras,
 ) -> wgpu::Buffer {
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("aether-material-settings"),
-        contents: bytemuck::bytes_of(&[
+    let u = MaterialUniformsGpu {
+        normal_alpha: [
             normal_scale,
             alpha_cutoff,
             if double_sided { 1.0 } else { 0.0 },
             if alpha_blend { 1.0 } else { 0.0 },
-        ]),
+        ],
+        sss_color_strength: [
+            extras.sss_color[0].max(0.0),
+            extras.sss_color[1].max(0.0),
+            extras.sss_color[2].max(0.0),
+            extras.sss_strength.clamp(0.0, 1.0),
+        ],
+        coat_ior_aniso: [
+            extras.clearcoat.clamp(0.0, 1.0),
+            extras.clearcoat_roughness.clamp(0.02, 1.0),
+            extras.ior.max(0.0),
+            extras.sss_wrap.clamp(0.0, 1.0),
+        ],
+        hair_params: [
+            extras.hair_strength.clamp(0.0, 1.0),
+            extras.hair_primary_shift,
+            extras.hair_secondary_shift,
+            extras.hair_scatter.clamp(0.0, 1.0),
+        ],
+        water_params: [
+            extras.water_strength.clamp(0.0, 1.0),
+            extras.water_wave_scale.max(0.05),
+            extras.water_wave_speed,
+            extras.water_absorption.clamp(0.0, 4.0),
+        ],
+    };
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("aether-material-settings"),
+        contents: bytemuck::bytes_of(&u),
         usage: wgpu::BufferUsages::UNIFORM,
     })
 }

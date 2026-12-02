@@ -9,8 +9,10 @@
 
 pub mod animation;
 pub mod audio;
+pub mod motion;
 pub mod nav;
 pub mod physics;
+pub mod weather;
 pub mod world_partition;
 
 use glam::Vec3;
@@ -22,11 +24,19 @@ pub use animation::{
 pub use audio::{
     decode_wav, encode_wav, synth_sfx, AudioEngine, AudioListener, AudioSource, SfxPreset,
 };
+pub use motion::{
+    solve_fabrik, solve_two_bone_ik, ClothGrid, Inertializer, MotionDatabase, MotionFeature,
+    MotionMatch, TwoBoneIkResult, VerletChain,
+};
 pub use nav::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, FlowField, GridNav,
     LaneBakeOpts, LaneBakeResult, NavMesh, NavPoint, PathFollower,
 };
 pub use physics::{BodyType, Collider, PhysicsWorld, RaycastHit, RigidBody, TriggerEvent, TriggerKind};
+pub use weather::{
+    kelvin_to_rgb, LightningEvent, SolarState, TimeOfDay, WeatherPreset, WeatherProfile,
+    WeatherSystem, WindField3D,
+};
 pub use world_partition::{decimate_mesh_lod, CellCoord, DecimatedMesh, PartitionDelta, WorldPartition};
 
 pub const MAX_BODIES: usize = 4096;

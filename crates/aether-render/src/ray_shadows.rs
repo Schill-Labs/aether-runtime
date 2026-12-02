@@ -653,6 +653,7 @@ pub(crate) struct RayShadows {
     pub layout: wgpu::BindGroupLayout,
     pub bind_group: wgpu::BindGroup,
     tlas: wgpu::Tlas,
+    tlas_gen: u64,
     materials_buf: wgpu::Buffer,
     triangles_buf: wgpu::Buffer,
     meshes: Vec<wgpu::Blas>,
@@ -715,6 +716,7 @@ impl RayShadows {
             layout,
             bind_group,
             tlas,
+            tlas_gen: 1,
             materials_buf,
             triangles_buf,
             meshes: Vec::new(),
@@ -723,6 +725,14 @@ impl RayShadows {
             mesh_tri_ranges: Vec::new(),
             transforms: Vec::new(),
         }
+    }
+
+    pub fn tlas(&self) -> &wgpu::Tlas {
+        &self.tlas
+    }
+
+    pub fn tlas_gen(&self) -> u64 {
+        self.tlas_gen
     }
 
     pub fn replace(
@@ -751,6 +761,7 @@ impl RayShadows {
             &self.materials_buf,
             &self.triangles_buf,
         );
+        self.tlas_gen = self.tlas_gen.wrapping_add(1);
         self.transforms.clear();
         self.mesh_albedos = albedos;
         self.mesh_emissions = emissions;
