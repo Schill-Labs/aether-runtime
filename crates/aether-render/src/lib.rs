@@ -33,6 +33,7 @@ mod knee_frame;
 pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
+mod particles;
 mod pbr;
 mod post;
 mod quality;
@@ -53,6 +54,7 @@ pub use density::{
 pub use environment::HdrEnvironment;
 pub use gpu_timing::GpuFrameTime;
 pub use knee_frame::KneeFrame;
+pub use particles::{ParticleEmitter, ParticleGpu, ParticleSystem, MAX_PARTICLES};
 
 pub use pbr::{
     neon_grid, reflection_scene, Camera, Light, MeshInstance, PointLight, Vertex, MAX_INSTANCES,
@@ -221,6 +223,7 @@ struct PbrGpu {
     resolved_color_view: wgpu::TextureView,
     _scene_aux: wgpu::Texture,
     scene_aux_view: wgpu::TextureView,
+    particles: particles::ParticleGpuPipeline,
 }
 
 struct PostGpu {
@@ -619,6 +622,14 @@ impl Renderer {
         });
 
         let material = MaterialGpu::new(&device, &queue);
+        let particles_pipeline = particles::ParticleGpuPipeline::new(
+            &device,
+            &bind_layout,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            HDR_FORMAT,
+            MOTION_FORMAT,
+            temporal.is_some(),
+        );
         let environment = EnvironmentGpu::new(&device, &queue);
         let mut bindings = vec![Some(&bind_layout), Some(&material.layout), Some(&environment.layout)];
         if let Some(ray_shadows) = &ray_shadows {
@@ -935,6 +946,7 @@ impl Renderer {
                     resolved_color_view,
                     _scene_aux: scene_aux,
                     scene_aux_view,
+                    particles: particles_pipeline,
                 },
                 post: PostGpu {
                     pipeline: post_pipeline,
@@ -1723,6 +1735,13 @@ impl Renderer {
         gpu.pbr.environment.set_yaw(degrees)
     }
 
+    /// Upload up to `MAX_PARTICLES` (4,096) GPU instanced emissive billboard particles.
+    pub fn set_particles(&mut self, particles: &[ParticleGpu]) {
+        if let Some(gpu) = &mut self.gpu {
+            gpu.pbr.particles.upload(&gpu.queue, particles);
+        }
+    }
+
     pub fn set_ibl_intensity(&mut self, intensity: f32) {
         self.ibl_intensity = intensity.max(0.0);
     }
@@ -2052,10 +2071,14 @@ impl Renderer {
                             continue;
                         }
                         if let Some(inst) = self.instances.get(i as usize) {
+                            let (sy, cy) = inst.yaw.sin_cos();
+                            let bx = draw.bounds_center[0] * inst.scale;
+                            let by = draw.bounds_center[1] * inst.scale;
+                            let bz = draw.bounds_center[2] * inst.scale;
                             let world_c = [
-                                inst.position[0] + draw.bounds_center[0] * inst.scale,
-                                inst.position[1] + draw.bounds_center[1] * inst.scale,
-                                inst.position[2] + draw.bounds_center[2] * inst.scale,
+                                inst.position[0] + cy * bx + sy * bz,
+                                inst.position[1] + by,
+                                inst.position[2] - sy * bx + cy * bz,
                             ];
                             let world_r = draw.bounds_radius * inst.scale.abs() + 0.05;
                             if !sphere_in_frustum(&frustum, world_c, world_r) {
@@ -2091,10 +2114,14 @@ impl Renderer {
                                 continue;
                             }
                             if let Some(inst) = self.instances.get(i as usize) {
+                                let (sy, cy) = inst.yaw.sin_cos();
+                                let bx = draw.bounds_center[0] * inst.scale;
+                                let by = draw.bounds_center[1] * inst.scale;
+                                let bz = draw.bounds_center[2] * inst.scale;
                                 let world_c = [
-                                    inst.position[0] + draw.bounds_center[0] * inst.scale,
-                                    inst.position[1] + draw.bounds_center[1] * inst.scale,
-                                    inst.position[2] + draw.bounds_center[2] * inst.scale,
+                                    inst.position[0] + cy * bx + sy * bz,
+                                    inst.position[1] + by,
+                                    inst.position[2] - sy * bx + cy * bz,
                                 ];
                                 let world_r = draw.bounds_radius * inst.scale.abs() + 0.05;
                                 if !sphere_in_frustum(&frustum, world_c, world_r) {
@@ -2123,6 +2150,7 @@ impl Renderer {
                     pass.draw(0..gpu.pbr.vertex_count, 0..count);
                 }
             }
+            gpu.pbr.particles.draw(&mut pass, &gpu.pbr.bind_group);
         }
 
         if self.taa_enabled {
@@ -2771,6 +2799,12 @@ mod tests {
             false,
         )]);
         r.set_atmosphere(0.05, 0.1, [0.5, 0.6, 0.75], 0.25, 0.4);
+        // Verify GPU instanced emissive billboard particles render cleanly.
+        let mut ps = ParticleSystem::new();
+        ps.spawn_burst(&ParticleEmitter::fire_embers([0.0, 0.0, 0.0]), 32);
+        ps.step(0.05);
+        assert!(!ps.gpu_particles().is_empty());
+        r.set_particles(ps.gpu_particles());
         r.set_temporal_scene(cam, &inst).expect("scene");
         r.frame();
         assert_eq!(r.culled_draws(), 0);

@@ -7,14 +7,27 @@
 //! - Sleep settled ground bodies; wake on impulse only
 //! Plus lean `InstanceSoa` fill for agent `burst_spawn` / scorecard.
 
+pub mod animation;
+pub mod audio;
 pub mod nav;
+pub mod physics;
+pub mod world_partition;
 
 use glam::Vec3;
 
+pub use animation::{
+    skin_vertices, AnimChannel, AnimationClip, AnimationPlayer, ChannelValues, Interpolation,
+    Joint, JointPose, Skeleton, SkinnedVertex,
+};
+pub use audio::{
+    decode_wav, encode_wav, synth_sfx, AudioEngine, AudioListener, AudioSource, SfxPreset,
+};
 pub use nav::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, FlowField, GridNav,
     LaneBakeOpts, LaneBakeResult, NavMesh, NavPoint, PathFollower,
 };
+pub use physics::{BodyType, Collider, PhysicsWorld, RaycastHit, RigidBody, TriggerEvent, TriggerKind};
+pub use world_partition::{decimate_mesh_lod, CellCoord, DecimatedMesh, PartitionDelta, WorldPartition};
 
 pub const MAX_BODIES: usize = 4096;
 pub const MAX_INSTANCES: usize = 20_000;

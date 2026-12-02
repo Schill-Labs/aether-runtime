@@ -1831,6 +1831,20 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(sponza_res["imported"]["triangles"], 262267);
+            session
+                .call(
+                    "native_set_point_lights",
+                    json!({
+                        "lights": [{
+                            "position": [0.0, 4.0, 0.0],
+                            "color": [1.0, 0.9, 0.75],
+                            "intensity": 45.0,
+                            "radius": 24.0,
+                            "cast_shadows": true
+                        }]
+                    }),
+                )
+                .unwrap();
             let frame = session
                 .call("native_render_frame", json!({ "frames": 4 }))
                 .unwrap();
@@ -1838,7 +1852,7 @@ mod tests {
             let cap = session
                 .call("native_capture_png", json!({ "frames": 8 }))
                 .unwrap();
-            assert_eq!(cap["quality"]["gates_pass"], true);
+            assert_eq!(cap["quality"]["gates_pass"], true, "sponza quality={}", cap["quality"]);
         }
     }
 

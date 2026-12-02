@@ -100,6 +100,7 @@ pub struct ImportedPart {
     pub normal_scale: f32,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
+    pub alpha_blend: bool,
 }
 
 #[derive(Clone)]
@@ -189,7 +190,7 @@ impl ImportedScene {
                 normal_map,
                 alpha_cutoff: part.alpha_cutoff,
                 double_sided: part.double_sided,
-                alpha_blend: false,
+                alpha_blend: part.alpha_blend,
             }));
             instances.push(TemporalInstance {
                 id: (idx + 1) as u64,
@@ -413,6 +414,7 @@ pub fn import_pack_directory(
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
+        alpha_blend: false,
     };
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
@@ -694,6 +696,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 gltf::material::AlphaMode::Mask => material.alpha_cutoff().unwrap_or(0.5),
                 _ => 0.0,
             };
+            let alpha_blend = matches!(material.alpha_mode(), gltf::material::AlphaMode::Blend);
             let double_sided = material.double_sided();
 
             parts.push(ImportedPart {
@@ -712,6 +715,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 normal_scale: normal_tex.map_or(1.0, |(_, scale)| scale),
                 alpha_cutoff,
                 double_sided,
+                alpha_blend,
             });
         }
     }
@@ -996,6 +1000,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
+            alpha_blend: false,
         });
     }
 
@@ -1806,6 +1811,7 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
+            alpha_blend: false,
         });
     }
 
@@ -1943,6 +1949,7 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
+        alpha_blend: false,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2114,6 +2121,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
+        alpha_blend: false,
     }];
     let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
     let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
@@ -2131,6 +2139,69 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         total_triangles,
         conversions_applied,
     })
+}
+
+/// Generate a simplified LOD copy of an imported scene using `aether_core::decimate_mesh_lod`.
+pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> ImportedScene {
+    let mut parts = Vec::with_capacity(scene.parts.len());
+    let mut total_vertices = 0usize;
+    let mut total_triangles = 0usize;
+    for part in &scene.parts {
+        let positions: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.position).collect();
+        let normals: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.normal).collect();
+        let dec = aether_core::decimate_mesh_lod(
+            &positions,
+            &normals,
+            &part.texcoords,
+            &part.mesh.indices,
+            target_ratio,
+        );
+        let tangents = if part.tangents.is_empty() {
+            Vec::new()
+        } else {
+            compute_tangents(&dec.positions, &dec.normals, &dec.uvs, &dec.indices)
+        };
+        let vertices: Vec<Vertex> = dec
+            .positions
+            .into_iter()
+            .zip(dec.normals)
+            .map(|(position, normal)| Vertex { position, normal })
+            .collect();
+        total_vertices += vertices.len();
+        total_triangles += dec.indices.len() / 3;
+        parts.push(ImportedPart {
+            name: part.name.clone(),
+            mesh: IndexedMesh {
+                vertices,
+                indices: dec.indices,
+                emission: part.mesh.emission,
+            },
+            texcoords: dec.uvs,
+            tangents,
+            base_color: part.base_color,
+            metallic_roughness: part.metallic_roughness,
+            emissive: part.emissive,
+            normal: part.normal,
+            normal_scale: part.normal_scale,
+            alpha_cutoff: part.alpha_cutoff,
+            double_sided: part.double_sided,
+            alpha_blend: part.alpha_blend,
+        });
+    }
+    let mut conversions = scene.conversions_applied.clone();
+    conversions.push(format!("lod_decimated_{:.2}", target_ratio.clamp(0.05, 1.0)));
+    ImportedScene {
+        source_path: scene.source_path.clone(),
+        format: scene.format.clone(),
+        convention: scene.convention,
+        images: scene.images.clone(),
+        parts,
+        bounds_min: scene.bounds_min,
+        bounds_max: scene.bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conversions,
+    }
 }
 
 #[cfg(test)]
@@ -2284,5 +2355,19 @@ Objects: {
         assert_eq!(ply_scene.total_triangles, 2);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generates_real_lod_for_bundled_lantern_glb() {
+        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let scene = import_asset(&lantern, &ImportOptions::default()).expect("import Lantern.glb");
+        let lod = generate_lod_for_scene(&scene, 0.4);
+        assert!(
+            lod.total_triangles < scene.total_triangles && lod.total_triangles > 100,
+            "expected meaningful LOD reduction: {} -> {}",
+            scene.total_triangles,
+            lod.total_triangles
+        );
     }
 }
