@@ -76,6 +76,7 @@ pub struct NativeAgentSession {
     shooter: aether_core::TacticalSandbox,
     survival: aether_core::SurvivalWorld,
     human_ai: aether_core::HumanAutonomySystem,
+    vr: aether_core::VrSession,
 }
 
 impl NativeAgentSession {
@@ -152,6 +153,7 @@ impl NativeAgentSession {
             shooter: aether_core::TacticalSandbox::default(),
             survival: aether_core::SurvivalWorld::default(),
             human_ai: default_human_camp(),
+            vr: aether_core::VrSession::default(),
         })
     }
 
@@ -216,7 +218,10 @@ impl NativeAgentSession {
                     "native_survival_build",
                     "native_human_ai_step",
                     "native_generate_pbr_building",
-                    "native_spawn_photoreal_item"
+                    "native_spawn_photoreal_item",
+                    "native_vr_configure",
+                    "native_vr_step",
+                    "native_vr_render_stereo"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
@@ -267,6 +272,9 @@ impl NativeAgentSession {
             "native_human_ai_step" => self.human_ai_step_cmd(&args),
             "native_generate_pbr_building" => self.generate_pbr_building_cmd(&args),
             "native_spawn_photoreal_item" => self.spawn_photoreal_item_cmd(&args),
+            "native_vr_configure" => self.vr_configure_cmd(&args),
+            "native_vr_step" => self.vr_step_cmd(&args),
+            "native_vr_render_stereo" => self.vr_render_stereo_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -2334,6 +2342,183 @@ impl NativeAgentSession {
             "clearcoat": set.extras.clearcoat,
         }))
     }
+
+    fn vr_configure_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(raw_preset) = args["preset"].as_str() {
+            let preset = aether_core::VrHeadsetPreset::parse(raw_preset)
+                .ok_or_else(|| format!("unknown VR headset preset '{raw_preset}'"))?;
+            self.vr.set_preset(preset);
+        }
+        if let Some(ipd_mm) = args["ipd_mm"].as_f64() {
+            self.vr.ipd_m = ((ipd_mm as f32) * 0.001).clamp(0.050, 0.080);
+        }
+        if let Some(fov) = args["foveated_rendering"].as_bool() {
+            self.vr.foveated_rendering = fov;
+        }
+        if let Some(b) = args["barrel_distortion"].as_bool() {
+            self.vr.barrel_distortion_enabled = b;
+        }
+        if let Some(ca) = args["chromatic_aberration"].as_bool() {
+            self.vr.chromatic_aberration_enabled = ca;
+        }
+        let oxr = aether_render::probe_openxr_runtime();
+        Ok(json!({
+            "ok": true,
+            "preset": self.vr.spec.preset.as_str(),
+            "display_name": self.vr.spec.display_name,
+            "per_eye_resolution": [self.vr.spec.per_eye_width, self.vr.spec.per_eye_height],
+            "refresh_hz": self.vr.spec.refresh_hz,
+            "ipd_mm": self.vr.ipd_m * 1000.0,
+            "eye_tracking": self.vr.spec.eye_tracking,
+            "hdr_display": self.vr.spec.hdr_display,
+            "foveated_rendering": self.vr.foveated_rendering,
+            "barrel_distortion": self.vr.barrel_distortion_enabled,
+            "chromatic_aberration": self.vr.chromatic_aberration_enabled,
+            "openxr": {
+                "api_version": oxr.api_version,
+                "active_runtime_json": oxr.active_runtime_json,
+                "loader_dll_found": oxr.loader_dll_found,
+                "simulation_fallback": oxr.simulation_fallback,
+            }
+        }))
+    }
+
+    fn vr_step_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let dt_s = args["dt_s"].as_f64().unwrap_or(1.0 / 90.0) as f32;
+        if let Some(hp) = parse_vec3_opt(&args["head_pos"]) {
+            self.vr.head_pose.position = Vec3::from_array(hp);
+        }
+        if let Some(yaw) = args["head_yaw"].as_f64() {
+            let pitch = args["head_pitch"].as_f64().unwrap_or(0.0) as f32;
+            self.vr.head_pose.orientation =
+                Quat::from_euler(glam::EulerRot::YXZ, yaw as f32, pitch, 0.0).normalize();
+        }
+        if let Some(arr) = args["gaze_ndc"].as_array() {
+            if arr.len() >= 2 {
+                self.vr.set_gaze_ndc([
+                    arr[0].as_f64().unwrap_or(0.0) as f32,
+                    arr[1].as_f64().unwrap_or(0.0) as f32,
+                ]);
+            }
+        }
+        if let Some(lp) = parse_vec3_opt(&args["left_hand_pos"]) {
+            self.vr.left_controller.pose.position = Vec3::from_array(lp);
+        }
+        if let Some(rp) = parse_vec3_opt(&args["right_hand_pos"]) {
+            self.vr.right_controller.pose.position = Vec3::from_array(rp);
+        }
+        if let Some(tr) = args["trigger"].as_f64() {
+            self.vr.right_controller.trigger = (tr as f32).clamp(0.0, 1.0);
+        }
+        if let Some(gr) = args["grip"].as_f64() {
+            self.vr.left_controller.grip = (gr as f32).clamp(0.0, 1.0);
+            self.vr.right_controller.grip = (gr as f32).clamp(0.0, 1.0);
+        }
+        let loco = args["locomotion_speed"].as_f64().unwrap_or(0.0) as f32;
+        let recoil = args["recoil_kick"].as_f64().unwrap_or(0.0) as f32;
+        self.vr.step(dt_s, loco, recoil);
+        Ok(json!({
+            "ok": true,
+            "sim_time_s": self.vr.sim_time_s,
+            "predicted_head_pos": self.vr.predicted_head_pose.position.to_array(),
+            "left_eye_pos": self.vr.left_eye.position.to_array(),
+            "right_eye_pos": self.vr.right_eye.position.to_array(),
+            "eye_gaze_uv": self.vr.eye_gaze.left_uv,
+            "hand_joints": aether_core::VR_HAND_JOINT_COUNT,
+            "two_hand_weapon_stabilized": self.vr.two_hand_weapon.stabilized,
+            "teleport_valid": self.vr.teleport_arc.valid,
+            "teleport_landing": self.vr.teleport_arc.landing.map(|p| p.to_array()),
+            "comfort_vignette": self.vr.comfort_vignette,
+        }))
+    }
+
+    fn vr_render_stereo_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let mode = aether_render::VrOutputMode::parse(args["mode"].as_str().unwrap_or("hmd_optics"));
+        let show_fovea = args["show_fovea_ring"].as_bool().unwrap_or(false);
+        self.vr.step(1.0 / 90.0, 0.0, 0.0);
+        let znear = 0.05f32;
+        let zfar = 160.0f32;
+        let l_vp = self.vr.left_eye.view_proj(znear, zfar);
+        let r_vp = self.vr.right_eye.view_proj(znear, zfar);
+
+        self.sync_scene()?;
+        self.renderer.set_vr_eye_view_proj(l_vp, self.vr.left_eye.position.to_array());
+        self.renderer.reset_temporal_history();
+        self.renderer.frame();
+        let left_rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+
+        self.renderer.set_vr_eye_view_proj(r_vp, self.vr.right_eye.position.to_array());
+        self.renderer.reset_temporal_history();
+        self.renderer.frame();
+        let right_rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+        self.renderer.set_custom_view_proj(None);
+        self.renderer.reset_temporal_history();
+
+        let (ew, eh) = self.renderer.size();
+        let (out_w, out_h, out_rgba) = if let Some((device, queue)) = self.renderer.device_queue() {
+            let comp = aether_render::VrStereoCompositor::new(device, ew, eh, mode);
+            let cfg = aether_render::VrOpticsConfig {
+                barrel_k1: if self.vr.barrel_distortion_enabled { self.vr.spec.barrel_k1 } else { 0.0 },
+                barrel_k2: if self.vr.barrel_distortion_enabled { self.vr.spec.barrel_k2 } else { 0.0 },
+                chromatic_aberration_rgb: if self.vr.chromatic_aberration_enabled {
+                    self.vr.spec.chromatic_aberration_rgb
+                } else {
+                    [1.0, 1.0, 1.0]
+                },
+                comfort_vignette: self.vr.comfort_vignette,
+                foveation_enabled: self.vr.foveated_rendering,
+                left_fovea_uv: self.vr.eye_gaze.left_uv,
+                right_fovea_uv: self.vr.eye_gaze.right_uv,
+                show_fovea_debug_ring: show_fovea,
+                atw_delta_mat: self.vr.atw_matrix.to_cols_array_2d(),
+                output_mode: mode,
+                ..aether_render::VrOpticsConfig::default()
+            };
+            let rgba = comp
+                .composite_rgba(device, queue, &left_rgba, &right_rgba, &cfg)
+                .map_err(|e| e.to_string())?;
+            let (ow, oh) = comp.output_size();
+            (ow, oh, rgba)
+        } else {
+            // Stub fallback: pack SBS on CPU.
+            let ow = ew * 2;
+            let mut sbs = vec![0u8; (ow * eh * 4) as usize];
+            for y in 0..eh as usize {
+                let l_row = &left_rgba[y * ew as usize * 4..(y + 1) * ew as usize * 4];
+                let r_row = &right_rgba[y * ew as usize * 4..(y + 1) * ew as usize * 4];
+                let dst = y * ow as usize * 4;
+                sbs[dst..dst + ew as usize * 4].copy_from_slice(l_row);
+                sbs[dst + ew as usize * 4..dst + ow as usize * 4].copy_from_slice(r_row);
+            }
+            (ow, eh, sbs)
+        };
+
+        let mut mean_abs_diff = 0.0f64;
+        for (a, b) in left_rgba.iter().zip(&right_rgba) {
+            mean_abs_diff += (*a as f64 - *b as f64).abs();
+        }
+        mean_abs_diff /= left_rgba.len().max(1) as f64;
+
+        let mut saved_path: Option<String> = None;
+        if let Some(p) = args["path"].as_str() {
+            let png = encode_png(&out_rgba, out_w, out_h)?;
+            if let Some(parent) = Path::new(p).parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+            }
+            fs::write(p, &png).map_err(|e| e.to_string())?;
+            saved_path = Some(p.to_string());
+        }
+        Ok(json!({
+            "ok": true,
+            "mode": mode.as_str(),
+            "eye_extent": [ew, eh],
+            "output_extent": [out_w, out_h],
+            "stereo_mean_abs_diff": mean_abs_diff,
+            "saved_path": saved_path,
+        }))
+    }
 }
 
 fn default_human_camp() -> aether_core::HumanAutonomySystem {
@@ -3142,6 +3327,51 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "native_vr_configure",
+            "description": "Configure OpenXR 1.1 VR headset preset (pcvr_ultra, quest3, psvr2, vision_pro, index, beyond), IPD, eye-tracked foveated rendering, barrel distortion, and chromatic aberration, and probe live host OpenXR runtime.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string" },
+                    "ipd_mm": { "type": "number" },
+                    "foveated_rendering": { "type": "boolean" },
+                    "barrel_distortion": { "type": "boolean" },
+                    "chromatic_aberration": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_vr_step",
+            "description": "Step 6-DOF VR HMD prediction, asymmetric stereo eyes, eye-tracked foveation gaze, 26-joint OpenXR hand skeletons, physical two-handed VR weapon grip, teleport arc, and comfort vignette.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dt_s": { "type": "number" },
+                    "head_pos": { "type": "array", "items": { "type": "number" } },
+                    "head_yaw": { "type": "number" },
+                    "head_pitch": { "type": "number" },
+                    "gaze_ndc": { "type": "array", "items": { "type": "number" } },
+                    "left_hand_pos": { "type": "array", "items": { "type": "number" } },
+                    "right_hand_pos": { "type": "array", "items": { "type": "number" } },
+                    "trigger": { "type": "number" },
+                    "grip": { "type": "number" },
+                    "locomotion_speed": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_vr_render_stereo",
+            "description": "Render a dual-eye asymmetric OpenXR stereo pair through the GPU VR Optics Compositor (sbs, hmd_optics with barrel+CA+HAM+ATW, or anaglyph).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "mode": { "type": "string", "enum": ["sbs", "hmd_optics", "anaglyph"] },
+                    "show_fovea_ring": { "type": "boolean" },
+                    "path": { "type": "string" }
+                }
+            }
+        }),
+        json!({
             "name": "world_hash",
             "description": "Return deterministic world hash over entity transforms and materials.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -3818,7 +4048,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 51, "expected 51 MCP tools");
+        assert_eq!(tools.len(), 54, "expected 54 MCP tools");
 
         let atmo = session
             .call(
@@ -3945,7 +4175,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 51, "expected 51 MCP tools");
+        assert_eq!(tools.len(), 54, "expected 54 MCP tools");
 
         // 1. native_scene_graph: inspect -> spawn -> transform -> reparent -> undo -> redo -> spawn_prefab -> delete
         let sg0 = session
@@ -4169,7 +4399,7 @@ End Actor"#,
     #[test]
     fn mcp_shooter_and_survival_tools_work_end_to_end() {
         let defs = mcp_tool_definitions();
-        assert_eq!(defs.len(), 51, "expected 51 MCP tool definitions, got {}", defs.len());
+        assert_eq!(defs.len(), 54, "expected 54 MCP tool definitions, got {}", defs.len());
 
         let mut session = NativeAgentSession::open(AppConfig {
             width: 160,
@@ -4283,5 +4513,41 @@ End Actor"#,
             .unwrap();
         assert_eq!(skin["ok"], true);
         assert!(skin["sss_strength"].as_f64().unwrap() > 0.5);
+
+        // 5. Full VR / OpenXR 1.1 MCP Tools (54 total)
+        assert!(mcp_tool_definitions().len() >= 54);
+        let vr_cfg = session
+            .call(
+                "native_vr_configure",
+                json!({ "preset": "psvr2", "ipd_mm": 64.0, "foveated_rendering": true }),
+            )
+            .unwrap();
+        assert_eq!(vr_cfg["ok"], true);
+        assert_eq!(vr_cfg["preset"], "playstation_vr2");
+        assert_eq!(vr_cfg["openxr"]["api_version"], "1.1");
+
+        let vr_step = session
+            .call(
+                "native_vr_step",
+                json!({
+                    "dt_s": 0.011,
+                    "head_pos": [0.0, 1.65, 2.0],
+                    "left_hand_pos": [-0.15, 1.4, 1.3],
+                    "right_hand_pos": [0.15, 1.4, 1.6],
+                    "grip": 1.0,
+                    "trigger": 0.8,
+                    "locomotion_speed": 2.5
+                }),
+            )
+            .unwrap();
+        assert_eq!(vr_step["ok"], true);
+        assert_eq!(vr_step["hand_joints"], 26);
+        assert_eq!(vr_step["two_hand_weapon_stabilized"], true);
+
+        let vr_stereo = session
+            .call("native_vr_render_stereo", json!({ "mode": "hmd_optics" }))
+            .unwrap();
+        assert_eq!(vr_stereo["ok"], true);
+        assert_eq!(vr_stereo["output_extent"], json!([320, 90]));
     }
 }

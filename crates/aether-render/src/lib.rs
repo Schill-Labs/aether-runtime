@@ -38,6 +38,7 @@ pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
 pub mod nvidia_framegen;
 pub mod oit;
+pub mod openxr_loader;
 mod particles;
 mod pbr;
 pub mod pbr_materials;
@@ -53,6 +54,7 @@ mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+pub mod vr;
 mod weave;
 
 pub use aether_fg::AetherFrameGen;
@@ -77,6 +79,7 @@ pub use meshlet::{
     MAX_MESHLET_VERTICES,
 };
 pub use oit::{OitGlassDraw, OitGlassPass, OitVertex};
+pub use openxr_loader::{probe_openxr_runtime, OpenXrRuntimeStatus};
 pub use particles::{
     ParticleEmitter, ParticleGpu, ParticleStreakGpu, ParticleSystem, MAX_PARTICLES,
     MAX_PARTICLE_STREAKS,
@@ -111,6 +114,7 @@ pub use terrain::{FoliageField, FoliageGpu, FoliageInstance, TerrainGpu, Terrain
 pub use texture::{
     IndexedMaterial, MaterialExtras, OpaqueBaseColor, PbrTextureSet, RgbaMap, TangentNormalMap,
 };
+pub use vr::{VrOpticsConfig, VrOutputMode, VrStereoCompositor};
 pub use weave::{demo_intent_grid, IntentSample, IntentWeaver, WeaveConfig, WeaveStats};
 
 use bytemuck::{cast_slice, Pod};
@@ -340,6 +344,7 @@ pub struct Renderer {
     render_scale: f32,
     clear: ClearColor,
     camera: Camera,
+    custom_view_proj: Option<(glam::Mat4, glam::Vec3)>,
     light: Light,
     point_lights: Vec<PointLight>,
     instances: Vec<MeshInstance>,
@@ -401,6 +406,7 @@ impl Renderer {
             render_scale: 1.0,
             clear: ClearColor::BLACK,
             camera: Camera::default(),
+            custom_view_proj: None,
             light: Light::default(),
             point_lights: Vec::new(),
             instances: Vec::new(),
@@ -1262,6 +1268,7 @@ impl Renderer {
             render_scale: 1.0,
             clear: ClearColor::NEON,
             camera: Camera::default(),
+            custom_view_proj: None,
             light: Light::default(),
             point_lights: Vec::new(),
             instances: Vec::new(),
@@ -1560,6 +1567,22 @@ impl Renderer {
 
     pub fn set_camera(&mut self, camera: Camera) {
         self.camera = camera;
+    }
+
+    /// Override the camera view-projection matrix & eye position (e.g. exact OpenXR asymmetric
+    /// off-axis stereo eye frustums). Pass `None` to restore symmetric `Camera::view_proj`.
+    pub fn set_custom_view_proj(&mut self, view_proj: Option<(glam::Mat4, glam::Vec3)>) {
+        self.custom_view_proj = view_proj;
+    }
+
+    /// Convenience helper for setting an OpenXR / VR stereo eye view-projection matrix & eye position.
+    pub fn set_vr_eye_view_proj(&mut self, view_proj: glam::Mat4, eye_pos: [f32; 3]) {
+        self.custom_view_proj = Some((view_proj, glam::Vec3::from_array(eye_pos)));
+    }
+
+    /// Borrow the offscreen final composited texture view (for zero-copy GPU VR stereo compositing).
+    pub fn output_texture_view(&self) -> Option<&wgpu::TextureView> {
+        self.gpu.as_ref().map(|g| &g.view)
     }
 
     pub fn set_light(&mut self, light: Light) {
@@ -2894,7 +2917,9 @@ impl Renderer {
         queries: Option<gpu_timing::FrameQueries<'_>>,
     ) {
         let aspect = self.width as f32 / self.height.max(1) as f32;
-        let (unjittered, eye) = self.camera.view_proj(aspect);
+        let (unjittered, eye) = self
+            .custom_view_proj
+            .unwrap_or_else(|| self.camera.view_proj(aspect));
         let gpu = self.gpu.as_mut().expect("wgpu backend without GpuState");
         let (previous, jitter) = if self.taa_enabled {
             let temporal = gpu.temporal.as_mut().expect("taa requires temporal state");

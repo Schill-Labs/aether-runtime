@@ -20,6 +20,7 @@ pub mod physics_ext;
 pub mod scene;
 pub mod shooter;
 pub mod survival;
+pub mod vr;
 pub mod weather;
 pub mod world_partition;
 
@@ -82,6 +83,12 @@ pub use survival::{
     CraftingQueue, CraftingRecipe, HeatSource, InventoryGrid, ItemDef, ItemInstance, ResourceKind,
     ResourceNode, SurvivalWorld, ThermalCondition, VitalStats, WeatherSnapshot, WildlifeAgent,
     WildlifeSpecies, WildlifeState,
+};
+pub use vr::{
+    compute_atw_reprojection, compute_stereo_eyes, compute_teleport_arc,
+    solve_two_handed_vr_weapon, VrControllerState, VrEyeGaze, VrEyePose, VrFov, VrHandSide,
+    VrHandSkeleton, VrHapticPulse, VrHeadsetPreset, VrHeadsetSpec, VrPose6D, VrSession,
+    VrTeleportArc, VrTwoHandWeaponPose, VR_HAND_JOINT_COUNT,
 };
 pub use weather::{
     kelvin_to_rgb, LightningEvent, SolarState, TimeOfDay, WeatherPreset, WeatherProfile,

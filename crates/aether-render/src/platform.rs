@@ -16,6 +16,10 @@ pub enum PlatformTarget {
     SwitchHandheld,
     Switch2Docked,
     Switch2Handheld,
+    PcvrOpenXrUltra,
+    MetaQuest3,
+    PlayStationVr2,
+    AppleVisionPro,
 }
 
 impl PlatformTarget {
@@ -32,6 +36,10 @@ impl PlatformTarget {
         Self::SwitchHandheld,
         Self::Switch2Docked,
         Self::Switch2Handheld,
+        Self::PcvrOpenXrUltra,
+        Self::MetaQuest3,
+        Self::PlayStationVr2,
+        Self::AppleVisionPro,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -48,6 +56,10 @@ impl PlatformTarget {
             "switch_handheld" => Some(Self::SwitchHandheld),
             "switch2" | "switch2_docked" => Some(Self::Switch2Docked),
             "switch2_handheld" => Some(Self::Switch2Handheld),
+            "vr" | "pcvr" | "pcvr_openxr" | "pcvr_openxr_ultra" | "openxr" => Some(Self::PcvrOpenXrUltra),
+            "quest3" | "meta_quest_3" | "meta_quest3" => Some(Self::MetaQuest3),
+            "psvr2" | "playstation_vr2" => Some(Self::PlayStationVr2),
+            "vision_pro" | "apple_vision_pro" | "visionos" => Some(Self::AppleVisionPro),
             _ => None,
         }
     }
@@ -318,6 +330,94 @@ impl PlatformTarget {
                 restir_candidates: 8,
                 max_dynamic_lights: 512,
             },
+            Self::PcvrOpenXrUltra => PlatformProfile {
+                target: self,
+                display_name: "PCVR OpenXR Ultra (Dual-Eye HW RT + Foveation)",
+                graphics_api: "OpenXR 1.1 + DX12 DXR 1.1 / Vulkan 1.3 RayQuery",
+                preferred_upscaler: "DLSS / AetherSR Foveated / FSR",
+                output_resolution: [4896, 2448],
+                target_fps: 90,
+                min_render_scale: 0.62,
+                default_render_scale: 0.85,
+                max_vram_mb: 12_288,
+                max_ram_mb: 24_576,
+                hardware_rt: true,
+                mesh_shaders: true,
+                rt_skylight_rays: 2,
+                rt_reflection_rays: 1,
+                rt_denoise_strength: 0.45,
+                rcas_sharpness: 0.50,
+                meshlet_pixel_error: 1.1,
+                cloud_steps: 16,
+                restir_candidates: 16,
+                max_dynamic_lights: 2048,
+            },
+            Self::MetaQuest3 => PlatformProfile {
+                target: self,
+                display_name: "Meta Quest 3 (OpenXR 1.1 Pancake / Link)",
+                graphics_api: "OpenXR 1.1 + Vulkan 1.3 Mobile / PCVR Link",
+                preferred_upscaler: "AetherSR Foveated / Snapdragon GSR",
+                output_resolution: [4128, 2208],
+                target_fps: 90,
+                min_render_scale: 0.55,
+                default_render_scale: 0.72,
+                max_vram_mb: 5_120,
+                max_ram_mb: 8_192,
+                hardware_rt: false,
+                mesh_shaders: false,
+                rt_skylight_rays: 0,
+                rt_reflection_rays: 0,
+                rt_denoise_strength: 0.25,
+                rcas_sharpness: 0.55,
+                meshlet_pixel_error: 1.6,
+                cloud_steps: 10,
+                restir_candidates: 8,
+                max_dynamic_lights: 512,
+            },
+            Self::PlayStationVr2 => PlatformProfile {
+                target: self,
+                display_name: "PlayStation VR2 (PS5 AGC HW RT + Eye-Tracked Foveation)",
+                graphics_api: "PS5 AGC + Eye-Tracked Foveated Rendering (OLED HDR)",
+                preferred_upscaler: "AetherSR ETFR / FSR",
+                output_resolution: [4000, 2040],
+                target_fps: 90,
+                min_render_scale: 0.60,
+                default_render_scale: 0.80,
+                max_vram_mb: 10_240,
+                max_ram_mb: 12_500,
+                hardware_rt: true,
+                mesh_shaders: true,
+                rt_skylight_rays: 2,
+                rt_reflection_rays: 1,
+                rt_denoise_strength: 0.45,
+                rcas_sharpness: 0.50,
+                meshlet_pixel_error: 1.2,
+                cloud_steps: 14,
+                restir_candidates: 16,
+                max_dynamic_lights: 2048,
+            },
+            Self::AppleVisionPro => PlatformProfile {
+                target: self,
+                display_name: "Apple Vision Pro (Metal 3 Micro-OLED + ETFR)",
+                graphics_api: "VisionOS CompositorServices + Metal 3 Ray Tracing",
+                preferred_upscaler: "MetalFX Temporal / AetherSR ETFR",
+                output_resolution: [7320, 3200],
+                target_fps: 90,
+                min_render_scale: 0.58,
+                default_render_scale: 0.78,
+                max_vram_mb: 12_288,
+                max_ram_mb: 16_384,
+                hardware_rt: true,
+                mesh_shaders: true,
+                rt_skylight_rays: 2,
+                rt_reflection_rays: 1,
+                rt_denoise_strength: 0.40,
+                rcas_sharpness: 0.45,
+                meshlet_pixel_error: 1.1,
+                cloud_steps: 16,
+                restir_candidates: 16,
+                max_dynamic_lights: 2048,
+            },
         }
     }
 }
@@ -498,7 +598,7 @@ mod tests {
 
     #[test]
     fn all_eleven_plus_platform_profiles_have_sane_budgets() {
-        assert_eq!(PlatformTarget::ALL.len(), 12);
+        assert_eq!(PlatformTarget::ALL.len(), 16);
         for &t in PlatformTarget::ALL {
             let p = t.profile();
             assert!(p.output_resolution[0] >= 1280 && p.output_resolution[1] >= 720);

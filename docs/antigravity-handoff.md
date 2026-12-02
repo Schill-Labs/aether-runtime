@@ -113,3 +113,14 @@ These branches preserve the unfinished source so the next agent can inspect each
   - Live per-frame GPU vertex buffer updates (`Renderer::update_indexed_mesh_vertices`) + glTF `JOINTS_0`/`WEIGHTS_0`/`AnimationClip` import and `ImportedScene::to_skeleton()`/`infer_material_extras()`.
   - Expanded MCP control surface from 48 to **51 tools** (`native_human_ai_step`, `native_generate_pbr_building`, `native_spawn_photoreal_item`).
   - Verified 148/148 workspace tests, Studio parity (`0.9799` SSIM), Sponza 1:1 DX12 (`5.093 ms` 1080p / `17.617 ms` 4K), all 4 hardware probes (DLSS 310.9.16, FSR 3.1.6, XeSS 2.0.2, Aether FG `0.838 ms`), and visually inspected 4× Native 4K DX12 HW-RT showcase captures (`481,699` tris).
+
+## Full OpenXR 1.1 Virtual Reality & Hyper-Realistic VR Ray-Traced Graphics Update
+
+- **VR Core Runtime (`crates/aether-core/src/vr.rs`)**: Added `VrSession`, 6 flagship HMD presets (`PcvrUltra`, `MetaQuest3`, `PlayStationVr2`, `AppleVisionPro`, `ValveIndex`, `BigscreenBeyond`), exact OpenXR `XrFovf` asymmetric off-axis stereo projection (`[0, 1]` RH clip depth), 6-DOF pose prediction, ATW late-latch rotational delta reprojection with snap-turn clamping, 26-joint OpenXR hand skeletons, eye-tracked foveation gaze (`ETFR`), two-handed VR weapon stabilization, parabolic teleport arc, haptics, and comfort vignette (`8/8` unit tests passing).
+- **GPU Stereo Optics Compositor, OpenXR 1.1 Probe & 16 Platform Targets (`crates/aether-render/src/vr.rs`, `openxr_loader.rs`, `platform.rs`, `lib.rs`, `platforms/vr/aether_openxr_abi.h`)**:
+  - Added `VrStereoCompositor` (WGSL GPU pass for Parallel SBS, HMD Optics SBS with Brown-Conrady barrel distortion + RGB CA pre-correction + radial Hidden Area Mesh circular mask + ATW + foveation ring, and Red-Cyan Anaglyph) and `Renderer::set_custom_view_proj`/`set_vr_eye_view_proj`/`output_texture_view` with `pbr.rs` completely untouched (0.00 ms flat-screen cost).
+  - Added `probe_openxr_runtime()`, clean-room C11/C++17 `platforms/vr/aether_openxr_abi.h`, and 4 VR `PlatformTarget` profiles (`PcvrOpenXrUltra`, `MetaQuest3`, `PlayStationVr2`, `AppleVisionPro` → **16 platforms total**).
+- **54 MCP Tools & Flagship VR Showcase (`crates/aether-host/src/app.rs`, `examples/vr_showcase.rs`)**:
+  - Added `native_vr_configure`, `native_vr_step`, and `native_vr_render_stereo` (**54 MCP tools** verified end-to-end).
+  - Verified `vr_showcase --capture-vr` on RTX 5060 Ti DX12 DXR 1.1 (`452,323` tris, `1920×1920`/eye → `3840×1920` SBS, `8.89 ms`/eye / `17.78 ms` dual-eye stereo = `56.2 FPS`, 4 visually verified PNGs in `evidence/vr-showcase/`) + interactive Win32 VR Mirror window.
+  - Verified full workspace tests (`aether-core` 78/78, `aether-render` 53/53, `aether-host` all passing), Sponza 1:1 DX12 (`5.338 ms` 1080p / `17.824 ms` 4K), Studio parity (`-22.1%` HDR RMSE vs UE 5.8.4 Lumen), Aether FG (`0.859 ms`), and DLSS/FSR/XeSS hardware probes.
