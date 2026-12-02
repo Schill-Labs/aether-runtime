@@ -98,6 +98,8 @@ pub struct ImportedPart {
     pub emissive: Option<usize>,
     pub normal: Option<usize>,
     pub normal_scale: f32,
+    pub alpha_cutoff: f32,
+    pub double_sided: bool,
 }
 
 #[derive(Clone)]
@@ -185,8 +187,8 @@ impl ImportedScene {
             materials.push(Some(IndexedMaterial {
                 textures: tex,
                 normal_map,
-                alpha_cutoff: 0.0,
-                double_sided: false,
+                alpha_cutoff: part.alpha_cutoff,
+                double_sided: part.double_sided,
             }));
             instances.push(TemporalInstance {
                 id: (idx + 1) as u64,
@@ -308,8 +310,11 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     match ext.as_str() {
         "gltf" | "glb" => load_gltf_or_glb(path, options),
         "obj" => load_obj_with_mtl(path, options),
+        "fbx" => load_fbx_ascii(path, options),
+        "stl" => load_stl(path, options),
+        "ply" => load_ply(path, options),
         _ => Err(format!(
-            "unsupported mesh extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj (or pass a pack directory)",
+            "unsupported mesh extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx (ASCII), .stl, .ply (or pass a pack directory)",
             path.display()
         )),
     }
@@ -405,6 +410,8 @@ pub fn import_pack_directory(
         emissive: slot_map[2],
         normal: slot_map[3],
         normal_scale: 1.0,
+        alpha_cutoff: 0.0,
+        double_sided: false,
     };
     let conversions_applied = apply_channel_conventions(&mut images, &[part.clone()], options);
     normalize_or_scale_parts(&mut [&mut part], options);
@@ -437,7 +444,10 @@ fn choose_primary_mesh(meshes: &[PathBuf]) -> Option<PathBuf> {
         "glb" => 0,
         "gltf" => 1,
         "obj" => 2,
-        _ => 3,
+        "fbx" => 3,
+        "ply" => 4,
+        "stl" => 5,
+        _ => 6,
     };
     let mut sorted = meshes.to_vec();
     sorted.sort_by_key(|p| {
@@ -475,7 +485,7 @@ fn collect_files_recursive(
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         match ext.as_str() {
-            "gltf" | "glb" | "obj" => meshes.push(path),
+            "gltf" | "glb" | "obj" | "fbx" | "stl" | "ply" => meshes.push(path),
             "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" => textures.push(path),
             _ => {}
         }
@@ -679,6 +689,12 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
 
             let name = format!("node{node_idx}_mesh{}_p{prim_idx}", mesh.index());
 
+            let alpha_cutoff = match material.alpha_mode() {
+                gltf::material::AlphaMode::Mask => material.alpha_cutoff().unwrap_or(0.5),
+                _ => 0.0,
+            };
+            let double_sided = material.double_sided();
+
             parts.push(ImportedPart {
                 name,
                 mesh: IndexedMesh {
@@ -693,6 +709,8 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 emissive: emissive_tex,
                 normal: normal_tex.map(|(id, _)| id),
                 normal_scale: normal_tex.map_or(1.0, |(_, scale)| scale),
+                alpha_cutoff,
+                double_sided,
             });
         }
     }
@@ -975,6 +993,8 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             emissive: slots[2],
             normal: slots[3],
             normal_scale: 1.0,
+            alpha_cutoff: 0.0,
+            double_sided: false,
         });
     }
 
@@ -1621,6 +1641,497 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+// ---------------------------------------------------------------------------
+// Pure-Rust ASCII FBX, Binary/ASCII STL, and ASCII PLY Loaders
+// ---------------------------------------------------------------------------
+
+fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    if raw.starts_with(b"Kaydara FBX Binary") {
+        return Err(format!(
+            "binary FBX '{}' is not directly parsed; export legally as glTF/GLB or ASCII FBX from Blender/Unity/Unreal",
+            path.display()
+        ));
+    }
+    let text = String::from_utf8(raw)
+        .map_err(|_| format!("FBX file '{}' is not valid UTF-8 ASCII FBX", path.display()))?;
+
+    let mut conversions = Vec::new();
+    let unit_scale = if text.contains("UnitScaleFactor") && text.contains(",1") {
+        0.01f32
+    } else {
+        1.0f32
+    };
+
+    // Extract optional diffuse color from Material block (`P: "DiffuseColor", "Color", "", "A", r, g, b`).
+    let mut diffuse_rgb = [0.78f32, 0.78, 0.80];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains("\"DiffuseColor\"") {
+            let nums: Vec<f32> = trimmed
+                .split(',')
+                .filter_map(|tok| tok.trim().parse::<f32>().ok())
+                .collect();
+            if nums.len() >= 3 {
+                let n = nums.len();
+                diffuse_rgb = [
+                    nums[n - 3].clamp(0.0, 1.0),
+                    nums[n - 2].clamp(0.0, 1.0),
+                    nums[n - 1].clamp(0.0, 1.0),
+                ];
+                break;
+            }
+        }
+    }
+
+    let extract_fbx_array = |section: &str, key: &str| -> Vec<f64> {
+        let Some(pos) = section.find(key) else {
+            return Vec::new();
+        };
+        let rest = &section[pos + key.len()..];
+        let Some(a_pos) = rest.find("a:") else {
+            return Vec::new();
+        };
+        let after_a = &rest[a_pos + 2..];
+        let end = after_a.find('}').unwrap_or(after_a.len());
+        after_a[..end]
+            .split(|c: char| c == ',' || c.is_ascii_whitespace())
+            .filter_map(|tok| tok.trim().parse::<f64>().ok())
+            .collect()
+    };
+
+    let mut parts: Vec<ImportedPart> = Vec::new();
+    let mut images = vec![
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: linear_rgba_to_srgb_bytes([diffuse_rgb[0], diffuse_rgb[1], diffuse_rgb[2], 1.0])
+                .repeat(4),
+        },
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [255, 140, 16, 255].repeat(4),
+        },
+    ];
+
+    let sections: Vec<&str> = text.split("Geometry:").collect();
+    let geo_slices: Vec<&str> = if sections.len() > 1 {
+        sections.into_iter().skip(1).collect()
+    } else {
+        vec![text.as_str()]
+    };
+
+    for (g_idx, section) in geo_slices.into_iter().enumerate() {
+        let raw_verts = extract_fbx_array(section, "Vertices:");
+        let raw_polys = extract_fbx_array(section, "PolygonVertexIndex:");
+        if raw_verts.len() < 9 || raw_polys.len() < 3 {
+            continue;
+        }
+        let mut positions: Vec<[f32; 3]> = raw_verts
+            .chunks_exact(3)
+            .map(|c| {
+                [
+                    c[0] as f32 * unit_scale,
+                    c[1] as f32 * unit_scale,
+                    c[2] as f32 * unit_scale,
+                ]
+            })
+            .collect();
+        let mut indices = Vec::new();
+        let mut poly: Vec<u32> = Vec::new();
+        for &raw_i in &raw_polys {
+            let idx_i = raw_i as i64;
+            let (actual, end_poly) = if idx_i < 0 {
+                ((!idx_i) as u32, true)
+            } else {
+                (idx_i as u32, false)
+            };
+            if (actual as usize) < positions.len() {
+                poly.push(actual);
+            }
+            if end_poly {
+                if poly.len() >= 3 {
+                    for k in 1..poly.len() - 1 {
+                        indices.push(poly[0]);
+                        indices.push(poly[k]);
+                        indices.push(poly[k + 1]);
+                    }
+                }
+                poly.clear();
+            }
+        }
+        if indices.is_empty() {
+            continue;
+        }
+        // Auto-convert cm->m if unscaled mesh extent is huge (> 50 units) and UnitScaleFactor wasn't detected.
+        if (unit_scale - 1.0).abs() < 1e-4 {
+            let mut max_abs = 0.0f32;
+            for p in &positions {
+                max_abs = max_abs.max(p[0].abs()).max(p[1].abs()).max(p[2].abs());
+            }
+            if max_abs > 50.0 {
+                for p in &mut positions {
+                    p[0] *= 0.01;
+                    p[1] *= 0.01;
+                    p[2] *= 0.01;
+                }
+                conversions.push("fbx_cm_to_meters".into());
+            }
+        } else {
+            conversions.push("fbx_unit_scale_cm_to_meters".into());
+        }
+
+        let normals = compute_smooth_normals(&positions, &indices);
+        let uvs = vec![[0.0f32, 0.0]; positions.len()];
+        let vertices = positions
+            .into_iter()
+            .zip(normals)
+            .map(|(position, normal)| Vertex { position, normal })
+            .collect();
+        parts.push(ImportedPart {
+            name: format!("fbx_geo_{g_idx}"),
+            mesh: IndexedMesh {
+                vertices,
+                indices,
+                emission: [0.0; 3],
+            },
+            texcoords: uvs,
+            tangents: Vec::new(),
+            base_color: Some(0),
+            metallic_roughness: Some(1),
+            emissive: None,
+            normal: None,
+            normal_scale: 1.0,
+            alpha_cutoff: 0.0,
+            double_sided: false,
+        });
+    }
+
+    if parts.is_empty() {
+        return Err(format!("no valid Geometry blocks found in ASCII FBX {}", path.display()));
+    }
+    conversions.extend(apply_channel_conventions(&mut images, &parts, options));
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "fbx_ascii".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied: conversions,
+    })
+}
+
+fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+
+    let is_binary = raw.len() >= 84 && {
+        let tri_count = u32::from_le_bytes([raw[80], raw[81], raw[82], raw[83]]) as usize;
+        84usize.checked_add(tri_count.saturating_mul(50)) == Some(raw.len()) && tri_count > 0
+    };
+
+    if is_binary {
+        let tri_count = u32::from_le_bytes([raw[80], raw[81], raw[82], raw[83]]) as usize;
+        positions.reserve(tri_count * 3);
+        normals.reserve(tri_count * 3);
+        indices.reserve(tri_count * 3);
+        let read_f32 = |off: usize| -> f32 {
+            f32::from_le_bytes([raw[off], raw[off + 1], raw[off + 2], raw[off + 3]])
+        };
+        for t in 0..tri_count {
+            let base = 84 + t * 50;
+            let fn_v = Vec3::new(read_f32(base), read_f32(base + 4), read_f32(base + 8));
+            let v0 = Vec3::new(read_f32(base + 12), read_f32(base + 16), read_f32(base + 20));
+            let v1 = Vec3::new(read_f32(base + 24), read_f32(base + 28), read_f32(base + 32));
+            let v2 = Vec3::new(read_f32(base + 36), read_f32(base + 40), read_f32(base + 44));
+            let n = fn_v
+                .try_normalize()
+                .or_else(|| (v1 - v0).cross(v2 - v0).try_normalize())
+                .unwrap_or(Vec3::Y)
+                .to_array();
+            let start = positions.len() as u32;
+            positions.extend_from_slice(&[v0.to_array(), v1.to_array(), v2.to_array()]);
+            normals.extend_from_slice(&[n, n, n]);
+            indices.extend_from_slice(&[start, start + 1, start + 2]);
+        }
+    } else {
+        let text = String::from_utf8(raw)
+            .map_err(|_| format!("STL file '{}' is neither valid binary nor ASCII STL", path.display()))?;
+        let mut cur_normal = Vec3::Y;
+        let mut tri_verts: Vec<[f32; 3]> = Vec::new();
+        for line in text.lines() {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix("facet normal") {
+                let nums: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|s| s.parse().ok())
+                    .collect();
+                if nums.len() >= 3 {
+                    cur_normal = Vec3::new(nums[0], nums[1], nums[2])
+                        .try_normalize()
+                        .unwrap_or(Vec3::Y);
+                }
+                tri_verts.clear();
+            } else if let Some(rest) = t.strip_prefix("vertex") {
+                let nums: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|s| s.parse().ok())
+                    .collect();
+                if nums.len() >= 3 {
+                    tri_verts.push([nums[0], nums[1], nums[2]]);
+                }
+            } else if t.starts_with("endfacet") && tri_verts.len() >= 3 {
+                let n = cur_normal.to_array();
+                let start = positions.len() as u32;
+                positions.extend_from_slice(&tri_verts[..3]);
+                normals.extend_from_slice(&[n, n, n]);
+                indices.extend_from_slice(&[start, start + 1, start + 2]);
+                tri_verts.clear();
+            }
+        }
+    }
+
+    if indices.is_empty() {
+        return Err(format!("no triangles parsed from STL {}", path.display()));
+    }
+    let uvs = vec![[0.0f32, 0.0]; positions.len()];
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    let mut images = vec![
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [215, 220, 228, 255].repeat(4),
+        },
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [255, 115, 48, 255].repeat(4),
+        },
+    ];
+    let mut parts = vec![ImportedPart {
+        name: path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("stl_mesh")
+            .to_string(),
+        mesh: IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        texcoords: uvs,
+        tangents: Vec::new(),
+        base_color: Some(0),
+        metallic_roughness: Some(1),
+        emissive: None,
+        normal: None,
+        normal_scale: 1.0,
+        alpha_cutoff: 0.0,
+        double_sided: false,
+    }];
+    let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: if is_binary { "stl_binary" } else { "stl_ascii" }.into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied,
+    })
+}
+
+fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("read PLY {}: {e}", path.display()))?;
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("ply") {
+        return Err(format!("'{}' is not a valid PLY file", path.display()));
+    }
+    let mut vertex_count = 0usize;
+    let mut face_count = 0usize;
+    let mut in_vertex_elem = false;
+    let mut props: Vec<String> = Vec::new();
+    let mut ascii = false;
+    for line in lines.by_ref() {
+        let t = line.trim();
+        if t == "end_header" {
+            break;
+        }
+        let toks: Vec<&str> = t.split_whitespace().collect();
+        match toks.as_slice() {
+            ["format", "ascii", ..] => ascii = true,
+            ["element", "vertex", n] => {
+                vertex_count = n.parse().unwrap_or(0);
+                in_vertex_elem = true;
+            }
+            ["element", "face", n] => {
+                face_count = n.parse().unwrap_or(0);
+                in_vertex_elem = false;
+            }
+            ["element", ..] => in_vertex_elem = false,
+            ["property", _, name] if in_vertex_elem => props.push((*name).to_string()),
+            _ => {}
+        }
+    }
+    if !ascii {
+        return Err(format!(
+            "binary PLY '{}' is not supported; export as ASCII PLY or glTF/GLB",
+            path.display()
+        ));
+    }
+    let prop_idx = |names: &[&str]| props.iter().position(|p| names.iter().any(|n| p == n));
+    let ix = prop_idx(&["x"]).ok_or("PLY missing vertex property x")?;
+    let iy = prop_idx(&["y"]).ok_or("PLY missing vertex property y")?;
+    let iz = prop_idx(&["z"]).ok_or("PLY missing vertex property z")?;
+    let inx = prop_idx(&["nx"]);
+    let iny = prop_idx(&["ny"]);
+    let inz = prop_idx(&["nz"]);
+    let iu = prop_idx(&["u", "s", "texture_u"]);
+    let iv = prop_idx(&["v", "t", "texture_v"]);
+
+    let mut positions = Vec::with_capacity(vertex_count);
+    let mut normals = Vec::with_capacity(vertex_count);
+    let mut uvs = Vec::with_capacity(vertex_count);
+    let mut has_normals = true;
+    for _ in 0..vertex_count {
+        let Some(line) = lines.next() else { break };
+        let vals: Vec<f32> = line
+            .split_whitespace()
+            .filter_map(|s| s.parse::<f32>().ok())
+            .collect();
+        if vals.len() <= ix.max(iy).max(iz) {
+            continue;
+        }
+        positions.push([vals[ix], vals[iy], vals[iz]]);
+        if let (Some(nx), Some(ny), Some(nz)) = (inx, iny, inz) {
+            if vals.len() > nx.max(ny).max(nz) {
+                normals.push(
+                    Vec3::new(vals[nx], vals[ny], vals[nz])
+                        .try_normalize()
+                        .unwrap_or(Vec3::Y)
+                        .to_array(),
+                );
+            } else {
+                has_normals = false;
+            }
+        } else {
+            has_normals = false;
+        }
+        if let (Some(u), Some(v)) = (iu, iv) {
+            if vals.len() > u.max(v) {
+                uvs.push([vals[u], vals[v]]);
+            } else {
+                uvs.push([0.0, 0.0]);
+            }
+        } else {
+            uvs.push([0.0, 0.0]);
+        }
+    }
+
+    let mut indices = Vec::with_capacity(face_count * 3);
+    for _ in 0..face_count {
+        let Some(line) = lines.next() else { break };
+        let vals: Vec<u32> = line
+            .split_whitespace()
+            .filter_map(|s| s.parse::<u32>().ok())
+            .collect();
+        if vals.len() >= 4 {
+            let n = (vals[0] as usize).min(vals.len() - 1);
+            if n >= 3 {
+                for k in 1..n - 1 {
+                    let (a, b, c) = (vals[1], vals[1 + k], vals[2 + k]);
+                    if (a as usize) < positions.len()
+                        && (b as usize) < positions.len()
+                        && (c as usize) < positions.len()
+                    {
+                        indices.extend_from_slice(&[a, b, c]);
+                    }
+                }
+            }
+        }
+    }
+    if indices.is_empty() {
+        return Err(format!("no faces parsed from PLY {}", path.display()));
+    }
+    if !has_normals || normals.len() != positions.len() {
+        normals = compute_smooth_normals(&positions, &indices);
+    }
+    let vertices = positions
+        .into_iter()
+        .zip(normals)
+        .map(|(position, normal)| Vertex { position, normal })
+        .collect();
+    let mut images = vec![
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [220, 218, 212, 255].repeat(4),
+        },
+        DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: [255, 130, 12, 255].repeat(4),
+        },
+    ];
+    let mut parts = vec![ImportedPart {
+        name: path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("ply_mesh")
+            .to_string(),
+        mesh: IndexedMesh {
+            vertices,
+            indices,
+            emission: [0.0; 3],
+        },
+        texcoords: uvs,
+        tangents: Vec::new(),
+        base_color: Some(0),
+        metallic_roughness: Some(1),
+        emissive: None,
+        normal: None,
+        normal_scale: 1.0,
+        alpha_cutoff: 0.0,
+        double_sided: false,
+    }];
+    let conversions_applied = apply_channel_conventions(&mut images, &parts, options);
+    let mut part_refs: Vec<&mut ImportedPart> = parts.iter_mut().collect();
+    normalize_or_scale_parts(&mut part_refs, options);
+    let (bounds_min, bounds_max, total_vertices, total_triangles) = compute_scene_stats(&parts);
+    Ok(ImportedScene {
+        source_path: path.display().to_string(),
+        format: "ply_ascii".into(),
+        convention: options.convention,
+        images,
+        parts,
+        bounds_min,
+        bounds_max,
+        total_vertices,
+        total_triangles,
+        conversions_applied,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1706,5 +2217,71 @@ mod tests {
         .unwrap();
         assert_eq!(obj_scene.total_triangles, 2);
         let _ = fs::remove_dir_all(&obj_dir);
+    }
+
+    #[test]
+    fn imports_ascii_fbx_binary_and_ascii_stl_and_ply() {
+        let dir = std::env::temp_dir().join(format!("aether_formats_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let fbx_path = dir.join("quad.fbx");
+        fs::write(
+            &fbx_path,
+            r#"; FBX 7.4.0 project file
+Objects: {
+    Geometry: 100, "Geometry::Quad", "Mesh" {
+        Vertices: *12 { a: -1,0,-1, 1,0,-1, 1,0,1, -1,0,1 }
+        PolygonVertexIndex: *4 { a: 0, 1, 2, -4 }
+    }
+    Material: 200, "Material::Gold", "" {
+        P: "DiffuseColor", "Color", "", "A", 0.9, 0.7, 0.2
+    }
+}
+"#,
+        )
+        .unwrap();
+        let fbx = import_asset(&fbx_path, &ImportOptions::default()).unwrap();
+        assert_eq!(fbx.format, "fbx_ascii");
+        assert_eq!(fbx.total_triangles, 2);
+
+        let bstl_path = dir.join("tri_bin.stl");
+        let mut bstl = vec![0u8; 84];
+        bstl[80..84].copy_from_slice(&1u32.to_le_bytes());
+        let mut push_v = |v: [f32; 3]| {
+            for c in v {
+                bstl.extend_from_slice(&c.to_le_bytes());
+            }
+        };
+        push_v([0.0, 1.0, 0.0]);
+        push_v([0.0, 0.0, 0.0]);
+        push_v([1.0, 0.0, 0.0]);
+        push_v([0.0, 0.0, 1.0]);
+        bstl.extend_from_slice(&0u16.to_le_bytes());
+        fs::write(&bstl_path, &bstl).unwrap();
+        let bstl_scene = import_asset(&bstl_path, &ImportOptions::default()).unwrap();
+        assert_eq!(bstl_scene.format, "stl_binary");
+        assert_eq!(bstl_scene.total_triangles, 1);
+
+        let astl_path = dir.join("tri_ascii.stl");
+        fs::write(
+            &astl_path,
+            "solid tri\nfacet normal 0 1 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\nendsolid tri\n",
+        )
+        .unwrap();
+        let astl_scene = import_asset(&astl_path, &ImportOptions::default()).unwrap();
+        assert_eq!(astl_scene.format, "stl_ascii");
+        assert_eq!(astl_scene.total_triangles, 1);
+
+        let ply_path = dir.join("quad.ply");
+        fs::write(
+            &ply_path,
+            "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n-1 0 -1\n1 0 -1\n1 0 1\n-1 0 1\n4 0 1 2 3\n",
+        )
+        .unwrap();
+        let ply_scene = import_asset(&ply_path, &ImportOptions::default()).unwrap();
+        assert_eq!(ply_scene.format, "ply_ascii");
+        assert_eq!(ply_scene.total_triangles, 2);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

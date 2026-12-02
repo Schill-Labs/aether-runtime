@@ -4,7 +4,7 @@
 
 use crate::asset_import::check_drm_path;
 use aether_agent::ToolRuntime;
-use aether_render::Camera;
+use aether_render::{Camera, PointLight};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -89,6 +89,18 @@ pub struct PortedEntity {
     pub yaw: f32,
     pub scale: f32,
     pub scripts: Vec<String>,
+    pub mesh_hint: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PortedLight {
+    pub name: String,
+    pub kind: &'static str,
+    pub position: [f32; 3],
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub radius: f32,
+    pub cast_shadows: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -96,6 +108,7 @@ pub struct PortedScene {
     pub engine: PortEngine,
     pub source_name: String,
     pub entities: Vec<PortedEntity>,
+    pub lights: Vec<PortedLight>,
     pub camera: Option<Camera>,
     pub ecs_hints: Vec<String>,
     pub warnings: Vec<String>,
@@ -158,6 +171,21 @@ impl PortedScene {
             znear: 0.1,
             zfar: (extent * 20.0).max(400.0),
         }
+    }
+
+    /// Convert ported local lights (point/spot) into GPU-ready `aether_render::PointLight`s.
+    pub fn gpu_point_lights(&self) -> Vec<PointLight> {
+        self.lights
+            .iter()
+            .filter(|l| l.kind != "directional")
+            .map(|l| PointLight {
+                position: l.position,
+                color: l.color,
+                intensity: l.intensity,
+                radius: l.radius,
+                cast_shadows: l.cast_shadows,
+            })
+            .collect()
     }
 
     /// Spawn every ported entity into a fresh `ToolRuntime` with mapped kinds, materials, and script stubs.
@@ -224,17 +252,34 @@ impl PortedScene {
         runtime.world.camera.pitch = dir.y.clamp(-0.99, 0.99).asin();
 
         let hash = runtime.call("world_hash", json!({}))?;
+        let lights_json: Vec<Value> = self
+            .lights
+            .iter()
+            .map(|l| {
+                json!({
+                    "name": l.name,
+                    "kind": l.kind,
+                    "position": l.position,
+                    "color": l.color,
+                    "intensity": l.intensity,
+                    "radius": l.radius,
+                    "cast_shadows": l.cast_shadows,
+                })
+            })
+            .collect();
         Ok(json!({
             "ok": true,
             "engine": self.engine.as_str(),
             "source_name": self.source_name,
             "coordinate_conversion": self.engine.coordinate_note(),
             "entities_ported": spawned.len(),
+            "lights_ported": lights_json.len(),
             "scripts_attached": scripts_attached,
             "ecs_hints": self.ecs_hints,
             "warnings": self.warnings,
             "world_hash": hash["hash"],
             "entities": spawned,
+            "lights": lights_json,
         }))
     }
 }
@@ -276,6 +321,11 @@ struct RawGodotNode {
     explicit_rot_rad: Option<Vec3>,
     explicit_scale: Option<Vec3>,
     scripts: Vec<String>,
+    mesh_hint: Option<String>,
+    light_color: Option<[f32; 3]>,
+    light_energy: Option<f32>,
+    light_range: Option<f32>,
+    shadow_enabled: bool,
 }
 
 fn parse_godot_tscn(source_name: &str, text: &str) -> Result<PortedScene, String> {
@@ -371,6 +421,32 @@ fn parse_godot_tscn(source_name: &str, text: &str) -> Result<PortedScene, String
                         };
                         node.scripts.push(resolved);
                     }
+                    "mesh" => {
+                        let resolved = extract_between(val, "ExtResource(\"", "\")")
+                            .or_else(|| extract_between(val, "ExtResource(", ")"))
+                            .and_then(|id| ext_paths.get(id.trim()).cloned());
+                        node.mesh_hint = resolved;
+                    }
+                    "light_color" => {
+                        if let Some(nums) = extract_paren_floats(val, "Color(") {
+                            if nums.len() >= 3 {
+                                node.light_color = Some([nums[0], nums[1], nums[2]]);
+                            }
+                        }
+                    }
+                    "light_energy" => {
+                        if let Ok(e) = val.parse::<f32>() {
+                            node.light_energy = Some(e);
+                        }
+                    }
+                    "omni_range" | "spot_range" => {
+                        if let Ok(r) = val.parse::<f32>() {
+                            node.light_range = Some(r);
+                        }
+                    }
+                    "shadow_enabled" => {
+                        node.shadow_enabled = val.eq_ignore_ascii_case("true");
+                    }
                     _ => {}
                 }
             }
@@ -383,6 +459,7 @@ fn parse_godot_tscn(source_name: &str, text: &str) -> Result<PortedScene, String
     // Build path -> world transform map matching Godot parent="." / "Parent/Child" rules.
     let mut path_to_world: HashMap<String, Mat4> = HashMap::new();
     let mut entities = Vec::new();
+    let mut lights = Vec::new();
     let mut camera = None;
 
     for (idx, n) in nodes.iter().enumerate() {
@@ -426,6 +503,26 @@ fn parse_godot_tscn(source_name: &str, text: &str) -> Result<PortedScene, String
             });
             continue;
         }
+        if matches!(
+            n.node_type.as_str(),
+            "OmniLight3D" | "SpotLight3D" | "DirectionalLight3D"
+        ) {
+            let kind = match n.node_type.as_str() {
+                "DirectionalLight3D" => "directional",
+                "SpotLight3D" => "spot",
+                _ => "point",
+            };
+            lights.push(PortedLight {
+                name: n.name.clone(),
+                kind,
+                position: pos_v.to_array(),
+                color: n.light_color.unwrap_or([1.0, 0.95, 0.88]),
+                intensity: (n.light_energy.unwrap_or(1.0) * 6.0).max(0.1),
+                radius: n.light_range.unwrap_or(12.0).max(1.0),
+                cast_shadows: n.shadow_enabled,
+            });
+            continue;
+        }
         let (kind, material) = classify_kind_and_material(&n.name, &n.node_type);
         let avg_scale = ((scale_v.x.abs() + scale_v.y.abs() + scale_v.z.abs()) / 3.0).clamp(0.1, 8.0);
         entities.push(PortedEntity {
@@ -437,6 +534,7 @@ fn parse_godot_tscn(source_name: &str, text: &str) -> Result<PortedScene, String
             yaw,
             scale: avg_scale,
             scripts: n.scripts.clone(),
+            mesh_hint: n.mesh_hint.clone(),
         });
     }
 
@@ -444,6 +542,7 @@ fn parse_godot_tscn(source_name: &str, text: &str) -> Result<PortedScene, String
         engine: PortEngine::Godot,
         source_name: source_name.to_string(),
         entities,
+        lights,
         camera,
         ecs_hints: ext_paths.into_values().collect(),
         warnings: Vec::new(),
@@ -467,6 +566,7 @@ fn parse_unity_yaml(source_name: &str, text: &str) -> Result<PortedScene, String
     let mut game_objects: HashMap<String, String> = HashMap::new();
     let mut transforms: HashMap<String, UnityTransform> = HashMap::new();
     let mut camera_gos: HashMap<String, bool> = HashMap::new();
+    let mut light_gos: HashMap<String, (&'static str, [f32; 3], f32, f32, bool)> = HashMap::new();
     let mut go_scripts: HashMap<String, Vec<String>> = HashMap::new();
 
     for section in text.split("--- !u!") {
@@ -530,6 +630,45 @@ fn parse_unity_yaml(source_name: &str, text: &str) -> Result<PortedScene, String
                     }
                 }
             }
+            "108" => {
+                // Unity Light component (m_Type: 0=Spot, 1=Directional, 2=Point)
+                let mut go_id = String::new();
+                let mut kind = "point";
+                let mut color = [1.0f32, 0.95, 0.88];
+                let mut intensity = 1.0f32;
+                let mut range = 10.0f32;
+                let mut shadows = false;
+                for line in body {
+                    let t = line.trim();
+                    if let Some(rest) = t.strip_prefix("m_GameObject:") {
+                        if let Some(fid) = extract_unity_file_id(rest) {
+                            go_id = fid;
+                        }
+                    } else if let Some(rest) = t.strip_prefix("m_Type:") {
+                        kind = match rest.trim() {
+                            "1" => "directional",
+                            "0" => "spot",
+                            _ => "point",
+                        };
+                    } else if let Some(rest) = t.strip_prefix("m_Color:") {
+                        let r = extract_yaml_scalar(rest, "r:").unwrap_or(1.0);
+                        let g = extract_yaml_scalar(rest, "g:").unwrap_or(0.95);
+                        let b = extract_yaml_scalar(rest, "b:").unwrap_or(0.88);
+                        color = [r, g, b];
+                    } else if let Some(rest) = t.strip_prefix("m_Intensity:") {
+                        intensity = rest.trim().parse().unwrap_or(1.0);
+                    } else if let Some(rest) = t.strip_prefix("m_Range:") {
+                        range = rest.trim().parse().unwrap_or(10.0);
+                    } else if let Some(rest) = t.strip_prefix("m_Type:") {
+                        let _ = rest;
+                    } else if t.starts_with("m_Shadows:") && !t.contains("m_Type: 0") {
+                        shadows = true;
+                    }
+                }
+                if !go_id.is_empty() {
+                    light_gos.insert(go_id, (kind, color, intensity * 6.0, range.max(1.0), shadows));
+                }
+            }
             "114" => {
                 let mut go_id = String::new();
                 let mut script_name = String::new();
@@ -567,6 +706,7 @@ fn parse_unity_yaml(source_name: &str, text: &str) -> Result<PortedScene, String
     }
 
     let mut entities = Vec::new();
+    let mut lights = Vec::new();
     let mut camera = None;
     for id in &keys {
         let tr = &transforms[id];
@@ -595,6 +735,18 @@ fn parse_unity_yaml(source_name: &str, text: &str) -> Result<PortedScene, String
             });
             continue;
         }
+        if let Some(&(kind, color, intensity, radius, cast_shadows)) = light_gos.get(&tr.game_object_id) {
+            lights.push(PortedLight {
+                name,
+                kind,
+                position: pos_rh,
+                color,
+                intensity,
+                radius,
+                cast_shadows,
+            });
+            continue;
+        }
 
         let scripts = go_scripts.get(&tr.game_object_id).cloned().unwrap_or_default();
         let (kind, material) = classify_kind_and_material(&name, &scripts.join(" "));
@@ -607,6 +759,7 @@ fn parse_unity_yaml(source_name: &str, text: &str) -> Result<PortedScene, String
             yaw: yaw_rh,
             scale: avg_scale,
             scripts,
+            mesh_hint: None,
         });
     }
 
@@ -614,6 +767,7 @@ fn parse_unity_yaml(source_name: &str, text: &str) -> Result<PortedScene, String
         engine: PortEngine::Unity,
         source_name: source_name.to_string(),
         entities,
+        lights,
         camera,
         ecs_hints: Vec::new(),
         warnings: Vec::new(),
@@ -648,6 +802,7 @@ fn resolve_unity_transform(
 
 fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String> {
     let mut entities = Vec::new();
+    let mut lights = Vec::new();
     let mut camera = None;
 
     let mut in_actor = false;
@@ -658,6 +813,10 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
     let mut loc_cm = Vec3::ZERO;
     let mut yaw_deg = 0.0f32;
     let mut scale_v = Vec3::ONE;
+    let mut light_intensity = 8.0f32;
+    let mut light_radius_m = 10.0f32;
+    let mut light_color = [1.0f32, 0.95, 0.88];
+    let mut cast_shadows = true;
 
     let flush_actor = |class_name: &str,
                        actor_name: &str,
@@ -666,7 +825,12 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
                        loc_cm: Vec3,
                        yaw_deg: f32,
                        scale_v: Vec3,
+                       light_intensity: f32,
+                       light_radius_m: f32,
+                       light_color: [f32; 3],
+                       cast_shadows: bool,
                        entities: &mut Vec<PortedEntity>,
+                       lights: &mut Vec<PortedLight>,
                        camera: &mut Option<Camera>| {
         // Skip world settings / brush volumes that aren't visual props.
         let lower_class = class_name.to_ascii_lowercase();
@@ -692,6 +856,28 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
                 return;
             }
         }
+        if lower_class.contains("pointlight")
+            || lower_class.contains("spotlight")
+            || lower_class.contains("directionallight")
+        {
+            let kind = if lower_class.contains("directionallight") {
+                "directional"
+            } else if lower_class.contains("spotlight") {
+                "spot"
+            } else {
+                "point"
+            };
+            lights.push(PortedLight {
+                name: display_name.to_string(),
+                kind,
+                position: pos_m,
+                color: light_color,
+                intensity: light_intensity,
+                radius: light_radius_m.max(1.0),
+                cast_shadows,
+            });
+            return;
+        }
         let (kind, material) = classify_kind_and_material(display_name, &format!("{class_name} {mesh_hint}"));
         let avg_scale = ((scale_v.x.abs() + scale_v.y.abs() + scale_v.z.abs()) / 3.0).clamp(0.1, 8.0);
         entities.push(PortedEntity {
@@ -703,6 +889,7 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
             yaw: yaw_rad,
             scale: avg_scale,
             scripts: Vec::new(),
+            mesh_hint: (!mesh_hint.is_empty()).then(|| mesh_hint.to_string()),
         });
     };
 
@@ -717,6 +904,10 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
             loc_cm = Vec3::ZERO;
             yaw_deg = 0.0;
             scale_v = Vec3::ONE;
+            light_intensity = 8.0;
+            light_radius_m = 10.0;
+            light_color = [1.0, 0.95, 0.88];
+            cast_shadows = true;
             continue;
         }
         if !in_actor {
@@ -731,7 +922,12 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
                 loc_cm,
                 yaw_deg,
                 scale_v,
+                light_intensity,
+                light_radius_m,
+                light_color,
+                cast_shadows,
                 &mut entities,
+                &mut lights,
                 &mut camera,
             );
             in_actor = false;
@@ -741,6 +937,32 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
             label = val.trim().trim_matches('"').to_string();
         } else if let Some(val) = line.strip_prefix("StaticMesh=") {
             mesh_hint = val.trim().to_string();
+        } else if let Some(val) = line.strip_prefix("Intensity=") {
+            if let Ok(v) = val.trim().parse::<f32>() {
+                light_intensity = if v > 100.0 { v * 0.004 } else { v }.max(0.1);
+            }
+        } else if let Some(val) = line.strip_prefix("AttenuationRadius=") {
+            if let Ok(v) = val.trim().parse::<f32>() {
+                light_radius_m = (v * 0.01).max(1.0);
+            }
+        } else if let Some(val) = line.strip_prefix("CastShadows=") {
+            cast_shadows = !val.trim().eq_ignore_ascii_case("false");
+        } else if let Some(val) = line.strip_prefix("LightColor=(") {
+            let inner = val.trim_end_matches(')');
+            let mut rgb = [255.0f32; 3];
+            for pair in inner.split(',') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if let Ok(n) = v.trim().parse::<f32>() {
+                        match k.trim().to_ascii_uppercase().as_str() {
+                            "R" => rgb[0] = n,
+                            "G" => rgb[1] = n,
+                            "B" => rgb[2] = n,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            light_color = [rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0];
         } else if let Some(val) = line.strip_prefix("RelativeLocation=(") {
             let inner = val.trim_end_matches(')');
             loc_cm = parse_named_xyz(inner, loc_cm);
@@ -759,7 +981,7 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
         }
     }
 
-    if entities.is_empty() && camera.is_none() {
+    if entities.is_empty() && lights.is_empty() && camera.is_none() {
         return Err("no Unreal actors parsed from .t3d".into());
     }
 
@@ -767,6 +989,7 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
         engine: PortEngine::Unreal,
         source_name: source_name.to_string(),
         entities,
+        lights,
         camera,
         ecs_hints: Vec::new(),
         warnings: Vec::new(),
@@ -779,6 +1002,7 @@ fn parse_unreal_t3d(source_name: &str, text: &str) -> Result<PortedScene, String
 
 fn parse_bevy_ron(source_name: &str, text: &str) -> Result<PortedScene, String> {
     let mut entities = Vec::new();
+    let mut lights = Vec::new();
     let mut camera = None;
     let mut ecs_hints = Vec::new();
 
@@ -831,6 +1055,29 @@ fn parse_bevy_ron(source_name: &str, text: &str) -> Result<PortedScene, String> 
         if chunk.contains("Camera3d") {
             continue;
         }
+        if chunk.contains("PointLight") || chunk.contains("DirectionalLight") {
+            let kind = if chunk.contains("DirectionalLight") {
+                "directional"
+            } else {
+                "point"
+            };
+            let intensity = extract_yaml_scalar(chunk, "intensity:")
+                .map(|v| if v > 100.0 { v * 0.005 } else { v })
+                .unwrap_or(10.0)
+                .max(0.1);
+            let radius = extract_yaml_scalar(chunk, "range:").unwrap_or(14.0).max(1.0);
+            let cast_shadows = chunk.contains("shadows_enabled: true");
+            lights.push(PortedLight {
+                name,
+                kind,
+                position: translation.to_array(),
+                color: [1.0, 0.92, 0.80],
+                intensity,
+                radius,
+                cast_shadows,
+            });
+            continue;
+        }
         let (kind, material) = classify_kind_and_material(&name, &scripts.join(" "));
         let avg_scale = ((scale_v.x.abs() + scale_v.y.abs() + scale_v.z.abs()) / 3.0).clamp(0.1, 8.0);
         entities.push(PortedEntity {
@@ -842,10 +1089,11 @@ fn parse_bevy_ron(source_name: &str, text: &str) -> Result<PortedScene, String> 
             yaw,
             scale: avg_scale,
             scripts,
+            mesh_hint: None,
         });
     }
 
-    if entities.is_empty() && camera.is_none() {
+    if entities.is_empty() && lights.is_empty() && camera.is_none() {
         return Err("no Bevy entities parsed from .scn.ron".into());
     }
 
@@ -853,6 +1101,7 @@ fn parse_bevy_ron(source_name: &str, text: &str) -> Result<PortedScene, String> 
         engine: PortEngine::Bevy,
         source_name: source_name.to_string(),
         entities,
+        lights,
         camera,
         ecs_hints,
         warnings: Vec::new(),
@@ -1065,5 +1314,49 @@ End Actor
         let report = ue.ingest_into_runtime(&mut rt).unwrap();
         assert_eq!(report["entities_ported"], 1);
         assert_eq!(rt.world.size(), 1);
+    }
+
+    #[test]
+    fn ports_point_lights_across_all_four_engines() {
+        let g = PortedScene::from_path_or_source(
+            None,
+            Some("[gd_scene format=3]\n[node name=\"Torch\" type=\"OmniLight3D\"]\nposition = Vector3(1, 2, -3)\nlight_energy = 2.0\nomni_range = 9.0\nshadow_enabled = true\n"),
+            Some("godot"),
+        )
+        .unwrap();
+        assert_eq!(g.gpu_point_lights().len(), 1);
+        assert_eq!(g.lights[0].position, [1.0, 2.0, -3.0]);
+        assert!(g.lights[0].cast_shadows);
+
+        let u = PortedScene::from_path_or_source(
+            None,
+            Some("%YAML 1.1\n--- !u!1 &10\nGameObject:\n  m_Name: Lamp\n--- !u!4 &20\nTransform:\n  m_GameObject: {fileID: 10}\n  m_LocalPosition: {x: 1, y: 2, z: 3}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n--- !u!108 &30\nLight:\n  m_GameObject: {fileID: 10}\n  m_Type: 2\n  m_Intensity: 2.5\n  m_Range: 11.0\n"),
+            Some("unity"),
+        )
+        .unwrap();
+        assert_eq!(u.gpu_point_lights().len(), 1);
+        assert!((u.lights[0].position[2] + 3.0).abs() < 1e-4);
+
+        let ue = PortedScene::from_path_or_source(
+            None,
+            Some("Begin Actor Class=/Script/Engine.PointLight Name=Brazier\nRelativeLocation=(X=200.0,Y=100.0,Z=300.0)\nIntensity=5000.0\nAttenuationRadius=1200.0\nLightColor=(B=64,G=180,R=255,A=255)\nEnd Actor\n"),
+            Some("unreal"),
+        )
+        .unwrap();
+        assert_eq!(ue.gpu_point_lights().len(), 1);
+        assert!((ue.lights[0].position[0] - 1.0).abs() < 1e-5);
+        assert!((ue.lights[0].position[1] - 3.0).abs() < 1e-5);
+        assert!((ue.lights[0].position[2] + 2.0).abs() < 1e-5);
+        assert!((ue.lights[0].radius - 12.0).abs() < 1e-5);
+
+        let b = PortedScene::from_path_or_source(
+            None,
+            Some("(entities: { 1: (components: { \"bevy_pbr::light::PointLight\": (intensity: 1600.0, range: 15.0, shadows_enabled: true), \"bevy_transform::components::transform::Transform\": (translation: (0.0, 4.0, 2.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)) }) })"),
+            Some("bevy"),
+        )
+        .unwrap();
+        assert_eq!(b.gpu_point_lights().len(), 1);
+        assert_eq!(b.lights[0].position, [0.0, 4.0, 2.0]);
+        assert!(b.lights[0].cast_shadows);
     }
 }

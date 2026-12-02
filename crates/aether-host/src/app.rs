@@ -8,8 +8,8 @@ use crate::game_port::PortedScene;
 use crate::studio::StudioScene;
 use aether_agent::{ToolRuntime, PROTOCOL};
 use aether_render::{
-    measure_capture_quality, Camera, ClearColor, Light, MeshInstance, RenderBackend, Renderer,
-    TemporalInstance, ToneMap,
+    measure_capture_quality, AetherFrameGen, Camera, ClearColor, Light, MeshInstance, PointLight,
+    RenderBackend, Renderer, TemporalInstance, ToneMap,
 };
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
@@ -63,6 +63,8 @@ pub struct NativeAgentSession {
     studio_mode: bool,
     imported_scene: Option<(ImportedScene, Vec<TemporalInstance>)>,
     camera_override: Option<Camera>,
+    active_light: Light,
+    point_lights: Vec<PointLight>,
     last_gpu_ms: Option<(f64, f64)>,
 }
 
@@ -118,6 +120,8 @@ impl NativeAgentSession {
             studio_mode: false,
             imported_scene: None,
             camera_override: None,
+            active_light: Light::default(),
+            point_lights: Vec::new(),
             last_gpu_ms: None,
         })
     }
@@ -140,24 +144,38 @@ impl NativeAgentSession {
                     "native_list_providers",
                     "native_render_status",
                     "native_render_config",
+                    "native_set_render_scale",
+                    "native_set_point_lights",
+                    "native_fly_camera",
                     "native_render_frame",
                     "native_capture_png",
                     "native_profile_gpu",
+                    "native_framegen_benchmark",
+                    "native_load_sponza",
                     "native_import_asset",
                     "native_import_pack",
-                    "native_port_game"
+                    "native_port_game",
+                    "native_save_project",
+                    "native_load_project"
                 ],
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
             "native_list_providers" => Ok(self.providers_json()),
             "native_render_status" => Ok(self.status_json()),
             "native_render_config" => self.configure(&args),
+            "native_set_render_scale" => self.set_render_scale_cmd(&args),
+            "native_set_point_lights" => self.set_point_lights_cmd(&args),
+            "native_fly_camera" => self.fly_camera_cmd(&args),
             "native_render_frame" => self.render_frame(&args),
             "native_capture_png" => self.capture_png(&args),
             "native_profile_gpu" => self.profile_gpu(&args),
+            "native_framegen_benchmark" => self.framegen_benchmark_cmd(&args),
+            "native_load_sponza" => self.load_sponza_cmd(&args),
             "native_import_asset" => self.import_asset_cmd(&args),
             "native_import_pack" => self.import_pack_cmd(&args),
             "native_port_game" => self.port_game_cmd(&args),
+            "native_save_project" => self.save_project_cmd(&args),
+            "native_load_project" => self.load_project_cmd(&args),
             "boot_playable" => {
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
@@ -173,6 +191,7 @@ impl NativeAgentSession {
 
     fn status_json(&mut self) -> Value {
         let (width, height) = self.renderer.size();
+        let (rw, rh) = self.renderer.render_size();
         let hash = self
             .runtime
             .call("world_hash", json!({}))
@@ -193,6 +212,11 @@ impl NativeAgentSession {
             "driver": driver,
             "gpu": self.renderer.backend() == RenderBackend::Wgpu,
             "extent": [width, height],
+            "render_extent": [rw, rh],
+            "render_scale": self.renderer.render_scale(),
+            "rcas_sharpness": self.renderer.rcas_sharpness(),
+            "rt_denoise": self.renderer.rt_denoise(),
+            "point_light_count": self.point_lights.len(),
             "taa": self.renderer.temporal_aa(),
             "ray_traced_skylight_samples": self.renderer.ray_traced_skylight_samples(),
             "ray_traced_reflection_samples": self.renderer.ray_traced_reflection_samples(),
@@ -243,6 +267,17 @@ impl NativeAgentSession {
             };
             self.renderer.set_tone_map(tone);
         }
+        if let Some(scale) = args["render_scale"].as_f64() {
+            self.renderer
+                .set_render_scale(scale as f32)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(sharp) = args["rcas_sharpness"].as_f64() {
+            self.renderer.set_rcas_sharpness(sharp as f32);
+        }
+        if let Some(denoise) = args["rt_denoise"].as_f64() {
+            self.renderer.set_rt_denoise(denoise as f32);
+        }
         if let Some(exposure) = args["exposure"].as_f64() {
             self.renderer
                 .set_exposure(exposure as f32)
@@ -273,6 +308,7 @@ impl NativeAgentSession {
             if let Some(intensity) = light.get("intensity").and_then(Value::as_f64) {
                 l.intensity = intensity as f32;
             }
+            self.active_light = l;
             self.renderer.set_light(l);
         }
         if let Some(cam) = args["camera"].as_object() {
@@ -584,7 +620,7 @@ impl NativeAgentSession {
         let source = args["source"].as_str();
         let engine = args["engine"].as_str();
         let scene = PortedScene::from_path_or_source(path, source, engine)?;
-        let report = scene.ingest_into_runtime(&mut self.runtime)?;
+        let mut report = scene.ingest_into_runtime(&mut self.runtime)?;
         self.studio_mode = false;
         self.imported_scene = None;
         let _ = self.renderer.set_indexed_meshes(&[]);
@@ -595,18 +631,437 @@ impl NativeAgentSession {
             b: 0.16,
             a: 1.0,
         });
-        self.renderer.set_light(Light {
-            direction: [0.35, -0.85, -0.35],
-            color: [1.0, 0.85, 0.65],
-            intensity: 4.5,
-        });
+        let dir_light = scene
+            .lights
+            .iter()
+            .find(|l| l.kind == "directional")
+            .map(|l| Light {
+                direction: [0.35, -0.85, -0.35],
+                color: l.color,
+                intensity: l.intensity.clamp(1.0, 8.0),
+            })
+            .unwrap_or(Light {
+                direction: [0.35, -0.85, -0.35],
+                color: [1.0, 0.85, 0.65],
+                intensity: 4.5,
+            });
+        self.active_light = dir_light;
+        self.renderer.set_light(dir_light);
+        self.point_lights = scene.gpu_point_lights();
+        self.renderer.set_point_lights(&self.point_lights);
         self.renderer.set_ibl_intensity(1.25);
         self.renderer.set_tone_map(ToneMap::AcesFilmic);
         let _ = self.renderer.set_exposure(1.0);
         self.camera_override = Some(scene.suggested_camera());
         self.renderer.reset_temporal_history();
         self.sync_scene()?;
+
+        // Resolve optional sibling mesh files referenced by ported entities when path is on disk.
+        let mut resolved_meshes = Vec::new();
+        if let Some(base_dir) = path.and_then(Path::parent) {
+            for ent in &scene.entities {
+                if let Some(hint) = &ent.mesh_hint {
+                    let clean = hint
+                        .trim_start_matches("res://")
+                        .split('\'')
+                        .next_back()
+                        .unwrap_or(hint);
+                    let candidate = base_dir.join(clean);
+                    if candidate.exists() && candidate.is_file() {
+                        resolved_meshes.push(candidate.display().to_string());
+                    }
+                }
+            }
+        }
+        if !resolved_meshes.is_empty() {
+            report["resolved_meshes"] = json!(resolved_meshes);
+        }
         Ok(report)
+    }
+
+    fn set_render_scale_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(scale) = args["render_scale"].as_f64() {
+            self.renderer
+                .set_render_scale(scale as f32)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(sharp) = args["rcas_sharpness"].as_f64() {
+            self.renderer.set_rcas_sharpness(sharp as f32);
+        }
+        if let Some(denoise) = args["rt_denoise"].as_f64() {
+            self.renderer.set_rt_denoise(denoise as f32);
+        }
+        Ok(self.status_json())
+    }
+
+    fn set_point_lights_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let parse_light = |v: &Value| -> PointLight {
+            PointLight {
+                position: read_vec3(v.get("position")).unwrap_or([0.0, 2.0, 0.0]),
+                color: read_vec3(v.get("color")).unwrap_or([1.0, 0.8, 0.5]),
+                intensity: v["intensity"].as_f64().map_or(10.0, |x| x as f32),
+                radius: v["radius"].as_f64().map_or(12.0, |x| x as f32),
+                cast_shadows: v["cast_shadows"].as_bool().unwrap_or(false),
+            }
+        };
+        if args["clear"].as_bool().unwrap_or(false) {
+            self.point_lights.clear();
+        }
+        if let Some(arr) = args["lights"].as_array() {
+            self.point_lights = arr.iter().map(parse_light).collect();
+        } else if let Some(add) = args.get("add") {
+            if add.is_object() {
+                self.point_lights.push(parse_light(add));
+            }
+        }
+        self.renderer.set_point_lights(&self.point_lights);
+        Ok(json!({
+            "ok": true,
+            "point_light_count": self.renderer.point_lights().len(),
+        }))
+    }
+
+    fn load_sponza_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../evidence/sponza-source/Sponza.gltf")
+            });
+        let options = Self::parse_import_options(args);
+        let scene = import_asset(&path, &options)?;
+        let mut res = self.apply_imported_scene(scene, false)?;
+        if args["with_lights"].as_bool().unwrap_or(true) {
+            let shadows = self.renderer.ray_traced_skylight() || self.renderer.ray_traced_gi();
+            self.point_lights = vec![
+                PointLight {
+                    position: [-5.0, 2.2, -1.8],
+                    color: [1.0, 0.62, 0.28],
+                    intensity: 14.0,
+                    radius: 12.0,
+                    cast_shadows: shadows,
+                },
+                PointLight {
+                    position: [5.0, 2.2, -1.8],
+                    color: [1.0, 0.62, 0.28],
+                    intensity: 14.0,
+                    radius: 12.0,
+                    cast_shadows: shadows,
+                },
+                PointLight {
+                    position: [-5.0, 2.2, 1.8],
+                    color: [1.0, 0.62, 0.28],
+                    intensity: 14.0,
+                    radius: 12.0,
+                    cast_shadows: shadows,
+                },
+                PointLight {
+                    position: [5.0, 2.2, 1.8],
+                    color: [1.0, 0.62, 0.28],
+                    intensity: 14.0,
+                    radius: 12.0,
+                    cast_shadows: shadows,
+                },
+            ];
+            self.renderer.set_point_lights(&self.point_lights);
+            res["point_lights_added"] = json!(self.point_lights.len());
+        }
+        Ok(res)
+    }
+
+    fn fly_camera_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let mut cam = self.camera_override.unwrap_or_else(|| {
+            if self.studio_mode {
+                self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
+            } else if let Some((scene, _)) = &self.imported_scene {
+                scene.suggested_camera()
+            } else {
+                self.world_camera()
+            }
+        });
+        let mut eye = Vec3::from_array(cam.eye);
+        let mut target = Vec3::from_array(cam.target);
+        let offset = eye - target;
+        let mut dist = offset.length().max(0.25);
+        let mut dir_from_target = offset.try_normalize().unwrap_or(Vec3::Z);
+
+        let orbit_yaw = args["orbit_yaw"].as_f64().unwrap_or(0.0) as f32;
+        let orbit_pitch = args["orbit_pitch"].as_f64().unwrap_or(0.0) as f32;
+        if orbit_yaw.abs() > 1e-6 || orbit_pitch.abs() > 1e-6 {
+            let yaw = dir_from_target.x.atan2(dir_from_target.z) + orbit_yaw;
+            let pitch = (dir_from_target.y.clamp(-0.98, 0.98).asin() + orbit_pitch).clamp(-1.45, 1.45);
+            dir_from_target = Vec3::new(
+                yaw.sin() * pitch.cos(),
+                pitch.sin(),
+                yaw.cos() * pitch.cos(),
+            )
+            .normalize_or_zero();
+        }
+        let zoom_delta = args["zoom_delta"].as_f64().unwrap_or(0.0) as f32;
+        if zoom_delta.abs() > 1e-6 {
+            dist = (dist * (1.0 + zoom_delta).clamp(0.2, 5.0)).clamp(0.3, 250.0);
+        }
+        eye = target + dir_from_target * dist;
+
+        let forward = (target - eye).try_normalize().unwrap_or(Vec3::NEG_Z);
+        let right = forward.cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X);
+        let move_fwd = args["move_forward"].as_f64().unwrap_or(0.0) as f32;
+        let move_right = args["move_right"].as_f64().unwrap_or(0.0) as f32;
+        let move_up = args["move_up"].as_f64().unwrap_or(0.0) as f32;
+        let delta = forward * move_fwd + right * move_right + Vec3::Y * move_up;
+        eye += delta;
+        target += delta;
+
+        cam.eye = eye.to_array();
+        cam.target = target.to_array();
+        self.camera_override = Some(cam);
+        self.sync_scene()?;
+        Ok(json!({
+            "ok": true,
+            "camera": { "eye": cam.eye, "target": cam.target, "fovy_deg": cam.fovy_deg },
+        }))
+    }
+
+    fn framegen_benchmark_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let frames = args["frames"].as_u64().unwrap_or(16).clamp(4, 60) as usize;
+        let (rw, rh) = self.renderer.render_size();
+        let (device, _) = self
+            .renderer
+            .device_queue()
+            .ok_or("AetherFrameGen benchmark requires a wgpu GPU device")?;
+        let mut fg = AetherFrameGen::new(device, rw, rh).map_err(|e| e.to_string())?;
+        self.sync_scene()?;
+
+        // Render initial frame to seed history.
+        self.renderer
+            .render_temporal(|frame| fg.record_history(&frame))
+            .map_err(|e| e.to_string())?;
+
+        let mut samples_2x = Vec::with_capacity(frames);
+        let mut samples_4x = Vec::with_capacity(frames * 3);
+        let orig_cam = self.camera_override;
+        let base_cam = orig_cam.unwrap_or_else(|| {
+            if self.studio_mode {
+                self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
+            } else if let Some((scene, _)) = &self.imported_scene {
+                scene.suggested_camera()
+            } else {
+                self.world_camera()
+            }
+        });
+
+        for i in 0..frames {
+            let angle = (i as f32 + 1.0) * 0.025;
+            let eye = Vec3::from_array(base_cam.eye);
+            let target = Vec3::from_array(base_cam.target);
+            let rel = eye - target;
+            let rot = Quat::from_rotation_y(angle) * rel;
+            self.camera_override = Some(Camera {
+                eye: (target + rot).to_array(),
+                ..base_cam
+            });
+            self.sync_scene()?;
+            let mut dt2 = None;
+            let mut dt4 = Vec::with_capacity(3);
+            self.renderer
+                .render_temporal(|frame| {
+                    dt2 = fg.generate_measured(&frame, 0.5)?;
+                    for t in [0.25f32, 0.50, 0.75] {
+                        if let Some(ms) = fg.generate_measured(&frame, t)? {
+                            dt4.push(ms);
+                        }
+                    }
+                    fg.record_history(&frame)?;
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?;
+            if let Some(ms) = dt2 {
+                samples_2x.push(ms);
+            }
+            samples_4x.extend(dt4);
+        }
+        self.camera_override = orig_cam;
+        self.renderer.reset_temporal_history();
+        let _ = self.sync_scene();
+
+        samples_2x.sort_by(f64::total_cmp);
+        samples_4x.sort_by(f64::total_cmp);
+        let p50_2x = samples_2x.get(samples_2x.len() / 2).copied().unwrap_or(0.0);
+        let p50_4x = samples_4x.get(samples_4x.len() / 2).copied().unwrap_or(0.0);
+        Ok(json!({
+            "ok": true,
+            "extent": [rw, rh],
+            "measured_pairs": frames,
+            "pass_2x_median_ms": p50_2x,
+            "pass_4x_per_interp_median_ms": p50_4x,
+            "pass_4x_total_3interp_ms": p50_4x * 3.0,
+            "cross_platform": true,
+            "scales": ["2x", "3x", "4x"],
+        }))
+    }
+
+    fn save_project_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .ok_or("native_save_project requires string 'path'")?;
+        let entities: Vec<Value> = self
+            .runtime
+            .world
+            .values()
+            .map(|e| {
+                let tags: Vec<String> = e.tags.iter().cloned().collect();
+                let extra_tag = tags.iter().find(|t| t.as_str() != e.name).cloned().unwrap_or_default();
+                json!({
+                    "kind": e.name,
+                    "name": e.name,
+                    "x": e.x,
+                    "y": e.y,
+                    "z": e.z,
+                    "yaw": e.yaw,
+                    "scale": e.scale,
+                    "tag": extra_tag,
+                    "tags": tags,
+                    "material": self.runtime.entity_material(e.id),
+                })
+            })
+            .collect();
+        let cam = self.camera_override.unwrap_or_else(|| self.world_camera());
+        let project = json!({
+            "version": "aether.project.v1",
+            "entities": entities,
+            "camera": {
+                "eye": cam.eye,
+                "target": cam.target,
+                "fovy_deg": cam.fovy_deg,
+            },
+            "light": {
+                "direction": self.active_light.direction,
+                "color": self.active_light.color,
+                "intensity": self.active_light.intensity,
+            },
+            "point_lights": self.point_lights.iter().map(|l| json!({
+                "position": l.position,
+                "color": l.color,
+                "intensity": l.intensity,
+                "radius": l.radius,
+                "cast_shadows": l.cast_shadows,
+            })).collect::<Vec<_>>(),
+            "render_config": {
+                "taa": self.renderer.temporal_aa(),
+                "render_scale": self.renderer.render_scale(),
+                "rcas_sharpness": self.renderer.rcas_sharpness(),
+                "rt_denoise": self.renderer.rt_denoise(),
+                "skylight_samples": self.renderer.ray_traced_skylight_samples(),
+                "reflection_samples": self.renderer.ray_traced_reflection_samples(),
+                "rt_gi": self.renderer.ray_traced_gi(),
+                "tone_map": match self.renderer.tone_map() {
+                    ToneMap::AcesFilmic => "aces",
+                    ToneMap::Reinhard => "reinhard",
+                },
+                "exposure": self.renderer.exposure(),
+            },
+            "imported_asset": self.imported_scene.as_ref().map(|(s, _)| json!({
+                "path": s.source_path,
+                "convention": s.convention.as_str(),
+            })),
+        });
+        let p = Path::new(path);
+        if let Some(parent) = p.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+        }
+        let text = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
+        fs::write(p, &text).map_err(|e| format!("write project {}: {e}", p.display()))?;
+        let hash = self
+            .runtime
+            .call("world_hash", json!({}))
+            .ok()
+            .and_then(|v| v["hash"].as_str().map(str::to_owned));
+        Ok(json!({
+            "ok": true,
+            "path": path,
+            "entities": entities.len(),
+            "point_lights": self.point_lights.len(),
+            "world_hash": hash,
+        }))
+    }
+
+    fn load_project_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .ok_or("native_load_project requires string 'path'")?;
+        let text = fs::read_to_string(path).map_err(|e| format!("read project {path}: {e}"))?;
+        let project: Value =
+            serde_json::from_str(&text).map_err(|e| format!("parse project {path}: {e}"))?;
+        if project["version"].as_str() != Some("aether.project.v1") {
+            return Err("unsupported project version (expected 'aether.project.v1')".into());
+        }
+
+        self.runtime = ToolRuntime::new();
+        self.studio_mode = false;
+        self.imported_scene = None;
+        let _ = self.renderer.set_indexed_meshes(&[]);
+
+        if let Some(entities) = project["entities"].as_array() {
+            for e in entities {
+                let mut spawn_args = json!({
+                    "kind": e["kind"].as_str().unwrap_or("monolith"),
+                    "x": e["x"].as_f64().unwrap_or(0.0),
+                    "y": e["y"].as_f64().unwrap_or(0.0),
+                    "z": e["z"].as_f64().unwrap_or(0.0),
+                    "yaw": e["yaw"].as_f64().unwrap_or(0.0),
+                    "scale": e["scale"].as_f64().unwrap_or(1.0),
+                });
+                if let Some(tag) = e["tag"].as_str().filter(|s| !s.is_empty()) {
+                    spawn_args["tag"] = json!(tag);
+                }
+                let created = self.runtime.call("spawn", spawn_args)?;
+                if let Some(id) = created["id"].as_i64() {
+                    if let Some(tags) = e["tags"].as_array() {
+                        if let Some(ent) = self.runtime.world.get_mut(id as i32) {
+                            for t in tags.iter().filter_map(Value::as_str) {
+                                ent.tags.insert(t.to_string());
+                            }
+                        }
+                    }
+                    if let Some(mat) = e["material"].as_str() {
+                        let _ = self
+                            .runtime
+                            .call("set_material", json!({ "id": id, "material": mat }));
+                    }
+                }
+            }
+        }
+
+        if let Some(asset) = project["imported_asset"].as_object() {
+            if let Some(asset_path) = asset.get("path").and_then(Value::as_str) {
+                if Path::new(asset_path).exists() {
+                    let _ = self.import_asset_cmd(&json!({
+                        "path": asset_path,
+                        "convention": asset.get("convention").and_then(Value::as_str).unwrap_or("gltf"),
+                        "keep_camera": true,
+                    }));
+                }
+            }
+        }
+
+        if let Some(cfg) = project["render_config"].as_object() {
+            let mut cfg_val = Value::Object(cfg.clone());
+            if let Some(light) = project.get("light") {
+                cfg_val["light"] = light.clone();
+            }
+            if let Some(cam) = project.get("camera") {
+                cfg_val["camera"] = cam.clone();
+            }
+            let _ = self.configure(&cfg_val);
+        }
+        if let Some(lights) = project["point_lights"].as_array() {
+            let _ = self.set_point_lights_cmd(&json!({ "lights": lights }));
+        }
+        self.sync_scene()?;
+        Ok(self.status_json())
     }
 
     pub fn providers_json(&self) -> Value {
@@ -622,6 +1077,14 @@ impl NativeAgentSession {
                     "kind": "upscaler_aa",
                     "available": true,
                     "cross_platform": true
+                },
+                {
+                    "id": "aether_sr",
+                    "name": "AetherSR Cross-Platform Temporal Upscaler + RCAS + RT Denoiser",
+                    "kind": "upscaler",
+                    "available": true,
+                    "cross_platform": true,
+                    "scales": [0.5, 0.67, 0.75, 1.0]
                 },
                 {
                     "id": "aether_framegen",
@@ -854,6 +1317,84 @@ pub fn mcp_tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": { "compact": { "type": "boolean" } }
+            }
+        }),
+        json!({
+            "name": "native_set_render_scale",
+            "description": "Configure AetherSR cross-platform temporal super-resolution render scale (0.5-1.0), RCAS sharpening (0.0-1.0), and edge-preserving bilateral RT denoiser (0.0-1.0).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "render_scale": { "type": "number", "minimum": 0.5, "maximum": 1.0 },
+                    "rcas_sharpness": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                    "rt_denoise": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "native_set_point_lights",
+            "description": "Configure dynamic GPU point lights (up to 32) with optional hardware ray-traced point shadows.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lights": { "type": "array" },
+                    "add": { "type": "object" },
+                    "clear": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_fly_camera",
+            "description": "Orbit, zoom, or fly the live 3D camera by relative deltas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "orbit_yaw": { "type": "number" },
+                    "orbit_pitch": { "type": "number" },
+                    "zoom_delta": { "type": "number" },
+                    "move_forward": { "type": "number" },
+                    "move_right": { "type": "number" },
+                    "move_up": { "type": "number" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_load_sponza",
+            "description": "Load the 262k-triangle Khronos Sponza atrium with alpha-cutout foliage, double-sided curtains, ACES Filmic, and 4 warm RT-shadowed atrium point lights.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "with_lights": { "type": "boolean" }
+                }
+            }
+        }),
+        json!({
+            "name": "native_framegen_benchmark",
+            "description": "Benchmark Aether Compute Multi-FrameGen (2x and 4x) live on the active GPU and report measured pass milliseconds.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "frames": { "type": "integer", "minimum": 4, "maximum": 60 }
+                }
+            }
+        }),
+        json!({
+            "name": "native_save_project",
+            "description": "Save the current world entities, camera, lights, point lights, render settings, and imported asset reference to a portable .aether.json file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
+            }
+        }),
+        json!({
+            "name": "native_load_project",
+            "description": "Load a portable .aether.json project file into the live engine session.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
             }
         }),
         json!({
@@ -1440,5 +1981,70 @@ End Actor"#,
         assert_eq!(call_res["result"]["isError"], false);
         let text = call_res["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("aether_framegen"));
+        assert!(text.contains("aether_sr"));
+    }
+
+    #[test]
+    fn project_save_load_point_lights_aethersr_and_framegen_benchmark() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 320,
+            height: 180,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: false,
+            taa: true,
+        })
+        .expect("open session");
+
+        session
+            .call("spawn", json!({ "kind": "crystal", "x": 1.0, "y": 1.0, "z": -2.0, "tag": "hero" }))
+            .unwrap();
+        session
+            .call(
+                "native_set_point_lights",
+                json!({
+                    "lights": [{
+                        "position": [0.0, 2.5, 0.0],
+                        "color": [1.0, 0.7, 0.3],
+                        "intensity": 12.0,
+                        "radius": 10.0,
+                        "cast_shadows": false
+                    }]
+                }),
+            )
+            .unwrap();
+        session
+            .call(
+                "native_set_render_scale",
+                json!({ "render_scale": 0.67, "rcas_sharpness": 0.35, "rt_denoise": 0.5 }),
+            )
+            .unwrap();
+        let fly = session
+            .call("native_fly_camera", json!({ "orbit_yaw": 0.15, "zoom_delta": -0.1 }))
+            .unwrap();
+        assert_eq!(fly["ok"], true);
+
+        let proj_path = std::env::temp_dir().join(format!("aether_proj_{}.aether.json", std::process::id()));
+        let saved = session
+            .call("native_save_project", json!({ "path": proj_path.display().to_string() }))
+            .unwrap();
+        assert_eq!(saved["entities"], 1);
+        assert_eq!(saved["point_lights"], 1);
+        let orig_hash = saved["world_hash"].as_str().unwrap().to_string();
+
+        // Mutate session and reload project -> must restore exact world_hash, point light, render scale.
+        session.call("boot_playable", json!({ "goal": "reset" })).unwrap();
+        let loaded = session
+            .call("native_load_project", json!({ "path": proj_path.display().to_string() }))
+            .unwrap();
+        assert_eq!(loaded["world_hash"].as_str().unwrap(), orig_hash);
+        assert_eq!(loaded["point_light_count"], 1);
+        assert!(loaded["render_scale"].as_f64().unwrap() < 0.7);
+        let _ = fs::remove_file(&proj_path);
+
+        let fg_bench = session
+            .call("native_framegen_benchmark", json!({ "frames": 6 }))
+            .unwrap();
+        assert_eq!(fg_bench["ok"], true);
+        assert_eq!(fg_bench["measured_pairs"], 6);
     }
 }
