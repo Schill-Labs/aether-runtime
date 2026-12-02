@@ -598,12 +598,12 @@ impl NativeAgentSession {
             a: 1.0,
         });
         self.renderer.set_light(Light {
-            direction: [0.35, -0.85, -0.35],
-            color: [1.0, 0.84, 0.62],
-            intensity: 4.5,
+            direction: [0.18, 0.94, 0.28],
+            color: [1.0, 0.91, 0.76],
+            intensity: 6.5,
         });
         let _ = self.renderer.set_hdr_environment(None);
-        self.renderer.set_ibl_intensity(1.25);
+        self.renderer.set_ibl_intensity(0.95);
         self.renderer.set_tone_map(ToneMap::AcesFilmic);
         let _ = self.renderer.set_exposure(1.0);
         self.renderer.reset_temporal_history();
@@ -769,11 +769,12 @@ impl NativeAgentSession {
         let mut res = self.apply_imported_scene(scene, false)?;
         if args["with_lights"].as_bool().unwrap_or(true) {
             let shadows = self.renderer.ray_traced_skylight() || self.renderer.ray_traced_gi();
+            let _ = self.renderer.set_sun_angular_radius(2.5);
             self.point_lights = vec![
-                PointLight::point([-5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
-                PointLight::point([5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
-                PointLight::point([-5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
-                PointLight::point([5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
+                PointLight::point([-4.954, 1.55, -1.765], [1.0, 0.54, 0.18], 15.0, 11.5, shadows),
+                PointLight::point([3.901, 1.55, -1.765], [1.0, 0.54, 0.18], 15.0, 11.5, shadows),
+                PointLight::point([-4.954, 1.55, 1.154], [1.0, 0.54, 0.18], 15.0, 11.5, shadows),
+                PointLight::point([3.901, 1.55, 1.154], [1.0, 0.54, 0.18], 15.0, 11.5, shadows),
             ];
             self.renderer.set_point_lights(&self.point_lights);
             res["point_lights_added"] = json!(self.point_lights.len());

@@ -301,10 +301,10 @@ fn bench_sponza_resolution(
                 "godray_strength": 0.32
             }),
         )?;
-        session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
-        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
-        session.call("native_spawn_particles", json!({ "origin": [-4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
-        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.954, 1.08, -1.765], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [3.901, 1.08, -1.765], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [-4.954, 1.08, 1.154], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [3.901, 1.08, 1.154], "count": 64, "step_dt": 0.08 }))?;
         let vfx4k_prof = session.call("native_profile_gpu", json!({ "warmup": 12, "frames": 48 }))?;
         let vfx4k_png = out_dir.join("sponza_3840x2160_aaa_vfx.png");
         let vfx4k_cap = session.call(
@@ -334,10 +334,10 @@ fn bench_sponza_resolution(
                 "godray_strength": 0.32
             }),
         )?;
-        session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
-        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
-        session.call("native_spawn_particles", json!({ "origin": [-4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
-        session.call("native_spawn_particles", json!({ "origin": [4.85, 1.35, 1.65], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.954, 1.08, -1.765], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [3.901, 1.08, -1.765], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [-4.954, 1.08, 1.154], "count": 64, "step_dt": 0.08 }))?;
+        session.call("native_spawn_particles", json!({ "origin": [3.901, 1.08, 1.154], "count": 64, "step_dt": 0.08 }))?;
         let vfx_prof = session.call("native_profile_gpu", json!({ "warmup": 12, "frames": 48 }))?;
         let vfx_png = out_dir.join("sponza_1920x1080_aaa_vfx.png");
         let vfx_cap = session.call(

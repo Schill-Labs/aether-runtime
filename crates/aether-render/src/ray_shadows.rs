@@ -44,7 +44,7 @@ impl Default for BounceTriangle {
 }
 
 pub(crate) const SUN_VISIBILITY: &str = "
-fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
+fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, screen_xy: vec2f) -> f32 {
     return 1.0;
 }
 fn point_visibility(origin: vec3<f32>, direction: vec3<f32>, max_dist: f32) -> f32 {
@@ -150,6 +150,7 @@ fn shade_bounce_hit(
     hit_pos: vec3f,
     ray_dir: vec3f,
     phase: f32,
+    probe_sky: bool,
 ) -> vec3f {
     let mat_count = arrayLength(&bounce_materials);
     if instance_id >= mat_count {
@@ -180,9 +181,9 @@ fn shade_bounce_hit(
         }
     }
 
-    // 2nd-bounce hemisphere sky visibility probe from the hit point (skipped in 1-ray mode).
+    // 2nd-bounce hemisphere sky visibility probe from the hit point (only on primary diffuse bounce).
     var bounce_vis = 0.65;
-    if frame.rt_params.x >= 1.5 {
+    if probe_sky && frame.rt_params.x >= 1.5 {
         let axis2 = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(hit_n.y) > 0.9);
         let t2 = normalize(cross(axis2, hit_n));
         let b2 = cross(hit_n, t2);
@@ -267,7 +268,7 @@ fn shade_bounce_hit(
     return diffuse_bounce + spec_bounce + emissive * inv_ibl;
 }
 
-fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f32 {
+fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>, screen_xy: vec2f) -> f32 {
     if dot(normal, light) <= 0.0 {
         return 0.0;
     }
@@ -279,6 +280,15 @@ fn sun_visibility(position: vec3<f32>, normal: vec3<f32>, light: vec3<f32>) -> f
     let axis = select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(light.y) > 0.9);
     let tangent = normalize(cross(axis, light));
     let bitangent = cross(light, tangent);
+    // When TAA is active, 1 jittered area-disk sun ray converges cleanly at 16x lower cost.
+    if frame.rt_params.z != 0.0 {
+        let ph = hash_phase3(screen_xy, frame.rt_params.z, 5u);
+        let h = ph.x * half_sin_sq;
+        let phi = ph.y * 6.2831853;
+        let radial = 2.0 * sqrt(h * (1.0 - h));
+        let direction = (1.0 - 2.0 * h) * light + radial * (cos(phi) * tangent + sin(phi) * bitangent);
+        return trace_visibility(origin, direction);
+    }
     var visible = 0.0;
     for (var i = 0u; i < 16u; i++) {
         // Equal-solid-angle strata over the emitter disk, stable across frames.
@@ -345,7 +355,7 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
     let eff_count = select(
         select(count, min(count, 2u), env_lights.count_pad.x > 0u),
         1u,
-        env_lights.count_pad.x > 0u && frame.rt_params.z != 0.0,
+        frame.rt_params.z != 0.0 && (env_lights.count_pad.x > 0u || count <= 2u),
     );
     let sky_mip = select(clamp(1.2 - 0.3 * log2(f32(eff_count)), 0.0, 1.0), 0.0, count >= 8u);
     var diff_accum = vec3f(0.0);
@@ -371,6 +381,7 @@ fn skylight_gi_radiance(position: vec3f, geometric: vec3f, normal: vec3f, screen
                     hit_pos,
                     direction,
                     fract(ph.z + f32(i) * 0.381966),
+                    i == 0u,
                 );
                 diff_accum += hit_rad - sky_sample;
             }
@@ -478,6 +489,7 @@ fn specular_hit_radiance(position: vec3f, geometric: vec3f, normal: vec3f, view:
                     hit_pos,
                     dir,
                     fract(phase + f32(i) * 0.6180339),
+                    false,
                 );
             }
             valid_w += 1.0;
@@ -543,18 +555,21 @@ fn specular_gi_radiance(
     let vh_t2 = cross(vh, vh_t1);
     let vh_s = 0.5 * (1.0 + vh.z);
 
-    // Loop 1: Zero-ray 5-tap golden-angle incremental-rotation VNDF sky base on smooth L_residual.
-    // Single cos/sin per pixel + 4 FMAs per tap + exact BRDF LUT w_ms/base_f -> unbiased & low-cost.
+    // Loop 1: Zero-spatial-noise frame-coherent R2 Quasi-Monte-Carlo 3-tap golden-angle VNDF sky base
+    // on grazing rough surfaces, transitioning smoothly to zero-noise split-sum IBL on mirrors/steep surfaces.
+    // Eliminates spatial floor grain while converging at O(1/N) QMC rate and cutting 4K cubemap fetches 40-80%.
     let one_plus_lv = 1.0 + lambda_v;
     let has_env = frame.environment.w != 0.0;
     var chosen_base = base_spec;
-    if count >= 4u {
-        let phi0 = ph.y * 6.2831853;
-        var cx = cos(phi0);
-        var sy = sin(phi0);
+    let vndf_w = select(0.0, smoothstep(0.10, 0.16, roughness) * (1.0 - smoothstep(0.58, 0.72, no_v)), count >= 4u);
+    if vndf_w > 0.001 {
+        let qmc_r = select(0.5, fract(0.5 + frame.rt_params.z * 0.75487766), frame.rt_params.z != 0.0);
+        let qmc_phi = select(0.0, fract(frame.rt_params.z * 0.56984029) * 6.2831853, frame.rt_params.z != 0.0);
+        var cx = cos(qmc_phi);
+        var sy = sin(qmc_phi);
         var sky_spec_accum = vec3f(0.0);
-        for (var s = 0u; s < 5u; s++) {
-            let r = sqrt(clamp((f32(s) + radial_offset) * 0.2, 0.001, 0.995));
+        for (var s = 0u; s < 3u; s++) {
+            let r = sqrt(clamp((f32(s) + qmc_r) * 0.33333334, 0.001, 0.995));
             let p1 = r * cx;
             let p2 = (1.0 - vh_s) * sqrt(max(1.0 - p1 * p1, 0.0)) + vh_s * (r * sy);
             let nh = p1 * vh_t1 + p2 * vh_t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
@@ -581,7 +596,8 @@ fn specular_gi_radiance(
             sy = cx * 0.67549029 + sy * -0.73736888;
             cx = next_cx;
         }
-        chosen_base = max(sky_spec_accum * 0.2, vec3f(0.0)) * w_ms;
+        let vndf_base = max(sky_spec_accum * 0.33333334, vec3f(0.0)) * w_ms;
+        chosen_base = mix(base_spec, vndf_base, vndf_w);
     }
 
     // Loop 2: Hardware ray-traced additive control variate for exact specular occlusion & 2-bounce hits.
@@ -616,8 +632,13 @@ fn specular_gi_radiance(
                     hit_pos,
                     dir,
                     fract(ph.z + f32(i) * 0.6180339),
+                    false,
                 );
-                cv_delta += w_spec * (hit_rad - sky_rad_mip0);
+                // Path-space roughness firefly compression on 1-2 spp rough specular bounces (untouched on mirrors).
+                let hit_luma = dot(hit_rad, vec3f(0.2126, 0.7152, 0.0722));
+                let clamp_cap = mix(32.0, 3.0, clamp((roughness - 0.15) * 1.6, 0.0, 1.0));
+                let safe_hit = select(hit_rad, hit_rad * (clamp_cap / max(hit_luma, 1.0e-4)), hit_luma > clamp_cap && eff_count <= 2u);
+                cv_delta += w_spec * (safe_hit - sky_rad_mip0);
             }
         }
     }

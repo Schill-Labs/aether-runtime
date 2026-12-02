@@ -739,19 +739,24 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
                         }
                     }
                     if vis > 0.0 {
-                        let h = normalize(v + l_dir);
+                        // Use exact analytical disk-broadened BRDF at l_center when the whole emitter disk
+                        // is above the surface horizon (eliminates unoccluded area-light shading noise while
+                        // preserving exact jittered hardware RT soft-shadow visibility).
+                        let full_above = dot(n, l_center) > sin_half + 0.02;
+                        let l_shade = select(l_dir, l_center, full_above);
+                        let NoL_s = max(dot(n, l_shade), 1.0e-4);
+                        let h = normalize(v + l_shade);
                         let NoH = max(dot(n, h), 0.0);
                         let VoH = clamp(dot(v, h), 0.0, 1.0);
-                        let r_eff = select(clamp(sqrt(a + sin_half * 0.5), 0.02, 1.0), roughness, frame.rt_params.z != 0.0);
-                        let ae = max(r_eff * r_eff, 0.002);
-                        let ae2 = ae * ae;
-                        let d_denom = (NoH * NoH) * (ae2 - 1.0) + 1.0;
-                        let D = ae2 / (PI * d_denom * d_denom + 1.0e-7);
-                        let lam_l = 0.5 * (sqrt(1.0 + ae2 * (1.0 - NoL * NoL) / max(NoL * NoL, 1.0e-6)) - 1.0);
+                        let a_d = select(a, clamp(a + sin_half * 0.25, 0.002, 1.0), full_above || frame.rt_params.z == 0.0);
+                        let ad2 = a_d * a_d;
+                        let d_denom = (NoH * NoH) * (ad2 - 1.0) + 1.0;
+                        let D = ad2 / (PI * d_denom * d_denom + 1.0e-7);
+                        let lam_l = 0.5 * (sqrt(1.0 + a2 * (1.0 - NoL_s * NoL_s) / max(NoL_s * NoL_s, 1.0e-6)) - 1.0);
                         let G2 = 1.0 / (1.0 + lam_v + lam_l);
                         let F = F_Schlick(VoH, f0);
                         let spec_brdf_l = (D * G2 * F) / (4.0 * NoV + 1.0e-7) * w_ms_nee;
-                        let diff_brdf_l = kd_nee * NoL;
+                        let diff_brdf_l = kd_nee * NoL_s;
                         nee_total += (diff_brdf_l + spec_brdf_l) * el.flux_pad.rgb * vis;
                     }
                 }
@@ -762,7 +767,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
         if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
             let w_ms = vec3<f32>(1.0) + f0 * (Ems / max(Ess, 1.0e-4));
             var base_spec = vec3<f32>(0.0);
-            if frame.rt_params.y < 4.0 {
+            if frame.rt_params.y < 4.0 || roughness < 0.16 || NoV > 0.58 {
                 let refl_dir = reflect(-v, n);
                 let smoothness = clamp(1.0 - roughness, 0.0, 1.0);
                 let dom_dir = normalize(mix(n, refl_dir, smoothness * (sqrt(smoothness) + roughness)));
@@ -805,7 +810,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     let spec_rad_base = spec_env * spec_intensity * mix(0.35, 1.0, metallic);
 
     if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
-        let base_spec = FssEss * spec_env * (1.0 - roughness * 0.85) * mix(0.35, 1.0, metallic);
+        let base_spec = FssEss * spec_env * (1.0 - roughness * 0.85);
         let base_f = clamp(dot(FssEss, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         let sg = specular_gi_radiance(position, geometric, n, v, f0, roughness, screen_xy, base_spec, base_f, Ess);
         let kd_rt = albedo * (1.0 - metallic) * (1.0 - sg.a);
@@ -882,7 +887,7 @@ fn shade_core(
     let radiance = frame.light_color.xyz * frame.light_dir.w;
     var direct = vec3f(0.0);
     if frame.light_dir.w != 0.0 && NoL > 0.0 {
-        direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l);
+        direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l, in.clip.xy);
     }
 
     // Dynamic local point & spot lights (up to 128, Cook-Torrance GGX + spot cone + ReSTIR-style RT shadow budget).
@@ -902,7 +907,7 @@ fn shade_core(
         let dist = sqrt(dist_sq);
         let l_p = to_light / dist;
         let NoL_p = max(dot(n, l_p), 0.0);
-        if NoL_p <= 0.0 {
+        if NoL_p <= 0.0 || dot(l_p, geometric) <= -0.02 {
             continue;
         }
         var cone_atten = 1.0;

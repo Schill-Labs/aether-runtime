@@ -118,6 +118,33 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
 
     let eye_depth = linear_eye_depth(select(center_depth, best_depth, upscaling && center_depth >= 1.0));
 
+    // Lazily compute local planar depth slope only when denoising or when base TAA depth tolerance
+    // is exceeded (avoids 4 extra depth loads per 4K pixel in pure raster mode while fixing grazing floors).
+    var d_l_eye = -1.0;
+    var d_r_eye = -1.0;
+    var d_u_eye = -1.0;
+    var d_d_eye = -1.0;
+    var min_dx = 0.0;
+    var min_dy = 0.0;
+    if settings.denoise_strength > 0.001 || upscaling {
+        let d_l_raw = textureLoad(current_depth, clamp(r_pixel + vec2i(-1, 0), vec2i(0), render_extent_i - vec2i(1)), 0);
+        let d_r_raw = textureLoad(current_depth, clamp(r_pixel + vec2i( 1, 0), vec2i(0), render_extent_i - vec2i(1)), 0);
+        let d_u_raw = textureLoad(current_depth, clamp(r_pixel + vec2i( 0,-1), vec2i(0), render_extent_i - vec2i(1)), 0);
+        let d_d_raw = textureLoad(current_depth, clamp(r_pixel + vec2i( 0, 1), vec2i(0), render_extent_i - vec2i(1)), 0);
+        d_l_eye = select(-1.0, linear_eye_depth(d_l_raw), d_l_raw < 1.0);
+        d_r_eye = select(-1.0, linear_eye_depth(d_r_raw), d_r_raw < 1.0);
+        d_u_eye = select(-1.0, linear_eye_depth(d_u_raw), d_u_raw < 1.0);
+        d_d_eye = select(-1.0, linear_eye_depth(d_d_raw), d_d_raw < 1.0);
+        let dx_l = select(1.0e9, abs(d_l_eye - eye_depth), d_l_eye > 0.0);
+        let dx_r = select(1.0e9, abs(d_r_eye - eye_depth), d_r_eye > 0.0);
+        let min_dx_raw = min(dx_l, dx_r);
+        min_dx = select(0.0, min(min_dx_raw, eye_depth * 0.5), min_dx_raw < 1.0e8);
+        let dy_u = select(1.0e9, abs(d_u_eye - eye_depth), d_u_eye > 0.0);
+        let dy_d = select(1.0e9, abs(d_d_eye - eye_depth), d_d_eye > 0.0);
+        let min_dy_raw = min(dy_u, dy_d);
+        min_dy = select(0.0, min(min_dy_raw, eye_depth * 0.5), min_dy_raw < 1.0e8);
+    }
+
     // Reconstruct current color (depth-aware bilinear when upscaling, exact load at native scale).
     var current_rgb = center_sample.rgb;
     var expected = select(center_sample.a, textureLoad(current_color, vel_pixel, 0).a, upscaling);
@@ -127,7 +154,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
         let sub = fract(coord);
         var accum = vec3f(0.0);
         var w_sum = 0.0;
-        let depth_tol = max(0.06, 0.04 * eye_depth);
+        let depth_tol = max(max(0.06, 0.04 * eye_depth), (min_dx + min_dy) * 1.25);
         for (var y = 0; y <= 1; y += 1) {
             for (var x = 0; x <= 1; x += 1) {
                 let tap = clamp(origin + vec2i(x, y), vec2i(0), render_extent_i - vec2i(1));
@@ -147,23 +174,26 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
         }
     }
 
-    // Fused 3x3 normal/roughness/depth/luma bilateral RT denoiser + Salvi variance moments (m1, m2).
-    // Sharing the 3x3 neighborhood eliminates 9 redundant RGBA16F texture loads per pixel at 4K.
+    // Fused 3x3 plane-aware normal/roughness/depth/luma bilateral RT denoiser + Salvi variance moments (m1, m2)
+    // + isolated rough-surface firefly suppression.
     var m1 = center_sample.rgb;
     var m2 = center_sample.rgb * center_sample.rgb;
     var have_moments = false;
     if settings.denoise_strength > 0.001 && center_depth < 1.0 {
         let c_luma = luma(current_rgb);
-        // Protect bright emissive surfaces and sharp specular glints from bleeding onto thin dark mullions.
-        if c_luma <= 0.65 {
+        // Protect super-bright emissive cores and embers (> 2.2 HDR) from bleeding onto adjacent dark silhouettes.
+        if c_luma <= 2.2 {
             have_moments = true;
             let c_aux = textureLoad(current_aux, r_pixel, 0);
             let c_n = normalize(c_aux.xyz * 2.0 - vec3f(1.0));
             let c_r = c_aux.w;
-            let inv_depth_sigma = 1.0 / max(0.01 * eye_depth, 0.005);
-            let inv_luma_sigma = 1.0 / max(0.10 * c_luma + 0.015, 0.015);
+            let inv_depth_sigma = 1.0 / max(0.012 * eye_depth, 0.006);
+            let inv_luma_sigma = 1.0 / max(0.12 * c_luma + 0.015, 0.015);
             var d_sum = current_rgb;
             var d_weight = 1.0;
+            var n_luma_sum = 0.0;
+            var n_luma_cnt = 0.0;
+            var n_rgb_sum = vec3f(0.0);
             for (var dy = -1; dy <= 1; dy += 1) {
                 for (var dx = -1; dx <= 1; dx += 1) {
                     if dx == 0 && dy == 0 {
@@ -173,21 +203,38 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     let tc = textureLoad(current_color, tap, 0).rgb;
                     m1 += tc;
                     m2 += tc * tc;
-                    let td = textureLoad(current_depth, tap, 0);
-                    if td >= 1.0 {
+                    var te = -1.0;
+                    if dx == -1 && dy == 0 {
+                        te = d_l_eye;
+                    } else if dx == 1 && dy == 0 {
+                        te = d_r_eye;
+                    } else if dx == 0 && dy == -1 {
+                        te = d_u_eye;
+                    } else if dx == 0 && dy == 1 {
+                        te = d_d_eye;
+                    } else {
+                        let td = textureLoad(current_depth, tap, 0);
+                        if td < 1.0 {
+                            te = linear_eye_depth(td);
+                        }
+                    }
+                    if te <= 0.0 {
                         continue;
                     }
                     let t_luma = luma(tc);
-                    if t_luma > 0.65 {
+                    if t_luma > 2.2 {
                         continue;
                     }
+                    let plane_delta = abs(f32(dx)) * min_dx + abs(f32(dy)) * min_dy;
+                    let depth_d = max(abs(te - eye_depth) - plane_delta * 1.15, 0.0) * inv_depth_sigma;
+                    if depth_d > 4.0 {
+                        continue;
+                    }
+                    n_luma_sum += t_luma;
+                    n_rgb_sum += tc;
+                    n_luma_cnt += 1.0;
                     let luma_d = abs(t_luma - c_luma) * inv_luma_sigma;
                     if luma_d > 4.0 {
-                        continue;
-                    }
-                    let te = linear_eye_depth(td);
-                    let depth_d = abs(te - eye_depth) * inv_depth_sigma;
-                    if depth_d > 4.0 {
                         continue;
                     }
                     let t_aux = textureLoad(current_aux, tap, 0);
@@ -206,21 +253,35 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     d_weight += w;
                 }
             }
+            // Isolated single-pixel RT firefly suppression on rough surfaces (preserves mirror glints & emissives).
+            if c_r > 0.25 && n_luma_cnt >= 4.0 && settings.denoise_strength > 0.20 {
+                let n_mean_luma = n_luma_sum / n_luma_cnt;
+                let firefly_thresh = max(n_mean_luma * 2.4, 0.35);
+                if c_luma > firefly_thresh {
+                    let clamped_c = current_rgb * (firefly_thresh / max(c_luma, 1.0e-4));
+                    d_sum = d_sum - current_rgb + clamped_c;
+                    let n_mean_rgb = n_rgb_sum / n_luma_cnt;
+                    d_sum += n_mean_rgb * (0.65 * settings.denoise_strength);
+                    d_weight += 0.65 * settings.denoise_strength;
+                }
+            }
             if settings.denoise_strength > 0.45 {
                 let atrous_offsets = array<vec2i, 4>(
                     vec2i(2, 0), vec2i(-2, 0), vec2i(0, 2), vec2i(0, -2),
                 );
                 for (var ai = 0u; ai < 4u; ai += 1u) {
-                    let tap = clamp(r_pixel + atrous_offsets[ai], vec2i(0), render_extent_i - vec2i(1));
+                    let off = atrous_offsets[ai];
+                    let tap = clamp(r_pixel + off, vec2i(0), render_extent_i - vec2i(1));
                     let td = textureLoad(current_depth, tap, 0);
                     if td >= 1.0 { continue; }
                     let tc = textureLoad(current_color, tap, 0).rgb;
                     let t_luma = luma(tc);
-                    if t_luma > 0.65 { continue; }
+                    if t_luma > 2.2 { continue; }
                     let luma_d = abs(t_luma - c_luma) * inv_luma_sigma;
                     if luma_d > 4.0 { continue; }
                     let te = linear_eye_depth(td);
-                    let depth_d = abs(te - eye_depth) * inv_depth_sigma;
+                    let plane_delta = abs(f32(off.x)) * min_dx + abs(f32(off.y)) * min_dy;
+                    let depth_d = max(abs(te - eye_depth) - plane_delta * 1.15, 0.0) * inv_depth_sigma;
                     if depth_d > 4.0 { continue; }
                     let t_aux = textureLoad(current_aux, tap, 0);
                     let t_n = normalize(t_aux.xyz * 2.0 - vec3f(1.0));
@@ -231,7 +292,7 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     let dn16 = dn8 * dn8;
                     let w_normal = dn16 * dn16;
                     let rough_d = abs(t_aux.w - c_r) * (1.0 / 0.12);
-                    let w = w_normal * exp(-(rough_d + depth_d + luma_d)) * 0.45 * settings.denoise_strength;
+                    let w = w_normal * exp(-(rough_d + depth_d + luma_d)) * 0.50 * settings.denoise_strength;
                     d_sum += tc * w;
                     d_weight += w;
                 }
@@ -250,7 +311,8 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
         if all(coord >= vec2f(-0.5)) && all(coord < vec2f(output_extent_i) - 0.5) {
             let origin = vec2i(floor(coord));
             let subpixel = fract(coord);
-            let tolerance = max(0.02, 0.015 * expected);
+            let slope_tol = (min_dx + min_dy) * 1.35;
+            let tolerance = max(max(0.02, 0.015 * expected), slope_tol);
             var sum = vec3f(0.0);
             var weight = 0.0;
             var valid_taps = 0u;
@@ -282,8 +344,8 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
             }
             if weight > 0.0 {
                 // Salvi (2016) variance-clipped progressive temporal accumulation:
-                // tight 1.25-sigma clamp on moving pixels (zero ghosting), wide 3.5-sigma + 0.975 blend
-                // on settled pixels for unbiased multi-frame RT convergence.
+                // tight 1.25-sigma clamp on moving pixels (zero ghosting), wide 3.5-sigma with
+                // static variance floor on settled pixels to eliminate asymmetric penumbra clamp bias.
                 if !have_moments {
                     for (var y = -1; y <= 1; y += 1) {
                         for (var x = -1; x <= 1; x += 1) {
@@ -300,15 +362,17 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                 m1 /= 9.0;
                 let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
                 let motion_t = clamp(length(mv_out) * 2.5, 0.0, 1.0);
+                let static_t = 1.0 - motion_t;
+                let sigma_eff = max(sigma, (m1 * 0.045 + vec3f(0.004)) * static_t);
                 let gamma = mix(3.5, 1.25, motion_t);
-                let low = max(m1 - gamma * sigma, vec3f(0.0));
-                let high = m1 + gamma * sigma;
+                let low = max(m1 - gamma * sigma_eff, vec3f(0.0));
+                let high = m1 + gamma * sigma_eff;
                 var raw_history = sum / weight;
                 if valid_taps == 4u && any(abs(subpixel) > vec2f(1.0e-4)) {
                     raw_history = sample_prev_catmull_rom(coord, output_extent_i);
                 }
                 let history = clamp(raw_history, low, high);
-                let blend_cap = select(mix(0.975, 0.875, motion_t), 0.915, upscaling);
+                let blend_cap = select(mix(0.98, 0.875, motion_t), 0.915, upscaling);
                 result = mix(current_rgb, history, blend_cap * weight);
             }
         }

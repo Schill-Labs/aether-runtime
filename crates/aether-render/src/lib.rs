@@ -2167,7 +2167,9 @@ impl Renderer {
             shadows.prepare(&gpu.queue, &mut encoder, &self.instances);
         }
 
-        let use_prepass = gpu.pbr.indexed.is_some() && count > 0;
+        let use_prepass = gpu.pbr.indexed.as_ref().is_some_and(|indexed| {
+            count >= 8 || indexed.draws.iter().take(count as usize).any(|d| d.alpha_masked)
+        });
         if use_prepass {
             if let Some(indexed) = &gpu.pbr.indexed {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

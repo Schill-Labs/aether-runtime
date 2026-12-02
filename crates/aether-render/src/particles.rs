@@ -123,9 +123,32 @@ impl ParticleSystem {
 
     /// Spawn a burst of `count` particles immediately from `emitter`.
     pub fn spawn_burst(&mut self, emitter: &ParticleEmitter, count: usize) {
-        for _ in 0..count {
+        let flame_cores = count / 4;
+        for i in 0..count {
             if self.particles.len() >= MAX_PARTICLES {
                 break;
+            }
+            if i < flame_cores {
+                // Tapered incandescent flame tongues & glowing coal bed nested tightly inside the brazier bowl.
+                let rx = (self.next_f32() * 2.0 - 1.0) * 0.085;
+                let ry = self.next_f32() * 0.14;
+                let rz = (self.next_f32() * 2.0 - 1.0) * 0.085;
+                let life = 0.42 + 0.48 * self.next_f32();
+                let init_age = self.next_f32() * life * 0.60;
+                let vy = 0.16 + 0.24 * self.next_f32();
+                let position = Vec3::from_array(emitter.origin)
+                    + Vec3::new(rx * (1.0 - init_age * 0.6), ry + vy * init_age * 0.45, rz * (1.0 - init_age * 0.6));
+                self.particles.push(ParticleState {
+                    position,
+                    velocity: Vec3::new(-rx * 0.2, vy, -rz * 0.2),
+                    age: init_age,
+                    lifetime: life,
+                    size_start: 0.068,
+                    size_end: 0.016,
+                    color_start: [13.5, 4.5, 0.65],
+                    color_end: [4.5, 0.65, 0.03],
+                });
+                continue;
             }
             let rx = (self.next_f32() * 2.0 - 1.0) * emitter.spread;
             let ry = self.next_f32() * emitter.spread * 0.5;

@@ -1249,17 +1249,20 @@ mod win {
                 a: 1.0,
             });
             renderer.set_light(Light {
-                direction: [0.35, -0.85, -0.35],
-                color: [1.0, 0.84, 0.62],
-                intensity: 4.5,
+                direction: [0.18, 0.94, 0.28],
+                color: [1.0, 0.91, 0.76],
+                intensity: 6.5,
             });
-            renderer.set_ibl_intensity(1.25);
+            renderer.set_ibl_intensity(0.95);
             if options.sponza {
+                if options.ray_shadows {
+                    let _ = renderer.set_sun_angular_radius(2.5);
+                }
                 let braziers = [
-                    PointLight::point([-5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
-                    PointLight::point([5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
-                    PointLight::point([-5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
-                    PointLight::point([5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
+                    PointLight::point([-4.954, 1.55, -1.765], [1.0, 0.54, 0.18], 15.0, 11.5, options.ray_shadows),
+                    PointLight::point([3.901, 1.55, -1.765], [1.0, 0.54, 0.18], 15.0, 11.5, options.ray_shadows),
+                    PointLight::point([-4.954, 1.55, 1.154], [1.0, 0.54, 0.18], 15.0, 11.5, options.ray_shadows),
+                    PointLight::point([3.901, 1.55, 1.154], [1.0, 0.54, 0.18], 15.0, 11.5, options.ray_shadows),
                 ];
                 renderer.set_point_lights(&braziers);
             }
@@ -1290,10 +1293,10 @@ mod win {
         let mut ember_particles = if options.sponza {
             let mut ps = aether_render::ParticleSystem::new();
             for origin in [
-                [-4.85, 1.35, -1.65],
-                [4.85, 1.35, -1.65],
-                [-4.85, 1.35, 1.65],
-                [4.85, 1.35, 1.65],
+                [-4.954, 1.08, -1.765],
+                [3.901, 1.08, -1.765],
+                [-4.954, 1.08, 1.154],
+                [3.901, 1.08, 1.154],
             ] {
                 let em = aether_render::ParticleEmitter::fire_embers(origin);
                 ps.spawn_burst(&em, 32);

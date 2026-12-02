@@ -78,6 +78,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let depth = textureLoad(scene_depth, vec2<i32>(clamp(uv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
 
     if (depth >= 0.9999) {
+        if (post.atmosphere.x > 0.0001 && post.sun_dir.w > 0.0) {
+            let sky_world = world_from_uv_depth(uv, 0.999);
+            let sky_dir = normalize(sky_world - post.camera_pos.xyz);
+            let sun_d = normalize(post.sun_dir.xyz);
+            let elev = clamp(sky_dir.y, 0.0, 1.0);
+            let rayleigh = mix(vec3<f32>(0.58, 0.72, 0.92), vec3<f32>(0.14, 0.34, 0.76), pow(elev, 0.55));
+            let cos_s = max(dot(sky_dir, sun_d), 0.0);
+            let mie = vec3<f32>(1.0, 0.86, 0.62) * (pow(cos_s, 12.0) * 0.45 + pow(cos_s, 180.0) * 1.8);
+            let sky_hdr = rayleigh * 1.15 + mie;
+            let sky_aces = clamp((sky_hdr * (2.51 * sky_hdr + 0.03)) / (sky_hdr * (2.43 * sky_hdr + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+            return vec4<f32>(sky_aces, 1.0);
+        }
         return base;
     }
 
@@ -158,33 +170,40 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color = mix(color, hit, hit_w);
     }
 
-    // ContactShade — lean depth-neighbor contact darkening (not hw AO / Lumen).
+    // Fast 4-tap checkerboard world-space concave micro-contact AO (half bandwidth at 4K,
+    // zero darkening on flat planes, full 8-direction coverage under TAA).
     {
         let px = 1.0 / depth_dims;
+        let checker = (u32(in.clip.x) ^ u32(in.clip.y)) & 1u;
         var occl = 0.0;
-        var ow = 0.0;
-        let taps = array<vec2<f32>, 4>(
-            vec2<f32>( 1.0,  0.0),
-            vec2<f32>(-1.0,  0.0),
-            vec2<f32>( 0.0,  1.0),
-            vec2<f32>( 0.0, -1.0),
+        let taps_even = array<vec2<f32>, 4>(
+            vec2<f32>( 2.5,  0.0), vec2<f32>(-2.5,  0.0),
+            vec2<f32>( 0.0,  2.5), vec2<f32>( 0.0, -2.5),
+        );
+        let taps_odd = array<vec2<f32>, 4>(
+            vec2<f32>( 3.0,  3.0), vec2<f32>(-3.0,  3.0),
+            vec2<f32>( 3.0, -3.0), vec2<f32>(-3.0, -3.0),
         );
         for (var i = 0; i < 4; i++) {
-            let nuv = uv + taps[i] * px * 2.0;
+            let off = select(taps_even[i], taps_odd[i], checker != 0u);
+            let nuv = uv + off * px;
             if (nuv.x < 0.0 || nuv.x > 1.0 || nuv.y < 0.0 || nuv.y > 1.0) { continue; }
             let nd = textureLoad(scene_depth, vec2<i32>(clamp(nuv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
-            if (nd >= 0.9999) { continue; }
-            let dz = nd - depth;
-            // Neighbor closer in depth → contact shade (crevice darkening).
-            if (dz < -0.0008 && dz > -0.04) {
-                occl += smoothstep(-0.04, -0.0008, dz);
-                ow += 1.0;
+            let dz = abs(nd - depth);
+            if (nd >= 0.9999 || dz < 1.0e-5 || dz > 0.06) { continue; }
+            let n_world = world_from_uv_depth(nuv, nd);
+            let diff = n_world - world;
+            let dist_sq = dot(diff, diff);
+            if (dist_sq > 1.0e-5 && dist_sq < 0.30) {
+                let horiz = dot(n, diff * inverseSqrt(dist_sq));
+                if (horiz > 0.16) {
+                    let falloff = 1.0 - dist_sq / 0.30;
+                    occl += smoothstep(0.16, 0.85, horiz) * falloff;
+                }
             }
         }
-        if (ow > 0.0) {
-            let shade = clamp(1.0 - (occl / ow) * 0.35, 0.55, 1.0);
-            color *= shade;
-        }
+        let shade = clamp(1.0 - (occl * 0.25) * 0.62, 0.56, 1.0);
+        color *= shade;
     }
 
     // Volumetric exponential height fog + Henyey-Greenstein sun forward scattering (god-rays).
@@ -253,9 +272,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let mn = min(color, min(min(cn, cs), min(cw, ce)));
         let mx = max(color, max(max(cn, cs), max(cw, ce)));
         let lobe_max = min(mn / max(mx, vec3<f32>(1.0e-4)), (vec3<f32>(1.0) - mx) / max(vec3<f32>(1.0) - mn, vec3<f32>(1.0e-4)));
-        let w_rcas = -clamp(min(lobe_max.r, min(lobe_max.g, lobe_max.b)), 0.0, 0.18) * sharpness;
+        let w_rcas = -clamp(min(lobe_max.r, min(lobe_max.g, lobe_max.b)), 0.0, 0.19) * sharpness;
         let sharpened = (color + w_rcas * (cn + cs + cw + ce)) / (1.0 + 4.0 * w_rcas);
-        color = mix(color, clamp(sharpened, mn * 0.9, mx * 1.1 + 0.02), sharpness);
+        color = clamp(sharpened, mn * 0.88, mx * 1.12 + 0.01);
     }
 
     return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);

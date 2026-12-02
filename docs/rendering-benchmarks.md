@@ -368,35 +368,37 @@ Scored directly against Unreal Engine 5.8.4's own 1,024-spp undenoised Path-Trac
 
 | Camera & Region | Engine & Backend | GPU p50 (ms) | Effective FPS | Speedup | HDR RMSE | HDR MAE | HDR p99 | PSNR (dB) | SSIM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native DX12 (DXR 1.1)** | **0.707** | **1,413.9** | **4.81× (`+381%`)** | **0.01408** (**-65.0%**) | **0.00368** (**-88.0%**) | **0.03113** (**-75.4%**) | **39.34** (**+14.59 dB**) | **0.9697** (**beats UE**) |
-| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native Vulkan (`VK_KHR_ray_query`)** | **1.049** | **953.6** | **3.25× (`+225%`)** | **0.01408** (**-65.0%**) | **0.00368** (**-88.0%**) | **0.03113** (**-75.4%**) | **39.34** (**+14.59 dB**) | **0.9697** (**beats UE**) |
+| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native DX12 (DXR 1.1)** | **0.680** | **1,470.5** | **5.01× (`+401%`)** | **0.00991** (**-75.4%**) | **0.00593** (**-80.6%**) | **0.02074** (**-83.6%**) | **38.64** (**+13.90 dB**) | **0.9860** (**beats UE**) |
+| **60° Holdout** (`605,387` px, `CineCamera` 0.4) | **Aether Native Vulkan (`VK_KHR_ray_query`)** | **0.863** | **1,159.1** | **3.95× (`+295%`)** | **0.01038** (**-74.2%**) | **0.00593** (**-80.6%**) | **0.02098** (**-83.4%**) | **38.66** (**+13.92 dB**) | **0.9862** (**beats UE**) |
 | **60° Holdout** (`605,387` px) | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.04027 | 0.03062 | 0.12659 | 24.74 | 0.9636 |
-| **Original — `full_frame`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.707** / **1.049** | **1,413.9** / **953.6** | **4.81×** / **3.25×** | **0.00668** (**-19.9%**) | **0.00323** (**-31.5%**) | **0.02710** (**-16.0%**) | **41.17** (**+2.03 dB**) | 0.9741 |
+| **Original — `full_frame`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.00621** / **0.00599** (**-25.5% / -28.2%**) | **0.00344** / **0.00332** | **0.02393** / **0.02283** | **41.97** / **42.26** (**+2.83 / +3.12 dB**) | **0.9875** / **0.9869** (**beats UE**) |
 | **Original — `full_frame`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00834 | 0.00471 | 0.03227 | 39.14 | 0.9844 |
-| **Original — `unvignetted_center_50pct`** | **Aether Native DX12 / Vulkan** | **0.707** / **1.049** | **1,413.9** / **953.6** | **4.81×** / **3.25×** | **0.00954** (**-3.6%**) | **0.00492** | 0.03613 | **38.27** (**+0.62 dB**) | 0.9619 |
+| **Original — `model_and_fittings`** (`CineCamera` 0.4) | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.01036** / **0.00996** (**-5.8% / -9.4%**) | **0.00556** / **0.00527** | **0.03857** / **0.03748** | **37.65** / **37.98** (**+0.42 / +0.75 dB**) | **0.9710** / **0.9697** (**beats UE**) |
+| **Original — `model_and_fittings`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.01099 | 0.00611 | 0.04025 | 37.23 | 0.9682 |
+| **Original — `unvignetted_center_50pct`** | **Aether Native DX12 / Vulkan** | **0.680** / **0.863** | **1,470.5** / **1,159.1** | **5.01×** / **3.95×** | **0.00833** / **0.00816** (**-15.8% / -17.5%**) | **0.00374** / **0.00365** | **0.03406** / **0.03320** | **39.70** / **39.86** (**+2.04 / +2.20 dB**) | **0.9829** / **0.9816** (**beats UE**) |
 | **Original — `unvignetted_center_50pct`** | Unreal Engine 5.8.4 HW Lumen (DX12) | 3.405 | 293.7 | 1.00× | 0.00989 | 0.00528 | 0.03467 | 37.66 | 0.9799 |
 
-### All-Resolution Native DX12 (DXR 1.1) & Vulkan (`VK_KHR_ray_query`) Suite (`native_benchmark`, RTX 5060 Ti)
+### All-Resolution Native DX12 (DXR 1.1) & Vulkan (`VK_KHR_ray_query`) Suite — NVIDIA RTX 5060 Ti (`MIKETEST`) & AMD Radeon RX 7900 XTX (`MIKEPC`)
 
-Verified in `evidence/benchmarks-4k-dx12`, `evidence/benchmarks-all-res-dx12`, and `evidence/benchmarks-all-res-vulkan` (both DX12 and Vulkan 4K PNGs visually inspected):
+Verified in `evidence/benchmarks-all-res-dx12`, `evidence/benchmarks-all-res-vulkan`, `evidence/mikepc-rx7900xtx-dx12`, and `evidence/mikepc-rx7900xtx-vulkan` (100% quality gates pass, DX12 & Vulkan 4K PNGs visually inspected on both NVIDIA and AMD):
 
-| Scene & Resolution | Mode | Render Extent | DX12 p50 (FPS) | Vulkan p50 (FPS) | Margin vs Unreal 5.8.4 HW Lumen (DX12 / Vulkan) |
+| Scene & Resolution | Mode | Render Extent | RTX 5060 Ti DX12 / Vulkan p50 (FPS) | RX 7900 XTX DX12 / Vulkan p50 (FPS) | Margin vs UE 5.8.4 on RTX 5060 Ti (DX12 / Vulkan) |
 | --- | --- | --- | ---: | ---: | --- |
-| Studio 720p (1280×720) | Raster + TAA + ACES | 1280×720 | **0.250 ms** (3,992) | **0.318 ms** (3,147) | — |
-| Studio 720p (1280×720) | 4-ray RT GI + Denoiser + TAA | 1280×720 | **0.722 ms** (1,386) | **0.809 ms** (1,235) | **4.72×** / **4.21×** faster vs UE 720p `3.405 ms` |
-| Studio 720p (1280×720) | **Path-Tracer Parity Preset** | 1280×720 | **0.707 ms** (1,414) | **1.049 ms** (953.6) | **4.81× (`+381%`)** / **3.25× (`+225%`)** vs UE 720p `3.405 ms` |
-| Studio 1080p (1920×1080) | 4-ray RT GI / Raster | 1920×1080 | **1.576** / **0.580 ms** | **1.693** / **0.661 ms** | `634.5` / `590.8 FPS` RT GI |
-| Studio 1440p (2560×1440) | 4-ray RT GI / Raster | 2560×1440 | **2.825** / **1.032 ms** | **3.096** / **1.143 ms** | `353.9` / `323.0 FPS` RT GI |
-| **Studio 4K Native (100%)** | **4-ray RT GI + Denoiser + TAA** | 3840×2160 | **4.988 ms** (**200.5**) | **6.701 ms** (**149.2**) | **`+88.4%` (1.88×)** / **`+40.2%` (1.40×)** vs UE 4K Native `9.398 ms` |
-| **Studio 4K Native (100%)** | **Path-Tracer Parity RT GI** | 3840×2160 | **5.939 ms** (**168.4**) | **8.278 ms** (**120.8**) | **`+58.2%` (1.58×)** / **`+13.5%` (1.14×)** vs UE 4K Native `9.398 ms` |
-| **Studio 4K AetherSR Qual (67%)** | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **3.739 ms** (**267.5**) | **4.104 ms** (**243.7**) | **`+36.3%`** / **`+24.1%`** faster than UE 4K TSR **50%** `5.095 ms` |
-| **Studio 4K AetherSR Perf (50%)** | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **3.016 ms** (**331.6**) | **3.056 ms** (**327.3**) | **`+68.9%` (1.69×)** / **`+66.7%` (1.67×)** vs UE 4K TSR 50% `5.095 ms` |
-| **Studio 4K AetherSR Perf (50%)** | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **2.894 ms** (**345.6**) | **3.352 ms** (**298.4**) | **`+76.1%` (1.76×)** / **`+52.0%` (1.52×)** vs UE 4K TSR 50% `5.095 ms` |
-| **Sponza 262k 1080p (Early-Z)** | Native Raster / Native 2-ray RT GI | 1920×1080 | **2.462** / **8.009 ms** | — | `406.2 FPS` Raster / `124.9 FPS` Native RT GI |
-| **Sponza 262k 1080p (Early-Z)** | AetherSR Qual (67%) RT GI / **Full AAA VFX** | 1286×724 | **4.316** / **4.419 ms** | **5.242** / **5.311 ms** | **`231.7` / `226.3 FPS`** DX12 (`190.7` / `188.3 FPS` VK) — **1.64× faster** |
-| **Sponza 262k 4K (Early-Z)** | Native Raster / Native 2-ray RT GI | 3840×2160 | **8.362** / **31.467 ms** | **9.582** / **35.254 ms** | **`119.6` / `31.8 FPS`** DX12 (`104.4` / `28.4 FPS` VK) — **1.82×–2.10× faster** |
-| **Sponza 262k 4K (Early-Z)** | AetherSR Qual (67%) RT GI | 2572×1446 | **15.030 ms** (**66.5**) | **19.118 ms** (**52.3**) | **2.03× faster** on DX12 (`30.47 -> 15.03 ms`) |
-| **Sponza 262k 4K (Early-Z)** | AetherSR Perf (50%) RT GI / **Full AAA VFX** | 1920×1080 | **11.015** / **11.044 ms** | **11.657** / **11.122 ms** | **`90.8` / `90.5 FPS`** DX12 (`85.8` / `89.9 FPS` VK) — **1.54× faster** |
-| Compute Multi-FrameGen | 1080p (2× / 4×) & 4K (2× / 4×) | Output | 1.606 / 6.683 ms (2×) | **1.512** / **6.364 ms** (2×) | Pass |
+| Studio 720p (1280×720) | Raster + TAA + ACES | 1280×720 | **0.292** / **0.324 ms** (3,425 / 3,085) | **0.190** / **0.150 ms** (5,274 / 6,688) | — |
+| Studio 720p (1280×720) | 4-ray RT GI + Denoiser + TAA | 1280×720 | **0.720** / **0.862 ms** (1,389 / 1,160) | **0.552** / **0.455 ms** (1,810 / 2,196) | **4.73×** / **3.95×** faster vs UE 720p `3.405 ms` |
+| Studio 720p (1280×720) | **Path-Tracer Parity Preset** | 1280×720 | **0.680** / **0.863 ms** (1,471 / 1,159) | — | **5.01× (`+401%`)** / **3.95× (`+295%`)** vs UE 720p `3.405 ms` |
+| Studio 1080p (1920×1080) | 4-ray RT GI + Denoiser + TAA | 1920×1080 | **1.482** / **1.832 ms** (674.6 / 545.9) | **1.070** / **0.945 ms** (935.0 / 1,058) | **2.52×** / **2.04×** vs UE 1080p `3.733 ms` |
+| Studio 1440p (2560×1440) | 4-ray RT GI + Denoiser + TAA | 2560×1440 | **2.709** / **3.369 ms** (369.1 / 296.9) | **1.800** / **1.651 ms** (555.6 / 605.8) | — |
+| **Studio 4K Native (100%)** | **4-ray RT GI + Denoiser + TAA** | 3840×2160 | **5.759** / **7.127 ms** (**173.7** / **140.3**) | **3.669** / **3.295 ms** (**272.6** / **303.5**) | **`+63.2%` (1.63×)** / **`+31.9%` (1.32×)** vs UE 4K Native `9.398 ms` |
+| **Studio 4K Native (100%)** | **Path-Tracer Parity RT GI** | 3840×2160 | **5.709** / **7.135 ms** (**175.2** / **140.2**) | **3.724** / **3.394 ms** (**268.6** / **294.6**) | **`+64.6%` (1.65×)** / **`+31.7%` (1.32×)** vs UE 4K Native `9.398 ms` |
+| **Studio 4K AetherSR Qual (67%)** | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **4.105** / **4.629 ms** (**243.6** / **216.1**) | **2.567** / **2.252 ms** (**389.5** / **444.0**) | **`+24.1%`** / **`+10.1%`** faster than UE 4K TSR **50%** `5.095 ms` |
+| **Studio 4K AetherSR Perf (50%)** | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **3.398** / **3.518 ms** (**294.3** / **284.3**) | **2.082** / **1.781 ms** (**480.2** / **561.5**) | **`+49.9%` (1.50×)** / **`+44.8%` (1.45×)** vs UE 4K TSR 50% `5.095 ms` |
+| **Studio 4K AetherSR Perf (50%)** | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **3.217** / **3.348 ms** (**310.9** / **298.7**) | **2.022** / **1.712 ms** (**494.6** / **583.9**) | **`+58.4%` (1.58×)** / **`+52.2%` (1.52×)** vs UE 4K TSR 50% `5.095 ms` |
+| **Sponza 262k 1080p (Sunlit Early-Z)** | Native Raster / Native RT GI | 1920×1080 | **3.275** / **7.255 ms** (305 / 138) | **2.874** / **8.288 ms** (348 / 121 DX12) | 16× AF + 2.5° soft RT sun + 4 RT braziers + GI |
+| **Sponza 262k 1080p (Sunlit Early-Z)** | AetherSR Qual (67%) **Full AAA VFX** | 1286×724 | **4.334** / **4.829 ms** (**230.7** / **207.1**) | **4.864** / **6.829 ms** (**205.6** / **146.4**) | Pass (Rayleigh/Mie sky, fog, bloom, 256 flames/embers) |
+| **Sponza 262k 4K (Sunlit Early-Z)** | Native RT GI | 3840×2160 | **27.952** / **30.817 ms** (**35.8** / **32.4**) | **26.962** / **39.325 ms** (**37.1** / **25.4**) | Pass |
+| **Sponza 262k 4K (Sunlit Early-Z)** | AetherSR Qual (67%) RT GI | 2572×1446 | **14.602** / **16.612 ms** (**68.5** / **60.2**) | **14.535** / **20.689 ms** (**68.8** / **48.3**) | Pass |
+| **Sponza 262k 4K (Sunlit Early-Z)** | AetherSR Perf (50%) **Full AAA VFX** | 1920×1080 | **11.013** / **11.384 ms** (**90.8** / **87.8**) | **10.007** / **13.655 ms** (**99.9** / **73.2**) | Pass (`sponza_3840x2160_aaa_vfx.png`) |
+| Compute Multi-FrameGen | 1080p (2× / 4× per interp) | 1920×1080 | **1.665** / **1.509 ms** (2×) | **0.758** / **0.834 ms** (2×) | Pass |
 
 
