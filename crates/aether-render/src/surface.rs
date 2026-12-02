@@ -344,6 +344,14 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.reset_temporal_history();
     }
 
+    pub fn renderer(&self) -> &Renderer {
+        &self.renderer
+    }
+
+    pub fn renderer_mut(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
     /// Returns true after a successful acquire, draw submission and present call.
     pub fn present(&mut self) -> Result<bool, RenderError> {
         self.present_after(Some(true), |_, _| Ok(()))
