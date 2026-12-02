@@ -387,13 +387,16 @@ Verified in `evidence/benchmarks-4k-dx12`, `evidence/benchmarks-all-res-dx12`, a
 | Studio 720p (1280×720) | **Path-Tracer Parity Preset** | 1280×720 | **0.707 ms** (1,414) | **1.049 ms** (953.6) | **4.81× (`+381%`)** / **3.25× (`+225%`)** vs UE 720p `3.405 ms` |
 | Studio 1080p (1920×1080) | 4-ray RT GI / Raster | 1920×1080 | **1.576** / **0.580 ms** | **1.693** / **0.661 ms** | `634.5` / `590.8 FPS` RT GI |
 | Studio 1440p (2560×1440) | 4-ray RT GI / Raster | 2560×1440 | **2.825** / **1.032 ms** | **3.096** / **1.143 ms** | `353.9` / `323.0 FPS` RT GI |
-| **Studio 4K Native (100%)** | **4-ray RT GI + Denoiser + TAA** | 3840×2160 | **5.033 ms** (**198.7**) | **6.418 ms** (**155.8**) | **`+86.7%` (1.87×)** / **`+46.4%` (1.46×)** vs UE 4K Native `9.398 ms` |
-| **Studio 4K Native (100%)** | **Path-Tracer Parity RT GI** | 3840×2160 | **5.966 ms** (**167.6**) | **8.046 ms** (**124.3**) | **`+57.5%` (1.58×)** / **`+16.8%` (1.17×)** vs UE 4K Native `9.398 ms` |
-| **Studio 4K AetherSR Qual (67%)** | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **3.494 ms** (**286.2**) | **4.168 ms** (**239.9**) | **`+45.8%`** / **`+22.2%`** faster than UE 4K TSR **50%** `5.095 ms` |
-| **Studio 4K AetherSR Perf (50%)** | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **2.625 ms** (**381.0**) | **3.123 ms** (**320.2**) | **`+94.1%` (1.94×)** / **`+63.2%` (1.63×)** vs UE 4K TSR 50% `5.095 ms` |
-| **Studio 4K AetherSR Perf (50%)** | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **3.020 ms** (**331.1**) | **3.563 ms** (**280.6**) | **`+68.7%` (1.69×)** / **`+43.0%` (1.43×)** vs UE 4K TSR 50% `5.095 ms` |
-| Sponza 262k 1080p | AetherSR Qual (67%) RT GI / AAA VFX | 1286×724 | **7.092** / **7.209 ms** | **7.601** / **7.670 ms** | `141.0` / `131.6 FPS` RT GI |
-| Sponza 262k 4K | AetherSR Perf (50%) RT GI / AAA VFX | 1920×1080 | **15.731** / **17.064 ms** | **16.727** / **15.864 ms** | `63.6` / `59.8 FPS` RT GI (`63.0 FPS` Vulkan AAA VFX) |
-| Compute Multi-FrameGen | 1080p (2× / 4×) & 4K (2× / 4×) | Output | 1.549 / 6.683 ms (2×) | **1.509 ms** (1080p 2×) | Pass |
+| **Studio 4K Native (100%)** | **4-ray RT GI + Denoiser + TAA** | 3840×2160 | **4.988 ms** (**200.5**) | **6.701 ms** (**149.2**) | **`+88.4%` (1.88×)** / **`+40.2%` (1.40×)** vs UE 4K Native `9.398 ms` |
+| **Studio 4K Native (100%)** | **Path-Tracer Parity RT GI** | 3840×2160 | **5.939 ms** (**168.4**) | **8.278 ms** (**120.8**) | **`+58.2%` (1.58×)** / **`+13.5%` (1.14×)** vs UE 4K Native `9.398 ms` |
+| **Studio 4K AetherSR Qual (67%)** | **4-ray RT GI + Denoiser + RCAS** | 2572×1446 | **3.739 ms** (**267.5**) | **4.104 ms** (**243.7**) | **`+36.3%`** / **`+24.1%`** faster than UE 4K TSR **50%** `5.095 ms` |
+| **Studio 4K AetherSR Perf (50%)** | **4-ray RT GI + Denoiser + RCAS** | 1920×1080 | **3.016 ms** (**331.6**) | **3.056 ms** (**327.3**) | **`+68.9%` (1.69×)** / **`+66.7%` (1.67×)** vs UE 4K TSR 50% `5.095 ms` |
+| **Studio 4K AetherSR Perf (50%)** | **Path-Tracer Parity RT GI + RCAS** | 1920×1080 | **2.894 ms** (**345.6**) | **3.352 ms** (**298.4**) | **`+76.1%` (1.76×)** / **`+52.0%` (1.52×)** vs UE 4K TSR 50% `5.095 ms` |
+| **Sponza 262k 1080p (Early-Z)** | Native Raster / Native 2-ray RT GI | 1920×1080 | **2.462** / **8.009 ms** | — | `406.2 FPS` Raster / `124.9 FPS` Native RT GI |
+| **Sponza 262k 1080p (Early-Z)** | AetherSR Qual (67%) RT GI / **Full AAA VFX** | 1286×724 | **4.316** / **4.419 ms** | **5.242** / **5.311 ms** | **`231.7` / `226.3 FPS`** DX12 (`190.7` / `188.3 FPS` VK) — **1.64× faster** |
+| **Sponza 262k 4K (Early-Z)** | Native Raster / Native 2-ray RT GI | 3840×2160 | **8.362** / **31.467 ms** | **9.582** / **35.254 ms** | **`119.6` / `31.8 FPS`** DX12 (`104.4` / `28.4 FPS` VK) — **1.82×–2.10× faster** |
+| **Sponza 262k 4K (Early-Z)** | AetherSR Qual (67%) RT GI | 2572×1446 | **15.030 ms** (**66.5**) | **19.118 ms** (**52.3**) | **2.03× faster** on DX12 (`30.47 -> 15.03 ms`) |
+| **Sponza 262k 4K (Early-Z)** | AetherSR Perf (50%) RT GI / **Full AAA VFX** | 1920×1080 | **11.015** / **11.044 ms** | **11.657** / **11.122 ms** | **`90.8` / `90.5 FPS`** DX12 (`85.8` / `89.9 FPS` VK) — **1.54× faster** |
+| Compute Multi-FrameGen | 1080p (2× / 4×) & 4K (2× / 4×) | Output | 1.606 / 6.683 ms (2×) | **1.512** / **6.364 ms** (2×) | Pass |
 
 

@@ -193,6 +193,7 @@ struct IndexedDraw {
     material: Option<wgpu::BindGroup>,
     double_sided: bool,
     alpha_blend: bool,
+    alpha_masked: bool,
     bounds_center: [f32; 3],
     bounds_radius: f32,
 }
@@ -201,6 +202,12 @@ struct PbrGpu {
     pipeline: wgpu::RenderPipeline,
     pipeline_double_sided: wgpu::RenderPipeline,
     pipeline_blend: wgpu::RenderPipeline,
+    pipeline_depth: wgpu::RenderPipeline,
+    pipeline_depth_ds: wgpu::RenderPipeline,
+    pipeline_depth_masked: wgpu::RenderPipeline,
+    pipeline_depth_masked_ds: wgpu::RenderPipeline,
+    pipeline_earlyz: wgpu::RenderPipeline,
+    pipeline_earlyz_ds: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     material: MaterialGpu,
     environment: EnvironmentGpu,
@@ -774,6 +781,102 @@ impl Renderer {
         let pipeline_double_sided = make_pbr_pipeline("aether-pbr-ibl-pipeline-ds", None, false);
         let pipeline_blend = make_pbr_pipeline("aether-pbr-ibl-pipeline-blend", None, true);
 
+        let depth_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("aether-depth-pl"),
+                bind_group_layouts: &[Some(&bind_layout), Some(&material.layout)],
+                immediate_size: 0,
+            });
+        let depth_vertex_buffers = [Some(vertex_layout()), Some(instance_layout())];
+        let make_depth_pipeline =
+            |label: &str, cull_mode: Option<wgpu::Face>, masked: bool| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&depth_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_depth"),
+                        compilation_options: Default::default(),
+                        buffers: &depth_vertex_buffers,
+                    },
+                    fragment: masked.then(|| wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_depth_mask"),
+                        compilation_options: Default::default(),
+                        targets: &[],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let pipeline_depth =
+            make_depth_pipeline("aether-depth-pipeline", Some(wgpu::Face::Back), false);
+        let pipeline_depth_ds = make_depth_pipeline("aether-depth-pipeline-ds", None, false);
+        let pipeline_depth_masked =
+            make_depth_pipeline("aether-depth-pipeline-masked", Some(wgpu::Face::Back), true);
+        let pipeline_depth_masked_ds =
+            make_depth_pipeline("aether-depth-pipeline-masked-ds", None, true);
+
+        let make_earlyz_pipeline = |label: &str, cull_mode: Option<wgpu::Face>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(if temporal_enabled {
+                        "vs_temporal"
+                    } else {
+                        "vs_main"
+                    }),
+                    compilation_options: Default::default(),
+                    buffers: &vertex_buffers,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if temporal_enabled {
+                        "fs_temporal_earlyz"
+                    } else {
+                        "fs_main_earlyz"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: &color_targets,
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Equal),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline_earlyz =
+            make_earlyz_pipeline("aether-pbr-earlyz-pipeline", Some(wgpu::Face::Back));
+        let pipeline_earlyz_ds = make_earlyz_pipeline("aether-pbr-earlyz-pipeline-ds", None);
+
         let mesh: Vec<_> = unit_cube().into_iter().map(DrawVertex::from).collect();
         let vertex_count = mesh.len() as u32;
         let vertex_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -985,6 +1088,12 @@ impl Renderer {
                     pipeline,
                     pipeline_double_sided,
                     pipeline_blend,
+                    pipeline_depth,
+                    pipeline_depth_ds,
+                    pipeline_depth_masked,
+                    pipeline_depth_masked_ds,
+                    pipeline_earlyz,
+                    pipeline_earlyz_ds,
                     bind_group,
                     material,
                     environment,
@@ -1733,6 +1842,7 @@ impl Renderer {
                 }),
                 double_sided: material.is_some_and(|m| m.double_sided),
                 alpha_blend: material.is_some_and(|m| m.alpha_blend),
+                alpha_masked: material.is_some_and(|m| m.alpha_cutoff > 0.0),
                 bounds_center,
                 bounds_radius,
             });
@@ -2057,6 +2167,80 @@ impl Renderer {
             shadows.prepare(&gpu.queue, &mut encoder, &self.instances);
         }
 
+        let use_prepass = gpu.pbr.indexed.is_some() && count > 0;
+        if use_prepass {
+            if let Some(indexed) = &gpu.pbr.indexed {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("aether-depth-prepass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &gpu.pbr.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+                pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
+                pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                pass.set_vertex_buffer(0, indexed.vertices.slice(..));
+                pass.set_vertex_buffer(1, gpu.pbr.instance_buf.slice(..));
+                pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
+                let frustum = extract_frustum_planes(unjittered);
+                let mut active_pipe: Option<(bool, bool)> = None;
+                let mut textured = false;
+                for (i, draw) in (0..count).zip(&indexed.draws) {
+                    if draw.alpha_blend {
+                        continue;
+                    }
+                    if let Some(inst) = self.instances.get(i as usize) {
+                        let (sy, cy) = inst.yaw.sin_cos();
+                        let bx = draw.bounds_center[0] * inst.scale;
+                        let by = draw.bounds_center[1] * inst.scale;
+                        let bz = draw.bounds_center[2] * inst.scale;
+                        let world_c = [
+                            inst.position[0] + cy * bx + sy * bz,
+                            inst.position[1] + by,
+                            inst.position[2] - sy * bx + cy * bz,
+                        ];
+                        let world_r = draw.bounds_radius * inst.scale.abs() + 0.05;
+                        if !sphere_in_frustum(&frustum, world_c, world_r) {
+                            continue;
+                        }
+                    }
+                    let key = (draw.alpha_masked, draw.double_sided);
+                    if active_pipe != Some(key) {
+                        let pipe = match key {
+                            (false, false) => &gpu.pbr.pipeline_depth,
+                            (false, true) => &gpu.pbr.pipeline_depth_ds,
+                            (true, false) => &gpu.pbr.pipeline_depth_masked,
+                            (true, true) => &gpu.pbr.pipeline_depth_masked_ds,
+                        };
+                        pass.set_pipeline(pipe);
+                        active_pipe = Some(key);
+                    }
+                    if draw.alpha_masked {
+                        if let Some(material) = &draw.material {
+                            pass.set_bind_group(1, material, &[]);
+                            textured = true;
+                        } else if textured {
+                            pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                            textured = false;
+                        }
+                    }
+                    pass.draw_indexed(
+                        draw.indices.clone(),
+                        draw.vertices.start as i32,
+                        i..i + 1,
+                    );
+                }
+            }
+        }
+
         // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth
         {
             let clear = wgpu::Color {
@@ -2103,7 +2287,11 @@ impl Renderer {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &gpu.pbr.depth_view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: if use_prepass {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(1.0)
+                        },
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
@@ -2112,7 +2300,11 @@ impl Renderer {
                 occlusion_query_set: None,
                 ..Default::default()
             });
-            pass.set_pipeline(&gpu.pbr.pipeline);
+            pass.set_pipeline(if use_prepass {
+                &gpu.pbr.pipeline_earlyz
+            } else {
+                &gpu.pbr.pipeline
+            });
             pass.set_bind_group(0, &gpu.pbr.bind_group, &[]);
             if let Some(shadows) = &gpu.pbr.ray_shadows {
                 pass.set_bind_group(3, &shadows.bind_group, &[]);
@@ -2163,7 +2355,13 @@ impl Renderer {
                             }
                         }
                         if draw.double_sided != current_double_sided {
-                            pass.set_pipeline(if draw.double_sided {
+                            pass.set_pipeline(if use_prepass {
+                                if draw.double_sided {
+                                    &gpu.pbr.pipeline_earlyz_ds
+                                } else {
+                                    &gpu.pbr.pipeline_earlyz
+                                }
+                            } else if draw.double_sided {
                                 &gpu.pbr.pipeline_double_sided
                             } else {
                                 &gpu.pbr.pipeline

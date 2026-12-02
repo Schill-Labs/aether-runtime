@@ -196,7 +196,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let height_falloff = max(post.atmosphere.y, 0.01);
         let avg_h = 0.5 * (post.camera_pos.y + world.y);
         let height_factor = exp(-max(avg_h, 0.0) * height_falloff);
-        let fog_amount = clamp(1.0 - exp(-dist * fog_density * height_factor), 0.0, 0.92);
+        let fog_dist = max(dist - 3.5, 0.0);
+        let fog_amount = clamp(1.0 - exp(-fog_dist * fog_density * height_factor), 0.0, 0.92);
         var inscatter = post.fog_color.rgb;
         let godray = post.atmosphere.w;
         if (godray > 0.001 && post.sun_dir.w > 0.0) {
@@ -208,25 +209,36 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color = mix(color, inscatter, fog_amount);
     }
 
-    // Soft-thresholded 9-tap HDR highlight Bloom.
+    // Dual-radius 12-tap soft-knee HDR highlight Bloom (4 inner cardinal @ 1.5 px + 8 outer ring @ 4.0 px).
     let bloom = post.atmosphere.z;
     if (bloom > 0.001) {
         let color_dims = vec2<f32>(textureDimensions(scene_color));
-        let inv_b = 2.5 / max(color_dims, vec2<f32>(1.0));
-        var glow = vec3<f32>(0.0);
-        let btaps = array<vec2<f32>, 8>(
-            vec2<f32>( 1.0,  0.0), vec2<f32>(-1.0,  0.0),
-            vec2<f32>( 0.0,  1.0), vec2<f32>( 0.0, -1.0),
-            vec2<f32>( 1.5,  1.5), vec2<f32>(-1.5,  1.5),
-            vec2<f32>( 1.5, -1.5), vec2<f32>(-1.5, -1.5),
+        let inv_px = 1.0 / max(color_dims, vec2<f32>(1.0));
+        let inner_taps = array<vec2<f32>, 4>(
+            vec2<f32>( 1.5,  0.0), vec2<f32>(-1.5,  0.0),
+            vec2<f32>( 0.0,  1.5), vec2<f32>( 0.0, -1.5),
         );
-        for (var bi = 0; bi < 8; bi++) {
-            let s = textureSampleLevel(scene_color, samp, clamp(uv + btaps[bi] * inv_b, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+        var inner_glow = vec3<f32>(0.0);
+        for (var bi = 0; bi < 4; bi++) {
+            let s = textureSampleLevel(scene_color, samp, clamp(uv + inner_taps[bi] * inv_px, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
             let l = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let contrib = max(l - 0.78, 0.0) / max(l, 1.0e-4);
-            glow += s * contrib;
+            let contrib = max(l - 0.84, 0.0) / max(l, 1.0e-4);
+            inner_glow += s * contrib;
         }
-        color += (glow / 8.0) * bloom;
+        let outer_taps = array<vec2<f32>, 8>(
+            vec2<f32>( 4.0,  0.0), vec2<f32>(-4.0,  0.0),
+            vec2<f32>( 0.0,  4.0), vec2<f32>( 0.0, -4.0),
+            vec2<f32>( 2.828,  2.828), vec2<f32>(-2.828,  2.828),
+            vec2<f32>( 2.828, -2.828), vec2<f32>(-2.828, -2.828),
+        );
+        var outer_glow = vec3<f32>(0.0);
+        for (var bo = 0; bo < 8; bo++) {
+            let s = textureSampleLevel(scene_color, samp, clamp(uv + outer_taps[bo] * inv_px, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+            let l = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let contrib = max(l - 0.84, 0.0) / max(l, 1.0e-4);
+            outer_glow += s * contrib;
+        }
+        color += ((inner_glow / 4.0) * 0.65 + (outer_glow / 8.0) * 0.35) * bloom;
     }
 
     // RCAS (Robust Contrast-Adaptive Sharpening) for crisp upscaled/TAA edges without ringing halos.

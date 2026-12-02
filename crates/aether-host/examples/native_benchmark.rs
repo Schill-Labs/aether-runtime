@@ -294,11 +294,11 @@ fn bench_sponza_resolution(
         session.call(
             "native_set_atmosphere",
             json!({
-                "fog_density": 0.014,
-                "fog_height_falloff": 0.14,
-                "fog_color": [0.68, 0.76, 0.88],
-                "bloom_intensity": 0.28,
-                "godray_strength": 0.30
+                "fog_density": 0.009,
+                "fog_height_falloff": 0.18,
+                "fog_color": [0.52, 0.46, 0.40],
+                "bloom_intensity": 0.22,
+                "godray_strength": 0.32
             }),
         )?;
         session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;
@@ -327,11 +327,11 @@ fn bench_sponza_resolution(
         session.call(
             "native_set_atmosphere",
             json!({
-                "fog_density": 0.014,
-                "fog_height_falloff": 0.14,
-                "fog_color": [0.68, 0.76, 0.88],
-                "bloom_intensity": 0.28,
-                "godray_strength": 0.30
+                "fog_density": 0.009,
+                "fog_height_falloff": 0.18,
+                "fog_color": [0.52, 0.46, 0.40],
+                "bloom_intensity": 0.22,
+                "godray_strength": 0.32
             }),
         )?;
         session.call("native_spawn_particles", json!({ "clear": true, "origin": [-4.85, 1.35, -1.65], "count": 64, "step_dt": 0.08 }))?;

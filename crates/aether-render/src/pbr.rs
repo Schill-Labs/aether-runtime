@@ -585,6 +585,29 @@ fn vs_temporal(in: VsIn, prior: PriorIn) -> VsOut {
     return out;
 }
 
+struct DepthVsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_depth(in: VsIn) -> DepthVsOut {
+    let model = mat4x4<f32>(in.i_model0, in.i_model1, in.i_model2, in.i_model3);
+    let world = model * vec4<f32>(in.position, 1.0);
+    var out: DepthVsOut;
+    out.clip = frame.view_proj * world;
+    out.uv = in.uv;
+    return out;
+}
+
+@fragment
+fn fs_depth_mask(in: DepthVsOut) {
+    let alpha = textureSample(base_color_map, material_sampler, in.uv).a;
+    if normal_settings.y > 0.0 && alpha < normal_settings.y {
+        discard;
+    }
+}
+
 const PI: f32 = 3.14159265359;
 
 fn D_GGX(NoH: f32, roughness: f32) -> f32 {
@@ -805,13 +828,13 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     return diffuse_ibl + specular_ibl;
 }
 
-fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
-    let uv_dx = dpdx(in.uv);
-    let uv_dy = dpdy(in.uv);
-    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
-    if normal_settings.y > 0.0 && base_sample.a < normal_settings.y {
-        discard;
-    }
+fn shade_core(
+    in: VsOut,
+    front_facing: bool,
+    base_sample: vec4<f32>,
+    uv_dx: vec2<f32>,
+    uv_dy: vec2<f32>,
+) -> TemporalOut {
     let mr = textureSampleGrad(metallic_roughness_map, material_sampler, in.uv, uv_dx, uv_dy);
     let emissive_sample = textureSampleGrad(emissive_map, material_sampler, in.uv, uv_dx, uv_dy);
     let encoded_normal = textureSampleGrad(normal_map, material_sampler, in.uv, uv_dx, uv_dy).xyz;
@@ -907,7 +930,21 @@ fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
         if (mask_word & bit) != 0u {
             let trace_this = !use_reservoir || (shadow_rays_traced < 4u && fract(px_hash + f32(li) * 0.6180339) < (4.0 / f32(shadow_caster_count)));
             if trace_this {
-                vis_p = point_visibility(in.world_pos + 0.01 * geometric, l_p, dist);
+                var shadow_dir = l_p;
+                var shadow_dist = dist;
+                if frame.rt_params.z != 0.0 {
+                    let emitter_r = clamp(radius * 0.015, 0.04, 0.18);
+                    let u_pt = env_nee_hash(in.clip.xy, frame.rt_params.z, 30u + li);
+                    let p_axis = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(l_p.y) > 0.9);
+                    let p_t = normalize(cross(p_axis, l_p));
+                    let p_b = cross(l_p, p_t);
+                    let p_rad = sqrt(u_pt.x) * emitter_r;
+                    let p_phi = u_pt.y * 6.2831853;
+                    let to_jittered = to_light + p_rad * (cos(p_phi) * p_t + sin(p_phi) * p_b);
+                    shadow_dist = max(length(to_jittered), 0.02);
+                    shadow_dir = to_jittered / shadow_dist;
+                }
+                vis_p = point_visibility(in.world_pos + 0.01 * geometric, shadow_dir, shadow_dist);
                 shadow_rays_traced += 1u;
                 if vis_p <= 0.0 {
                     continue;
@@ -947,15 +984,8 @@ fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
     return out;
 }
 
-@fragment
-fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
-    let shaded = shade(in, front_facing);
-    return FsOut(shaded.color, shaded.aux);
-}
-
-@fragment
-fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> TemporalOut {
-    var out = shade(in, front_facing);
+fn finish_temporal(in: VsOut, shaded: TemporalOut) -> TemporalOut {
+    var out = shaded;
     if (in.history_valid > 0.5 && in.previous_clip.w > 1e-4) {
         let previous_ndc = in.previous_clip.xy / in.previous_clip.w;
         let previous_px = (previous_ndc * vec2<f32>(0.5, -0.5) + 0.5) * frame.viewport_jitter.xy;
@@ -966,6 +996,48 @@ fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> Temporal
         out.hdr.a = 0.0;
     }
     return out;
+}
+
+@fragment
+fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if normal_settings.y > 0.0 && base_sample.a < normal_settings.y {
+        discard;
+    }
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
+    return FsOut(shaded.color, shaded.aux);
+}
+
+@fragment
+fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> TemporalOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if normal_settings.y > 0.0 && base_sample.a < normal_settings.y {
+        discard;
+    }
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
+    return finish_temporal(in, shaded);
+}
+
+@fragment
+fn fs_main_earlyz(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
+    return FsOut(shaded.color, shaded.aux);
+}
+
+@fragment
+fn fs_temporal_earlyz(in: VsOut, @builtin(front_facing) front_facing: bool) -> TemporalOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
+    return finish_temporal(in, shaded);
 }
 "#;
 

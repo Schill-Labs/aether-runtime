@@ -51,16 +51,16 @@ impl ParticleEmitter {
     pub fn fire_embers(origin: [f32; 3]) -> Self {
         Self {
             origin,
-            spread: 0.28,
+            spread: 0.22,
             velocity_min: [-0.25, 0.85, -0.25],
             velocity_max: [0.25, 2.20, 0.25],
             gravity: [0.0, 0.35, 0.0],
             drag: 0.35,
             turbulence: 1.4,
-            size_start: 0.055,
-            size_end: 0.008,
-            color_start: [8.0, 3.2, 0.45],
-            color_end: [2.2, 0.25, 0.02],
+            size_start: 0.018,
+            size_end: 0.003,
+            color_start: [12.0, 4.5, 0.6],
+            color_end: [3.0, 0.35, 0.02],
             lifetime_min: 1.0,
             lifetime_max: 2.6,
             rate: 45.0,
@@ -136,13 +136,25 @@ impl ParticleSystem {
                 + (emitter.velocity_max[1] - emitter.velocity_min[1]) * self.next_f32();
             let vz = emitter.velocity_min[2]
                 + (emitter.velocity_max[2] - emitter.velocity_min[2]) * self.next_f32();
-            let life = emitter.lifetime_min
-                + (emitter.lifetime_max - emitter.lifetime_min).max(0.05) * self.next_f32();
+            let life = (emitter.lifetime_min
+                + (emitter.lifetime_max - emitter.lifetime_min).max(0.05) * self.next_f32())
+            .max(0.05);
+            let init_age = self.next_f32() * life * 0.85;
+            let velocity = Vec3::new(vx, vy, vz);
+            let gravity = Vec3::from_array(emitter.gravity);
+            let swirl_phase = init_age * 3.1 + (rx + rz) * 5.0;
+            let swirl_amp = 0.08 * emitter.turbulence * init_age;
+            let swirl = Vec3::new(swirl_phase.sin() * swirl_amp, 0.0, swirl_phase.cos() * swirl_amp);
+            let position = Vec3::from_array(emitter.origin)
+                + Vec3::new(rx, ry, rz)
+                + velocity * init_age
+                + 0.5 * gravity * init_age * init_age
+                + swirl;
             self.particles.push(ParticleState {
-                position: Vec3::from_array(emitter.origin) + Vec3::new(rx, ry, rz),
-                velocity: Vec3::new(vx, vy, vz),
-                age: 0.0,
-                lifetime: life.max(0.05),
+                position,
+                velocity: velocity + gravity * init_age,
+                age: init_age,
+                lifetime: life,
                 size_start: emitter.size_start,
                 size_end: emitter.size_end,
                 color_start: emitter.color_start,

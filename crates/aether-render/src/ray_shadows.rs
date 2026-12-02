@@ -180,9 +180,9 @@ fn shade_bounce_hit(
         }
     }
 
-    // 2nd-bounce hemisphere sky visibility probe from the hit point (skipped in ultra-fast <=2-ray modes).
+    // 2nd-bounce hemisphere sky visibility probe from the hit point (skipped in 1-ray mode).
     var bounce_vis = 0.65;
-    if frame.rt_params.x > 2.5 {
+    if frame.rt_params.x >= 1.5 {
         let axis2 = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(hit_n.y) > 0.9);
         let t2 = normalize(cross(axis2, hit_n));
         let b2 = cross(hit_n, t2);
@@ -190,7 +190,7 @@ fn shade_bounce_hit(
         let phi2 = phase * 6.2831853 + 2.39996323;
         let dir2 = sqrt(1.0 - r2_sq) * hit_n + sqrt(r2_sq) * (cos(phi2) * t2 + sin(phi2) * b2);
         let sky_vis2 = trace_visibility(hit_pos + 0.015 * hit_n, dir2);
-        bounce_vis = mix(0.35, 1.0, sky_vis2);
+        bounce_vis = mix(0.22, 1.0, sky_vis2);
     }
 
     let sky_irrad = select(
@@ -214,6 +214,39 @@ fn shade_bounce_hit(
             direct_hit = (frame.light_color.xyz * frame.light_dir.w / PI) * ndotl * sun_vis;
         }
     }
+    let b_light_count = min(point_lights.count_flags.x, 128u);
+    if b_light_count > 0u {
+        let b_atten_vis = mix(0.45, 1.0, bounce_vis);
+        for (var li = 0u; li < b_light_count; li += 1u) {
+            let pl = point_lights.lights[li];
+            let to_l = pl.position_radius.xyz - hit_pos;
+            let d_sq = dot(to_l, to_l);
+            let rad = pl.position_radius.w;
+            if d_sq >= rad * rad || d_sq < 1.0e-5 {
+                continue;
+            }
+            let d = sqrt(d_sq);
+            let l_p = to_l / d;
+            let ndl = max(dot(hit_n, l_p), 0.0);
+            if ndl <= 0.0 {
+                continue;
+            }
+            var cone = 1.0;
+            let outer_c = pl.direction_cone.w;
+            if outer_c > -0.999 {
+                let ct = dot(-l_p, normalize(pl.direction_cone.xyz));
+                if ct <= outer_c {
+                    continue;
+                }
+                cone = smoothstep(outer_c, min(outer_c + 0.12, 0.999), ct);
+            }
+            let ratio = d / rad;
+            let r2 = ratio * ratio;
+            let win = max(1.0 - r2 * r2, 0.0);
+            let atten = (win * win) / (d_sq + 0.25) * cone;
+            direct_hit += (pl.color_intensity.rgb * pl.color_intensity.w / PI) * ndl * atten * b_atten_vis;
+        }
+    }
     let inv_ibl = 1.0 / max(frame.ibl_sky.w, 1.0e-4);
     var nee_bounce = vec3f(0.0);
     let env_lc = min(env_lights.count_pad.x, 8u);
@@ -225,7 +258,9 @@ fn shade_bounce_hit(
             nee_bounce += el.flux_pad.rgb * (ndotl_k / PI);
         }
     }
-    let diffuse_bounce = albedo * (1.0 - metallic) * ((sky_irrad + nee_bounce) * bounce_vis + direct_hit * inv_ibl);
+    let rho = clamp(albedo * (1.0 - metallic), vec3f(0.0), vec3f(0.85));
+    let multi_bounce = vec3f(1.0) / max(vec3f(1.0) - rho * (1.0 - bounce_vis) * 0.85, vec3f(0.25));
+    let diffuse_bounce = albedo * (1.0 - metallic) * ((sky_irrad + nee_bounce) * bounce_vis + direct_hit * inv_ibl) * multi_bounce;
     let hit_nov = clamp(abs(dot(hit_n, ray_dir)), 0.0, 1.0);
     let f_hit = f0_hit + (vec3f(1.0) - f0_hit) * pow(1.0 - hit_nov, 5.0) * 0.45;
     let spec_bounce = f_hit * (env_spec_hit + nee_bounce) * bounce_vis;

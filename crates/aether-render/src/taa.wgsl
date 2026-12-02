@@ -206,6 +206,36 @@ fn fs_main(@builtin(position) screen: vec4f) -> Resolved {
                     d_weight += w;
                 }
             }
+            if settings.denoise_strength > 0.45 {
+                let atrous_offsets = array<vec2i, 4>(
+                    vec2i(2, 0), vec2i(-2, 0), vec2i(0, 2), vec2i(0, -2),
+                );
+                for (var ai = 0u; ai < 4u; ai += 1u) {
+                    let tap = clamp(r_pixel + atrous_offsets[ai], vec2i(0), render_extent_i - vec2i(1));
+                    let td = textureLoad(current_depth, tap, 0);
+                    if td >= 1.0 { continue; }
+                    let tc = textureLoad(current_color, tap, 0).rgb;
+                    let t_luma = luma(tc);
+                    if t_luma > 0.65 { continue; }
+                    let luma_d = abs(t_luma - c_luma) * inv_luma_sigma;
+                    if luma_d > 4.0 { continue; }
+                    let te = linear_eye_depth(td);
+                    let depth_d = abs(te - eye_depth) * inv_depth_sigma;
+                    if depth_d > 4.0 { continue; }
+                    let t_aux = textureLoad(current_aux, tap, 0);
+                    let t_n = normalize(t_aux.xyz * 2.0 - vec3f(1.0));
+                    let dn = max(dot(c_n, t_n), 0.0);
+                    let dn2 = dn * dn;
+                    let dn4 = dn2 * dn2;
+                    let dn8 = dn4 * dn4;
+                    let dn16 = dn8 * dn8;
+                    let w_normal = dn16 * dn16;
+                    let rough_d = abs(t_aux.w - c_r) * (1.0 / 0.12);
+                    let w = w_normal * exp(-(rough_d + depth_d + luma_d)) * 0.45 * settings.denoise_strength;
+                    d_sum += tc * w;
+                    d_weight += w;
+                }
+            }
             current_rgb = d_sum / d_weight;
         }
     }
