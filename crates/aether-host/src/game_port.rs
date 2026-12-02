@@ -178,12 +178,8 @@ impl PortedScene {
         self.lights
             .iter()
             .filter(|l| l.kind != "directional")
-            .map(|l| PointLight {
-                position: l.position,
-                color: l.color,
-                intensity: l.intensity,
-                radius: l.radius,
-                cast_shadows: l.cast_shadows,
+            .map(|l| {
+                PointLight::point(l.position, l.color, l.intensity, l.radius, l.cast_shadows)
             })
             .collect()
     }

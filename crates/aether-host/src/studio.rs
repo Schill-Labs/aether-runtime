@@ -326,6 +326,7 @@ impl StudioScene {
                 }),
             alpha_cutoff: 0.0,
             double_sided: false,
+            alpha_blend: false,
         }
     }
 

@@ -8,9 +8,9 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 pub const MAX_INSTANCES: u32 = 8192;
-pub const MAX_POINT_LIGHTS: usize = 32;
+pub const MAX_POINT_LIGHTS: usize = 128;
 
-/// Dynamic local point light with smooth windowed inverse-square attenuation and optional HW RT shadow ray.
+/// Dynamic local point or spot light with smooth windowed inverse-square attenuation and optional HW RT shadow ray.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointLight {
     pub position: [f32; 3],
@@ -18,6 +18,10 @@ pub struct PointLight {
     pub intensity: f32,
     pub radius: f32,
     pub cast_shadows: bool,
+    /// Normalized world-space spot cone direction (ignored when `outer_cone_cos <= -1.0`).
+    pub direction: [f32; 3],
+    /// Cosine of outer spot cone half-angle (`<= -1.0` = omnidirectional point light).
+    pub outer_cone_cos: f32,
 }
 
 impl Default for PointLight {
@@ -28,6 +32,45 @@ impl Default for PointLight {
             intensity: 8.0,
             radius: 12.0,
             cast_shadows: false,
+            direction: [0.0, -1.0, 0.0],
+            outer_cone_cos: -2.0,
+        }
+    }
+}
+
+impl PointLight {
+    pub fn point(position: [f32; 3], color: [f32; 3], intensity: f32, radius: f32, cast_shadows: bool) -> Self {
+        Self {
+            position,
+            color,
+            intensity,
+            radius,
+            cast_shadows,
+            direction: [0.0, -1.0, 0.0],
+            outer_cone_cos: -2.0,
+        }
+    }
+
+    pub fn spot(
+        position: [f32; 3],
+        direction: [f32; 3],
+        outer_cone_deg: f32,
+        color: [f32; 3],
+        intensity: f32,
+        radius: f32,
+        cast_shadows: bool,
+    ) -> Self {
+        let d = Vec3::from_array(direction)
+            .try_normalize()
+            .unwrap_or(Vec3::NEG_Y);
+        Self {
+            position,
+            color,
+            intensity,
+            radius,
+            cast_shadows,
+            direction: d.to_array(),
+            outer_cone_cos: outer_cone_deg.clamp(1.0, 89.0).to_radians().cos(),
         }
     }
 }
@@ -37,13 +80,17 @@ impl Default for PointLight {
 pub(crate) struct PointLightGpu {
     pub position_radius: [f32; 4],
     pub color_intensity: [f32; 4],
+    /// xyz = normalized spot direction, w = outer_cone_cos (<= -1.0 for omnidirectional point light).
+    pub direction_cone: [f32; 4],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(crate) struct PointLightBlockGpu {
-    /// x = active count (0..=MAX_POINT_LIGHTS), y = 32-bit RT shadow-caster bitmask.
+    /// x = active count (0..=128), y = shadow_caster_count, zw = reserved.
     pub count_flags: [u32; 4],
+    /// 128-bit shadow-caster bitmask across 4 u32 words.
+    pub shadow_mask: [u32; 4],
     pub lights: [PointLightGpu; MAX_POINT_LIGHTS],
 }
 
@@ -51,8 +98,11 @@ impl PointLightBlockGpu {
     pub fn from_slice(lights: &[PointLight]) -> Self {
         let mut block = Self::zeroed();
         let count = lights.len().min(MAX_POINT_LIGHTS);
-        let mut shadow_mask = 0u32;
+        let mut shadow_count = 0u32;
         for (i, light) in lights.iter().take(count).enumerate() {
+            let dir = Vec3::from_array(light.direction)
+                .try_normalize()
+                .unwrap_or(Vec3::NEG_Y);
             block.lights[i] = PointLightGpu {
                 position_radius: [
                     light.position[0],
@@ -66,12 +116,14 @@ impl PointLightBlockGpu {
                     light.color[2].max(0.0),
                     light.intensity.max(0.0),
                 ],
+                direction_cone: [dir.x, dir.y, dir.z, light.outer_cone_cos],
             };
             if light.cast_shadows {
-                shadow_mask |= 1u32 << i;
+                block.shadow_mask[i / 32] |= 1u32 << (i % 32);
+                shadow_count += 1;
             }
         }
-        block.count_flags = [count as u32, shadow_mask, 0, 0];
+        block.count_flags = [count as u32, shadow_count, 0, 0];
         block
     }
 }
@@ -416,11 +468,13 @@ struct FrameUniforms {
 struct PointLightGpu {
     position_radius: vec4<f32>,
     color_intensity: vec4<f32>,
+    direction_cone: vec4<f32>,
 };
 
 struct PointLightBlock {
     count_flags: vec4<u32>,
-    lights: array<PointLightGpu, 32>,
+    shadow_mask: vec4<u32>,
+    lights: array<PointLightGpu, 128>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -565,14 +619,31 @@ fn tone_map(hdr: vec3<f32>, mode_exposure: f32) -> vec3<f32> {
     return c / (c + vec3<f32>(1.0));
 }
 
+// Karis / Lazarov analytical Split-Sum GGX BRDF LUT approximation (F0 * x + y).
+fn env_brdf_approx(roughness: f32, NoV: f32) -> vec2<f32> {
+    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let r = roughness * c0 + c1;
+    let a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    return clamp(vec2<f32>(-1.04, 1.04) * a004 + r.zw, vec2<f32>(0.0), vec2<f32>(1.0));
+}
+
 fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, metallic: f32, roughness: f32, screen_xy: vec2f) -> vec3<f32> {
+    let NoV = max(dot(n, v), 1.0e-4);
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let dfg = env_brdf_approx(roughness, NoV);
+    let FssEss = f0 * dfg.x + vec3<f32>(dfg.y);
+    let Ess = dfg.x + dfg.y;
+    let Ems = max(1.0 - Ess, 0.0);
+    let Favg = f0 + (vec3<f32>(1.0) - f0) / 21.0;
+    let FmsEms = Ems * FssEss * Favg / max(vec3<f32>(1.0) - Favg * Ems, vec3<f32>(1.0e-4));
+    let spec_brdf = FssEss + FmsEms;
+    let kd = albedo * (1.0 - metallic) * max(vec3<f32>(1.0) - spec_brdf, vec3<f32>(0.0));
+
     if frame.environment.w != 0.0 {
         let irradiance = textureSampleLevel(environment_diffuse, environment_sampler, panorama_direction(n), 0.0).rgb;
         let direction = panorama_direction(reflect(-v, n));
         let env_spec = textureSampleLevel(environment_reflection, environment_sampler, direction, roughness * frame.environment.z).rgb;
-        let f0 = mix(vec3f(0.04), albedo, metallic);
-        let fresnel = F_Schlick(max(dot(n, v), 0.0), f0);
-        let kd = (vec3f(1.0) - fresnel) * (1.0 - metallic) * albedo;
         var diffuse: vec3f;
         if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
             diffuse = kd * skylight_gi_radiance(position, geometric, n, screen_xy);
@@ -586,28 +657,23 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
         } else {
             spec_rad = env_spec * specular_visibility(position, geometric, n, v, roughness, screen_xy);
         }
-        return (diffuse + fresnel * spec_rad) * frame.ibl_sky.w;
+        return (diffuse + spec_brdf * spec_rad) * frame.ibl_sky.w;
     }
     let up = frame.ibl_sky.xyz;
     let down = frame.ibl_ground.xyz;
     let hemi = mix(down, up, n.y * 0.5 + 0.5);
     let irradiance = hemi * frame.ibl_sky.w;
 
-    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
-    let NoV = max(dot(n, v), 0.0);
-    let F = F_Schlick_roughness(NoV, f0, roughness);
-    let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
     var diffuse_ibl: vec3f;
     if frame.rt_params.w > 0.5 && frame.rt_params.x > 0.0 {
-        diffuse_ibl = kd * albedo * skylight_gi_radiance(position, geometric, n, screen_xy) * frame.ibl_sky.w;
+        diffuse_ibl = kd * skylight_gi_radiance(position, geometric, n, screen_xy) * frame.ibl_sky.w;
     } else {
-        diffuse_ibl = kd * albedo * irradiance * skylight_visibility(position, geometric, n, screen_xy);
+        diffuse_ibl = kd * irradiance * skylight_visibility(position, geometric, n, screen_xy);
     }
 
     // Specular: sample env along reflection with roughness lobe blur (analytic).
     let r = reflect(-v, n);
     let spec_env = mix(down, up, r.y * 0.5 + 0.5);
-    // Roughness fades sharp specular env; metals keep tint.
     let spec_intensity = frame.ibl_sky.w * (1.0 - roughness * 0.85);
     var spec_rad = spec_env * spec_intensity * mix(0.35, 1.0, metallic);
     if frame.rt_params.w > 0.5 && frame.rt_params.y > 0.0 {
@@ -615,7 +681,7 @@ fn env_radiance(position: vec3f, geometric: vec3f, n: vec3<f32>, v: vec3<f32>, a
     } else {
         spec_rad = spec_rad * specular_visibility(position, geometric, n, v, roughness, screen_xy);
     }
-    let specular_ibl = F * spec_rad;
+    let specular_ibl = spec_brdf * spec_rad;
 
     return diffuse_ibl + specular_ibl;
 }
@@ -677,9 +743,12 @@ fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
         direct = (diffuse + spec) * radiance * NoL * sun_visibility(in.world_pos, geometric, l);
     }
 
-    // Dynamic local point lights (Cook-Torrance GGX + windowed inverse-square falloff + optional HW RT shadows).
-    let light_count = min(point_lights.count_flags.x, 32u);
-    let shadow_mask = point_lights.count_flags.y;
+    // Dynamic local point & spot lights (up to 128, Cook-Torrance GGX + spot cone + ReSTIR-style RT shadow budget).
+    let light_count = min(point_lights.count_flags.x, 128u);
+    let shadow_caster_count = point_lights.count_flags.y;
+    let use_reservoir = shadow_caster_count > 4u;
+    let px_hash = fract(52.9829189 * fract(dot(in.clip.xy + vec2f(frame.rt_params.z * 5.588, frame.rt_params.z * 7.123), vec2f(0.06711056, 0.00583715))));
+    var shadow_rays_traced = 0u;
     for (var li = 0u; li < light_count; li += 1u) {
         let pl = point_lights.lights[li];
         let to_light = pl.position_radius.xyz - in.world_pos;
@@ -694,15 +763,36 @@ fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
         if NoL_p <= 0.0 {
             continue;
         }
+        var cone_atten = 1.0;
+        let outer_cos = pl.direction_cone.w;
+        if outer_cos > -0.999 {
+            let cos_theta = dot(-l_p, normalize(pl.direction_cone.xyz));
+            if cos_theta <= outer_cos {
+                continue;
+            }
+            let inner_cos = min(outer_cos + 0.12, 0.999);
+            cone_atten = smoothstep(outer_cos, inner_cos, cos_theta);
+        }
         let ratio = dist / radius;
         let r2 = ratio * ratio;
         let window = max(1.0 - r2 * r2, 0.0);
-        let atten = (window * window) / (dist_sq + 0.25);
+        let atten = (window * window) / (dist_sq + 0.25) * cone_atten;
+        let word = li / 32u;
+        let bit = 1u << (li % 32u);
+        let mask_word = select(
+            select(point_lights.shadow_mask.z, point_lights.shadow_mask.w, word == 3u),
+            select(point_lights.shadow_mask.x, point_lights.shadow_mask.y, word == 1u),
+            word < 2u,
+        );
         var vis_p = 1.0;
-        if ((shadow_mask >> li) & 1u) != 0u {
-            vis_p = point_visibility(in.world_pos + 0.01 * geometric, l_p, dist);
-            if vis_p <= 0.0 {
-                continue;
+        if (mask_word & bit) != 0u {
+            let trace_this = !use_reservoir || (shadow_rays_traced < 4u && fract(px_hash + f32(li) * 0.6180339) < (4.0 / f32(shadow_caster_count)));
+            if trace_this {
+                vis_p = point_visibility(in.world_pos + 0.01 * geometric, l_p, dist);
+                shadow_rays_traced += 1u;
+                if vis_p <= 0.0 {
+                    continue;
+                }
             }
         }
         let h_p = normalize(v + l_p);
@@ -723,11 +813,17 @@ fn shade(in: VsOut, front_facing: bool) -> TemporalOut {
     let color = direct + ibl + emission;
     let mapped = tone_map(color, frame.ibl_ground.w);
 
+    var out_alpha = 1.0;
+    if normal_settings.w > 0.5 {
+        let fresnel_a = pow(clamp(1.0 - NoV, 0.0, 1.0), 5.0);
+        out_alpha = clamp(mix(base_sample.a, 1.0, fresnel_a * 0.85), 0.08, 1.0);
+    }
+
     var out: TemporalOut;
-    out.color = vec4<f32>(mapped, 1.0);
+    out.color = vec4<f32>(mapped, out_alpha);
     // aux: encoded normal + roughness for MirrorDepth / BounceField
     out.aux = vec4<f32>(n * 0.5 + 0.5, roughness);
-    out.hdr = vec4<f32>(color, 1.0);
+    out.hdr = vec4<f32>(color, out_alpha);
     out.motion = vec2<f32>(0.0);
     return out;
 }

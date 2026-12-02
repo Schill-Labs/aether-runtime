@@ -189,6 +189,7 @@ impl ImportedScene {
                 normal_map,
                 alpha_cutoff: part.alpha_cutoff,
                 double_sided: part.double_sided,
+                alpha_blend: false,
             }));
             instances.push(TemporalInstance {
                 id: (idx + 1) as u64,

@@ -1224,34 +1224,10 @@ mod win {
             renderer.set_ibl_intensity(1.25);
             if options.sponza {
                 let braziers = [
-                    PointLight {
-                        position: [-5.0, 2.2, -1.8],
-                        color: [1.0, 0.62, 0.28],
-                        intensity: 14.0,
-                        radius: 12.0,
-                        cast_shadows: options.ray_shadows,
-                    },
-                    PointLight {
-                        position: [5.0, 2.2, -1.8],
-                        color: [1.0, 0.62, 0.28],
-                        intensity: 14.0,
-                        radius: 12.0,
-                        cast_shadows: options.ray_shadows,
-                    },
-                    PointLight {
-                        position: [-5.0, 2.2, 1.8],
-                        color: [1.0, 0.62, 0.28],
-                        intensity: 14.0,
-                        radius: 12.0,
-                        cast_shadows: options.ray_shadows,
-                    },
-                    PointLight {
-                        position: [5.0, 2.2, 1.8],
-                        color: [1.0, 0.62, 0.28],
-                        intensity: 14.0,
-                        radius: 12.0,
-                        cast_shadows: options.ray_shadows,
-                    },
+                    PointLight::point([-5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
+                    PointLight::point([5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
+                    PointLight::point([-5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
+                    PointLight::point([5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, options.ray_shadows),
                 ];
                 renderer.set_point_lights(&braziers);
             }

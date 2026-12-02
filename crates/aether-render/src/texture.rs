@@ -59,7 +59,7 @@ pub struct TangentNormalMap<'a> {
     pub scale: f32,
 }
 
-/// Indexed PBR material with optional glTF tangent-space normals, alpha mask cutoff, and double-sided flag.
+/// Indexed PBR material with optional glTF tangent-space normals, alpha mask cutoff, double-sided, and alpha-blend flags.
 #[derive(Clone, Copy)]
 pub struct IndexedMaterial<'a> {
     pub textures: PbrTextureSet<'a>,
@@ -68,6 +68,8 @@ pub struct IndexedMaterial<'a> {
     pub alpha_cutoff: f32,
     /// Disable back-face culling and flip geometric normals on back faces.
     pub double_sided: bool,
+    /// Enable alpha-blended translucent / glass shading pass (depth-write off, Fresnel transmission).
+    pub alpha_blend: bool,
 }
 
 impl<'a> From<PbrTextureSet<'a>> for IndexedMaterial<'a> {
@@ -77,6 +79,7 @@ impl<'a> From<PbrTextureSet<'a>> for IndexedMaterial<'a> {
             normal_map: None,
             alpha_cutoff: 0.0,
             double_sided: false,
+            alpha_blend: false,
         }
     }
 }
@@ -215,7 +218,7 @@ impl MaterialGpu {
             },
             wgpu::TextureFormat::Rgba8Unorm,
         );
-        let default_normal_scale = material_settings_buffer(device, 1.0, 0.0, false);
+        let default_normal_scale = material_settings_buffer(device, 1.0, 0.0, false, false);
         let white = bind_material(
             device,
             &layout,
@@ -269,13 +272,15 @@ impl MaterialGpu {
         let normal_scale = material.normal_map.map_or(1.0, |normal| normal.scale);
         let custom_settings = material.normal_map.is_some()
             || material.alpha_cutoff > 0.0
-            || material.double_sided;
+            || material.double_sided
+            || material.alpha_blend;
         let settings_buf = custom_settings.then(|| {
             material_settings_buffer(
                 device,
                 normal_scale,
                 material.alpha_cutoff,
                 material.double_sided,
+                material.alpha_blend,
             )
         });
         bind_material(
@@ -324,6 +329,7 @@ fn material_settings_buffer(
     normal_scale: f32,
     alpha_cutoff: f32,
     double_sided: bool,
+    alpha_blend: bool,
 ) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("aether-material-settings"),
@@ -331,7 +337,7 @@ fn material_settings_buffer(
             normal_scale,
             alpha_cutoff,
             if double_sided { 1.0 } else { 0.0 },
-            0.0,
+            if alpha_blend { 1.0 } else { 0.0 },
         ]),
         usage: wgpu::BufferUsages::UNIFORM,
     })
@@ -626,6 +632,7 @@ mod tests {
             }),
             alpha_cutoff: 0.0,
             double_sided: false,
+            alpha_blend: false,
         };
         assert!(material.validate(3, 2048).is_ok());
         let normal = material.normal_map.unwrap();

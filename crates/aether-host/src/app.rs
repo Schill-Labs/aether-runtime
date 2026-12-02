@@ -696,12 +696,16 @@ impl NativeAgentSession {
 
     fn set_point_lights_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let parse_light = |v: &Value| -> PointLight {
-            PointLight {
-                position: read_vec3(v.get("position")).unwrap_or([0.0, 2.0, 0.0]),
-                color: read_vec3(v.get("color")).unwrap_or([1.0, 0.8, 0.5]),
-                intensity: v["intensity"].as_f64().map_or(10.0, |x| x as f32),
-                radius: v["radius"].as_f64().map_or(12.0, |x| x as f32),
-                cast_shadows: v["cast_shadows"].as_bool().unwrap_or(false),
+            let pos = read_vec3(v.get("position")).unwrap_or([0.0, 2.0, 0.0]);
+            let col = read_vec3(v.get("color")).unwrap_or([1.0, 0.8, 0.5]);
+            let intensity = v["intensity"].as_f64().map_or(10.0, |x| x as f32);
+            let radius = v["radius"].as_f64().map_or(12.0, |x| x as f32);
+            let cast_shadows = v["cast_shadows"].as_bool().unwrap_or(false);
+            if let Some(cone_deg) = v["outer_cone_deg"].as_f64() {
+                let dir = read_vec3(v.get("direction")).unwrap_or([0.0, -1.0, 0.0]);
+                PointLight::spot(pos, dir, cone_deg as f32, col, intensity, radius, cast_shadows)
+            } else {
+                PointLight::point(pos, col, intensity, radius, cast_shadows)
             }
         };
         if args["clear"].as_bool().unwrap_or(false) {
@@ -735,34 +739,10 @@ impl NativeAgentSession {
         if args["with_lights"].as_bool().unwrap_or(true) {
             let shadows = self.renderer.ray_traced_skylight() || self.renderer.ray_traced_gi();
             self.point_lights = vec![
-                PointLight {
-                    position: [-5.0, 2.2, -1.8],
-                    color: [1.0, 0.62, 0.28],
-                    intensity: 14.0,
-                    radius: 12.0,
-                    cast_shadows: shadows,
-                },
-                PointLight {
-                    position: [5.0, 2.2, -1.8],
-                    color: [1.0, 0.62, 0.28],
-                    intensity: 14.0,
-                    radius: 12.0,
-                    cast_shadows: shadows,
-                },
-                PointLight {
-                    position: [-5.0, 2.2, 1.8],
-                    color: [1.0, 0.62, 0.28],
-                    intensity: 14.0,
-                    radius: 12.0,
-                    cast_shadows: shadows,
-                },
-                PointLight {
-                    position: [5.0, 2.2, 1.8],
-                    color: [1.0, 0.62, 0.28],
-                    intensity: 14.0,
-                    radius: 12.0,
-                    cast_shadows: shadows,
-                },
+                PointLight::point([-5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
+                PointLight::point([5.0, 2.2, -1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
+                PointLight::point([-5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
+                PointLight::point([5.0, 2.2, 1.8], [1.0, 0.62, 0.28], 14.0, 12.0, shadows),
             ];
             self.renderer.set_point_lights(&self.point_lights);
             res["point_lights_added"] = json!(self.point_lights.len());

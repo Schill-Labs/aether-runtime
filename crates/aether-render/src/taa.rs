@@ -28,6 +28,7 @@ pub(crate) struct TaaGpu {
 }
 
 struct History {
+    color_tex: wgpu::Texture,
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
 }
@@ -64,9 +65,16 @@ impl TaaGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let history: [_; 2] = std::array::from_fn(|_| History {
-            color: history_target(device, size, HDR_FORMAT),
-            depth: history_target(device, size, DEPTH_HISTORY_FORMAT),
+        let history: [_; 2] = std::array::from_fn(|_| {
+            let color_tex = history_texture(device, size, HDR_FORMAT);
+            let color = color_tex.create_view(&Default::default());
+            let depth = history_texture(device, size, DEPTH_HISTORY_FORMAT)
+                .create_view(&Default::default());
+            History {
+                color_tex,
+                color,
+                depth,
+            }
         });
         let layout = pipeline.get_bind_group_layout(0);
         let groups = std::array::from_fn(|slot| {
@@ -126,6 +134,10 @@ impl TaaGpu {
         self.frame
     }
 
+    pub fn history_color_texture(&self) -> &wgpu::Texture {
+        &self.history[self.read].color_tex
+    }
+
     pub fn jitter_for_scale(&self, render_scale: f32) -> [f32; 2] {
         if self.frame == 0 {
             [0.0; 2]
@@ -183,13 +195,19 @@ impl TaaGpu {
     }
 }
 
-fn history_target(device: &wgpu::Device, size: wgpu::Extent3d, format: wgpu::TextureFormat) -> wgpu::TextureView {
+fn history_texture(device: &wgpu::Device, size: wgpu::Extent3d, format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("aether-taa-history"), size, format, sample_count: 1, mip_level_count: 1,
+        label: Some("aether-taa-history"),
+        size,
+        format,
+        sample_count: 1,
+        mip_level_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-    }).create_view(&Default::default())
+    })
 }
 
 fn halton(mut sample: usize, base: usize) -> f32 {

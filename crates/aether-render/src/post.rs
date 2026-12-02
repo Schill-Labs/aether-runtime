@@ -17,6 +17,12 @@ pub struct PostUniformsV2 {
     pub tune: [f32; 4],
     /// x = rcas_sharpness (0.0..=1.0), yzw = reserved
     pub rcas: [f32; 4],
+    /// x = fog_density, y = fog_height_falloff, z = bloom_intensity, w = godray_strength
+    pub atmosphere: [f32; 4],
+    /// rgb = fog_color, w = sun_anisotropy (0.0..0.95)
+    pub fog_color: [f32; 4],
+    /// xyz = normalized sun direction, w = sun intensity
+    pub sun_dir: [f32; 4],
 }
 
 pub const POST_WGSL_V2: &str = r#"
@@ -27,6 +33,9 @@ struct PostUniforms {
     params: vec4<f32>,
     tune: vec4<f32>,
     rcas: vec4<f32>,
+    atmosphere: vec4<f32>,
+    fog_color: vec4<f32>,
+    sun_dir: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: PostUniforms;
@@ -176,6 +185,48 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let shade = clamp(1.0 - (occl / ow) * 0.35, 0.55, 1.0);
             color *= shade;
         }
+    }
+
+    // Volumetric exponential height fog + Henyey-Greenstein sun forward scattering (god-rays).
+    let fog_density = post.atmosphere.x;
+    if (fog_density > 0.0001) {
+        let to_world = world - post.camera_pos.xyz;
+        let dist = length(to_world);
+        let ray_dir = to_world / max(dist, 1.0e-4);
+        let height_falloff = max(post.atmosphere.y, 0.01);
+        let avg_h = 0.5 * (post.camera_pos.y + world.y);
+        let height_factor = exp(-max(avg_h, 0.0) * height_falloff);
+        let fog_amount = clamp(1.0 - exp(-dist * fog_density * height_factor), 0.0, 0.92);
+        var inscatter = post.fog_color.rgb;
+        let godray = post.atmosphere.w;
+        if (godray > 0.001 && post.sun_dir.w > 0.0) {
+            let g = clamp(post.fog_color.w, 0.0, 0.92);
+            let cos_theta = dot(ray_dir, normalize(post.sun_dir.xyz));
+            let phase = (1.0 - g * g) / (4.0 * 3.14159265 * pow(max(1.0 + g * g - 2.0 * g * cos_theta, 0.05), 1.5));
+            inscatter += vec3<f32>(1.0, 0.88, 0.68) * phase * godray * 0.45;
+        }
+        color = mix(color, inscatter, fog_amount);
+    }
+
+    // Soft-thresholded 9-tap HDR highlight Bloom.
+    let bloom = post.atmosphere.z;
+    if (bloom > 0.001) {
+        let color_dims = vec2<f32>(textureDimensions(scene_color));
+        let inv_b = 2.5 / max(color_dims, vec2<f32>(1.0));
+        var glow = vec3<f32>(0.0);
+        let btaps = array<vec2<f32>, 8>(
+            vec2<f32>( 1.0,  0.0), vec2<f32>(-1.0,  0.0),
+            vec2<f32>( 0.0,  1.0), vec2<f32>( 0.0, -1.0),
+            vec2<f32>( 1.5,  1.5), vec2<f32>(-1.5,  1.5),
+            vec2<f32>( 1.5, -1.5), vec2<f32>(-1.5, -1.5),
+        );
+        for (var bi = 0; bi < 8; bi++) {
+            let s = textureSampleLevel(scene_color, samp, clamp(uv + btaps[bi] * inv_b, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+            let l = dot(s, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let contrib = max(l - 0.78, 0.0) / max(l, 1.0e-4);
+            glow += s * contrib;
+        }
+        color += (glow / 8.0) * bloom;
     }
 
     // RCAS (Robust Contrast-Adaptive Sharpening) for crisp upscaled/TAA edges without ringing halos.

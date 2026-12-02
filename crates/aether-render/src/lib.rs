@@ -76,7 +76,7 @@ use pbr::{
     PointLightBlockGpu, PBR_WGSL,
 };
 use post::{PostUniformsV2, POST_WGSL_V2};
-use ray_shadows::{RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
+use ray_shadows::{BounceTriangle, RayShadows, SUN_VISIBILITY, TRACED_SUN_VISIBILITY};
 use taa::TaaGpu;
 use temporal::{prior_instance_layout, TemporalGpu, HDR_FORMAT, MOTION_FORMAT};
 use texture::{MaterialGpu, UploadedMaps};
@@ -190,11 +190,15 @@ struct IndexedDraw {
     emission: [f32; 3],
     material: Option<wgpu::BindGroup>,
     double_sided: bool,
+    alpha_blend: bool,
+    bounds_center: [f32; 3],
+    bounds_radius: f32,
 }
 
 struct PbrGpu {
     pipeline: wgpu::RenderPipeline,
     pipeline_double_sided: wgpu::RenderPipeline,
+    pipeline_blend: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
     material: MaterialGpu,
     environment: EnvironmentGpu,
@@ -266,6 +270,12 @@ pub struct Renderer {
     exposure: f32,
     rcas_sharpness: f32,
     rt_denoise: f32,
+    fog_density: f32,
+    fog_height_falloff: f32,
+    fog_color: [f32; 3],
+    bloom_intensity: f32,
+    godray_strength: f32,
+    last_culled_draws: u32,
     taa_enabled: bool,
     gpu: Option<GpuState>,
     /// Stub path keeps a CPU framebuffer so capture still works for agent verify.
@@ -304,6 +314,12 @@ impl Renderer {
             exposure: 1.0,
             rcas_sharpness: 0.0,
             rt_denoise: 0.0,
+            fog_density: 0.0,
+            fog_height_falloff: 0.15,
+            fog_color: [0.68, 0.76, 0.86],
+            bloom_intensity: 0.0,
+            godray_strength: 0.0,
+            last_culled_draws: 0,
             taa_enabled: false,
             gpu: None,
             stub_rgba: Some(vec![0; n]),
@@ -631,50 +647,61 @@ impl Renderer {
             vertex_buffers.push(Some(prior_instance_layout()));
             color_targets.extend([target(HDR_FORMAT), target(MOTION_FORMAT)]);
         }
-        let make_pbr_pipeline = |label: &str, cull_mode: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(if temporal_enabled {
-                        "vs_temporal"
-                    } else {
-                        "vs_main"
+        let make_pbr_pipeline =
+            |label: &str, cull_mode: Option<wgpu::Face>, blend: bool| {
+                let mut targets = color_targets.clone();
+                if blend {
+                    if let Some(Some(t0)) = targets.get_mut(0) {
+                        t0.blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+                    }
+                    if let Some(Some(t2)) = targets.get_mut(2) {
+                        t2.blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+                    }
+                }
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some(if temporal_enabled {
+                            "vs_temporal"
+                        } else {
+                            "vs_main"
+                        }),
+                        compilation_options: Default::default(),
+                        buffers: &vertex_buffers,
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(if temporal_enabled {
+                            "fs_temporal"
+                        } else {
+                            "fs_main"
+                        }),
+                        compilation_options: Default::default(),
+                        targets: &targets,
                     }),
-                    compilation_options: Default::default(),
-                    buffers: &vertex_buffers,
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(if temporal_enabled {
-                        "fs_temporal"
-                    } else {
-                        "fs_main"
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(!blend),
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
                     }),
-                    compilation_options: Default::default(),
-                    targets: &color_targets,
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let pipeline = make_pbr_pipeline("aether-pbr-ibl-pipeline", Some(wgpu::Face::Back));
-        let pipeline_double_sided = make_pbr_pipeline("aether-pbr-ibl-pipeline-ds", None);
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let pipeline = make_pbr_pipeline("aether-pbr-ibl-pipeline", Some(wgpu::Face::Back), false);
+        let pipeline_double_sided = make_pbr_pipeline("aether-pbr-ibl-pipeline-ds", None, false);
+        let pipeline_blend = make_pbr_pipeline("aether-pbr-ibl-pipeline-blend", None, true);
 
         let mesh: Vec<_> = unit_cube().into_iter().map(DrawVertex::from).collect();
         let vertex_count = mesh.len() as u32;
@@ -868,6 +895,12 @@ impl Renderer {
             exposure: 1.0,
             rcas_sharpness: 0.0,
             rt_denoise: 0.0,
+            fog_density: 0.0,
+            fog_height_falloff: 0.15,
+            fog_color: [0.68, 0.76, 0.86],
+            bloom_intensity: 0.0,
+            godray_strength: 0.0,
+            last_culled_draws: 0,
             taa_enabled: false,
             gpu: Some(GpuState {
                 device,
@@ -879,6 +912,7 @@ impl Renderer {
                 pbr: PbrGpu {
                     pipeline,
                     pipeline_double_sided,
+                    pipeline_blend,
                     bind_group,
                     material,
                     environment,
@@ -1263,6 +1297,38 @@ impl Renderer {
         self.rt_denoise
     }
 
+    /// Configure volumetric exponential height fog, Henyey-Greenstein sun scattering (god-rays), and HDR bloom.
+    pub fn set_atmosphere(
+        &mut self,
+        fog_density: f32,
+        fog_height_falloff: f32,
+        fog_color: [f32; 3],
+        bloom_intensity: f32,
+        godray_strength: f32,
+    ) {
+        self.fog_density = if fog_density.is_finite() { fog_density.max(0.0) } else { 0.0 };
+        self.fog_height_falloff = if fog_height_falloff.is_finite() {
+            fog_height_falloff.clamp(0.01, 4.0)
+        } else {
+            0.15
+        };
+        self.fog_color = fog_color.map(|c| if c.is_finite() { c.clamp(0.0, 2.0) } else { 0.5 });
+        self.bloom_intensity = if bloom_intensity.is_finite() {
+            bloom_intensity.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        self.godray_strength = if godray_strength.is_finite() {
+            godray_strength.clamp(0.0, 4.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub fn culled_draws(&self) -> u32 {
+        self.last_culled_draws
+    }
+
     /// Configure the angular radius of the ray-traced sun. Zero uses one hard-shadow ray.
     pub fn set_sun_angular_radius(&mut self, degrees: f32) -> Result<(), RenderError> {
         if !(0.0..=90.0).contains(&degrees) {
@@ -1442,7 +1508,15 @@ impl Renderer {
         if meshes.is_empty() {
             gpu.pbr.indexed = None;
             if let Some(shadows) = &mut gpu.pbr.ray_shadows {
-                shadows.replace(&gpu.device, &gpu.queue, None, Vec::new(), Vec::new());
+                shadows.replace(
+                    &gpu.device,
+                    &gpu.queue,
+                    None,
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                );
             }
             return Ok(());
         }
@@ -1455,6 +1529,8 @@ impl Renderer {
         let mut draws = Vec::with_capacity(meshes.len());
         let mut bounce_albedos = Vec::with_capacity(meshes.len());
         let mut bounce_emissions = Vec::with_capacity(meshes.len());
+        let mut bounce_triangles = Vec::new();
+        let mut bounce_tri_ranges = Vec::with_capacity(meshes.len());
         let mut uploaded_maps = UploadedMaps::new();
         let limits = gpu.device.limits();
         let blas_usage = if gpu.pbr.ray_shadows.is_some() {
@@ -1508,6 +1584,58 @@ impl Renderer {
                 mesh.emission[1] * mean_emissive_tex[1],
                 mesh.emission[2] * mean_emissive_tex[2],
             ]);
+            let tri_offset = bounce_triangles.len() as u32;
+            let tri_count = (mesh.indices.len() / 3) as u32;
+            if gpu.pbr.ray_shadows.is_some() {
+                bounce_triangles.reserve(tri_count as usize);
+                let base_map = material.and_then(|m| m.textures.base_color);
+                let mr_map = material.and_then(|m| m.textures.metallic_roughness);
+                let em_map = material.and_then(|m| m.textures.emissive);
+                let uvs = material.map(|m| m.textures.texcoords);
+                for tri in mesh.indices.chunks_exact(3) {
+                    let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                    let v0 = glam::Vec3::from_array(mesh.vertices[i0].position);
+                    let v1 = glam::Vec3::from_array(mesh.vertices[i1].position);
+                    let v2 = glam::Vec3::from_array(mesh.vertices[i2].position);
+                    let n = (v1 - v0)
+                        .cross(v2 - v0)
+                        .try_normalize()
+                        .unwrap_or_else(|| {
+                            (glam::Vec3::from_array(mesh.vertices[i0].normal)
+                                + glam::Vec3::from_array(mesh.vertices[i1].normal)
+                                + glam::Vec3::from_array(mesh.vertices[i2].normal))
+                            .try_normalize()
+                            .unwrap_or(glam::Vec3::Y)
+                        });
+                    let uv = if let Some(u) = uvs {
+                        [
+                            (u[i0][0] + u[i1][0] + u[i2][0]) / 3.0,
+                            (u[i0][1] + u[i1][1] + u[i2][1]) / 3.0,
+                        ]
+                    } else {
+                        [0.0, 0.0]
+                    };
+                    let alb = base_map.map_or([1.0; 3], |m| sample_srgb_rgb(m, uv));
+                    let (rough, metal) = mr_map.map_or((0.5, 0.0), |m| {
+                        let px = sample_linear_rgba(m, uv);
+                        (px[1], px[2])
+                    });
+                    let em_tex = em_map.map_or([1.0; 3], |m| sample_srgb_rgb(m, uv));
+                    bounce_triangles.push(BounceTriangle {
+                        albedo_metallic: [alb[0], alb[1], alb[2], metal],
+                        emissive_roughness: [
+                            mesh.emission[0] * em_tex[0],
+                            mesh.emission[1] * em_tex[1],
+                            mesh.emission[2] * em_tex[2],
+                            rough,
+                        ],
+                        normal_pad: [n.x, n.y, n.z, 0.0],
+                    });
+                }
+            }
+            bounce_tri_ranges.push((tri_offset, if gpu.pbr.ray_shadows.is_some() { tri_count } else { 0 }));
+
+            let (bounds_center, bounds_radius) = compute_bounding_sphere(&mesh.vertices);
             draws.push(IndexedDraw {
                 vertices: vertices.len() as u32..vertices_end as u32,
                 indices: indices.len() as u32..indices_end as u32,
@@ -1516,6 +1644,9 @@ impl Renderer {
                     gpu.pbr.material.upload(&gpu.device, &gpu.queue, &mut uploaded_maps, maps)
                 }),
                 double_sided: material.is_some_and(|m| m.double_sided),
+                alpha_blend: material.is_some_and(|m| m.alpha_blend),
+                bounds_center,
+                bounds_radius,
             });
             indices.extend_from_slice(&mesh.indices);
             vertices.extend(mesh.vertices.iter().copied().enumerate().map(|(i, vertex)| {
@@ -1551,6 +1682,8 @@ impl Renderer {
                 gpu.pbr.indexed.as_ref(),
                 bounce_albedos,
                 bounce_emissions,
+                bounce_triangles,
+                bounce_tri_ranges,
             );
         }
         Ok(())
@@ -1773,6 +1906,14 @@ impl Renderer {
             ],
             tune: [48.0, 2.0, 12.0, 0.28],
             rcas: [self.rcas_sharpness, 0.0, 0.0, 0.0],
+            atmosphere: [
+                self.fog_density,
+                self.fog_height_falloff,
+                self.bloom_intensity,
+                self.godray_strength,
+            ],
+            fog_color: [self.fog_color[0], self.fog_color[1], self.fog_color[2], 0.72],
+            sun_dir: [dir.x, dir.y, dir.z, self.light.intensity],
         };
 
         let point_block = PointLightBlockGpu::from_slice(&self.point_lights);
@@ -1900,9 +2041,28 @@ impl Renderer {
                 if let Some(indexed) = &gpu.pbr.indexed {
                     pass.set_vertex_buffer(0, indexed.vertices.slice(..));
                     pass.set_index_buffer(indexed.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    let frustum = extract_frustum_planes(unjittered);
                     let mut textured = false;
                     let mut current_double_sided = false;
+                    let mut culled = 0u32;
+                    let mut has_blend = false;
                     for (i, draw) in (0..count).zip(&indexed.draws) {
+                        if draw.alpha_blend {
+                            has_blend = true;
+                            continue;
+                        }
+                        if let Some(inst) = self.instances.get(i as usize) {
+                            let world_c = [
+                                inst.position[0] + draw.bounds_center[0] * inst.scale,
+                                inst.position[1] + draw.bounds_center[1] * inst.scale,
+                                inst.position[2] + draw.bounds_center[2] * inst.scale,
+                            ];
+                            let world_r = draw.bounds_radius * inst.scale.abs() + 0.05;
+                            if !sphere_in_frustum(&frustum, world_c, world_r) {
+                                culled += 1;
+                                continue;
+                            }
+                        }
                         if draw.double_sided != current_double_sided {
                             pass.set_pipeline(if draw.double_sided {
                                 &gpu.pbr.pipeline_double_sided
@@ -1924,7 +2084,41 @@ impl Renderer {
                             i..i + 1,
                         );
                     }
+                    if has_blend {
+                        pass.set_pipeline(&gpu.pbr.pipeline_blend);
+                        for (i, draw) in (0..count).zip(&indexed.draws) {
+                            if !draw.alpha_blend {
+                                continue;
+                            }
+                            if let Some(inst) = self.instances.get(i as usize) {
+                                let world_c = [
+                                    inst.position[0] + draw.bounds_center[0] * inst.scale,
+                                    inst.position[1] + draw.bounds_center[1] * inst.scale,
+                                    inst.position[2] + draw.bounds_center[2] * inst.scale,
+                                ];
+                                let world_r = draw.bounds_radius * inst.scale.abs() + 0.05;
+                                if !sphere_in_frustum(&frustum, world_c, world_r) {
+                                    culled += 1;
+                                    continue;
+                                }
+                            }
+                            if let Some(material) = &draw.material {
+                                pass.set_bind_group(1, material, &[]);
+                                textured = true;
+                            } else if textured {
+                                pass.set_bind_group(1, &gpu.pbr.material.white, &[]);
+                                textured = false;
+                            }
+                            pass.draw_indexed(
+                                draw.indices.clone(),
+                                draw.vertices.start as i32,
+                                i..i + 1,
+                            );
+                        }
+                    }
+                    self.last_culled_draws = culled;
                 } else {
+                    self.last_culled_draws = 0;
                     pass.set_vertex_buffer(0, gpu.pbr.vertex_buf.slice(..));
                     pass.draw(0..gpu.pbr.vertex_count, 0..count);
                 }
@@ -2049,6 +2243,78 @@ impl Renderer {
         }
     }
 
+    /// Read back tightly packed little-endian RGBA16F scene-linear HDR bytes from the resolved TAA history (or temporal HDR target).
+    pub async fn capture_hdr_rgba16f(&mut self) -> Result<Vec<u8>, RenderError> {
+        let gpu = self.gpu.as_ref().ok_or_else(temporal::disabled)?;
+        let (src_tex, w, h) = if self.taa_enabled {
+            let taa = gpu.taa.as_ref().ok_or_else(temporal::disabled)?;
+            (taa.history_color_texture(), self.width, self.height)
+        } else {
+            let temp = gpu.temporal.as_ref().ok_or_else(temporal::disabled)?;
+            (&temp.color, self.render_width, self.render_height)
+        };
+        let row_bytes = w * 8;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = (row_bytes + align - 1) / align * align;
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-hdr-readback"),
+            size: u64::from(padded) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-hdr-copy"),
+            });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: src_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit(Some(encoder.finish()));
+
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        rx.recv()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+
+        let data = slice
+            .get_mapped_range()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?;
+        let mut tight = Vec::with_capacity((row_bytes * h) as usize);
+        for y in 0..h as usize {
+            let start = y * padded as usize;
+            tight.extend_from_slice(&data[start..start + row_bytes as usize]);
+        }
+        drop(data);
+        readback.unmap();
+        Ok(tight)
+    }
+
     /// Draw reflection scene, capture, return measured photoreal index + quality.
     pub async fn measure_photoreal(
         &mut self,
@@ -2148,6 +2414,82 @@ fn pack_tight_rgba(padded: &[u8], width: u32, height: u32, bytes_per_row: u32) -
         out.extend_from_slice(row);
     }
     out
+}
+
+fn compute_bounding_sphere(vertices: &[Vertex]) -> ([f32; 3], f32) {
+    if vertices.is_empty() {
+        return ([0.0; 3], 0.0);
+    }
+    let mut mn = glam::Vec3::splat(f32::INFINITY);
+    let mut mx = glam::Vec3::splat(f32::NEG_INFINITY);
+    for v in vertices {
+        let p = glam::Vec3::from_array(v.position);
+        mn = mn.min(p);
+        mx = mx.max(p);
+    }
+    let center = (mn + mx) * 0.5;
+    let mut max_r2 = 0.0f32;
+    for v in vertices {
+        max_r2 = max_r2.max(glam::Vec3::from_array(v.position).distance_squared(center));
+    }
+    (center.to_array(), max_r2.sqrt())
+}
+
+fn extract_frustum_planes(vp: glam::Mat4) -> [[f32; 4]; 6] {
+    let r0 = vp.row(0);
+    let r1 = vp.row(1);
+    let r2 = vp.row(2);
+    let r3 = vp.row(3);
+    let raw = [
+        r3 + r0, // left
+        r3 - r0, // right
+        r3 + r1, // bottom
+        r3 - r1, // top
+        r2,      // near (Vulkan/wgpu 0..1 depth)
+        r3 - r2, // far
+    ];
+    let mut out = [[0.0f32; 4]; 6];
+    for (i, p) in raw.into_iter().enumerate() {
+        let len = glam::Vec3::new(p.x, p.y, p.z).length().max(1.0e-6);
+        out[i] = [p.x / len, p.y / len, p.z / len, p.w / len];
+    }
+    out
+}
+
+fn sphere_in_frustum(planes: &[[f32; 4]; 6], center: [f32; 3], radius: f32) -> bool {
+    for p in planes {
+        let d = p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3];
+        if d < -radius {
+            return false;
+        }
+    }
+    true
+}
+
+fn sample_linear_rgba(map: RgbaMap<'_>, uv: [f32; 2]) -> [f32; 4] {
+    let u = uv[0].rem_euclid(1.0);
+    let v = uv[1].rem_euclid(1.0);
+    let x = ((u * map.width as f32).floor() as u32).min(map.width - 1);
+    let y = ((v * map.height as f32).floor() as u32).min(map.height - 1);
+    let idx = ((y * map.width + x) * 4) as usize;
+    [
+        f32::from(map.rgba[idx]) / 255.0,
+        f32::from(map.rgba[idx + 1]) / 255.0,
+        f32::from(map.rgba[idx + 2]) / 255.0,
+        f32::from(map.rgba[idx + 3]) / 255.0,
+    ]
+}
+
+fn sample_srgb_rgb(map: RgbaMap<'_>, uv: [f32; 2]) -> [f32; 3] {
+    let px = sample_linear_rgba(map, uv);
+    let to_lin = |s: f32| {
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    [to_lin(px[0]), to_lin(px[1]), to_lin(px[2])]
 }
 
 fn mean_srgb_rgb(map: RgbaMap<'_>) -> [f32; 3] {
@@ -2363,16 +2705,17 @@ mod tests {
             normal_map: None,
             alpha_cutoff: 0.5,
             double_sided: true,
+            alpha_blend: false,
         };
         r.set_indexed_materials(&[quad], &[Some(mat)])
             .expect("upload alpha-cutout double-sided quad");
-        r.set_point_lights(&[PointLight {
-            position: [0.5, 0.0, 1.5],
-            color: [1.0, 0.3, 0.1],
-            intensity: 16.0,
-            radius: 10.0,
-            cast_shadows: false,
-        }]);
+        r.set_point_lights(&[PointLight::point(
+            [0.5, 0.0, 1.5],
+            [1.0, 0.3, 0.1],
+            16.0,
+            10.0,
+            false,
+        )]);
         assert_eq!(r.point_lights().len(), 1);
 
         let cam = Camera {
@@ -2414,5 +2757,30 @@ mod tests {
             "expected warm point-lit double-sided quad on right, got {:?}",
             &px[right_idx..right_idx + 4]
         );
+
+        // Verify HDR RGBA16F readback, spot light, atmosphere fog+bloom, and frustum culling!
+        let hdr_bytes = pollster::block_on(r.capture_hdr_rgba16f()).expect("hdr readback");
+        assert_eq!(hdr_bytes.len(), 128 * 128 * 8);
+        r.set_point_lights(&[PointLight::spot(
+            [0.5, 0.0, 2.0],
+            [0.0, 0.0, -1.0],
+            35.0,
+            [0.2, 1.0, 0.4],
+            20.0,
+            12.0,
+            false,
+        )]);
+        r.set_atmosphere(0.05, 0.1, [0.5, 0.6, 0.75], 0.25, 0.4);
+        r.set_temporal_scene(cam, &inst).expect("scene");
+        r.frame();
+        assert_eq!(r.culled_draws(), 0);
+        // Move quad far behind camera -> frustum culling should cull it!
+        let behind = [TemporalInstance {
+            id: 1,
+            mesh: MeshInstance::dielectric([0.0, 0.0, 40.0], 1.0, [1.0; 3], 0.6),
+        }];
+        r.set_temporal_scene(cam, &behind).expect("scene behind");
+        r.frame();
+        assert_eq!(r.culled_draws(), 1);
     }
 }

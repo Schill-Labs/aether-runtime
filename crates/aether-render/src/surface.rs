@@ -211,6 +211,23 @@ impl<'window> SurfaceRenderer<'window> {
         self.renderer.set_rt_denoise(strength);
     }
 
+    pub fn set_atmosphere(
+        &mut self,
+        fog_density: f32,
+        fog_height_falloff: f32,
+        fog_color: [f32; 3],
+        bloom_intensity: f32,
+        godray_strength: f32,
+    ) {
+        self.renderer.set_atmosphere(
+            fog_density,
+            fog_height_falloff,
+            fog_color,
+            bloom_intensity,
+            godray_strength,
+        );
+    }
+
     pub fn set_sun_angular_radius(&mut self, degrees: f32) -> Result<(), RenderError> {
         self.renderer.set_sun_angular_radius(degrees)
     }
