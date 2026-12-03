@@ -205,12 +205,10 @@ pub fn headless_export_with_format(
         });
     }
 
-    // Optional real bpy: AETHER_BLENDER=1 or BLENDER_BIN set, source looks like .blend.
-    if prefer_bpy() && (lower.ends_with(".blend") || lower.starts_with("file://")) {
-        if let Ok(out) = try_bpy_export(source, scene, format) {
-            return Ok(out);
-        }
-        // fall through to fixture — still seals; do not claim bpy success
+    // Optional real bpy: AETHER_BLENDER=1 or BLENDER_BIN set and real .blend/.fbx/.usd* file on disk.
+    let normalized = normalize_source_path(source);
+    if prefer_bpy() && detect_export_mode(&normalized).is_some() && Path::new(&normalized).is_file() {
+        return try_bpy_export(source, scene, format);
     }
 
     // Documented stub→fixture path (CI / zero-install agent loops).
@@ -223,6 +221,19 @@ pub fn headless_export_with_format(
         used_bpy: false,
         fixture: true,
     })
+}
+
+fn detect_export_mode(source_path: &str) -> Option<&'static str> {
+    let ext = Path::new(source_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "blend" => Some("blend"),
+        "fbx" => Some("fbx"),
+        "usd" | "usda" | "usdc" => Some("usd"),
+        _ => None,
+    }
 }
 
 fn prefer_bpy() -> bool {
@@ -298,16 +309,20 @@ fn find_blender_export_script() -> Option<PathBuf> {
             if direct.is_file() {
                 return Some(direct);
             }
-            let engine_sub = anc.join("engine").join("scripts").join("blender_export_headless.py");
-            if engine_sub.is_file() {
-                return Some(engine_sub);
-            }
         }
     }
     for anc in Path::new(env!("CARGO_MANIFEST_DIR")).ancestors() {
         let candidate = anc.join("scripts").join("blender_export_headless.py");
         if candidate.is_file() {
             return Some(candidate);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors() {
+            let engine_sub = anc.join("engine").join("scripts").join("blender_export_headless.py");
+            if engine_sub.is_file() {
+                return Some(engine_sub);
+            }
         }
     }
     None
@@ -330,13 +345,15 @@ fn file_stem(source: &str) -> String {
         .to_string()
 }
 
-/// Best-effort headless Blender: `blender -b file.blend --python scripts/blender_export_headless.py`.
+/// Best-effort headless Blender: `blender -b --factory-startup -noaudio --python scripts/blender_export_headless.py -- --mode ...`.
 fn try_bpy_export(source: &str, scene: &str, format: &str) -> Result<ExportResult, String> {
     let bin = blender_bin().ok_or_else(|| "blender not found".to_string())?;
-    let blend = normalize_source_path(source);
-    if !Path::new(&blend).is_file() {
-        return Err(format!("blend missing: {blend}"));
+    let src_path = normalize_source_path(source);
+    if !Path::new(&src_path).is_file() {
+        return Err(format!("source asset missing: {src_path}"));
     }
+    let mode = detect_export_mode(&src_path)
+        .ok_or_else(|| format!("unsupported Blender source format: {src_path}"))?;
     let script = find_blender_export_script()
         .ok_or_else(|| "scripts/blender_export_headless.py missing".to_string())?;
     let ext = if format.eq_ignore_ascii_case("glb") {
@@ -346,31 +363,61 @@ fn try_bpy_export(source: &str, scene: &str, format: &str) -> Result<ExportResul
     };
     let out_path = std::env::temp_dir().join(format!(
         "aether_blender_{}.{ext}",
-        fnv_digest(&format!("{blend}|{scene}|{ext}"))
+        fnv_digest(&format!("{mode}|{src_path}|{scene}|{ext}"))
     ));
+    let _ = std::fs::remove_file(&out_path);
+
+    let script_str = script
+        .to_str()
+        .ok_or_else(|| "invalid blender_export_headless.py path".to_string())?;
+    let out_str = out_path
+        .to_str()
+        .ok_or_else(|| "invalid temporary output path".to_string())?;
+
+    let mut args = vec![
+        "-b",
+        "--factory-startup",
+        "-noaudio",
+        "--python",
+        script_str,
+        "--",
+        "--mode",
+        mode,
+        "--in",
+        &src_path,
+    ];
+    if mode == "blend" {
+        args.extend(["--scene", scene]);
+    }
+    args.extend(["--out", out_str]);
+
     let output = Command::new(&bin)
-        .args([
-            "-b",
-            "-noaudio",
-            &blend,
-            "--python",
-            script.to_str().unwrap_or(""),
-            "--",
-            "--scene",
-            scene,
-            "--out",
-            out_path.to_str().unwrap_or(""),
-        ])
+        .args(&args)
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("failed to spawn blender ({}): {e}", bin.display()))?;
     if !output.status.success() {
-        return Err(format!("blender exit {}", output.status));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = stderr
+            .lines()
+            .rev()
+            .chain(stdout.lines().rev())
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("no diagnostic output");
+        return Err(format!(
+            "blender {mode} export failed ({}): {detail}",
+            output.status
+        ));
     }
-    let bytes = std::fs::read(&out_path).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(&out_path)
+        .map_err(|e| format!("failed to read exported {ext} ({}): {e}", out_path.display()))?;
     if bytes.is_empty() || (ext == "glb" && !bytes.starts_with(b"glTF")) {
-        return Err("exported glTF/GLB invalid or empty".into());
+        return Err(format!(
+            "exported {ext} invalid or empty ({})",
+            out_path.display()
+        ));
     }
-    let url = format!("stub://blender_connect/{}", file_stem(&blend));
+    let url = format!("stub://blender_connect/{}", file_stem(&src_path));
     let mesh_prep_hash = fnv_digest_bytes(&format!("blender_gltf|{url}|"), &bytes);
     Ok(ExportResult {
         gltf_url: url,
@@ -449,5 +496,30 @@ mod tests {
         assert_eq!(val["format"], "glb");
         let gltf_res = headless_export("file://missing_demo.blend", "Scene").unwrap();
         assert!(gltf_res.fixture);
+    }
+
+    #[test]
+    fn detect_export_mode_covers_blend_fbx_usd() {
+        assert_eq!(detect_export_mode("hero.blend"), Some("blend"));
+        assert_eq!(detect_export_mode("PROP.FBX"), Some("fbx"));
+        assert_eq!(detect_export_mode("stage.usd"), Some("usd"));
+        assert_eq!(detect_export_mode("stage.usda"), Some("usd"));
+        assert_eq!(detect_export_mode("stage.usdc"), Some("usd"));
+        assert_eq!(detect_export_mode("mesh.obj"), None);
+    }
+
+    #[test]
+    fn stub_and_missing_fbx_usd_preserve_fixture_path() {
+        let stub_res = headless_export_with_format("stub://blender_connect/cube", "Scene", "glb").unwrap();
+        assert!(stub_res.fixture);
+        assert!(!stub_res.used_bpy);
+
+        let fbx_res = headless_export_with_format("file://nonexistent_prop.fbx", "Scene", "glb").unwrap();
+        assert!(fbx_res.fixture);
+        assert!(!fbx_res.used_bpy);
+
+        let usd_res = headless_export_with_format("file://nonexistent_stage.usda", "Scene", "glb").unwrap();
+        assert!(usd_res.fixture);
+        assert!(!usd_res.used_bpy);
     }
 }

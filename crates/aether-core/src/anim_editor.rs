@@ -288,6 +288,7 @@ pub struct AnimEditorState {
     pub layers: Vec<LayerMask>,
     pub ik_constraints: Vec<IkConstraintSpec>,
     pub morph_rig: MorphTargetRig,
+    pub imported_morph_names: Vec<String>,
     pub playback_time: f32,
     pub playback_speed: f32,
     pub playing: bool,
@@ -335,6 +336,7 @@ impl AnimEditorState {
             layers: Vec::new(),
             ik_constraints: Vec::new(),
             morph_rig: MorphTargetRig::new(),
+            imported_morph_names: Vec::new(),
             playback_time: 0.0,
             playback_speed: 1.0,
             playing: true,
@@ -377,6 +379,7 @@ impl AnimEditorState {
         self.layers.clear();
         self.ik_constraints.clear();
         self.morph_rig = MorphTargetRig::new();
+        self.imported_morph_names.clear();
         self.playback_time = 0.0;
         self.playback_speed = 1.0;
         self.playing = true;
@@ -407,6 +410,71 @@ impl AnimEditorState {
         self.hit_reaction = PhysicalHitReaction::new(joint_count);
         self.motion_matcher = None;
         Ok(())
+    }
+
+    /// Replace the active rig with an imported skeleton, animation clips (e.g. glTF/Blender NLA),
+    /// and morph target channel names.
+    pub fn load_imported_rig(
+        &mut self,
+        name: &str,
+        skeleton: Skeleton,
+        clips: Vec<AnimationClip>,
+        morph_names: Vec<String>,
+    ) {
+        let trimmed = name.trim();
+        self.preset_name = if trimmed.is_empty() {
+            "imported_rig".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        self.skeleton = skeleton;
+        self.clips = clips;
+        self.clip_notifies.clear();
+        self.blend_spaces.clear();
+        self.states.clear();
+        self.transitions.clear();
+        self.parameters.clear();
+        self.layers.clear();
+        self.ik_constraints.clear();
+        self.morph_rig = MorphTargetRig::new();
+        self.imported_morph_names = morph_names;
+        self.playback_time = 0.0;
+        self.playback_speed = 1.0;
+        self.playing = true;
+        self.looping = true;
+        self.selected_bone = 0;
+        self.next_notify_id = 1;
+        self.prev_state = None;
+        self.prev_state_time = 0.0;
+        self.transition_elapsed = 0.0;
+        self.transition_duration = 0.0;
+        self.inertializing = false;
+        self.last_poses.clear();
+        self.prev_last_poses.clear();
+        self.last_dt = 1.0 / 60.0;
+
+        for (idx, clip) in self.clips.iter().enumerate() {
+            self.states.push(AnimStateNode {
+                name: clip.name.clone(),
+                clip_name: clip.name.clone(),
+                blend_space: None,
+                looping: true,
+                speed: 1.0,
+                editor_pos: [(idx as f32) * 220.0, 0.0],
+            });
+        }
+        if let Some(first) = self.clips.first() {
+            self.active_state = first.name.clone();
+            self.active_clip = first.name.clone();
+        } else {
+            self.active_state.clear();
+            self.active_clip.clear();
+        }
+
+        let joint_count = self.skeleton.joints.len().max(1);
+        self.inertializer = Inertializer::new(joint_count, 0.12);
+        self.hit_reaction = PhysicalHitReaction::new(joint_count);
+        self.motion_matcher = None;
     }
 
     // ------------------------------------------------------------------------
@@ -3588,5 +3656,54 @@ mod tests {
         let (mm_frame, mm_gpu) = ed.evaluate_motion_matched(&query, 1.0 / 60.0);
         assert_eq!(mm_gpu.bone_matrices.len(), ed.skeleton.joints.len());
         assert!(!mm_frame.active_clip.is_empty());
+    }
+
+    #[test]
+    fn load_imported_rig_replaces_preset_and_evaluates_clips_and_morphs() {
+        let mut ed = AnimEditorState::new();
+        assert_eq!(ed.preset_name, "biped_shooter");
+        assert_eq!(ed.skeleton.joints.len(), 22);
+
+        let skel = build_skeleton_from_specs(&[
+            ("root", None, [0.0, 0.0, 0.0]),
+            ("spine", Some(0), [0.0, 0.5, 0.0]),
+            ("head", Some(1), [0.0, 0.4, 0.0]),
+        ]);
+        let idle = AnimationClip {
+            name: "Idle".to_string(),
+            duration: 1.0,
+            channels: vec![rot_ch(
+                1,
+                vec![0.0, 0.5, 1.0],
+                &[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                Interpolation::Linear,
+            )],
+        };
+        let walk = AnimationClip {
+            name: "Walk".to_string(),
+            duration: 0.8,
+            channels: vec![pos_ch(
+                0,
+                vec![0.0, 0.8],
+                &[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+                Interpolation::Linear,
+            )],
+        };
+        let morphs = vec!["jawOpen".to_string(), "eyeBlinkLeft".to_string()];
+
+        ed.load_imported_rig("blender_hero", skel, vec![idle, walk], morphs.clone());
+        assert_eq!(ed.preset_name, "blender_hero");
+        assert_eq!(ed.skeleton.joints.len(), 3);
+        assert_eq!(ed.clips.len(), 2);
+        assert_eq!(ed.states.len(), 2);
+        assert_eq!(ed.active_state, "Idle");
+        assert_eq!(ed.active_clip, "Idle");
+        assert_eq!(ed.imported_morph_names, morphs);
+
+        let (frame, gpu) = ed.evaluate_gpu_pose(0.5, 1.0 / 60.0);
+        assert_eq!(frame.preset, "blender_hero");
+        assert_eq!(frame.joints.len(), 3);
+        assert_eq!(gpu.bone_matrices.len(), 3);
+        assert!(frame.joints[1].local_rot_deg[0].abs() > 5.0);
     }
 }

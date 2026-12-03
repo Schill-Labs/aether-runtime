@@ -15,14 +15,17 @@ intel-xess = ["dep:cc"]
 intel-xess-framegen = ["dep:cc"]
 
 [dependencies]
+aether-core.workspace = true
 ash = { version = "0.38", default-features = false }
 bytemuck = { workspace = true, features = ["derive"] }
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 glam.workspace = true
 half = "2"
+meshopt.workspace = true
 naga = { version = "30.0.2", features = ["wgsl-in", "spv-out", "hlsl-out"] }
 pollster.workspace = true
 rayon.workspace = true
+serde_json.workspace = true
 wgpu.workspace = true
 zeroize = "1.9"
 
@@ -34,7 +37,6 @@ cc = { version = "1.2", optional = true }
 
 [dev-dependencies]
 pollster.workspace = true
-serde_json.workspace = true
 
 [[example]]
 name = "fsr_probe"

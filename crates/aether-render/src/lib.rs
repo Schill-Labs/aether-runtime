@@ -79,13 +79,15 @@ pub use bindless::{
 pub use gizmo::{GizmoAxis, GizmoDrawState, GizmoMode};
 pub use asset_cook::{
     compress_rgb_f32_to_bc6h_ufloat, compress_rgba_f16_to_bc6h_ufloat, compress_rgba_to_bc1,
-    compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_udim_tiles_hdr_f32,
-    cook_udim_tiles_rgba8, decode_bc6h_ufloat, decode_bc7_mode6, fnv1a_64,
-    upload_bc6h_texture_or_fallback, upload_bc7_texture_or_fallback, ApakCrypto, ApakReader,
-    ApakWriter, CookedAudioAsset, CookedUdimVirtualTexture, PrecompiledShaderBundle,
-    PrecompiledShaderEntry, PsoDiskCache, ShaderBytecodeKind, UdimTileCoord,
-    UdimVirtualTextureDesc, VTexCookFormat, VTexPageEntry, VTexTileConfig, APAK_ENCRYPTED_VERSION,
-    APAK_MAGIC, APAK_VERSION, DEFAULT_SHADER_BUNDLE_ENTRY, SHDR_MAGIC, SHDR_VERSION,
+    compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
+    cook_udim_tiles_hdr_f32, cook_udim_tiles_rgba8, decode_bc6h_ufloat, decode_bc7_mode6,
+    fnv1a_64, generate_mip_chain_rgba8, pack_orm_rgba, simplify_mesh_lod,
+    upload_bc6h_texture_or_fallback, upload_bc7_texture_or_fallback, validate_orm_directory,
+    validate_orm_meta, ApakCrypto, ApakReader, ApakWriter, CookedAudioAsset, CookedMeshLod,
+    CookedUdimVirtualTexture, PrecompiledShaderBundle, PrecompiledShaderEntry, PsoDiskCache,
+    ShaderBytecodeKind, UdimTileCoord, UdimVirtualTextureDesc, VTexCookFormat, VTexPageEntry,
+    VTexTileConfig, APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION, DEFAULT_SHADER_BUNDLE_ENTRY,
+    SHDR_MAGIC, SHDR_VERSION,
 };
 pub use visbuffer::{VisBufferEngine, VisBufferStats, VisMaterialDesc};
 pub use vtex::{VTexBudgetConfig, VTexHandle, VTexStats, VTexVertex};
@@ -8617,9 +8619,420 @@ fn mean_srgb_rgb(map: RgbaMap<'_>) -> [f32; 3] {
     ]
 }
 
+// ============================================================================
+// P06: Naga WGSL Validation & Live Shader Reload
+// ============================================================================
+
+/// Outcome returned by [`Renderer::reload_wgsl_shader`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WgslReloadOutcome {
+    /// Validated a standalone WGSL snippet/module via Naga without rebuilding engine PBR pipelines.
+    ValidatedSnippet {
+        path: String,
+        entry_points: Vec<String>,
+    },
+    /// Validated and safely rebuilt active engine PBR / Bindless GPU pipelines.
+    RebuiltPbrPipelines {
+        path: String,
+        entry_points: Vec<String>,
+        bindless_rebuilt: bool,
+    },
+}
+
+/// Parse and validate arbitrary WGSL shader source using `naga`.
+pub fn validate_wgsl_source(wgsl: &str) -> Result<naga::Module, String> {
+    if wgsl.trim().is_empty() {
+        return Err("WGSL validation error: shader source is empty".to_string());
+    }
+    let module = naga::front::wgsl::parse_str(wgsl)
+        .map_err(|e| format!("WGSL parse error:\n{}", e.emit_to_string(wgsl)))?;
+    let caps = if wgsl.contains("enable wgpu_") {
+        naga::valid::Capabilities::all()
+    } else {
+        naga::valid::Capabilities::default()
+    };
+    let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps);
+    validator
+        .validate(&module)
+        .map_err(|e| format!("WGSL validation error:\n{}", e.emit_to_string(wgsl)))?;
+    Ok(module)
+}
+
+impl Renderer {
+    /// Validate a modified `.wgsl` file with `naga` first, rejecting invalid WGSL while
+    /// preserving the active GPU pipeline. If the shader matches full engine PBR or Bindless PBR
+    /// entrypoints and bind groups, safely rebuilds the corresponding GPU pipelines.
+    pub fn reload_wgsl_shader(
+        &mut self,
+        path: &std::path::Path,
+        wgsl_source: &str,
+    ) -> Result<WgslReloadOutcome, String> {
+        let module = validate_wgsl_source(wgsl_source)?;
+        let entry_points: Vec<String> = module
+            .entry_points
+            .iter()
+            .map(|ep| ep.name.clone())
+            .collect();
+        let path_str = path.display().to_string();
+
+        let has_vs_main = module
+            .entry_points
+            .iter()
+            .any(|ep| ep.stage == naga::ShaderStage::Vertex && ep.name == "vs_main");
+        let has_fs_main = module
+            .entry_points
+            .iter()
+            .any(|ep| ep.stage == naga::ShaderStage::Fragment && ep.name == "fs_main");
+        let has_vs_depth = module
+            .entry_points
+            .iter()
+            .any(|ep| ep.stage == naga::ShaderStage::Vertex && ep.name == "vs_depth");
+
+        let mut has_g0 = false;
+        let mut has_g1 = false;
+        let mut has_g2 = false;
+        let mut has_bindless_textures = false;
+        for (_, gv) in module.global_variables.iter() {
+            if let Some(b) = &gv.binding {
+                match b.group {
+                    0 => has_g0 = true,
+                    1 => has_g1 = true,
+                    2 => has_g2 = true,
+                    _ => {}
+                }
+            }
+            if gv.name.as_deref() == Some("bindless_textures") {
+                has_bindless_textures = true;
+            }
+        }
+
+        let is_full_pbr_contract = has_vs_main && has_fs_main && has_g0 && has_g1 && has_g2;
+        if !is_full_pbr_contract {
+            return Ok(WgslReloadOutcome::ValidatedSnippet {
+                path: path_str,
+                entry_points,
+            });
+        }
+
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Ok(WgslReloadOutcome::ValidatedSnippet {
+                path: path_str,
+                entry_points,
+            });
+        };
+
+        let temporal_enabled = gpu.temporal.is_some();
+        if has_bindless_textures {
+            if let Some(bindless) = gpu.bindless.as_mut() {
+                let rebuilt =
+                    bindless.reload_wgsl_pipelines(&gpu.device, wgsl_source, temporal_enabled)?;
+                return Ok(WgslReloadOutcome::RebuiltPbrPipelines {
+                    path: path_str,
+                    entry_points,
+                    bindless_rebuilt: rebuilt,
+                });
+            }
+            return Ok(WgslReloadOutcome::ValidatedSnippet {
+                path: path_str,
+                entry_points,
+            });
+        }
+
+        if !has_vs_depth {
+            return Ok(WgslReloadOutcome::ValidatedSnippet {
+                path: path_str,
+                entry_points,
+            });
+        }
+
+        let errors = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let new_shader = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("aether-pbr-ibl-reloaded"),
+            source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
+        });
+
+        let mut vertex_buffers = vec![Some(vertex_layout()), Some(instance_layout())];
+        let target = |format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
+        };
+        let mut color_targets = vec![
+            target(wgpu::TextureFormat::Rgba8UnormSrgb),
+            target(wgpu::TextureFormat::Rgba8Unorm),
+        ];
+        if temporal_enabled {
+            vertex_buffers.push(Some(prior_instance_layout()));
+            color_targets.extend([target(HDR_FORMAT), target(MOTION_FORMAT)]);
+        }
+        let alpha_rgb_preserve_a = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let make_pbr_pipeline = |label: &str, cull_mode: Option<wgpu::Face>, blend: bool| {
+            let mut targets = color_targets.clone();
+            if blend {
+                if let Some(Some(t0)) = targets.get_mut(0) {
+                    t0.blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+                }
+                if temporal_enabled {
+                    if let Some(Some(t2)) = targets.get_mut(2) {
+                        t2.blend = Some(alpha_rgb_preserve_a);
+                    }
+                    if let Some(Some(t3)) = targets.get_mut(3) {
+                        t3.write_mask = wgpu::ColorWrites::empty();
+                    }
+                }
+            }
+            let fs_ep = match (temporal_enabled, blend) {
+                (false, _) => "fs_main",
+                (true, false) => "fs_temporal",
+                (true, true) => "fs_temporal_blend",
+            };
+            gpu.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&gpu.pbr.pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &new_shader,
+                        entry_point: Some(if temporal_enabled {
+                            "vs_temporal"
+                        } else {
+                            "vs_main"
+                        }),
+                        compilation_options: Default::default(),
+                        buffers: &vertex_buffers,
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &new_shader,
+                        entry_point: Some(fs_ep),
+                        compilation_options: Default::default(),
+                        targets: &targets,
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(!blend),
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+
+        let new_pipeline =
+            make_pbr_pipeline("aether-pbr-ibl-pipeline", Some(wgpu::Face::Back), false);
+        let new_pipeline_ds = make_pbr_pipeline("aether-pbr-ibl-pipeline-ds", None, false);
+        let new_pipeline_blend = make_pbr_pipeline("aether-pbr-ibl-pipeline-blend", None, true);
+
+        let depth_pipeline_layout =
+            gpu.device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("aether-depth-pl-reloaded"),
+                    bind_group_layouts: &[Some(&gpu.pbr.frame_bgl), Some(&gpu.pbr.material.layout)],
+                    immediate_size: 0,
+                });
+        let depth_vertex_buffers = [Some(vertex_layout()), Some(instance_layout())];
+        let make_depth_pipeline =
+            |label: &str, cull_mode: Option<wgpu::Face>, masked: bool| {
+                gpu.device
+                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&depth_pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &new_shader,
+                            entry_point: Some("vs_depth"),
+                            compilation_options: Default::default(),
+                            buffers: &depth_vertex_buffers,
+                        },
+                        fragment: masked.then(|| wgpu::FragmentState {
+                            module: &new_shader,
+                            entry_point: Some("fs_depth_mask"),
+                            compilation_options: Default::default(),
+                            targets: &[],
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            topology: wgpu::PrimitiveTopology::TriangleList,
+                            front_face: wgpu::FrontFace::Ccw,
+                            cull_mode,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: wgpu::TextureFormat::Depth32Float,
+                            depth_write_enabled: Some(true),
+                            depth_compare: Some(wgpu::CompareFunction::Less),
+                            stencil: wgpu::StencilState::default(),
+                            bias: wgpu::DepthBiasState::default(),
+                        }),
+                        multisample: wgpu::MultisampleState::default(),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+            };
+
+        let new_depth = make_depth_pipeline("aether-depth-pipeline", Some(wgpu::Face::Back), false);
+        let new_depth_ds = make_depth_pipeline("aether-depth-pipeline-ds", None, false);
+        let new_depth_masked =
+            make_depth_pipeline("aether-depth-pipeline-masked", Some(wgpu::Face::Back), true);
+        let new_depth_masked_ds =
+            make_depth_pipeline("aether-depth-pipeline-masked-ds", None, true);
+
+        let make_earlyz_pipeline = |label: &str, cull_mode: Option<wgpu::Face>| {
+            gpu.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&gpu.pbr.pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &new_shader,
+                        entry_point: Some(if temporal_enabled {
+                            "vs_temporal"
+                        } else {
+                            "vs_main"
+                        }),
+                        compilation_options: Default::default(),
+                        buffers: &vertex_buffers,
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &new_shader,
+                        entry_point: Some(if temporal_enabled {
+                            "fs_temporal_earlyz"
+                        } else {
+                            "fs_main_earlyz"
+                        }),
+                        compilation_options: Default::default(),
+                        targets: &color_targets,
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::Equal),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        let new_earlyz =
+            make_earlyz_pipeline("aether-pbr-earlyz-pipeline", Some(wgpu::Face::Back));
+        let new_earlyz_ds = make_earlyz_pipeline("aether-pbr-earlyz-pipeline-ds", None);
+
+        if let Some(err) = pollster::block_on(errors.pop()) {
+            return Err(format!("PBR WGSL pipeline validation failed: {err}"));
+        }
+
+        gpu.pbr.shader = new_shader;
+        gpu.pbr.pipeline = new_pipeline;
+        gpu.pbr.pipeline_double_sided = new_pipeline_ds;
+        gpu.pbr.pipeline_blend = new_pipeline_blend;
+        gpu.pbr.pipeline_depth = new_depth;
+        gpu.pbr.pipeline_depth_ds = new_depth_ds;
+        gpu.pbr.pipeline_depth_masked = new_depth_masked;
+        gpu.pbr.pipeline_depth_masked_ds = new_depth_masked_ds;
+        gpu.pbr.pipeline_earlyz = new_earlyz;
+        gpu.pbr.pipeline_earlyz_ds = new_earlyz_ds;
+        gpu.pbr.restir_pipelines = None;
+        gpu.pbr.half_gi_pipelines = None;
+
+        Ok(WgslReloadOutcome::RebuiltPbrPipelines {
+            path: path_str,
+            entry_points,
+            bindless_rebuilt: false,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wgsl_validation_and_reload_preserve_pipeline_on_error_and_handle_snippets() {
+        let valid_snippet = "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(0.0, 1.0, 0.0, 1.0); }";
+        let module = validate_wgsl_source(valid_snippet).expect("valid snippet");
+        assert_eq!(module.entry_points.len(), 1);
+        assert_eq!(module.entry_points[0].name, "fs_main");
+
+        let invalid_snippet = "@fragment fn fs_main() -> @location(0) vec4<f32> { return broken_symbol; }";
+        assert!(validate_wgsl_source(invalid_snippet).is_err());
+        assert!(validate_wgsl_source("   ").is_err());
+
+        // Stub renderer handles both valid snippet and invalid rejection without breaking frames
+        let mut r = Renderer::stub(16, 16);
+        let outcome = r
+            .reload_wgsl_shader(std::path::Path::new("shaders/custom_tint.wgsl"), valid_snippet)
+            .expect("reload valid snippet");
+        assert!(matches!(outcome, WgslReloadOutcome::ValidatedSnippet { .. }));
+        assert!(r
+            .reload_wgsl_shader(std::path::Path::new("shaders/custom_tint.wgsl"), invalid_snippet)
+            .is_err());
+        let px = pollster::block_on(r.capture_rgba()).expect("stub capture still works");
+        assert_eq!(px.len(), 16 * 16 * 4);
+
+        // If a real wgpu adapter is available, verify snippet reload, invalid rejection, and full PBR reload
+        if let Ok(mut gpu_r) = pollster::block_on(Renderer::try_wgpu(32, 32, false)) {
+            let pre_px = pollster::block_on(gpu_r.capture_rgba()).expect("pre-reload capture");
+            assert_eq!(pre_px.len(), 32 * 32 * 4);
+
+            // Standalone snippet validates without breaking active PBR pipeline
+            let snip_res = gpu_r
+                .reload_wgsl_shader(
+                    std::path::Path::new("shaders/custom_tint.wgsl"),
+                    valid_snippet,
+                )
+                .expect("gpu snippet validate");
+            assert!(matches!(snip_res, WgslReloadOutcome::ValidatedSnippet { .. }));
+
+            // Invalid WGSL fails cleanly and leaves active pipeline intact
+            assert!(gpu_r
+                .reload_wgsl_shader(
+                    std::path::Path::new("shaders/pbr_broken.wgsl"),
+                    invalid_snippet,
+                )
+                .is_err());
+
+            // Full PBR shader rebuilds PbrGpu pipelines cleanly
+            let full_pbr_src = format!("{PBR_WGSL}{SUN_VISIBILITY}");
+            let full_res = gpu_r
+                .reload_wgsl_shader(std::path::Path::new("shaders/pbr.wgsl"), &full_pbr_src)
+                .expect("rebuild full PBR pipeline");
+            assert!(matches!(
+                full_res,
+                WgslReloadOutcome::RebuiltPbrPipelines {
+                    bindless_rebuilt: false,
+                    ..
+                }
+            ));
+
+            let post_px = pollster::block_on(gpu_r.capture_rgba()).expect("post-reload capture");
+            assert_eq!(post_px.len(), 32 * 32 * 4);
+        }
+    }
 
     #[test]
     fn stub_frame_and_capture() {

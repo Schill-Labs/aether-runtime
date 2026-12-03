@@ -12,6 +12,7 @@
 pub mod acoustics;
 pub mod anim_editor;
 pub mod animation;
+pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
 pub mod character_ai;
@@ -44,6 +45,9 @@ pub use animation::{
     evaluate_batch_par, skin_vertices, skin_vertices_par, AnimChannel, AnimRuntimeInstance,
     AnimationClip, AnimationPlayer, ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose,
     RootMotionDelta, Skeleton, SkinnedVertex,
+};
+pub use asset_meta::{
+    AiProvenance, AssetId, AssetMeta, AssetRegistry, ASSET_META_EXT, ASSET_META_SCHEMA_VERSION,
 };
 pub use audio::{
     decode_audio_bytes, decode_wav, encode_wav, synth_sfx, AudioAsset, AudioEngine, AudioFormat,

@@ -1568,6 +1568,23 @@ impl EditorState {
         audio_clips: &[CookableAudioClip],
     ) -> Result<Value, String> {
         let t0 = Instant::now();
+        let validate_orm = args["validate_orm"].as_bool().unwrap_or(false);
+        let out_dir = resolve_package_dir(args);
+        let mut orm_checked_files = 0usize;
+        if validate_orm {
+            let mut roots: Vec<std::path::PathBuf> = Vec::new();
+            if let Ok(cwd) = std::env::current_dir() {
+                roots.push(cwd);
+            }
+            if let Some(parent) = out_dir.parent() {
+                if parent.is_dir() && !roots.iter().any(|r| r == parent) {
+                    roots.push(parent.to_path_buf());
+                }
+            }
+            for root in roots {
+                orm_checked_files += aether_render::validate_orm_directory(&root)?;
+            }
+        }
         let tex_dim = args["texture_dim"].as_u64().unwrap_or(64).clamp(16, 256) as u32;
         // Align to multiple of 4 for BC7 blocks
         let tex_dim = (tex_dim / 4).max(1) * 4;
@@ -1678,8 +1695,7 @@ impl EditorState {
         reader.verify_all()?;
         let entry_count = reader.len();
 
-        // Resolve standalone package output directory
-        let out_dir = resolve_package_dir(args);
+        // Create standalone package output directory
         fs::create_dir_all(&out_dir)
             .map_err(|e| format!("create package dir {}: {e}", out_dir.display()))?;
 
@@ -1747,6 +1763,8 @@ impl EditorState {
         Ok(json!({
             "ok": true,
             "verified": true,
+            "validate_orm": validate_orm,
+            "orm_checked_files": orm_checked_files,
             "output_dir": out_dir.display().to_string(),
             "apak_path": apak_path.display().to_string(),
             "apak_bytes": apak_bytes.len(),

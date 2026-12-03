@@ -615,6 +615,24 @@ struct NativeCookPackageArgs {
     output_path: Option<String>,
     target: Option<String>,
     texture_dim: Option<u32>,
+    validate_orm: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAssetRegistryArgs {
+    action: Option<String>,
+    asset_id: Option<String>,
+    uuid: Option<String>,
+    path: Option<String>,
+    root: Option<String>,
+    kind: Option<String>,
+    import_settings: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeHotReloadArgs {
+    action: Option<String>,
+    path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1655,6 +1673,26 @@ impl McpDispatcher {
             "native_license",
             "Inspect or activate a signed proprietary Aether Engine offline license lease.",
             strict_schema_for::<NativeLicenseArgs>(false),
+        );
+        push(
+            "native_asset_registry",
+            "Resolve, inspect, validate, register, or rebuild index for persistent 128-bit UUID .aether.meta sidecars.",
+            strict_schema_for::<NativeAssetRegistryArgs>(false),
+        );
+        push(
+            "native_asset_meta",
+            "Alias for native_asset_registry: inspect, validate, or resolve .aether.meta UUID sidecars.",
+            strict_schema_for::<NativeAssetRegistryArgs>(false),
+        );
+        push(
+            "native_hot_reload",
+            "Watch asset/shader directories via notify and inspect live debounced asset/WGSL hot-reload status.",
+            strict_schema_for::<NativeHotReloadArgs>(false),
+        );
+        push(
+            "hot_reload_status",
+            "Alias for native_hot_reload: watch directories or poll hot-reload status.",
+            strict_schema_for::<NativeHotReloadArgs>(false),
         );
 
         // 2. M3.2 Transactional, `.aether`, Undo/Redo, & Multi-Mode Diagnostic Capture Tools

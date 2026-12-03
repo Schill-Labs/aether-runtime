@@ -14,6 +14,10 @@ path = "src/main.rs"
 name = "aether-bench"
 path = "src/bin/aether-bench.rs"
 
+[[bin]]
+name = "aether-cook"
+path = "src/bin/aether-cook.rs"
+
 [dependencies]
 aether-core.workspace = true
 aether-agent.workspace = true
@@ -22,10 +26,15 @@ glam.workspace = true
 serde.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
+notify.workspace = true
+ktx2.workspace = true
+basisu.workspace = true
+meshopt.workspace = true
 pollster.workspace = true
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 png = "0.17.16"
-image = { version = "=0.25.6", default-features = false, features = ["hdr"] }
+image = { version = "=0.25.6", default-features = false, features = ["hdr", "webp", "exr"] }
 bytemuck.workspace = true
 sha2 = "=0.10.9"
 wgpu.workspace = true

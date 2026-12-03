@@ -4207,3 +4207,730 @@ mod audio_cook_tests {
         }
     }
 }
+
+// ============================================================================
+// P07: Meshopt LOD Cooking, ORM Packer, Mip Pre-Filter & sRGB/Linear Validation
+// ============================================================================
+
+/// Cooked mesh LOD level with cache/overdraw/fetch-optimized index & vertex streams.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedMeshLod {
+    pub ratio: f32,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+}
+
+#[derive(Clone, Default)]
+struct CookedPackVert {
+    pos: [f32; 3],
+    nrm: [f32; 3],
+    uv: [f32; 2],
+}
+
+fn optimize_and_pack_lod(
+    ratio: f32,
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+) -> CookedMeshLod {
+    let valid_indices: Vec<u32> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|tri| {
+            let a = tri[0] as usize;
+            let b = tri[1] as usize;
+            let c = tri[2] as usize;
+            a < positions.len()
+                && b < positions.len()
+                && c < positions.len()
+                && a != b
+                && b != c
+                && c != a
+        })
+        .flatten()
+        .copied()
+        .collect();
+
+    if positions.is_empty() || valid_indices.len() < 3 {
+        return CookedMeshLod {
+            ratio,
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+            vertex_count: 0,
+            triangle_count: 0,
+        };
+    }
+
+    let mut opt_indices = meshopt::optimize_vertex_cache(&valid_indices, positions.len());
+    meshopt::optimize_overdraw_in_place_decoder(&mut opt_indices, positions, 1.05);
+
+    let packed_in: Vec<CookedPackVert> = (0..positions.len())
+        .map(|i| CookedPackVert {
+            pos: positions[i],
+            nrm: normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]),
+            uv: uvs.get(i).copied().unwrap_or([0.0, 0.0]),
+        })
+        .collect();
+
+    let packed_out = meshopt::optimize_vertex_fetch(&mut opt_indices, &packed_in);
+    let mut out_pos = Vec::with_capacity(packed_out.len());
+    let mut out_nrm = Vec::with_capacity(packed_out.len());
+    let mut out_uv = Vec::with_capacity(packed_out.len());
+    for v in packed_out {
+        out_pos.push(v.pos);
+        out_nrm.push(v.nrm);
+        out_uv.push(v.uv);
+    }
+
+    let vertex_count = out_pos.len();
+    let triangle_count = opt_indices.len() / 3;
+    CookedMeshLod {
+        ratio,
+        positions: out_pos,
+        normals: out_nrm,
+        uvs: out_uv,
+        indices: opt_indices,
+        vertex_count,
+        triangle_count,
+    }
+}
+
+/// Simplify a single mesh LOD level using `meshopt` (`simplify` + `simplify_sloppy` fallback
+/// when attribute/border seams stall collapse, followed by vertex cache/overdraw/fetch optimization).
+pub fn simplify_mesh_lod(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+    ratio: f32,
+) -> CookedMeshLod {
+    let clamped_ratio = if ratio.is_finite() {
+        ratio.clamp(0.05, 1.0)
+    } else {
+        1.0
+    };
+
+    let valid_indices: Vec<u32> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|tri| {
+            let a = tri[0] as usize;
+            let b = tri[1] as usize;
+            let c = tri[2] as usize;
+            a < positions.len()
+                && b < positions.len()
+                && c < positions.len()
+                && a != b
+                && b != c
+                && c != a
+        })
+        .flatten()
+        .copied()
+        .collect();
+
+    if positions.is_empty() || valid_indices.len() < 3 {
+        return CookedMeshLod {
+            ratio: clamped_ratio,
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: Vec::new(),
+            vertex_count: 0,
+            triangle_count: 0,
+        };
+    }
+
+    let orig_tris = valid_indices.len() / 3;
+    if clamped_ratio >= 0.995 || orig_tris <= 1 {
+        return optimize_and_pack_lod(clamped_ratio, positions, normals, uvs, &valid_indices);
+    }
+
+    let target_tris = ((orig_tris as f32) * clamped_ratio)
+        .round()
+        .max(1.0)
+        .min((orig_tris - 1).max(1) as f32) as usize;
+    let target_indices = target_tris * 3;
+
+    // 1. High-quality edge-collapse QEM simplification (Permissive allows collapsing UV seams).
+    let mut simplified = meshopt::simplify_decoder(
+        &valid_indices,
+        positions,
+        target_indices,
+        0.25,
+        meshopt::SimplifyOptions::Permissive,
+        None,
+    );
+
+    // 2. Retry with Prune if disconnected parts or tight error prevented reaching target_indices.
+    if simplified.len() > target_indices || simplified.len() < 3 {
+        let pruned = meshopt::simplify_decoder(
+            &valid_indices,
+            positions,
+            target_indices,
+            1.0,
+            meshopt::SimplifyOptions::Permissive | meshopt::SimplifyOptions::Prune,
+            None,
+        );
+        if pruned.len() >= 3 && (simplified.len() < 3 || pruned.len() < simplified.len()) {
+            simplified = pruned;
+        }
+    }
+
+    // 3. Sloppy fallback guarantees reduction on split-vertex / hard-normal glTF shells.
+    if simplified.len() > target_indices || simplified.len() < 3 {
+        let sloppy = meshopt::simplify_sloppy_decoder(
+            &valid_indices,
+            positions,
+            target_indices,
+            1.0,
+            None,
+        );
+        if sloppy.len() >= 3 && (simplified.len() < 3 || sloppy.len() < simplified.len()) {
+            simplified = sloppy;
+        }
+    }
+
+    if simplified.len() < 3 || simplified.len() > valid_indices.len() {
+        simplified = valid_indices;
+    }
+
+    optimize_and_pack_lod(clamped_ratio, positions, normals, uvs, &simplified)
+}
+
+/// Generate a monotonic chain of optimized mesh LODs for `ratios` (e.g. `&[1.0, 0.75, 0.50, 0.25]`).
+/// Guarantees non-increasing triangle counts across decreasing ratios (`counts[i] <= counts[i-1]`,
+/// and `counts.last() < counts.first()` whenever the source mesh has `> 4` triangles).
+pub fn cook_mesh_lods(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+    ratios: &[f32],
+) -> Vec<CookedMeshLod> {
+    if ratios.is_empty() {
+        return Vec::new();
+    }
+    let mut lods: Vec<CookedMeshLod> = Vec::with_capacity(ratios.len());
+    for &raw_ratio in ratios {
+        let r = if raw_ratio.is_finite() {
+            raw_ratio.clamp(0.05, 1.0)
+        } else {
+            1.0
+        };
+        let mut lod = simplify_mesh_lod(positions, normals, uvs, indices, r);
+        if let Some(prev) = lods.last() {
+            if r < prev.ratio && prev.triangle_count > 4 && lod.triangle_count >= prev.triangle_count
+            {
+                let sub_ratio = (r / prev.ratio.max(0.05)).clamp(0.05, 0.9);
+                let chained = simplify_mesh_lod(
+                    &prev.positions,
+                    &prev.normals,
+                    &prev.uvs,
+                    &prev.indices,
+                    sub_ratio,
+                );
+                if chained.triangle_count > 0 && chained.triangle_count < lod.triangle_count {
+                    lod = CookedMeshLod {
+                        ratio: r,
+                        ..chained
+                    };
+                }
+            }
+            if r <= prev.ratio && lod.triangle_count > prev.triangle_count {
+                lod = CookedMeshLod {
+                    ratio: r,
+                    ..prev.clone()
+                };
+            }
+        }
+        lods.push(lod);
+    }
+    lods
+}
+
+fn extract_channel_sample(buf: &[u8], pixel_idx: usize, pixel_count: usize) -> u8 {
+    if buf.len() == pixel_count {
+        buf[pixel_idx]
+    } else {
+        buf[pixel_idx * 4]
+    }
+}
+
+/// Pack separate Ambient Occlusion (`R`), Roughness (`G`), and Metallic (`B`) channels into
+/// a linear RGBA8 ORM texture (`R = AO`, `G = Roughness`, `B = Metallic`, `A = 255`).
+///
+/// Each input slice may be either single-channel (`width * height` bytes) or RGBA8
+/// (`width * height * 4` bytes, reading the red/first byte per texel).
+pub fn pack_orm_rgba(
+    ao: &[u8],
+    roughness: &[u8],
+    metallic: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 {
+        return Err("pack_orm_rgba requires non-zero width and height".to_string());
+    }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| "pack_orm_rgba dimensions overflow".to_string())?;
+    let rgba_count = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "pack_orm_rgba RGBA byte count overflow".to_string())?;
+
+    for (name, buf) in [("ao", ao), ("roughness", roughness), ("metallic", metallic)] {
+        if buf.len() != pixel_count && buf.len() != rgba_count {
+            return Err(format!(
+                "pack_orm_rgba '{name}' buffer length {} does not match {}x{} (expected {} or {} bytes)",
+                buf.len(),
+                width,
+                height,
+                pixel_count,
+                rgba_count
+            ));
+        }
+    }
+
+    let mut out = vec![0u8; rgba_count];
+    for i in 0..pixel_count {
+        let base = i * 4;
+        out[base] = extract_channel_sample(ao, i, pixel_count);
+        out[base + 1] = extract_channel_sample(roughness, i, pixel_count);
+        out[base + 2] = extract_channel_sample(metallic, i, pixel_count);
+        out[base + 3] = 255;
+    }
+    Ok(out)
+}
+
+/// Generate a full RGBA8 mipmap chain down to `1x1` using gamma-correct sRGB box filtering
+/// when `is_srgb == true` and direct linear averaging when `is_srgb == false`.
+pub fn generate_mip_chain_rgba8(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    is_srgb: bool,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    if rgba.len() != expected {
+        return Vec::new();
+    }
+
+    let mut chain = Vec::new();
+    let mut cur_w = width;
+    let mut cur_h = height;
+    let mut cur_data = rgba.to_vec();
+    chain.push((cur_w, cur_h, cur_data.clone()));
+
+    while cur_w > 1 || cur_h > 1 {
+        let next_w = (cur_w / 2).max(1);
+        let next_h = (cur_h / 2).max(1);
+        let mut next_data = vec![0u8; (next_w as usize) * (next_h as usize) * 4];
+
+        for ny in 0..next_h {
+            let sy0 = (ny * 2).min(cur_h - 1);
+            let sy1 = (ny * 2 + 1).min(cur_h - 1);
+            for nx in 0..next_w {
+                let sx0 = (nx * 2).min(cur_w - 1);
+                let sx1 = (nx * 2 + 1).min(cur_w - 1);
+                let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+
+                let mut acc = [0.0f32; 4];
+                for &(sx, sy) in &coords {
+                    let idx = ((sy * cur_w + sx) as usize) * 4;
+                    if is_srgb {
+                        acc[0] += srgb_u8_to_linear(cur_data[idx]);
+                        acc[1] += srgb_u8_to_linear(cur_data[idx + 1]);
+                        acc[2] += srgb_u8_to_linear(cur_data[idx + 2]);
+                    } else {
+                        acc[0] += f32::from(cur_data[idx]);
+                        acc[1] += f32::from(cur_data[idx + 1]);
+                        acc[2] += f32::from(cur_data[idx + 2]);
+                    }
+                    acc[3] += f32::from(cur_data[idx + 3]);
+                }
+
+                let dst = ((ny * next_w + nx) as usize) * 4;
+                if is_srgb {
+                    next_data[dst] = linear_to_srgb_u8(acc[0] * 0.25);
+                    next_data[dst + 1] = linear_to_srgb_u8(acc[1] * 0.25);
+                    next_data[dst + 2] = linear_to_srgb_u8(acc[2] * 0.25);
+                } else {
+                    next_data[dst] = (acc[0] * 0.25).round().clamp(0.0, 255.0) as u8;
+                    next_data[dst + 1] = (acc[1] * 0.25).round().clamp(0.0, 255.0) as u8;
+                    next_data[dst + 2] = (acc[2] * 0.25).round().clamp(0.0, 255.0) as u8;
+                }
+                next_data[dst + 3] = (acc[3] * 0.25).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+
+        chain.push((next_w, next_h, next_data.clone()));
+        cur_w = next_w;
+        cur_h = next_h;
+        cur_data = next_data;
+    }
+
+    chain
+}
+
+fn extract_asset_stem_lower(path_hint: &str) -> String {
+    let file_name = Path::new(path_hint)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(path_hint);
+    let asset_name = file_name
+        .strip_suffix(aether_core::asset_meta::ASSET_META_EXT)
+        .unwrap_or(file_name);
+    let stem = Path::new(asset_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(asset_name);
+    stem.to_ascii_lowercase()
+}
+
+fn is_linear_only_stem(stem_lower: &str) -> bool {
+    const EXACT: [&str; 6] = [
+        "orm",
+        "arm",
+        "metallic_roughness",
+        "roughness",
+        "metallic",
+        "normal",
+    ];
+    const SUFFIXES: [&str; 6] = [
+        "_orm",
+        "_arm",
+        "_metallic_roughness",
+        "_roughness",
+        "_metallic",
+        "_normal",
+    ];
+    EXACT.contains(&stem_lower) || SUFFIXES.iter().any(|suf| stem_lower.ends_with(suf))
+}
+
+/// Validate that ORM/linear-data textures in `.aether.meta` are never marked with `color_space == "srgb"`.
+pub fn validate_orm_meta(
+    meta: &aether_core::asset_meta::AssetMeta,
+    path_hint: &str,
+) -> Result<(), String> {
+    let Some(cs) = meta
+        .import_settings
+        .get("color_space")
+        .and_then(|v| v.as_str())
+    else {
+        return Ok(());
+    };
+    let cs_lower = cs.trim().to_ascii_lowercase();
+    if cs_lower != "srgb" {
+        return Ok(());
+    }
+
+    let role = meta
+        .import_settings
+        .get("channel_role")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    if let Some(role_lower) = role {
+        let requires_linear = matches!(
+            role_lower.as_str(),
+            "orm" | "arm" | "metallic_roughness" | "normal" | "ao" | "roughness" | "metallic"
+        );
+        if requires_linear {
+            return Err(format!(
+                "ORM/linear color-space error in '{path_hint}': channel_role '{role_lower}' cannot use color_space 'srgb'; must be 'linear'"
+            ));
+        }
+        return Ok(());
+    }
+
+    let stem_lower = extract_asset_stem_lower(path_hint);
+    if is_linear_only_stem(&stem_lower) {
+        return Err(format!(
+            "ORM/linear color-space error in '{path_hint}': linear-only filename stem '{stem_lower}' cannot use color_space 'srgb'; must be 'linear'"
+        ));
+    }
+    Ok(())
+}
+
+/// Recursively scan `root` for `*.aether.meta` files and validate ORM/linear color-space rules.
+/// Returns the number of `.aether.meta` files checked on success, or the first validation error.
+pub fn validate_orm_directory(root: &Path) -> Result<usize, String> {
+    if !root.exists() {
+        return Err(format!(
+            "ORM validation root '{}' does not exist",
+            root.display()
+        ));
+    }
+    let mut meta_files = Vec::new();
+    collect_orm_meta_files_recursive(root, &mut meta_files)?;
+    meta_files.sort();
+    for meta_path in &meta_files {
+        let meta = aether_core::asset_meta::AssetRegistry::validate_meta_file(meta_path)?;
+        validate_orm_meta(&meta, &meta_path.display().to_string())?;
+    }
+    Ok(meta_files.len())
+}
+
+fn collect_orm_meta_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let rd = std::fs::read_dir(dir)
+        .map_err(|e| format!("failed to read directory '{}': {e}", dir.display()))?;
+    for entry_res in rd {
+        let entry = entry_res
+            .map_err(|e| format!("failed reading directory entry in '{}': {e}", dir.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_orm_meta_files_recursive(&path, out)?;
+        } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if name.ends_with(aether_core::asset_meta::ASSET_META_EXT) {
+                out.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod p07_cook_tests {
+    use super::*;
+    use aether_core::asset_meta::{AssetId, AssetMeta, AssetRegistry};
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    type SplitMeshData = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<u32>);
+
+    fn make_uv_sphere_split(lat_steps: usize, lon_steps: usize) -> SplitMeshData {
+        // Build a sphere with intentionally split per-face vertices (like hard-normal / UV-seam glTF meshes)
+        let mut base_pos = Vec::new();
+        let mut base_nrm = Vec::new();
+        let mut base_uv = Vec::new();
+        for iy in 0..=lat_steps {
+            let v = iy as f32 / lat_steps as f32;
+            let theta = v * std::f32::consts::PI;
+            for ix in 0..=lon_steps {
+                let u = ix as f32 / lon_steps as f32;
+                let phi = u * std::f32::consts::TAU;
+                let x = theta.sin() * phi.cos();
+                let y = theta.cos();
+                let z = theta.sin() * phi.sin();
+                base_pos.push([x, y, z]);
+                base_nrm.push([x, y, z]);
+                base_uv.push([u, v]);
+            }
+        }
+        let stride = lon_steps + 1;
+        let mut pos = Vec::new();
+        let mut nrm = Vec::new();
+        let mut uv = Vec::new();
+        let mut idx = Vec::new();
+        let mut push_tri = |a: usize, b: usize, c: usize| {
+            let base = pos.len() as u32;
+            for k in [a, b, c] {
+                pos.push(base_pos[k]);
+                nrm.push(base_nrm[k]);
+                uv.push(base_uv[k]);
+            }
+            idx.extend_from_slice(&[base, base + 1, base + 2]);
+        };
+        for iy in 0..lat_steps {
+            for ix in 0..lon_steps {
+                let i0 = iy * stride + ix;
+                let i1 = i0 + 1;
+                let i2 = i0 + stride;
+                let i3 = i2 + 1;
+                if iy > 0 {
+                    push_tri(i0, i2, i1);
+                }
+                if iy + 1 < lat_steps {
+                    push_tri(i1, i2, i3);
+                }
+            }
+        }
+        (pos, nrm, uv, idx)
+    }
+
+    #[test]
+    fn meshopt_lods_are_strictly_non_increasing_even_on_split_vertex_meshes() {
+        let (pos, nrm, uv, idx) = make_uv_sphere_split(16, 24);
+        let orig_tris = idx.len() / 3;
+        assert!(orig_tris > 400);
+
+        let lods = cook_mesh_lods(&pos, &nrm, &uv, &idx, &[1.0, 0.75, 0.50, 0.25]);
+        assert_eq!(lods.len(), 4);
+        let counts: Vec<usize> = lods.iter().map(|l| l.triangle_count).collect();
+        assert_eq!(counts[0], orig_tris);
+        assert!(counts[0] >= counts[1], "counts={counts:?}");
+        assert!(counts[1] >= counts[2], "counts={counts:?}");
+        assert!(counts[2] >= counts[3], "counts={counts:?}");
+        assert!(counts[3] < counts[0], "counts={counts:?}");
+        assert!(counts[3] > 0, "counts={counts:?}");
+
+        // Independent single-ratio calls (matching native_generate_lod) also stay monotonic
+        let r75 = simplify_mesh_lod(&pos, &nrm, &uv, &idx, 0.75).triangle_count;
+        let r50 = simplify_mesh_lod(&pos, &nrm, &uv, &idx, 0.50).triangle_count;
+        let r25 = simplify_mesh_lod(&pos, &nrm, &uv, &idx, 0.25).triangle_count;
+        assert!(orig_tris >= r75 && r75 >= r50 && r50 >= r25 && r25 < orig_tris && r25 > 0);
+    }
+
+    #[test]
+    fn pack_orm_and_mip_chain_srgb_vs_linear() {
+        let ao = [200u8, 100, 50, 25];
+        let rough = [128u8, 64, 32, 16];
+        let metal = [255u8, 0, 128, 64];
+        let orm = pack_orm_rgba(&ao, &rough, &metal, 2, 2).expect("pack ORM");
+        assert_eq!(orm.len(), 16);
+        assert_eq!(&orm[0..4], &[200, 128, 255, 255]);
+        assert_eq!(&orm[4..8], &[100, 64, 0, 255]);
+
+        // Linear mip chain averages byte values directly
+        let lin_mips = generate_mip_chain_rgba8(2, 2, &orm, false);
+        assert_eq!(lin_mips.len(), 2);
+        assert_eq!(lin_mips[1].0, 1);
+        assert_eq!(lin_mips[1].1, 1);
+        let expected_r_lin = ((200 + 100 + 50 + 25) as f32 / 4.0).round() as u8;
+        assert_eq!(lin_mips[1].2[0], expected_r_lin);
+
+        // sRGB mip chain averages in linear light (black + white -> ~188 sRGB, not 128)
+        let checker = [
+            0u8, 0, 0, 255,
+            255, 255, 255, 255,
+            0, 0, 0, 255,
+            255, 255, 255, 255,
+        ];
+        let srgb_mips = generate_mip_chain_rgba8(2, 2, &checker, true);
+        assert_eq!(srgb_mips.len(), 2);
+        assert!(
+            srgb_mips[1].2[0] > 180 && srgb_mips[1].2[0] < 195,
+            "sRGB 50% linear average must be ~188, got {}",
+            srgb_mips[1].2[0]
+        );
+    }
+
+    #[test]
+    fn validate_orm_rejects_srgb_and_accepts_linear() {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target-test")
+            });
+        let dir = base
+            .join("asset_cook_orm_tests")
+            .join(format!("t_{}_{}", std::process::id(), seq));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut bad_settings = BTreeMap::new();
+        bad_settings.insert("channel_role".to_string(), Value::from("orm"));
+        bad_settings.insert("color_space".to_string(), Value::from("srgb"));
+        let bad_meta = AssetMeta {
+            schema_version: 1,
+            asset_id: AssetId::new_v4(),
+            kind: "texture".to_string(),
+            source_hash: "deadbeef12345678".to_string(),
+            import_settings: bad_settings,
+            ai_provenance: None,
+        };
+        let err = validate_orm_meta(&bad_meta, "crate_orm.png").unwrap_err();
+        assert!(err.to_ascii_lowercase().contains("orm"));
+        assert!(err.to_ascii_lowercase().contains("srgb"));
+        assert!(err.to_ascii_lowercase().contains("linear"));
+
+        let bad_meta_path = dir.join("crate_orm.png.aether.meta");
+        AssetRegistry::write_meta_file(&bad_meta_path, &bad_meta).unwrap();
+        assert!(validate_orm_directory(&dir).is_err());
+
+        // Fix color_space -> linear
+        let mut good_meta = bad_meta;
+        good_meta
+            .import_settings
+            .insert("color_space".to_string(), Value::from("linear"));
+        AssetRegistry::write_meta_file(&bad_meta_path, &good_meta).unwrap();
+        assert_eq!(validate_orm_directory(&dir).unwrap(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_orm_rejects_omitted_channel_role_on_linear_stems_with_srgb() {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("..")
+                    .join("..")
+                    .join("target-test")
+            });
+        let dir = base
+            .join("asset_cook_orm_stem_tests")
+            .join(format!("t_{}_{}", std::process::id(), seq));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut srgb_only = BTreeMap::new();
+        srgb_only.insert("color_space".to_string(), Value::from("srgb"));
+        let srgb_meta = AssetMeta {
+            schema_version: 1,
+            asset_id: AssetId::new_v4(),
+            kind: "texture".to_string(),
+            source_hash: "deadbeef12345678".to_string(),
+            import_settings: srgb_only,
+            ai_provenance: None,
+        };
+
+        for bad_name in [
+            "hero_orm.png",
+            "hero_arm.png",
+            "hero_metallic_roughness.png",
+            "hero_roughness.png",
+            "hero_metallic.png",
+            "hero_normal.png",
+        ] {
+            let err = validate_orm_meta(&srgb_meta, bad_name).unwrap_err();
+            let lower = err.to_ascii_lowercase();
+            assert!(lower.contains("orm"), "{err}");
+            assert!(lower.contains("srgb"), "{err}");
+            assert!(lower.contains("linear"), "{err}");
+        }
+
+        // Non-linear-only texture stems with srgb and no channel_role must still pass.
+        assert!(validate_orm_meta(&srgb_meta, "hero_albedo.png").is_ok());
+        assert!(validate_orm_meta(&srgb_meta, "warm_albedo.png").is_ok());
+
+        let meta_path = dir.join("hero_orm.png.aether.meta");
+        AssetRegistry::write_meta_file(&meta_path, &srgb_meta).unwrap();
+        let dir_err = validate_orm_directory(&dir).unwrap_err();
+        let lower = dir_err.to_ascii_lowercase();
+        assert!(lower.contains("orm") && lower.contains("srgb") && lower.contains("linear"), "{dir_err}");
+
+        let mut linear_meta = srgb_meta;
+        linear_meta
+            .import_settings
+            .insert("color_space".to_string(), Value::from("linear"));
+        AssetRegistry::write_meta_file(&meta_path, &linear_meta).unwrap();
+        assert_eq!(validate_orm_directory(&dir).unwrap(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

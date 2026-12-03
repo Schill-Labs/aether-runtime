@@ -6,6 +6,7 @@ use crate::asset_import::{AudioAsset, ImportedScene};
 use crate::editor::EditorState;
 use crate::studio::StudioScene;
 use aether_agent::ToolRuntime;
+use aether_core::asset_meta::{AssetId, AssetMeta, AssetRegistry};
 use aether_core::world_doc::{
     CameraDef, EntityId, LightKind, MaterialGraphDef, MaterialId, MaterialShaderModel,
     MeshRef, PhysicsComponentRef, PrefabInstance, SceneTransaction, SkeletonPoseRef, Transform,
@@ -240,6 +241,7 @@ pub struct UnifiedBridge {
     entity_hashes: BTreeMap<EntityId, (u64, u64)>,
     material_hashes: BTreeMap<MaterialId, (u64, u64)>,
     scene_generation: u64,
+    pub asset_registry: AssetRegistry,
 }
 
 pub type UnifiedSession = UnifiedBridge;
@@ -283,9 +285,29 @@ impl UnifiedBridge {
             entity_hashes: BTreeMap::new(),
             material_hashes: BTreeMap::new(),
             scene_generation: 1,
+            asset_registry: AssetRegistry::new(),
         };
         bridge.seed_primitive_meshes();
         bridge
+    }
+
+    pub fn resolve_asset_id_for_path(&mut self, path: &Path) -> Option<AssetId> {
+        if let Some(id) = self.asset_registry.get_by_path(path) {
+            return Some(id);
+        }
+        let sidecar = AssetRegistry::sidecar_path(path);
+        if sidecar.is_file() {
+            if let Ok(meta) = AssetRegistry::validate_meta_file(&sidecar) {
+                let id = meta.asset_id;
+                self.asset_registry.register(path, meta);
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    pub fn register_asset_meta(&mut self, path: &Path, meta: AssetMeta) {
+        self.asset_registry.register(path, meta);
     }
 
     fn seed_primitive_meshes(&mut self) {
@@ -894,17 +916,26 @@ impl UnifiedBridge {
         self.source_mode = SceneSourceMode::Imported;
         self.import_batch_seq = self.import_batch_seq.wrapping_add(1);
         let batch = self.import_batch_seq;
+        let source_asset_id = self.resolve_asset_id_for_path(Path::new(&imported.source_path));
+        let source_asset_id_str = source_asset_id.map(|id| id.to_string());
 
-        // Upload decoded images by index with batch-isolated texture keys
+        // Upload decoded images by index with AssetId-stable or batch-isolated texture keys
         let mut srgb_tex_keys: BTreeMap<(usize, bool), String> = BTreeMap::new();
         let mut ensure_img_tex = |bridge: &mut Self, idx: usize, srgb: bool| -> String {
             if let Some(k) = srgb_tex_keys.get(&(idx, srgb)) {
                 return k.clone();
             }
-            let key = format!(
-                "imported:batch:{batch}:img:{idx}:{}",
-                if srgb { "srgb" } else { "lin" }
-            );
+            let key = if let Some(aid) = source_asset_id {
+                format!(
+                    "imported:asset:{aid}:img:{idx}:{}",
+                    if srgb { "srgb" } else { "lin" }
+                )
+            } else {
+                format!(
+                    "imported:batch:{batch}:img:{idx}:{}",
+                    if srgb { "srgb" } else { "lin" }
+                )
+            };
             if let Some(img) = imported.images.get(idx) {
                 bridge.upsert_texture_asset(key.clone(), img.width, img.height, img.rgba.clone(), srgb);
             }
@@ -918,9 +949,12 @@ impl UnifiedBridge {
                 && part.skin_weights.len() == part.bind_vertices.len();
 
             let eid = self.scene.spawn(part.name.clone());
-            // Distinct mesh handle per skinned entity (M2 BindlessSceneGpu invariant)
+            // Distinct mesh handle per skinned entity (M2 BindlessSceneGpu invariant),
+            // and persistent AssetId-keyed handle for static meshes so renames/reloads preserve GPU handles.
             let mesh_key = if is_skinned {
                 format!("skinned:{}", eid.0)
+            } else if let Some(aid) = source_asset_id {
+                format!("asset:{aid}:part:{pidx}")
             } else {
                 format!("imported:{}:part:{pidx}", imported.source_path)
             };
@@ -996,6 +1030,7 @@ impl UnifiedBridge {
                 }
                 Some(SkeletonPoseRef {
                     skeleton_asset: imported.source_path.clone(),
+                    asset_id: source_asset_id_str.clone(),
                     bone_matrices: vec![Mat4::IDENTITY.to_cols_array_2d(); bone_count],
                     morph_weights: [0.0; 52],
                     active_clip: imported.animations.first().map(|a| a.name.clone()),
@@ -1010,6 +1045,7 @@ impl UnifiedBridge {
                 ent.material = Some(mat_id);
                 ent.mesh = Some(MeshRef {
                     asset_path: mesh_key,
+                    asset_id: source_asset_id_str.clone(),
                     submesh_index: pidx as u32,
                     bounds_min: bmin,
                     bounds_max: bmax,
@@ -1224,8 +1260,10 @@ impl UnifiedBridge {
 
         for eid in targets {
             if let Some(ent) = self.scene.get_mut(eid) {
+                let prev_aid = ent.skeleton_pose.as_ref().and_then(|sp| sp.asset_id.clone());
                 ent.skeleton_pose = Some(SkeletonPoseRef {
                     skeleton_asset: editor.anim_editor.preset_name.clone(),
+                    asset_id: prev_aid,
                     bone_matrices: bone_mats.clone(),
                     morph_weights,
                     active_clip: Some(frame.active_clip.clone()),
@@ -1806,6 +1844,8 @@ impl UnifiedBridge {
             id: EntityId,
             world_matrix: [[f32; 4]; 4],
             mesh_key: String,
+            asset_id: Option<String>,
+            submesh_index: u32,
             mat_id: Option<MaterialId>,
             visible: bool,
             cast_shadows: bool,
@@ -1833,6 +1873,8 @@ impl UnifiedBridge {
                 id: ent.id,
                 world_matrix: ent.world_matrix,
                 mesh_key,
+                asset_id: mref.asset_id.clone(),
+                submesh_index: mref.submesh_index,
                 mat_id: ent.material,
                 visible: ent.visible,
                 cast_shadows: mref.cast_shadows,
@@ -1842,6 +1884,14 @@ impl UnifiedBridge {
 
         for pe in pending {
             let mut mesh_key = pe.mesh_key;
+            if !self.mesh_cache.contains_key(&mesh_key) {
+                if let Some(aid) = pe.asset_id.as_deref() {
+                    let by_id = format!("asset:{aid}:part:{}", pe.submesh_index);
+                    if self.mesh_cache.contains_key(&by_id) {
+                        mesh_key = by_id;
+                    }
+                }
+            }
             if !self.mesh_cache.contains_key(&mesh_key) {
                 mesh_key = "primitive:cube".to_string();
             }
@@ -2355,12 +2405,237 @@ impl UnifiedBridge {
         }))
     }
 
+    /// Incrementally hot-reload an imported mesh/scene asset in place, preserving GPU handles
+    /// via `upsert_mesh_asset` / `upsert_texture_asset` (`generation += 1` -> `BindlessSceneGpu::sync`).
+    pub fn hot_reload_imported_scene(
+        &mut self,
+        asset_id: Option<AssetId>,
+        asset_path: &Path,
+        imported: &ImportedScene,
+        renderer: &mut Renderer,
+    ) -> usize {
+        let mut updated_handles = 0usize;
+        let aid_str = asset_id.map(|id| id.to_string());
+        let src_str = asset_path.display().to_string();
+
+        // Update textures in place if keyed by AssetId (or fallback path)
+        for (idx, img) in imported.images.iter().enumerate() {
+            if let Some(aid) = asset_id {
+                for srgb in [true, false] {
+                    let key = format!(
+                        "imported:asset:{aid}:img:{idx}:{}",
+                        if srgb { "srgb" } else { "lin" }
+                    );
+                    if self.texture_keys.contains_key(&key) {
+                        self.upsert_texture_asset(
+                            key,
+                            img.width,
+                            img.height,
+                            img.rgba.clone(),
+                            srgb,
+                        );
+                        updated_handles += 1;
+                    }
+                }
+            }
+        }
+
+        // Update mesh parts in place by AssetId or path key
+        for (pidx, part) in imported.parts.iter().enumerate() {
+            let is_skinned = !part.skin_joints.is_empty()
+                && part.skin_joints.len() == part.bind_vertices.len()
+                && part.skin_weights.len() == part.bind_vertices.len();
+            let verts = if is_skinned {
+                part.bind_vertices.clone()
+            } else {
+                part.mesh.vertices.clone()
+            };
+            let (bmin, bmax) = compute_bounds(&verts);
+
+            if let Some(aid) = asset_id {
+                let aid_key = format!("asset:{aid}:part:{pidx}");
+                self.upsert_mesh_asset(
+                    aid_key.clone(),
+                    verts.clone(),
+                    part.mesh.indices.clone(),
+                    part.texcoords.clone(),
+                    part.tangents.clone(),
+                    part.mesh.emission,
+                );
+                updated_handles += 1;
+            }
+            let path_key = format!("imported:{src_str}:part:{pidx}");
+            if self.mesh_cache.contains_key(&path_key) {
+                self.upsert_mesh_asset(
+                    path_key,
+                    verts.clone(),
+                    part.mesh.indices.clone(),
+                    part.texcoords.clone(),
+                    part.tangents.clone(),
+                    part.mesh.emission,
+                );
+                updated_handles += 1;
+            }
+
+            // Keep matching UnifiedScene entities' bounds & skeleton asset paths current
+            let matching_eids: Vec<EntityId> = self
+                .scene
+                .entities
+                .iter()
+                .filter_map(|(&eid, ent)| {
+                    let mesh_matches = ent.mesh.as_ref().is_some_and(|m| {
+                        m.submesh_index == pidx as u32
+                            && ((aid_str.is_some() && m.asset_id == aid_str)
+                                || m.asset_path == src_str
+                                || m.asset_path == format!("imported:{src_str}:part:{pidx}"))
+                    });
+                    mesh_matches.then_some(eid)
+                })
+                .collect();
+
+            for eid in matching_eids {
+                if is_skinned {
+                    let sk_key = format!("skinned:{}", eid.0);
+                    self.upsert_mesh_asset(
+                        sk_key,
+                        verts.clone(),
+                        part.mesh.indices.clone(),
+                        part.texcoords.clone(),
+                        part.tangents.clone(),
+                        part.mesh.emission,
+                    );
+                    if self.registered_skinned_entities.contains(&eid.0) {
+                        renderer.unregister_skinned_mesh(eid.0);
+                        self.registered_skinned_entities.remove(&eid.0);
+                    }
+                    let desc = SkinnedMeshDesc {
+                        entity_id: eid.0,
+                        indexed_draw_index: None,
+                        positions: verts.iter().map(|v| v.position).collect(),
+                        normals: verts.iter().map(|v| v.normal).collect(),
+                        uvs: part.texcoords.clone(),
+                        tangents: part.tangents.clone(),
+                        indices: part.mesh.indices.clone(),
+                        joints: part.skin_joints.clone(),
+                        weights: part.skin_weights.clone(),
+                        morph_deltas: Vec::new(),
+                    };
+                    if renderer.register_skinned_mesh(&desc).is_ok() {
+                        self.registered_skinned_entities.insert(eid.0);
+                    }
+                }
+                if let Some(ent) = self.scene.get_mut(eid) {
+                    if let Some(mref) = &mut ent.mesh {
+                        mref.bounds_min = bmin;
+                        mref.bounds_max = bmax;
+                        if mref.asset_id.is_none() {
+                            mref.asset_id = aid_str.clone();
+                        }
+                    }
+                    if let Some(sp) = &mut ent.skeleton_pose {
+                        sp.skeleton_asset = src_str.clone();
+                        if sp.asset_id.is_none() {
+                            sp.asset_id = aid_str.clone();
+                        }
+                    }
+                }
+            }
+        }
+        updated_handles
+    }
+
+    /// Incrementally hot-reload a standalone texture file in place, preserving `RenderTextureHandle`.
+    pub fn hot_reload_texture_asset(
+        &mut self,
+        asset_id: Option<AssetId>,
+        asset_path: &Path,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> usize {
+        let mut updated = 0usize;
+        let path_str = asset_path.display().to_string();
+        let mut keys_to_update: Vec<(String, bool)> = Vec::new();
+        for (k, &handle) in &self.texture_keys {
+            let matches_id = asset_id.is_some_and(|aid| k.contains(&aid.to_string()));
+            let matches_path = k == &path_str || k.contains(&path_str);
+            if matches_id || matches_path {
+                let srgb = self
+                    .texture_cache
+                    .iter()
+                    .find(|t| t.handle == handle)
+                    .map_or(!k.ends_with(":lin"), |t| t.srgb);
+                keys_to_update.push((k.clone(), srgb));
+            }
+        }
+        if keys_to_update.is_empty() {
+            let key = if let Some(aid) = asset_id {
+                format!("texture:asset:{aid}")
+            } else {
+                format!("texture:{path_str}")
+            };
+            keys_to_update.push((key, true));
+        }
+        for (k, srgb) in keys_to_update {
+            self.upsert_texture_asset(k, width, height, rgba.to_vec(), srgb);
+            updated += 1;
+        }
+        updated
+    }
+
     pub fn load_aether_file(&mut self, path: &Path, renderer: &mut Renderer) -> Result<Value, String> {
         let text = fs::read_to_string(path)
             .map_err(|e| format!("read .aether {}: {e}", path.display()))?;
         let mut loaded = UnifiedScene::from_aether_text(&text)
             .map_err(|e| format!("parse .aether {}: {e}", path.display()))?;
+        if let Some(parent) = path.parent() {
+            if parent.is_dir() {
+                let _ = self.asset_registry.scan_root(parent);
+            }
+        }
+        let rebound_count = loaded.rebind_asset_paths_from_registry(&self.asset_registry);
         loaded.propagate_transforms();
+
+        // Pre-populate mesh_cache for any rebound/external mesh files on disk not yet cached.
+        let mut disk_imports: Vec<(String, Option<String>)> = Vec::new();
+        for ent in loaded.entities.values() {
+            if let Some(mref) = &ent.mesh {
+                if !mref.asset_path.starts_with("primitive:")
+                    && !self.mesh_cache.contains_key(&mref.asset_path)
+                    && Path::new(&mref.asset_path).is_file()
+                {
+                    disk_imports.push((mref.asset_path.clone(), mref.asset_id.clone()));
+                }
+            }
+        }
+        for (disk_path, aid_opt) in disk_imports {
+            if let Ok(imp) =
+                crate::asset_import::import_asset(Path::new(&disk_path), &crate::asset_import::ImportOptions::default())
+            {
+                for (pidx, part) in imp.parts.iter().enumerate() {
+                    if let Some(aid) = aid_opt.as_deref() {
+                        self.upsert_mesh_asset(
+                            format!("asset:{aid}:part:{pidx}"),
+                            part.mesh.vertices.clone(),
+                            part.mesh.indices.clone(),
+                            part.texcoords.clone(),
+                            part.tangents.clone(),
+                            part.mesh.emission,
+                        );
+                    }
+                    if pidx == 0 {
+                        self.upsert_mesh_asset(
+                            disk_path.clone(),
+                            part.mesh.vertices.clone(),
+                            part.mesh.indices.clone(),
+                            part.texcoords.clone(),
+                            part.tangents.clone(),
+                            part.mesh.emission,
+                        );
+                    }
+                }
+            }
+        }
 
         self.clear_studio(renderer);
         self.clear_imported(renderer);
@@ -2390,6 +2665,7 @@ impl UnifiedBridge {
             "scene_name": self.scene.name,
             "path": path.display().to_string(),
             "entities": self.scene.len(),
+            "rebound_asset_paths": rebound_count,
             "world_hash": self.deterministic_scene_hash(),
         }))
     }
@@ -2994,5 +3270,62 @@ mod tests {
         let compiled = Renderer::compile_material_graph(&graph, &[MaterialCompileTarget::Wgsl])
             .expect("compile fallback graph");
         assert!(compiled.wgsl.contains("0.85"));
+    }
+
+    #[test]
+    fn hot_reload_texture_and_mesh_preserve_gpu_handles_by_asset_id() {
+        let mut bridge = UnifiedBridge::new(BTreeMap::new());
+        let aid = AssetId::from_uuid(uuid::Uuid::new_v4()).expect("valid uuid");
+        let tex_key = format!("asset:{aid}:base_color:tex");
+        let h1 = bridge.upsert_texture_asset(tex_key.clone(), 2, 2, vec![255; 16], true);
+        let updated = bridge.hot_reload_texture_asset(
+            Some(aid),
+            Path::new("moved_dir/renamed_albedo.png"),
+            2,
+            2,
+            &vec![64; 16],
+        );
+        assert_eq!(updated, 1);
+        let h2 = bridge.texture_keys[&tex_key];
+        assert_eq!(h1, h2, "RenderTextureHandle must stay identical across hot-reload");
+        assert_eq!(
+            bridge
+                .texture_cache
+                .iter()
+                .find(|t| t.handle == h2)
+                .expect("cached texture")
+                .rgba,
+            vec![64; 16]
+        );
+
+        let mesh_key = format!("asset:{aid}:part:0");
+        let v1 = vec![
+            aether_render::Vertex { position: [0.0, 0.0, 0.0], normal: [0.0, 1.0, 0.0] },
+            aether_render::Vertex { position: [1.0, 0.0, 0.0], normal: [0.0, 1.0, 0.0] },
+            aether_render::Vertex { position: [0.0, 1.0, 0.0], normal: [0.0, 1.0, 0.0] },
+        ];
+        let v2 = vec![
+            aether_render::Vertex { position: [0.0, 0.0, 0.0], normal: [0.0, 1.0, 0.0] },
+            aether_render::Vertex { position: [2.0, 0.0, 0.0], normal: [0.0, 1.0, 0.0] },
+            aether_render::Vertex { position: [0.0, 2.0, 0.0], normal: [0.0, 1.0, 0.0] },
+        ];
+        let m1 = bridge.upsert_mesh_asset(
+            mesh_key.clone(),
+            v1,
+            vec![0, 1, 2],
+            vec![[0.0, 0.0]; 3],
+            vec![[1.0, 0.0, 0.0, 1.0]; 3],
+            [0.0; 3],
+        );
+        let m2 = bridge.upsert_mesh_asset(
+            mesh_key.clone(),
+            v2,
+            vec![0, 1, 2],
+            vec![[0.0, 0.0]; 3],
+            vec![[1.0, 0.0, 0.0, 1.0]; 3],
+            [0.0; 3],
+        );
+        assert_eq!(m1, m2, "RenderMeshHandle must stay identical across mesh upsert");
+        assert_eq!(bridge.mesh_cache[&mesh_key].vertices[1].position[0], 2.0);
     }
 }

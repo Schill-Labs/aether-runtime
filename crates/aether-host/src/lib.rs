@@ -4,6 +4,7 @@ pub mod asset_import;
 pub mod editor;
 pub mod game_port;
 pub mod host_core;
+pub mod hot_reload;
 pub mod jpeg;
 pub mod license;
 pub mod mcp_schemas;

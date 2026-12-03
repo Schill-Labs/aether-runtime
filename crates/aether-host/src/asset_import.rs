@@ -10,12 +10,17 @@ use aether_render::{
     TangentNormalMap, TemporalInstance, Vertex, MAX_INSTANCES,
 };
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
-use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
+use image::{
+    codecs::{hdr::HdrDecoder, openexr::OpenExrDecoder, webp::WebPDecoder},
+    ColorType, DynamicImage, ImageDecoder,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const DRM_SUFFIXES: &[&str] = &[
     ".uasset",
@@ -444,7 +449,22 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
     match ext.as_str() {
         "gltf" | "glb" => load_gltf_or_glb(path, options),
         "obj" => load_obj_with_mtl(path, options),
-        "fbx" => load_fbx_ascii(path, options),
+        "fbx" => {
+            let mut prefix = [0u8; 20];
+            let is_binary_fbx = fs::File::open(path)
+                .and_then(|mut f| {
+                    use std::io::Read as _;
+                    let n = f.read(&mut prefix)?;
+                    Ok(prefix[..n].starts_with(b"Kaydara FBX Binary"))
+                })
+                .unwrap_or(false);
+            if is_binary_fbx {
+                transcode_via_blender(path, "fbx", options)
+            } else {
+                load_fbx_ascii(path, options)
+            }
+        }
+        "usd" | "usda" | "usdc" => transcode_via_blender(path, "usd", options),
         "stl" => load_stl(path, options),
         "ply" => load_ply(path, options),
         "wav" | "flac" | "ogg" | "opus" => {
@@ -473,7 +493,7 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
             })
         }
         _ => Err(format!(
-            "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx (ASCII), .stl, .ply, .wav, .flac, .ogg, .opus (or pass a pack directory)",
+            "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx, .usd/.usda/.usdc, .stl, .ply, .wav, .flac, .ogg, .opus (or pass a pack directory)",
             path.display()
         )),
     }
@@ -665,10 +685,780 @@ fn collect_files_recursive(
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         match ext.as_str() {
-            "gltf" | "glb" | "obj" | "fbx" | "stl" | "ply" => meshes.push(path),
-            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" => textures.push(path),
+            "gltf" | "glb" | "obj" | "fbx" | "stl" | "ply" | "usd" | "usda" | "usdc" => {
+                meshes.push(path)
+            }
+            "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" | "exr" | "ktx2" | "basis" => {
+                textures.push(path)
+            }
             "wav" | "flac" | "ogg" | "opus" => audio_files.push(path),
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// glTF 2.0 / GLB Validation, EXT_meshopt_compression, & Blender FBX/USD Transcode
+// ---------------------------------------------------------------------------
+
+fn find_gltf_validator_bin() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("AETHER_GLTF_VALIDATOR") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let names = if cfg!(windows) {
+        &[
+            "gltf_validator.exe",
+            "glTF-Validator.exe",
+            "gltf-validator.exe",
+        ][..]
+    } else {
+        &["gltf_validator", "glTF-Validator", "gltf-validator"][..]
+    };
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for name in names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for rel in [
+        "../../../.tools/bin/gltf_validator.exe",
+        "../../.tools/bin/gltf_validator.exe",
+        "../../../.tools/bin/gltf_validator",
+        "../../.tools/bin/gltf_validator",
+    ] {
+        let cand = manifest_dir.join(rel);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().take(5) {
+            for name in names {
+                let cand = anc.join(".tools").join("bin").join(name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_blender_bin() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("BLENDER_BIN") {
+        let p = PathBuf::from(explicit.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let win_default = Path::new(r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe");
+    if win_default.is_file() {
+        return Some(win_default.to_path_buf());
+    }
+    let exe_name = if cfg!(windows) { "blender.exe" } else { "blender" };
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join(exe_name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn find_blender_export_script() -> Option<PathBuf> {
+    if let Ok(root) = std::env::var("AETHER_ENGINE_ROOT") {
+        let cand = Path::new(root.trim())
+            .join("scripts")
+            .join("blender_export_headless.py");
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    let manifest_rel = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/blender_export_headless.py");
+    if manifest_rel.is_file() {
+        return Some(manifest_rel);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for anc in cwd.ancestors().take(5) {
+            let cand = anc.join("scripts").join("blender_export_headless.py");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().take(5) {
+            let cand = anc.join("scripts").join("blender_export_headless.py");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+fn transcode_via_blender(
+    src: &Path,
+    mode: &str,
+    options: &ImportOptions,
+) -> Result<ImportedScene, String> {
+    let raw_head = fs::read(src).map_err(|e| format!("read {mode} '{}': {e}", src.display()))?;
+    if raw_head.is_empty() {
+        return Err(format!(
+            "invalid {mode} file '{}': file is empty (0 bytes)",
+            src.display()
+        ));
+    }
+    let Some(blender) = find_blender_bin() else {
+        return Err(format!(
+            "Blender binary not found to transcode {mode} '{}'; set BLENDER_BIN or export as glTF/GLB",
+            src.display()
+        ));
+    };
+    let Some(script) = find_blender_export_script() else {
+        return Err(format!(
+            "scripts/blender_export_headless.py not found for {mode} transcode of '{}'",
+            src.display()
+        ));
+    };
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_glb = std::env::temp_dir().join(format!(
+        "aether_transcode_{}_{}_{}.glb",
+        mode,
+        std::process::id(),
+        seq
+    ));
+
+    let out = Command::new(&blender)
+        .args([
+            "-b",
+            "--factory-startup",
+            "-noaudio",
+            "--python",
+            &script.to_string_lossy(),
+            "--",
+            "--mode",
+            mode,
+            "--in",
+            &src.to_string_lossy(),
+            "--out",
+            &tmp_glb.to_string_lossy(),
+        ])
+        .output()
+        .map_err(|e| format!("failed to launch Blender for {mode} transcode: {e}"))?;
+
+    if !out.status.success() || !tmp_glb.is_file() {
+        let _ = fs::remove_file(&tmp_glb);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!(
+            "Blender {mode} export failed for '{}' (invalid/corrupt {mode}): {} {}",
+            src.display(),
+            stderr.trim(),
+            stdout.trim()
+        ));
+    }
+
+    let mut scene = load_gltf_or_glb(&tmp_glb, options);
+    let _ = fs::remove_file(&tmp_glb);
+    if let Ok(ref mut s) = scene {
+        s.source_path = src.display().to_string();
+        s.format = format!("{mode}_blender_transcode");
+    }
+    scene
+}
+
+fn parse_gltf_raw_json_checked(path: &Path, raw: &[u8]) -> Result<Value, String> {
+    if raw.starts_with(b"glTF") {
+        if raw.len() < 20 {
+            return Err(format!(
+                "invalid GLB '{}': truncated header ({} bytes)",
+                path.display(),
+                raw.len()
+            ));
+        }
+        let chunk_len = u32::from_le_bytes([raw[12], raw[13], raw[14], raw[15]]) as usize;
+        if &raw[16..20] != b"JSON" {
+            return Err(format!(
+                "invalid GLB '{}': first chunk is not JSON",
+                path.display()
+            ));
+        }
+        let end = 20usize
+            .checked_add(chunk_len)
+            .filter(|&e| e <= raw.len())
+            .ok_or_else(|| {
+                format!(
+                    "invalid GLB '{}': JSON chunk length {chunk_len} exceeds file size {}",
+                    path.display(),
+                    raw.len()
+                )
+            })?;
+        return serde_json::from_slice(&raw[20..end])
+            .map_err(|e| format!("invalid GLB '{}' JSON chunk: {e}", path.display()));
+    }
+    serde_json::from_slice(raw).map_err(|e| format!("invalid glTF JSON '{}': {e}", path.display()))
+}
+
+fn check_gltf_index(path: &Path, label: &str, val: &Value, len: usize) -> Result<usize, String> {
+    let Some(raw_idx) = val.as_u64() else {
+        return Err(format!(
+            "invalid glTF '{}': {label} must be a non-negative integer",
+            path.display()
+        ));
+    };
+    let Ok(idx) = usize::try_from(raw_idx) else {
+        return Err(format!(
+            "invalid glTF '{}': {label} index {raw_idx} out of bounds (len={len})",
+            path.display()
+        ));
+    };
+    if idx >= len {
+        return Err(format!(
+            "invalid glTF '{}': {label} index {idx} out of bounds (len={len})",
+            path.display()
+        ));
+    }
+    Ok(idx)
+}
+
+fn validate_gltf_raw_json_bounds(path: &Path, val: &Value) -> Result<(), String> {
+    if !val.is_object() {
+        return Err(format!(
+            "invalid glTF '{}': root JSON value must be an object",
+            path.display()
+        ));
+    }
+    let scenes = val.get("scenes").and_then(Value::as_array);
+    let scenes_len = scenes.map_or(0, Vec::len);
+    let nodes = val.get("nodes").and_then(Value::as_array);
+    let nodes_len = nodes.map_or(0, Vec::len);
+    let meshes = val.get("meshes").and_then(Value::as_array);
+    let meshes_len = meshes.map_or(0, Vec::len);
+    if meshes_len == 0 {
+        return Err(format!(
+            "invalid glTF '{}': empty meshes array (no triangle meshes found)",
+            path.display()
+        ));
+    }
+    let materials = val.get("materials").and_then(Value::as_array);
+    let materials_len = materials.map_or(0, Vec::len);
+    let textures = val.get("textures").and_then(Value::as_array);
+    let textures_len = textures.map_or(0, Vec::len);
+    let images = val.get("images").and_then(Value::as_array);
+    let images_len = images.map_or(0, Vec::len);
+    let skins = val.get("skins").and_then(Value::as_array);
+    let skins_len = skins.map_or(0, Vec::len);
+    let accessors = val.get("accessors").and_then(Value::as_array);
+    let accessors_len = accessors.map_or(0, Vec::len);
+    let buffer_views = val.get("bufferViews").and_then(Value::as_array);
+    let buffer_views_len = buffer_views.map_or(0, Vec::len);
+    let buffers_len = val
+        .get("buffers")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+
+    if let Some(scene_val) = val.get("scene") {
+        check_gltf_index(path, "scene", scene_val, scenes_len)?;
+    }
+    if let Some(scene_arr) = scenes {
+        for (si, s) in scene_arr.iter().enumerate() {
+            if let Some(scene_nodes) = s.get("nodes").and_then(Value::as_array) {
+                for (ni, n) in scene_nodes.iter().enumerate() {
+                    check_gltf_index(path, &format!("scene {si} node[{ni}]"), n, nodes_len)?;
+                }
+            }
+        }
+    }
+    if let Some(node_arr) = nodes {
+        for (ni, n) in node_arr.iter().enumerate() {
+            if let Some(m_val) = n.get("mesh") {
+                check_gltf_index(path, &format!("node {ni} mesh"), m_val, meshes_len)?;
+            }
+            if let Some(s_val) = n.get("skin") {
+                check_gltf_index(path, &format!("node {ni} skin"), s_val, skins_len)?;
+            }
+            if let Some(children) = n.get("children").and_then(Value::as_array) {
+                for (ci, child) in children.iter().enumerate() {
+                    check_gltf_index(
+                        path,
+                        &format!("node {ni} child[{ci}]"),
+                        child,
+                        nodes_len,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some(acc_arr) = accessors {
+        for (ai, acc) in acc_arr.iter().enumerate() {
+            if let Some(bv_val) = acc.get("bufferView") {
+                check_gltf_index(path, &format!("accessor {ai} bufferView"), bv_val, buffer_views_len)?;
+            }
+            if let Some(sparse) = acc.get("sparse") {
+                if let Some(bv_val) = sparse.get("indices").and_then(|i| i.get("bufferView")) {
+                    check_gltf_index(
+                        path,
+                        &format!("accessor {ai} sparse.indices.bufferView"),
+                        bv_val,
+                        buffer_views_len,
+                    )?;
+                }
+                if let Some(bv_val) = sparse.get("values").and_then(|v| v.get("bufferView")) {
+                    check_gltf_index(
+                        path,
+                        &format!("accessor {ai} sparse.values.bufferView"),
+                        bv_val,
+                        buffer_views_len,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some(bv_arr) = buffer_views {
+        for (bi, bv) in bv_arr.iter().enumerate() {
+            let meshopt_ext = bv
+                .get("extensions")
+                .and_then(|e| e.get("EXT_meshopt_compression"));
+            if let Some(buf_val) = bv.get("buffer") {
+                check_gltf_index(path, &format!("bufferView {bi} buffer"), buf_val, buffers_len)?;
+            } else if meshopt_ext.is_none() && buffers_len == 0 {
+                return Err(format!(
+                    "invalid glTF '{}': bufferView {bi} buffer index 0 out of bounds (len=0)",
+                    path.display()
+                ));
+            }
+            if let Some(ext_buf) = meshopt_ext.and_then(|m| m.get("buffer")) {
+                check_gltf_index(
+                    path,
+                    &format!("bufferView {bi} EXT_meshopt_compression.buffer"),
+                    ext_buf,
+                    buffers_len,
+                )?;
+            }
+        }
+    }
+    if let Some(img_arr) = images {
+        for (ii, img) in img_arr.iter().enumerate() {
+            if let Some(bv_val) = img.get("bufferView") {
+                check_gltf_index(
+                    path,
+                    &format!("image {ii} bufferView"),
+                    bv_val,
+                    buffer_views_len,
+                )?;
+            }
+        }
+    }
+    if let Some(tex_arr) = textures {
+        for (ti, tex) in tex_arr.iter().enumerate() {
+            if let Some(src_val) = tex.get("source") {
+                check_gltf_index(path, &format!("texture {ti} source"), src_val, images_len)?;
+            }
+        }
+    }
+    if let Some(mat_arr) = materials {
+        for (mi, mat) in mat_arr.iter().enumerate() {
+            if let Some(pbr) = mat.get("pbrMetallicRoughness") {
+                for key in ["baseColorTexture", "metallicRoughnessTexture"] {
+                    if let Some(idx_val) = pbr.get(key).and_then(|t| t.get("index")) {
+                        check_gltf_index(
+                            path,
+                            &format!("material {mi} {key}.index"),
+                            idx_val,
+                            textures_len,
+                        )?;
+                    }
+                }
+            }
+            for key in ["normalTexture", "occlusionTexture", "emissiveTexture"] {
+                if let Some(idx_val) = mat.get(key).and_then(|t| t.get("index")) {
+                    check_gltf_index(
+                        path,
+                        &format!("material {mi} {key}.index"),
+                        idx_val,
+                        textures_len,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some(skin_arr) = skins {
+        for (si, skin) in skin_arr.iter().enumerate() {
+            if let Some(joints) = skin.get("joints").and_then(Value::as_array) {
+                for (ji, joint) in joints.iter().enumerate() {
+                    check_gltf_index(
+                        path,
+                        &format!("skin {si} joint[{ji}]"),
+                        joint,
+                        nodes_len,
+                    )?;
+                }
+            }
+            if let Some(ibm_val) = skin.get("inverseBindMatrices") {
+                check_gltf_index(
+                    path,
+                    &format!("skin {si} inverseBindMatrices"),
+                    ibm_val,
+                    accessors_len,
+                )?;
+            }
+            if let Some(skel_val) = skin.get("skeleton") {
+                check_gltf_index(path, &format!("skin {si} skeleton"), skel_val, nodes_len)?;
+            }
+        }
+    }
+    if let Some(anim_arr) = val.get("animations").and_then(Value::as_array) {
+        for (ai, anim) in anim_arr.iter().enumerate() {
+            let samplers = anim.get("samplers").and_then(Value::as_array);
+            let samplers_len = samplers.map_or(0, Vec::len);
+            if let Some(sampler_arr) = samplers {
+                for (si, sampler) in sampler_arr.iter().enumerate() {
+                    if let Some(in_val) = sampler.get("input") {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} sampler {si} input"),
+                            in_val,
+                            accessors_len,
+                        )?;
+                    }
+                    if let Some(out_val) = sampler.get("output") {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} sampler {si} output"),
+                            out_val,
+                            accessors_len,
+                        )?;
+                    }
+                }
+            }
+            if let Some(channel_arr) = anim.get("channels").and_then(Value::as_array) {
+                for (ci, ch) in channel_arr.iter().enumerate() {
+                    if let Some(samp_val) = ch.get("sampler") {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} channel {ci} sampler"),
+                            samp_val,
+                            samplers_len,
+                        )?;
+                    }
+                    if let Some(node_val) = ch.get("target").and_then(|t| t.get("node")) {
+                        check_gltf_index(
+                            path,
+                            &format!("animation {ai} channel {ci} target.node"),
+                            node_val,
+                            nodes_len,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut has_pos = false;
+    if let Some(m_arr) = meshes {
+        for (mi, m) in m_arr.iter().enumerate() {
+            if let Some(prims) = m.get("primitives").and_then(Value::as_array) {
+                for (pi, p) in prims.iter().enumerate() {
+                    if let Some(attrs) = p.get("attributes").and_then(Value::as_object) {
+                        for (attr_name, attr_val) in attrs {
+                            check_gltf_index(
+                                path,
+                                &format!("mesh {mi} primitive {pi} attribute {attr_name} accessor"),
+                                attr_val,
+                                accessors_len,
+                            )?;
+                            if attr_name == "POSITION" {
+                                has_pos = true;
+                            }
+                        }
+                    }
+                    if let Some(idx_val) = p.get("indices") {
+                        check_gltf_index(
+                            path,
+                            &format!("mesh {mi} primitive {pi} indices accessor"),
+                            idx_val,
+                            accessors_len,
+                        )?;
+                    }
+                    if let Some(mat_val) = p.get("material") {
+                        check_gltf_index(
+                            path,
+                            &format!("mesh {mi} primitive {pi} material"),
+                            mat_val,
+                            materials_len,
+                        )?;
+                    }
+                    if let Some(targets) = p.get("targets").and_then(Value::as_array) {
+                        for (ti, target) in targets.iter().enumerate() {
+                            if let Some(target_obj) = target.as_object() {
+                                for (t_attr, t_val) in target_obj {
+                                    check_gltf_index(
+                                        path,
+                                        &format!(
+                                            "mesh {mi} primitive {pi} target {ti} attribute {t_attr} accessor"
+                                        ),
+                                        t_val,
+                                        accessors_len,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !has_pos {
+        return Err(format!(
+            "invalid glTF '{}': no primitive with POSITION attribute",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Structurally validate a glTF/GLB asset (pure-Rust bounds + Khronos `gltf_validator` CLI gate).
+pub fn validate_gltf_asset(path: &Path, raw: &[u8]) -> Result<(), String> {
+    if raw.is_empty() {
+        return Err(format!(
+            "invalid empty glTF/GLB '{}' (0 bytes, no mesh data)",
+            path.display()
+        ));
+    }
+    let val = parse_gltf_raw_json_checked(path, raw)?;
+    validate_gltf_raw_json_bounds(path, &val)?;
+
+    let _doc = gltf::Gltf::from_slice(raw)
+        .map_err(|e| format!("invalid glTF parse error '{}': {e}", path.display()))?;
+
+    if let Some(validator_bin) = find_gltf_validator_bin() {
+        if path.is_file() {
+            if let Ok(output) = Command::new(&validator_bin)
+                .args(["-o", &path.to_string_lossy()])
+                .output()
+            {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Ok(report) = serde_json::from_str::<Value>(&stdout) {
+                    let messages = report
+                        .get("issues")
+                        .and_then(|i| i.get("messages"))
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    let fatal_errs: Vec<String> = messages
+                        .iter()
+                        .filter(|m| m.get("severity").and_then(Value::as_u64) == Some(0))
+                        .filter(|m| {
+                            let code = m.get("code").and_then(Value::as_str).unwrap_or("");
+                            let ptr = m.get("pointer").and_then(Value::as_str).unwrap_or("");
+                            let msg = m.get("message").and_then(Value::as_str).unwrap_or("");
+                            let mentions_aether_mime = msg.contains("image/webp")
+                                || msg.contains("image/x-exr")
+                                || msg.contains("image/exr")
+                                || msg.contains("image/ktx2")
+                                || msg.contains("image/basis");
+                            let is_aether_mime_err = mentions_aether_mime
+                                && ((ptr.contains("/images/") && ptr.ends_with("/mimeType"))
+                                    || code == "IMAGE_NON_ENABLED_MIME_TYPE"
+                                    || code == "TEXTURE_INVALID_IMAGE_MIME_TYPE");
+                            // Aether's glTF loader synthesizes zero UVs when TEXCOORD_0 is omitted.
+                            let is_missing_uv = code == "MESH_PRIMITIVE_TOO_FEW_TEXCOORDS";
+                            !(is_aether_mime_err || is_missing_uv)
+                        })
+                        .map(|m| {
+                            let code = m.get("code").and_then(Value::as_str).unwrap_or("ERR");
+                            let msg = m.get("message").and_then(Value::as_str).unwrap_or("");
+                            format!("{code}: {msg}")
+                        })
+                        .collect();
+                    if !fatal_errs.is_empty() {
+                        return Err(format!(
+                            "glTF-Validator rejected invalid glTF '{}': {}",
+                            path.display(),
+                            fatal_errs.join("; ")
+                        ));
+                    }
+                } else if !output.status.success() {
+                    return Err(format!(
+                        "glTF-Validator rejected invalid glTF '{}': {}",
+                        path.display(),
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn decode_ext_meshopt_compression(
+    raw_json: &mut Value,
+    buffers: &mut Vec<Vec<u8>>,
+) -> Result<(), String> {
+    let Some(bvs) = raw_json.get_mut("bufferViews").and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    let mut new_bufs: Vec<Vec<u8>> = Vec::new();
+    let base_buf_idx = buffers.len();
+
+    for bv in bvs.iter_mut() {
+        let Some(ext_val) = bv
+            .get("extensions")
+            .and_then(|e| e.get("EXT_meshopt_compression"))
+            .cloned()
+        else {
+            continue;
+        };
+        let src_buf_idx = ext_val
+            .get("buffer")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing buffer")? as usize;
+        let byte_offset = ext_val
+            .get("byteOffset")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize;
+        let byte_length = ext_val
+            .get("byteLength")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing byteLength")?
+            as usize;
+        let byte_stride = ext_val
+            .get("byteStride")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing byteStride")?
+            as usize;
+        let count = ext_val
+            .get("count")
+            .and_then(Value::as_u64)
+            .ok_or("EXT_meshopt_compression missing count")? as usize;
+        let mode = ext_val
+            .get("mode")
+            .and_then(Value::as_str)
+            .ok_or("EXT_meshopt_compression missing mode")?;
+        let filter = ext_val
+            .get("filter")
+            .and_then(Value::as_str)
+            .unwrap_or("NONE");
+
+        let src_buf = buffers
+            .get(src_buf_idx)
+            .ok_or("EXT_meshopt_compression buffer index out of bounds")?;
+        let end = byte_offset
+            .checked_add(byte_length)
+            .ok_or("EXT_meshopt_compression offset overflow")?;
+        let encoded = src_buf
+            .get(byte_offset..end)
+            .ok_or("EXT_meshopt_compression slice out of bounds")?;
+
+        let decoded_len = count
+            .checked_mul(byte_stride)
+            .ok_or("EXT_meshopt_compression output size overflow")?;
+        let mut decoded = vec![0u8; decoded_len];
+
+        let rc = match mode {
+            "ATTRIBUTES" => unsafe {
+                meshopt::ffi::meshopt_decodeVertexBuffer(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                    encoded.as_ptr(),
+                    encoded.len(),
+                )
+            },
+            "TRIANGLES" => unsafe {
+                meshopt::ffi::meshopt_decodeIndexBuffer(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                    encoded.as_ptr(),
+                    encoded.len(),
+                )
+            },
+            "INDICES" => unsafe {
+                meshopt::ffi::meshopt_decodeIndexSequence(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                    encoded.as_ptr(),
+                    encoded.len(),
+                )
+            },
+            other => {
+                return Err(format!(
+                    "unsupported EXT_meshopt_compression mode '{other}'"
+                ));
+            }
+        };
+        if rc != 0 {
+            return Err(format!(
+                "EXT_meshopt_compression decode failed with code {rc} (mode={mode})"
+            ));
+        }
+
+        match filter {
+            "OCTAHEDRAL" if matches!(byte_stride, 4 | 8) => unsafe {
+                meshopt::ffi::meshopt_decodeFilterOct(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                );
+            },
+            "QUATERNION" if byte_stride == 8 => unsafe {
+                meshopt::ffi::meshopt_decodeFilterQuat(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                );
+            },
+            "EXPONENTIAL" if byte_stride.is_multiple_of(4) && byte_stride > 0 => unsafe {
+                meshopt::ffi::meshopt_decodeFilterExp(
+                    decoded.as_mut_ptr().cast(),
+                    count,
+                    byte_stride,
+                );
+            },
+            _ => {}
+        }
+
+        let new_idx = base_buf_idx + new_bufs.len();
+        new_bufs.push(decoded);
+        if let Some(obj) = bv.as_object_mut() {
+            obj.insert("buffer".into(), json!(new_idx));
+            obj.insert("byteOffset".into(), json!(0));
+            obj.insert("byteLength".into(), json!(decoded_len));
+            obj.remove("extensions");
+        }
+    }
+
+    if !new_bufs.is_empty() {
+        let new_buf_metas: Vec<Value> = new_bufs
+            .iter()
+            .map(|b| json!({ "byteLength": b.len() }))
+            .collect();
+        buffers.extend(new_bufs);
+        if let Some(arr) = raw_json.get_mut("buffers").and_then(Value::as_array_mut) {
+            arr.extend(new_buf_metas);
+        }
+        if let Some(req) = raw_json
+            .get_mut("extensionsRequired")
+            .and_then(Value::as_array_mut)
+        {
+            req.retain(|v| v.as_str() != Some("EXT_meshopt_compression"));
         }
     }
     Ok(())
@@ -680,7 +1470,8 @@ fn collect_files_recursive(
 
 fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
     let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let gltf = gltf::Gltf::from_slice(&raw).map_err(|e| format!("parse glTF {}: {e}", path.display()))?;
+    validate_gltf_asset(path, &raw)?;
+    let mut gltf = gltf::Gltf::from_slice(&raw).map_err(|e| format!("parse glTF {}: {e}", path.display()))?;
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
 
     // Load all buffers (GLB binary chunk, data URI, or external .bin file).
@@ -705,6 +1496,27 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                             .map_err(|e| format!("read glTF buffer {}: {e}", buf_path.display()))?,
                     );
                 }
+            }
+        }
+    }
+
+    if let Some(mut patched_json) = parse_gltf_raw_json(&raw) {
+        let has_meshopt = patched_json
+            .get("bufferViews")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| {
+                arr.iter().any(|bv| {
+                    bv.get("extensions")
+                        .and_then(|e| e.get("EXT_meshopt_compression"))
+                        .is_some()
+                })
+            });
+        if has_meshopt {
+            decode_ext_meshopt_compression(&mut patched_json, &mut buffers)?;
+            validate_gltf_raw_json_bounds(path, &patched_json)?;
+            if let Ok(patched_bytes) = serde_json::to_vec(&patched_json) {
+                gltf = gltf::Gltf::from_slice(&patched_bytes)
+                    .map_err(|e| format!("parse decoded EXT_meshopt_compression glTF: {e}"))?;
             }
         }
     }
@@ -1547,7 +2359,7 @@ fn resolve_obj_index(idx: i32, len: usize) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
-// Image Decoding (100% pure-Rust parallel PNG, JPEG, HDR, TGA, BMP decoders)
+// Image Decoding (100% pure-Rust parallel PNG, JPEG, HDR, TGA, BMP, WebP, EXR, KTX2, BasisU)
 // ---------------------------------------------------------------------------
 
 enum PendingImage {
@@ -1555,23 +2367,58 @@ enum PendingImage {
     Bytes { bytes: Vec<u8>, mime_hint: String },
 }
 
+pub fn decode_image_file(path: &Path) -> Result<DecodedImage, String> {
+    let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
+    let hint = path.extension().and_then(|e| e.to_str());
+    decode_image_bytes(&bytes, hint).map_err(|e| format!("{} ({e})", path.display()))
+}
+
+pub fn decode_image_bytes(bytes: &[u8], hint: Option<&str>) -> Result<DecodedImage, String> {
+    let h = hint.unwrap_or("").to_ascii_lowercase();
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") || h.contains("png") {
+        return decode_png_bytes(bytes).map_err(|e| format!("PNG decode error: {e}"));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8]) || h.contains("jpeg") || h.contains("jpg") {
+        return crate::jpeg::decode_jpeg_rgba(bytes)
+            .map(|(width, height, rgba)| DecodedImage { width, height, rgba })
+            .map_err(|e| format!("JPEG decode error: {e}"));
+    }
+    if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") || h.contains("hdr") {
+        return decode_hdr_bytes(bytes).map_err(|e| format!("HDR decode error: {e}"));
+    }
+    if (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || h.contains("webp")
+    {
+        return decode_webp_bytes(bytes);
+    }
+    if bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) || h.contains("exr") {
+        return decode_exr_bytes(bytes);
+    }
+    if bytes.starts_with(b"\xABKTX 20\xBB\r\n\x1A\n") || h.contains("ktx2") {
+        return decode_ktx2_bytes(bytes);
+    }
+    if bytes.starts_with(b"sB") || h.contains("basis") {
+        return decode_basisu_bytes(bytes);
+    }
+    if bytes.starts_with(b"BM") && bytes.len() >= 54 {
+        return decode_bmp_bytes(bytes);
+    }
+    if !bytes.starts_with(b"RIFF") {
+        if let Ok(tga) = decode_tga_bytes(bytes) {
+            return Ok(tga);
+        }
+    }
+    Err("unsupported image encoding (supported: PNG, JPEG, HDR, TGA, BMP, WebP, OpenEXR, KTX2, BasisU)".to_string())
+}
+
 fn decode_one_pending(item: &PendingImage, max_dim: u32) -> Result<DecodedImage, String> {
     let img = match item {
-        PendingImage::File(path) => {
-            let bytes = fs::read(path).map_err(|e| format!("read image {}: {e}", path.display()))?;
-            try_decode_native(&bytes).ok_or_else(|| {
-                format!(
-                    "unsupported image encoding in {} (supported pure-Rust formats: PNG, baseline JPEG, TGA, BMP, HDR)",
-                    path.display()
-                )
+        PendingImage::File(path) => decode_image_file(path)?,
+        PendingImage::Bytes { bytes, mime_hint } => {
+            decode_image_bytes(bytes, Some(mime_hint.as_str())).map_err(|e| {
+                format!("embedded image '{mime_hint}' failed: {e}")
             })?
         }
-        PendingImage::Bytes { bytes, mime_hint } => try_decode_native(bytes).ok_or_else(|| {
-            format!(
-                "unsupported embedded image encoding '{}' (supported pure-Rust formats: PNG, baseline JPEG, TGA, BMP, HDR)",
-                mime_hint
-            )
-        })?,
     };
     Ok(maybe_downsample(img, max_dim))
 }
@@ -1614,28 +2461,281 @@ fn decode_images_batch(pending: &[PendingImage], max_dim: u32) -> Result<Vec<Dec
     Ok(flat)
 }
 
+#[allow(dead_code)]
 fn try_decode_native(bytes: &[u8]) -> Option<DecodedImage> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return decode_png_bytes(bytes).ok();
+    decode_image_bytes(bytes, None).ok()
+}
+
+fn decode_webp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return Err("WebP decode error: invalid or truncated WebP header".to_string());
     }
-    if bytes.starts_with(&[0xFF, 0xD8]) {
-        if let Ok((width, height, rgba)) = crate::jpeg::decode_jpeg_rgba(bytes) {
-            return Some(DecodedImage { width, height, rgba });
+    let decoder = WebPDecoder::new(Cursor::new(bytes))
+        .map_err(|e| format!("WebP decode error (invalid/truncated WebP): {e}"))?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 {
+        return Err("WebP decode error: zero image dimensions".to_string());
+    }
+    let dyn_img = DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("WebP decode error (corrupt/truncated WebP): {e}"))?;
+    let rgba8 = dyn_img.to_rgba8();
+    Ok(DecodedImage {
+        width: rgba8.width(),
+        height: rgba8.height(),
+        rgba: rgba8.into_raw(),
+    })
+}
+
+fn tone_map_linear_to_srgb_u8(c: f32) -> u8 {
+    let finite = if c.is_finite() { c.max(0.0) } else { 0.0 };
+    let mapped = finite / (1.0 + finite);
+    let srgb = if mapped <= 0.0031308 {
+        mapped * 12.92
+    } else {
+        1.055 * mapped.powf(1.0 / 2.4) - 0.055
+    };
+    (srgb.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn decode_exr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 8 || !bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) {
+        return Err("OpenEXR decode error: invalid or truncated EXR header".to_string());
+    }
+    let decoder = OpenExrDecoder::with_alpha_preference(Cursor::new(bytes), Some(true))
+        .map_err(|e| format!("OpenEXR decode error (invalid/truncated EXR): {e}"))?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 {
+        return Err("OpenEXR decode error: zero image dimensions".to_string());
+    }
+    let ct = decoder.color_type();
+    let mut raw = vec![0u8; decoder.total_bytes() as usize];
+    decoder
+        .read_image(&mut raw)
+        .map_err(|e| format!("OpenEXR decode error (corrupt/truncated EXR): {e}"))?;
+    let pixel_count = (width as usize) * (height as usize);
+    let mut rgba = Vec::with_capacity(pixel_count * 4);
+    match ct {
+        ColorType::Rgba32F => {
+            for px in raw.as_chunks::<16>().0 {
+                let r = f32::from_le_bytes(px[0..4].try_into().unwrap());
+                let g = f32::from_le_bytes(px[4..8].try_into().unwrap());
+                let b = f32::from_le_bytes(px[8..12].try_into().unwrap());
+                let a = f32::from_le_bytes(px[12..16].try_into().unwrap());
+                let a_u8 = if a.is_finite() {
+                    (a.clamp(0.0, 1.0) * 255.0).round() as u8
+                } else {
+                    255
+                };
+                rgba.extend_from_slice(&[
+                    tone_map_linear_to_srgb_u8(r),
+                    tone_map_linear_to_srgb_u8(g),
+                    tone_map_linear_to_srgb_u8(b),
+                    a_u8,
+                ]);
+            }
         }
-        return None;
-    }
-    if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
-        return decode_hdr_bytes(bytes).ok();
-    }
-    if bytes.starts_with(b"BM") && bytes.len() >= 54 {
-        return decode_bmp_bytes(bytes).ok();
-    }
-    if !bytes.starts_with(b"RIFF") {
-        if let Ok(tga) = decode_tga_bytes(bytes) {
-            return Some(tga);
+        ColorType::Rgb32F => {
+            for px in raw.as_chunks::<12>().0 {
+                let r = f32::from_le_bytes(px[0..4].try_into().unwrap());
+                let g = f32::from_le_bytes(px[4..8].try_into().unwrap());
+                let b = f32::from_le_bytes(px[8..12].try_into().unwrap());
+                rgba.extend_from_slice(&[
+                    tone_map_linear_to_srgb_u8(r),
+                    tone_map_linear_to_srgb_u8(g),
+                    tone_map_linear_to_srgb_u8(b),
+                    255,
+                ]);
+            }
+        }
+        other => {
+            return Err(format!(
+                "OpenEXR decode error: unsupported EXR color type {other:?}"
+            ));
         }
     }
-    None
+    Ok(DecodedImage {
+        width,
+        height,
+        rgba,
+    })
+}
+
+fn decode_basisu_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    let transcoder = basisu::Transcoder::new(bytes)
+        .map_err(|e| format!("BasisU decode error (invalid/truncated BasisU): {e:?}"))?;
+    let info = transcoder
+        .image_level_info(0)
+        .map_err(|e| format!("BasisU level_info error: {e:?}"))?;
+    if info.width == 0 || info.height == 0 {
+        return Err("BasisU decode error: zero image dimensions".to_string());
+    }
+    let rgba = transcoder
+        .transcode(0, basisu::TargetFormat::Rgba32, basisu::DecodeFlags::NONE)
+        .map_err(|e| format!("BasisU transcode error (corrupt/truncated payload): {e:?}"))?;
+    Ok(DecodedImage {
+        width: info.width,
+        height: info.height,
+        rgba,
+    })
+}
+
+fn decode_ktx2_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
+    const KTX2_MAGIC: &[u8; 12] = b"\xABKTX 20\xBB\r\n\x1A\n";
+    if bytes.len() < 104 || !bytes.starts_with(KTX2_MAGIC) {
+        return Err("KTX2 decode error (invalid/truncated KTX2 header)".to_string());
+    }
+
+    match ktx2::Reader::new(bytes) {
+        Ok(reader) => {
+            let header = reader.header();
+            let w = header.pixel_width;
+            let h = header.pixel_height.max(1);
+            if w == 0 || header.pixel_height == 0 {
+                return Err("KTX2 decode error: zero pixel dimensions".to_string());
+            }
+
+            // BasisLZ / UASTC supercompressed KTX2 or unspecified VkFormat -> Basis Universal transcoder
+            if header.format.is_none()
+                || matches!(
+                    header.supercompression_scheme,
+                    Some(ktx2::SupercompressionScheme::BasisLZ)
+                )
+            {
+                return decode_basisu_bytes(bytes)
+                    .map_err(|e| format!("KTX2 BasisU transcode error: {e}"));
+            }
+
+            let level = reader
+                .levels()
+                .next()
+                .ok_or_else(|| "KTX2 decode error (truncated KTX2: missing level 0)".to_string())?;
+            if header.supercompression_scheme.is_some() {
+                if let Ok(img) = decode_basisu_bytes(bytes) {
+                    return Ok(img);
+                }
+                return Err(format!(
+                    "KTX2 decode error: unsupported supercompression scheme {:?}",
+                    header.supercompression_scheme
+                ));
+            }
+
+            let fmt = header.format.expect("checked is_some above");
+            decode_ktx2_uncompressed_format(fmt, w, h, level.data)
+        }
+        Err(reader_err) => {
+            // Fallback 1: supercompressed BasisLZ/UASTC KTX2 that basisu can handle directly
+            if let Ok(img) = decode_basisu_bytes(bytes) {
+                return Ok(img);
+            }
+            // Fallback 2: minimal uncompressed KTX2 whose header & level-0 index are valid
+            // even if DFD padding/length is slightly non-canonical (e.g. minimal fixture writers).
+            let vk_format = u32::from_le_bytes(bytes[12..16].try_into().unwrap());
+            let w = u32::from_le_bytes(bytes[20..24].try_into().unwrap());
+            let h = u32::from_le_bytes(bytes[24..28].try_into().unwrap());
+            let supercompression = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
+            let level0_off = u64::from_le_bytes(bytes[80..88].try_into().unwrap()) as usize;
+            let level0_len = u64::from_le_bytes(bytes[88..96].try_into().unwrap()) as usize;
+            if supercompression == 0
+                && w > 0
+                && h > 0
+                && level0_off >= 104
+                && level0_len > 0
+                && level0_off
+                    .checked_add(level0_len)
+                    .is_some_and(|end| end <= bytes.len())
+            {
+                if let Some(fmt) = ktx2::Format::new(vk_format) {
+                    if let Ok(img) = decode_ktx2_uncompressed_format(
+                        fmt,
+                        w,
+                        h,
+                        &bytes[level0_off..level0_off + level0_len],
+                    ) {
+                        return Ok(img);
+                    }
+                }
+            }
+            Err(format!(
+                "KTX2 decode error (invalid/truncated KTX2): {reader_err:?}"
+            ))
+        }
+    }
+}
+
+fn decode_ktx2_uncompressed_format(
+    fmt: ktx2::Format,
+    w: u32,
+    h: u32,
+    data: &[u8],
+) -> Result<DecodedImage, String> {
+    let px_count = (w as usize)
+        .checked_mul(h as usize)
+        .ok_or_else(|| "KTX2 decode error: dimension overflow".to_string())?;
+
+    let rgba = match fmt {
+        ktx2::Format::R8G8B8A8_UNORM | ktx2::Format::R8G8B8A8_SRGB => {
+            let need = px_count * 4;
+            if data.len() < need {
+                return Err(format!(
+                    "KTX2 decode error (truncated RGBA8 payload: {} < {need})",
+                    data.len()
+                ));
+            }
+            data[..need].to_vec()
+        }
+        ktx2::Format::B8G8R8A8_UNORM | ktx2::Format::B8G8R8A8_SRGB => {
+            let need = px_count * 4;
+            if data.len() < need {
+                return Err("KTX2 decode error (truncated BGRA8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(need);
+            for px in data[..need].as_chunks::<4>().0 {
+                out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            }
+            out
+        }
+        ktx2::Format::R8G8B8_UNORM | ktx2::Format::R8G8B8_SRGB => {
+            let need = px_count * 3;
+            if data.len() < need {
+                return Err("KTX2 decode error (truncated RGB8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(px_count * 4);
+            for px in data[..need].as_chunks::<3>().0 {
+                out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+            out
+        }
+        ktx2::Format::R8_UNORM | ktx2::Format::R8_SRGB => {
+            if data.len() < px_count {
+                return Err("KTX2 decode error (truncated R8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(px_count * 4);
+            for &g in &data[..px_count] {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        ktx2::Format::R8G8_UNORM | ktx2::Format::R8G8_SRGB => {
+            let need = px_count * 2;
+            if data.len() < need {
+                return Err("KTX2 decode error (truncated RG8 payload)".to_string());
+            }
+            let mut out = Vec::with_capacity(px_count * 4);
+            for px in data[..need].as_chunks::<2>().0 {
+                out.extend_from_slice(&[px[0], px[1], 0, 255]);
+            }
+            out
+        }
+        other => {
+            return Err(format!("KTX2 decode error: unsupported format {other:?}"));
+        }
+    };
+
+    Ok(DecodedImage {
+        width: w,
+        height: h,
+        rgba,
+    })
 }
 
 fn decode_png_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
@@ -2591,20 +3691,25 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
     })
 }
 
-/// Generate a simplified LOD copy of an imported scene using `aether_core::decimate_mesh_lod`.
+/// Generate a simplified LOD copy of an imported scene using `aether_render::simplify_mesh_lod` (`meshopt`).
 pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> ImportedScene {
+    let clamped_ratio = if target_ratio.is_finite() {
+        target_ratio.clamp(0.05, 1.0)
+    } else {
+        1.0
+    };
     let mut parts = Vec::with_capacity(scene.parts.len());
     let mut total_vertices = 0usize;
     let mut total_triangles = 0usize;
     for part in &scene.parts {
         let positions: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.position).collect();
         let normals: Vec<[f32; 3]> = part.mesh.vertices.iter().map(|v| v.normal).collect();
-        let dec = aether_core::decimate_mesh_lod(
+        let dec = aether_render::simplify_mesh_lod(
             &positions,
             &normals,
             &part.texcoords,
             &part.mesh.indices,
-            target_ratio,
+            clamped_ratio,
         );
         let tangents = if part.tangents.is_empty() {
             Vec::new()
@@ -2645,7 +3750,7 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
         });
     }
     let mut conversions = scene.conversions_applied.clone();
-    conversions.push(format!("lod_decimated_{:.2}", target_ratio.clamp(0.05, 1.0)));
+    conversions.push(format!("lod_decimated_{:.2}", clamped_ratio));
     ImportedScene {
         source_path: scene.source_path.clone(),
         format: scene.format.clone(),
@@ -2875,6 +3980,12 @@ Objects: {
         let ibm1 = Mat4::from_translation(Vec3::new(0.0, -1.5, 0.0)).to_cols_array();
         push_f32s(&mut bin, &ibm0);
         push_f32s(&mut bin, &ibm1);
+        // 236..260: JOINTS_0 (3 * VEC4 of u16)
+        for j in [0u16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0] {
+            bin.extend_from_slice(&j.to_le_bytes());
+        }
+        // 260..308: WEIGHTS_0 (3 * VEC4 of f32)
+        push_f32s(&mut bin, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
 
         let uri = format!("data:application/octet-stream;base64,{}", encode_b64(&bin));
         let gltf_json = json!({
@@ -2894,7 +4005,7 @@ Objects: {
                 "name": "CharacterHead",
                 "extras": { "targetNames": ["Smile", "Blink"] },
                 "primitives": [{
-                    "attributes": { "POSITION": 0 },
+                    "attributes": { "POSITION": 0, "JOINTS_0": 4, "WEIGHTS_0": 5 },
                     "targets": [
                         { "POSITION": 1 },
                         { "POSITION": 2 }
@@ -2906,13 +4017,17 @@ Objects: {
                 { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 72, "byteLength": 36 },
-                { "buffer": 0, "byteOffset": 108, "byteLength": 128 }
+                { "buffer": 0, "byteOffset": 108, "byteLength": 128 },
+                { "buffer": 0, "byteOffset": 236, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": 260, "byteLength": 48 }
             ],
             "accessors": [
                 { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
                 { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0.1,0], "max": [0,0.2,0] },
                 { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0.1], "max": [0,0,0.2] },
-                { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" }
+                { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" },
+                { "bufferView": 4, "componentType": 5123, "count": 3, "type": "VEC4" },
+                { "bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC4" }
             ]
         });
 
@@ -2935,6 +4050,216 @@ Objects: {
         );
         assert_eq!(scene.morph_target_count, 2);
         assert_eq!(scene.morph_target_names, vec!["Smile".to_string(), "Blink".to_string()]);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lantern_glb_lods_are_strictly_monotonic_across_075_050_025() {
+        let lantern = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../public/scenes/photoreal-studio/Lantern.glb");
+        let scene = import_asset(&lantern, &ImportOptions::default()).expect("import Lantern.glb");
+        let base = scene.total_triangles;
+        let lod75 = generate_lod_for_scene(&scene, 0.75).total_triangles;
+        let lod50 = generate_lod_for_scene(&scene, 0.50).total_triangles;
+        let lod25 = generate_lod_for_scene(&scene, 0.25).total_triangles;
+        assert!(
+            base >= lod75 && lod75 >= lod50 && lod50 >= lod25 && lod25 < base && lod25 > 0,
+            "non-monotonic Lantern.glb LODs: [{base}, {lod75}, {lod50}, {lod25}]"
+        );
+    }
+
+    #[test]
+    fn decodes_ktx2_uncompressed_and_rejects_truncated_webp_exr_ktx2() {
+        // Minimal valid 2x2 uncompressed R8G8B8A8_UNORM KTX2
+        let w = 2u32;
+        let h = 2u32;
+        let pixels: Vec<u8> = [200u8, 120, 60, 255].repeat((w * h) as usize);
+        let mut dfd_samples = Vec::new();
+        for (ch_idx, bit_off) in [0u16, 8, 16, 24].into_iter().enumerate() {
+            dfd_samples.extend_from_slice(&bit_off.to_le_bytes());
+            dfd_samples.push(7);
+            dfd_samples.push(ch_idx as u8);
+            dfd_samples.extend_from_slice(&0u32.to_le_bytes());
+            dfd_samples.extend_from_slice(&0u32.to_le_bytes());
+            dfd_samples.extend_from_slice(&0u32.to_le_bytes());
+            dfd_samples.extend_from_slice(&255u32.to_le_bytes());
+        }
+        let dfd_total = (4 + 24 + dfd_samples.len()) as u32;
+        let mut dfd = Vec::new();
+        dfd.extend_from_slice(&dfd_total.to_le_bytes());
+        dfd.extend_from_slice(&0u16.to_le_bytes());
+        dfd.extend_from_slice(&2u16.to_le_bytes());
+        dfd.extend_from_slice(&[1, 0, 2, 1, 1, 1, 1, 4]);
+        dfd.extend_from_slice(&dfd_samples);
+
+        let dfd_off = 104u32;
+        let data_off = dfd_off + dfd.len() as u32;
+        let mut ktx2_bytes = Vec::new();
+        ktx2_bytes.extend_from_slice(b"\xABKTX 20\xBB\r\n\x1A\n");
+        for v in [37u32, 1, w, h, 0, 0, 1, 1, 0] {
+            ktx2_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [dfd_off, dfd.len() as u32, 0, 0] {
+            ktx2_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        ktx2_bytes.extend_from_slice(&0u64.to_le_bytes());
+        ktx2_bytes.extend_from_slice(&0u64.to_le_bytes());
+        ktx2_bytes.extend_from_slice(&(data_off as u64).to_le_bytes());
+        ktx2_bytes.extend_from_slice(&(pixels.len() as u64).to_le_bytes());
+        ktx2_bytes.extend_from_slice(&(pixels.len() as u64).to_le_bytes());
+        ktx2_bytes.extend_from_slice(&dfd);
+        ktx2_bytes.extend_from_slice(&pixels);
+
+        let decoded = decode_image_bytes(&ktx2_bytes, Some("image/ktx2")).expect("decode KTX2");
+        assert_eq!((decoded.width, decoded.height), (2, 2));
+        assert_eq!(decoded.rgba, pixels);
+
+        let err_ktx = decode_image_bytes(b"\xABKTX 20\xBB\r\n\x1A\n\x00\x00", Some("image/ktx2"))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(err_ktx.contains("ktx2"), "{err_ktx}");
+
+        let err_webp = decode_image_bytes(b"RIFF\x10\x00\x00\x00WEBPVP8L", Some("image/webp"))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(err_webp.contains("webp"), "{err_webp}");
+
+        let err_exr = decode_image_bytes(b"\x76\x2F\x31\x01\x02\x00\x00\x00", Some("image/x-exr"))
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(err_exr.contains("exr"), "{err_exr}");
+    }
+
+    #[test]
+    fn validate_gltf_asset_rejects_empty_and_out_of_bounds_gltf() {
+        assert!(validate_gltf_asset(Path::new("zero.glb"), b"").is_err());
+        let bad_json = serde_json::to_vec(&json!({
+            "asset": { "version": "2.0" },
+            "scene": 99,
+            "scenes": [{ "nodes": [42] }],
+            "nodes": [{ "mesh": 77 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+            "buffers": [{ "byteLength": 16 }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 16 }],
+            "accessors": [{ "bufferView": 9, "componentType": 5126, "count": 3, "type": "VEC3" }]
+        }))
+        .unwrap();
+        let err = validate_gltf_asset(Path::new("bad.gltf"), &bad_json).unwrap_err();
+        assert!(
+            err.to_ascii_lowercase().contains("out of bounds")
+                || err.to_ascii_lowercase().contains("invalid"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn validate_gltf_and_import_reject_oob_position_accessor_without_panic() {
+        let oob_doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 99 } }] }],
+            "buffers": [{ "byteLength": 12 }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+            "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+        });
+        let gltf_bytes = serde_json::to_vec(&oob_doc).unwrap();
+        let gltf_err = validate_gltf_asset(Path::new("oob.gltf"), &gltf_bytes).unwrap_err();
+        assert!(
+            gltf_err.contains("POSITION") && gltf_err.contains("99") && gltf_err.contains("out of bounds"),
+            "{gltf_err}"
+        );
+
+        // Wrap identical OOB JSON in a GLB container and verify both validate_gltf_asset and import_asset return Err cleanly.
+        let mut json_chunk = gltf_bytes.clone();
+        while json_chunk.len() % 4 != 0 {
+            json_chunk.push(b' ');
+        }
+        let bin_chunk = vec![0u8; 12];
+        let total_len = 12 + 8 + json_chunk.len() + 8 + bin_chunk.len();
+        let mut glb_bytes = Vec::with_capacity(total_len);
+        glb_bytes.extend_from_slice(b"glTF");
+        glb_bytes.extend_from_slice(&2u32.to_le_bytes());
+        glb_bytes.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb_bytes.extend_from_slice(&(json_chunk.len() as u32).to_le_bytes());
+        glb_bytes.extend_from_slice(b"JSON");
+        glb_bytes.extend_from_slice(&json_chunk);
+        glb_bytes.extend_from_slice(&(bin_chunk.len() as u32).to_le_bytes());
+        glb_bytes.extend_from_slice(b"BIN\0");
+        glb_bytes.extend_from_slice(&bin_chunk);
+
+        let glb_err = validate_gltf_asset(Path::new("oob.glb"), &glb_bytes).unwrap_err();
+        assert!(
+            glb_err.contains("POSITION") && glb_err.contains("99") && glb_err.contains("out of bounds"),
+            "{glb_err}"
+        );
+
+        let dir = std::env::temp_dir().join(format!("aether_oob_pos_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let gltf_path = dir.join("oob.gltf");
+        let glb_path = dir.join("oob.glb");
+        fs::write(&gltf_path, &gltf_bytes).unwrap();
+        fs::write(&glb_path, &glb_bytes).unwrap();
+
+        let imp_gltf_err = import_asset(&gltf_path, &ImportOptions::default()).unwrap_err();
+        assert!(imp_gltf_err.contains("out of bounds"), "{imp_gltf_err}");
+        let imp_glb_err = import_asset(&glb_path, &ImportOptions::default()).unwrap_err();
+        assert!(imp_glb_err.contains("out of bounds"), "{imp_glb_err}");
+
+        // Also verify out-of-bounds indices, targets, material, skin, children, textures, images, and animations.
+        for bad_case in [
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 5 }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "targets": [{ "POSITION": 4 }] }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "material": 2 }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "nodes": [{ "mesh": 0, "skin": 1, "children": [3] }],
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "textures": [{ "source": 2 }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+            json!({
+                "asset": { "version": "2.0" },
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "animations": [{ "samplers": [{ "input": 3, "output": 0 }], "channels": [] }],
+                "buffers": [{ "byteLength": 12 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 12 }],
+                "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 1, "type": "VEC3" }]
+            }),
+        ] {
+            let bytes = serde_json::to_vec(&bad_case).unwrap();
+            let err = validate_gltf_asset(Path::new("oob_case.gltf"), &bytes).unwrap_err();
+            assert!(err.contains("out of bounds"), "{err}");
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

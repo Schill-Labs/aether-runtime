@@ -7,11 +7,13 @@ use crate::asset_import::{
 };
 use crate::editor::CookableAudioClip;
 use crate::game_port::PortedScene;
+use crate::hot_reload::HotReloadManager;
 use crate::mcp_schemas::McpDispatcher;
 use crate::studio::StudioScene;
 pub use crate::unified_bridge::ImportedAudioRecord;
 use crate::unified_bridge::{AuxStateSnapshot, MaterialPresetInfo, SceneSourceMode, UnifiedBridge};
 use aether_agent::{ToolRuntime, PROTOCOL};
+use aether_core::asset_meta::{AssetId, AssetRegistry, ASSET_META_EXT};
 use aether_core::world_doc::{EntityId, MeshRef, PhysicsComponentRef, Transform};
 use aether_render::{
     measure_capture_quality, AetherFrameGen, Camera, ClearColor, DiagnosticMode, DynamicLightGpu,
@@ -515,6 +517,7 @@ pub struct NativeAgentSession {
     volumetric_rt_cfg: aether_render::VolumetricRtConfig,
     rtao_cfg: aether_render::RtaoConfig,
     cinema_post_cfg: aether_render::CinemaPostConfig,
+    hot_reload: HotReloadManager,
 }
 
 impl NativeAgentSession {
@@ -628,9 +631,33 @@ impl NativeAgentSession {
             volumetric_rt_cfg: aether_render::VolumetricRtConfig::default(),
             rtao_cfg: aether_render::RtaoConfig::default(),
             cinema_post_cfg: aether_render::CinemaPostConfig::default(),
+            hot_reload: HotReloadManager::new(),
         };
         let _ = session.sync_scene();
         Ok(session)
+    }
+
+    pub fn hot_reload(&self) -> &HotReloadManager {
+        &self.hot_reload
+    }
+
+    pub fn hot_reload_mut(&mut self) -> &mut HotReloadManager {
+        &mut self.hot_reload
+    }
+
+    pub fn poll_hot_reload(&mut self) -> usize {
+        let count = self.hot_reload.poll_events(
+            &mut self.unified,
+            &mut self.renderer,
+            &mut self.imported_scene,
+            &mut self.imported_audio,
+            &mut self.audio,
+        );
+        if count > 0 {
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            let _ = self.sync_scene();
+        }
+        count
     }
 
     pub fn runtime(&self) -> &ToolRuntime {
@@ -1142,7 +1169,11 @@ impl NativeAgentSession {
                     "native_ai_poll_asset",
                     "native_ai_agent_chat",
                     "native_ai_chat_session",
-                    "native_license"
+                    "native_license",
+                    "native_asset_registry",
+                    "native_asset_meta",
+                    "native_hot_reload",
+                    "hot_reload_status"
                 ],
                 "m3_tools": [
                     "begin_tx",
@@ -1291,6 +1322,8 @@ impl NativeAgentSession {
             "native_ai_agent_chat" => self.ai_agent_chat_cmd(&args),
             "native_ai_chat_session" => self.ai_chat_session_cmd(&args),
             "native_license" => self.license_cmd(&args),
+            "native_asset_registry" | "native_asset_meta" => self.asset_registry_cmd(&args),
+            "native_hot_reload" | "hot_reload_status" => self.hot_reload_cmd(&args),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -1672,6 +1705,7 @@ impl NativeAgentSession {
     }
 
     fn render_frame(&mut self, args: &Value) -> Result<Value, String> {
+        let _ = self.poll_hot_reload();
         let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 256) as u32;
         let started = Instant::now();
         let mut stats = None;
@@ -1699,6 +1733,7 @@ impl NativeAgentSession {
     }
 
     fn capture_png(&mut self, args: &Value) -> Result<Value, String> {
+        let _ = self.poll_hot_reload();
         let frames = args["frames"].as_u64().unwrap_or(1).clamp(1, 128) as u32;
         for _ in 0..frames {
             self.sync_scene()?;
@@ -1737,6 +1772,7 @@ impl NativeAgentSession {
     }
 
     pub fn capture_png_bytes(&mut self, frames: u32) -> Result<Vec<u8>, String> {
+        let _ = self.poll_hot_reload();
         let count = frames.max(1);
         let t0 = Instant::now();
         for _ in 0..count {
@@ -1758,6 +1794,7 @@ impl NativeAgentSession {
         frames: u32,
         quality: u8,
     ) -> Result<(Vec<u8>, f64, u32, u32), String> {
+        let _ = self.poll_hot_reload();
         let count = frames.clamp(1, 16);
         let t0 = Instant::now();
         for _ in 0..count {
@@ -1873,6 +1910,22 @@ impl NativeAgentSession {
         }
         let summary = scene.summary_json();
         let uploaded_maps = scene.images.len();
+        if !scene.skeleton_joints.is_empty()
+            || !scene.animations.is_empty()
+            || !scene.morph_target_names.is_empty()
+        {
+            let rig_name = Path::new(&scene.source_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("imported_rig");
+            self.editor.anim_editor.load_imported_rig(
+                rig_name,
+                scene.to_skeleton(),
+                scene.animations.clone(),
+                scene.morph_target_names.clone(),
+            );
+        }
         self.unified.ingest_imported(&scene, keep_camera, &mut self.renderer);
         self.unified.sync_editor_from_unified(&mut self.editor);
         self.imported_scene = Some(Arc::new((scene, instances)));
@@ -1904,7 +1957,32 @@ impl NativeAgentSession {
         let options = Self::parse_import_options(args);
         let keep_camera = args["keep_camera"].as_bool().unwrap_or(false);
         let scene = import_asset(p, &options)?;
-        self.apply_imported_scene(scene, keep_camera)
+        let mut meta_asset_id: Option<String> = None;
+        let mut meta_warning: Option<String> = None;
+        if p.is_file() {
+            match AssetRegistry::load_or_create_meta(p, "mesh", None) {
+                Ok(meta) => {
+                    meta_asset_id = Some(meta.asset_id.to_string());
+                    self.unified.register_asset_meta(p, meta);
+                }
+                Err(err) => {
+                    meta_warning = Some(err);
+                }
+            }
+            if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                self.hot_reload.watch_best_effort(parent);
+            }
+        }
+        let mut out = self.apply_imported_scene(scene, keep_camera)?;
+        if let Some(obj) = out.as_object_mut() {
+            if let Some(aid) = meta_asset_id {
+                obj.insert("asset_id".into(), json!(aid));
+            }
+            if let Some(warn) = meta_warning {
+                obj.insert("meta_warning".into(), json!(warn));
+            }
+        }
+        Ok(out)
     }
 
     fn import_pack_cmd(&mut self, args: &Value) -> Result<Value, String> {
@@ -2890,6 +2968,23 @@ impl NativeAgentSession {
             let _ = self.unified.commit_with_aux(tx, aux_after);
         }
 
+        let mut meta_asset_id: Option<String> = None;
+        let mut meta_warning: Option<String> = None;
+        if path.is_file() {
+            match AssetRegistry::load_or_create_meta(path, "audio", None) {
+                Ok(meta) => {
+                    meta_asset_id = Some(meta.asset_id.to_string());
+                    self.unified.register_asset_meta(path, meta);
+                }
+                Err(err) => {
+                    meta_warning = Some(err);
+                }
+            }
+            if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                self.hot_reload.watch_best_effort(parent);
+            }
+        }
+
         Ok(json!({
             "ok": true,
             "name": clip_name,
@@ -2901,6 +2996,8 @@ impl NativeAgentSession {
             "streaming": streaming,
             "source_id": src_id,
             "active_sources": self.audio.sources().len(),
+            "asset_id": meta_asset_id,
+            "meta_warning": meta_warning,
             "imported": {
                 "ok": true,
                 "name": clip_name,
@@ -3094,7 +3191,11 @@ impl NativeAgentSession {
     }
 
     fn generate_lod_cmd(&mut self, args: &Value) -> Result<Value, String> {
-        let ratio = args["target_ratio"].as_f64().unwrap_or(0.4) as f32;
+        let raw_ratio = args["target_ratio"].as_f64().unwrap_or(0.4) as f32;
+        if !raw_ratio.is_finite() {
+            return Err("invalid target_ratio: must be finite".to_string());
+        }
+        let ratio = raw_ratio.clamp(0.05, 1.0);
         let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
             let aux = self.capture_aux_snapshot();
             Some(self.unified.begin_tx("generate_lod", aux))
@@ -4631,6 +4732,11 @@ impl NativeAgentSession {
             },
             "audio_device": self.live_audio.status_json(),
             "imported_audio_count": self.imported_audio.len(),
+            "aether_meta": {
+                "sidecar_ext": ASSET_META_EXT,
+                "registered_assets": self.unified.asset_registry.len(),
+            },
+            "hot_reload": self.hot_reload.status_json(),
             "ai_accounts_summary": accounts["summary"],
             "license": {
                 "tier": license["tier"],
@@ -5634,6 +5740,200 @@ impl NativeAgentSession {
             "deactivate" => self.license.deactivate(),
             other => Err(format!(
                 "unknown native_license action '{other}' (expected status|activate|deactivate)"
+            )),
+        }
+    }
+
+    fn refresh_registry_from_known_roots(&mut self, root_opt: Option<&Path>) {
+        if let Some(root) = root_opt {
+            if root.is_dir() {
+                let _ = self.unified.asset_registry.scan_root(root);
+            }
+        }
+        let watched: Vec<std::path::PathBuf> = self.hot_reload.watched_paths().to_vec();
+        for dir in watched {
+            if dir.is_dir() {
+                let _ = self.unified.asset_registry.scan_root(&dir);
+            }
+        }
+    }
+
+    fn asset_registry_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let _ = self.poll_hot_reload();
+        let action = args["action"]
+            .as_str()
+            .unwrap_or("inspect")
+            .trim()
+            .to_ascii_lowercase();
+        let root_opt = args["root"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(Path::new);
+
+        match action.as_str() {
+            "resolve" => {
+                let id_str = args["asset_id"]
+                    .as_str()
+                    .or_else(|| args["uuid"].as_str())
+                    .ok_or("resolve requires string 'asset_id'")?;
+                let aid: AssetId = id_str.parse()?;
+                if root_opt.is_none() {
+                    self.refresh_registry_from_known_roots(None);
+                }
+                let resolved = self.unified.asset_registry.resolve(aid, root_opt)?;
+                let meta = self.unified.asset_registry.get_meta(aid).cloned();
+                Ok(json!({
+                    "ok": true,
+                    "asset_id": aid.to_string(),
+                    "path": resolved.display().to_string(),
+                    "meta": meta,
+                }))
+            }
+            "inspect" => {
+                if let Some(path_str) = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    let p = Path::new(path_str);
+                    let meta_path = if p.to_string_lossy().ends_with(ASSET_META_EXT) {
+                        p.to_path_buf()
+                    } else {
+                        let sidecar = AssetRegistry::sidecar_path(p);
+                        if sidecar.exists() {
+                            sidecar
+                        } else {
+                            p.to_path_buf()
+                        }
+                    };
+                    let meta = AssetRegistry::validate_meta_file(&meta_path)?;
+                    if let Some(asset_path) = AssetRegistry::asset_path_from_sidecar(&meta_path) {
+                        self.unified.register_asset_meta(&asset_path, meta.clone());
+                    }
+                    Ok(json!({
+                        "ok": true,
+                        "path": meta_path.display().to_string(),
+                        "asset_id": meta.asset_id.to_string(),
+                        "meta": meta,
+                    }))
+                } else {
+                    self.refresh_registry_from_known_roots(root_opt);
+                    if let Ok(cwd) = std::env::current_dir() {
+                        let assets_sub = cwd.join("assets");
+                        if assets_sub.is_dir() {
+                            let _ = self.unified.asset_registry.scan_root(&assets_sub);
+                        }
+                    }
+                    let entries = self.unified.asset_registry.list_entries();
+                    let list: Vec<Value> = entries
+                        .iter()
+                        .map(|(id, path, meta)| {
+                            json!({
+                                "asset_id": id.to_string(),
+                                "path": path.display().to_string(),
+                                "exists": path.is_file(),
+                                "meta": meta,
+                            })
+                        })
+                        .collect();
+                    Ok(json!({
+                        "ok": true,
+                        "count": list.len(),
+                        "assets": list,
+                    }))
+                }
+            }
+            "validate" => {
+                let path_str = args["path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("validate requires string 'path'")?;
+                let p = Path::new(path_str);
+                let meta_path = if p.to_string_lossy().ends_with(ASSET_META_EXT) {
+                    p.to_path_buf()
+                } else {
+                    AssetRegistry::sidecar_path(p)
+                };
+                let meta = AssetRegistry::validate_meta_file(&meta_path)?;
+                Ok(json!({
+                    "ok": true,
+                    "valid": true,
+                    "path": meta_path.display().to_string(),
+                    "asset_id": meta.asset_id.to_string(),
+                    "meta": meta,
+                }))
+            }
+            "rebuild_index" => {
+                let target_root = root_opt.map(Path::to_path_buf).or_else(|| std::env::current_dir().ok());
+                let indexed = match target_root.as_deref() {
+                    Some(r) => self.unified.asset_registry.scan_root(r)?,
+                    None => 0,
+                };
+                self.refresh_registry_from_known_roots(None);
+                Ok(json!({
+                    "ok": true,
+                    "indexed": indexed,
+                    "count": self.unified.asset_registry.len(),
+                }))
+            }
+            "register" => {
+                let path_str = args["path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("register requires string 'path'")?;
+                let kind = args["kind"].as_str().unwrap_or("asset");
+                let settings = args
+                    .get("import_settings")
+                    .and_then(Value::as_object)
+                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+                let p = Path::new(path_str);
+                let meta = AssetRegistry::load_or_create_meta(p, kind, settings)?;
+                self.unified.register_asset_meta(p, meta.clone());
+                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    self.hot_reload.watch_best_effort(parent);
+                }
+                Ok(json!({
+                    "ok": true,
+                    "asset_id": meta.asset_id.to_string(),
+                    "path": p.display().to_string(),
+                    "meta": meta,
+                }))
+            }
+            other => Err(format!(
+                "unknown native_asset_registry action '{other}' (expected resolve|inspect|validate|rebuild_index|register)"
+            )),
+        }
+    }
+
+    fn hot_reload_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .unwrap_or("status")
+            .trim()
+            .to_ascii_lowercase();
+        match action.as_str() {
+            "watch" => {
+                let path_str = args["path"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("watch requires string 'path'")?;
+                let watched = self.hot_reload.watch(Path::new(path_str))?;
+                if watched.is_dir() {
+                    let _ = self.unified.asset_registry.scan_root(&watched);
+                }
+                let _ = self.poll_hot_reload();
+                let mut st = self.hot_reload.status_json();
+                if let Some(obj) = st.as_object_mut() {
+                    obj.insert("watched_dir".into(), json!(watched.display().to_string()));
+                }
+                Ok(st)
+            }
+            "status" => {
+                let _ = self.poll_hot_reload();
+                Ok(self.hot_reload.status_json())
+            }
+            other => Err(format!(
+                "unknown native_hot_reload action '{other}' (expected watch|status)"
             )),
         }
     }
