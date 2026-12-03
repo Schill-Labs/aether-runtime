@@ -621,8 +621,24 @@
       display: block;
       cursor: grab;
       user-select: none;
+      touch-action: none;
     }
     #viewport:active { cursor: grabbing; }
+    .vp-controls-hint {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      font-size: 10px;
+      color: rgba(226, 226, 230, 0.55);
+      background: rgba(14, 14, 16, 0.52);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 2px;
+      padding: 2px 7px;
+      pointer-events: none;
+      z-index: 20;
+      letter-spacing: 0.01em;
+    }
+    .viewport-pane:hover .vp-controls-hint { color: rgba(226, 226, 230, 0.82); }
 
     /* Translucent Floating UE5 Viewport Overlays */
     .vp-bar-tl {
@@ -1764,7 +1780,8 @@
 
             <!-- CENTER: UNOBSTRUCTED 3D VIEWPORT -->
             <section class="viewport-pane" id="viewport-stage">
-              <img id="viewport" alt="Aether Engine live 3D viewport" src="/frame.png" draggable="false">
+              <canvas id="viewport" width="1280" height="720" aria-label="Aether Engine live 3D viewport"></canvas>
+              <div class="vp-controls-hint">Drag: Look &middot; Alt+Drag: Orbit &middot; MMB: Pan &middot; RMB+WASD: Fly &middot; Wheel: Zoom &middot; F: Reset</div>
 
               <!-- Boot Showcase Scrim -->
               <div class="vp-boot-scrim" id="vp-boot-scrim">
@@ -3202,9 +3219,9 @@
       document.getElementById('btn-pie-sim').classList.toggle('active', mode === 'simulate');
       document.getElementById('btn-pie-stop').classList.toggle('stop-on', mode === 'stop');
       if (mode === 'play') {
-        if (!liveStreamActive) toggleLiveStream(true);
         await callTool('native_blueprint_graph', { action: 'tick', dt: 0.016 }, { silent: true });
-        showToast('Play-in-Editor running', 'ok');
+        requestViewportFrame(false);
+        showToast('Play-in-Editor ticked', 'ok');
       } else if (mode === 'simulate') {
         await callTool('native_physics_step', { steps: 15 }, { silent: true });
         requestViewportFrame(false);
@@ -3242,59 +3259,191 @@
     }
 
     /* ======================================================================== */
-    /* SMOOTH SINGLE-IN-FLIGHT VIEWPORT STREAMING (/frame.fast -> /frame.png)   */
+    /* ZERO-FLICKER CANVAS STREAMER (SINGLE-IN-FLIGHT POST /api/viewport/step)  */
     /* ======================================================================== */
-    let fastFrameAvailable = true;
-    let frameInFlight = false;
-    let pendingFrameMode = null;
+    let vpInFlight = false;
+    let vpPendingStatic = null; // null | { frames, quality, callbacks[] }
+    let vpSettleTimer = null;
+    let vpLiveTimer = null;
     let liveStreamActive = false;
-    let liveRafId = 0;
-    let lastLiveTick = 0;
+    let vpFrameCount = 0;
+    const vpKeysHeld = new Set();
+    let vpRightHeld = false;
+    const vpDelta = {
+      look_yaw: 0, look_pitch: 0,
+      orbit_yaw: 0, orbit_pitch: 0,
+      pan_x: 0, pan_y: 0,
+      zoom_delta: 0,
+      move_forward: 0, move_right: 0, move_up: 0,
+      reset: false
+    };
+
+    function clearViewportPendingMotion() {
+      vpDelta.look_yaw = 0; vpDelta.look_pitch = 0;
+      vpDelta.orbit_yaw = 0; vpDelta.orbit_pitch = 0;
+      vpDelta.pan_x = 0; vpDelta.pan_y = 0;
+      vpDelta.zoom_delta = 0;
+      vpDelta.move_forward = 0; vpDelta.move_right = 0; vpDelta.move_up = 0;
+      vpDelta.reset = false;
+      vpKeysHeld.clear();
+      if (vpSettleTimer) { clearTimeout(vpSettleTimer); vpSettleTimer = null; }
+    }
+
+    function hasViewportDelta() {
+      return vpDelta.reset
+        || Math.abs(vpDelta.look_yaw) > 1e-6 || Math.abs(vpDelta.look_pitch) > 1e-6
+        || Math.abs(vpDelta.orbit_yaw) > 1e-6 || Math.abs(vpDelta.orbit_pitch) > 1e-6
+        || Math.abs(vpDelta.pan_x) > 1e-6 || Math.abs(vpDelta.pan_y) > 1e-6
+        || Math.abs(vpDelta.zoom_delta) > 1e-6
+        || Math.abs(vpDelta.move_forward) > 1e-6 || Math.abs(vpDelta.move_right) > 1e-6
+        || Math.abs(vpDelta.move_up) > 1e-6;
+    }
+
+    function applyHeldKeysToDelta() {
+      if (vpKeysHeld.size === 0) return false;
+      const step = 0.28;
+      let moved = false;
+      if (vpKeysHeld.has('arrowup') || (vpRightHeld && vpKeysHeld.has('w'))) { vpDelta.move_forward += step; moved = true; }
+      if (vpKeysHeld.has('arrowdown') || (vpRightHeld && vpKeysHeld.has('s'))) { vpDelta.move_forward -= step; moved = true; }
+      if (vpKeysHeld.has('arrowright') || (vpRightHeld && vpKeysHeld.has('d'))) { vpDelta.move_right += step; moved = true; }
+      if (vpKeysHeld.has('arrowleft') || (vpRightHeld && vpKeysHeld.has('a'))) { vpDelta.move_right -= step; moved = true; }
+      if (vpRightHeld && vpKeysHeld.has('e')) { vpDelta.move_up += step; moved = true; }
+      if (vpRightHeld && vpKeysHeld.has('q')) { vpDelta.move_up -= step; moved = true; }
+      return moved;
+    }
+
+    function updateTelemetryFromHeaders(res) {
+      const msRaw = parseFloat(res.headers.get('X-Aether-Ms'));
+      const fpsRaw = parseFloat(res.headers.get('X-Aether-Fps'));
+      const wRaw = res.headers.get('X-Aether-Width');
+      const hRaw = res.headers.get('X-Aether-Height');
+      if (Number.isFinite(msRaw) && msRaw > 0) {
+        const fps = Number.isFinite(fpsRaw) && fpsRaw > 0 ? fpsRaw : Math.min(999, 1000 / msRaw);
+        const hudMs = document.getElementById('hud-ms');
+        const hudFps = document.getElementById('hud-fps');
+        const sbFps = document.getElementById('sb-fps-readout');
+        if (hudMs) hudMs.textContent = msRaw.toFixed(2) + ' ms';
+        if (hudFps) hudFps.textContent = fps.toFixed(0);
+        if (sbFps) sbFps.textContent = fps.toFixed(0) + ' FPS (' + msRaw.toFixed(1) + 'ms)';
+      }
+      if (wRaw && hRaw) {
+        const ext = document.getElementById('hud-extent');
+        if (ext) ext.textContent = wRaw + 'x' + hRaw;
+      }
+    }
+
+    async function blitBlobToViewport(blob) {
+      const canvas = document.getElementById('viewport');
+      if (!canvas || !canvas.getContext) return;
+      const bmp = await createImageBitmap(blob);
+      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      vpFrameCount++;
+    }
+
+    function scheduleViewportSettle() {
+      if (vpSettleTimer) clearTimeout(vpSettleTimer);
+      vpSettleTimer = setTimeout(() => {
+        vpSettleTimer = null;
+        if (!hasViewportDelta() && vpKeysHeld.size === 0 && !liveStreamActive) {
+          requestViewportFrame(false);
+        }
+      }, 160);
+    }
 
     function requestViewportFrame(useFast, onDone) {
-      const mode = (useFast && fastFrameAvailable) ? 'fast' : 'png';
-      if (frameInFlight) {
-        pendingFrameMode = (pendingFrameMode === 'png' || mode === 'png') ? 'png' : 'fast';
-        if (onDone) setTimeout(onDone, 250);
-        return;
+      const frames = useFast ? 1 : 6;
+      const quality = useFast ? 80 : 92;
+      if (!vpPendingStatic) {
+        vpPendingStatic = { frames, quality, callbacks: [] };
+      } else {
+        vpPendingStatic.frames = Math.max(vpPendingStatic.frames, frames);
+        vpPendingStatic.quality = Math.max(vpPendingStatic.quality, quality);
       }
-      loadViewportImage(mode, onDone);
+      if (typeof onDone === 'function') vpPendingStatic.callbacks.push(onDone);
+      pumpViewport();
     }
 
-    function loadViewportImage(mode, onDone) {
-      frameInFlight = true;
-      const endpoint = (mode === 'fast' && fastFrameAvailable) ? '/frame.fast' : '/frame.png';
-      const preloader = new Image();
-      preloader.onload = () => {
-        const vp = document.getElementById('viewport');
-        if (vp) vp.src = preloader.src;
-        frameInFlight = false;
-        if (onDone) onDone();
-        if (pendingFrameMode) {
-          const next = pendingFrameMode;
-          pendingFrameMode = null;
-          requestAnimationFrame(() => loadViewportImage(next));
+    async function pumpViewport() {
+      if (vpInFlight) return;
+      applyHeldKeysToDelta();
+      const moving = hasViewportDelta();
+      if (!moving && !vpPendingStatic) return;
+
+      vpInFlight = true;
+      if (moving && vpSettleTimer) { clearTimeout(vpSettleTimer); vpSettleTimer = null; }
+
+      const payload = {};
+      let callbacks = [];
+      if (moving) {
+        if (vpDelta.reset) payload.reset = true;
+        if (Math.abs(vpDelta.look_yaw) > 1e-6) payload.look_yaw = vpDelta.look_yaw;
+        if (Math.abs(vpDelta.look_pitch) > 1e-6) payload.look_pitch = vpDelta.look_pitch;
+        if (Math.abs(vpDelta.orbit_yaw) > 1e-6) payload.orbit_yaw = vpDelta.orbit_yaw;
+        if (Math.abs(vpDelta.orbit_pitch) > 1e-6) payload.orbit_pitch = vpDelta.orbit_pitch;
+        if (Math.abs(vpDelta.pan_x) > 1e-6) payload.pan_x = vpDelta.pan_x;
+        if (Math.abs(vpDelta.pan_y) > 1e-6) payload.pan_y = vpDelta.pan_y;
+        if (Math.abs(vpDelta.zoom_delta) > 1e-6) payload.zoom_delta = vpDelta.zoom_delta;
+        if (Math.abs(vpDelta.move_forward) > 1e-6) payload.move_forward = vpDelta.move_forward;
+        if (Math.abs(vpDelta.move_right) > 1e-6) payload.move_right = vpDelta.move_right;
+        if (Math.abs(vpDelta.move_up) > 1e-6) payload.move_up = vpDelta.move_up;
+        // Zero accumulator atomically before sending so mouseup/keyup stops dead immediately
+        vpDelta.look_yaw = 0; vpDelta.look_pitch = 0;
+        vpDelta.orbit_yaw = 0; vpDelta.orbit_pitch = 0;
+        vpDelta.pan_x = 0; vpDelta.pan_y = 0;
+        vpDelta.zoom_delta = 0;
+        vpDelta.move_forward = 0; vpDelta.move_right = 0; vpDelta.move_up = 0;
+        vpDelta.reset = false;
+        payload.frames = 1;
+        payload.quality = 80;
+      } else if (vpPendingStatic) {
+        payload.frames = vpPendingStatic.frames;
+        payload.quality = vpPendingStatic.quality;
+        callbacks = vpPendingStatic.callbacks;
+        vpPendingStatic = null;
+      }
+
+      try {
+        const res = await fetch('/api/viewport/step', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          updateTelemetryFromHeaders(res);
+          const blob = await res.blob();
+          await blitBlobToViewport(blob);
         }
-      };
-      preloader.onerror = () => {
-        frameInFlight = false;
-        if (endpoint === '/frame.fast') {
-          fastFrameAvailable = false;
-          requestAnimationFrame(() => loadViewportImage('png', onDone));
-          return;
+      } catch (_) {
+        // Fallback single fetch if server restarted
+      } finally {
+        vpInFlight = false;
+        callbacks.forEach((fn) => { try { fn(); } catch (_) {} });
+        if (hasViewportDelta() || vpKeysHeld.size > 0 || vpPendingStatic) {
+          requestAnimationFrame(pumpViewport);
+        } else if (moving) {
+          scheduleViewportSettle();
         }
-        if (onDone) onDone();
-        if (pendingFrameMode) {
-          const next = pendingFrameMode;
-          pendingFrameMode = null;
-          requestAnimationFrame(() => loadViewportImage(next));
-        }
-      };
-      preloader.src = endpoint + '?t=' + Date.now();
+      }
     }
 
-    function captureLosslessFrame() {
-      requestViewportFrame(false);
+    window.__aetherViewportDebug = () => ({
+      inFlight: vpInFlight,
+      hasPendingDelta: hasViewportDelta(),
+      keysHeld: vpKeysHeld.size,
+      frameCount: vpFrameCount
+    });
+
+    async function captureLosslessFrame() {
+      try {
+        const res = await fetch('/frame.png?t=' + Date.now());
+        if (res.ok) await blitBlobToViewport(await res.blob());
+      } catch (_) {}
       showToast('Captured lossless PNG frame', 'ok');
     }
 
@@ -3303,15 +3452,12 @@
       liveStreamActive = next;
       const btn = document.getElementById('btn-live-stream');
       if (btn) btn.classList.toggle('live-on', liveStreamActive);
+      if (vpLiveTimer) { clearInterval(vpLiveTimer); vpLiveTimer = null; }
       if (liveStreamActive) {
-        const pump = (ts) => {
-          if (!liveStreamActive) return;
-          if (ts - lastLiveTick >= 50) { lastLiveTick = ts; requestViewportFrame(true); }
-          liveRafId = requestAnimationFrame(pump);
-        };
-        liveRafId = requestAnimationFrame(pump);
+        vpLiveTimer = setInterval(() => {
+          if (liveStreamActive && !vpInFlight && activeWorkspace === 'level') requestViewportFrame(true);
+        }, 120);
       } else {
-        if (liveRafId) cancelAnimationFrame(liveRafId);
         requestViewportFrame(false);
       }
     }
@@ -3553,8 +3699,9 @@
     }
 
     async function resetViewportCamera() {
-      await callTool('native_render_config', { camera: null }, { silent: true });
-      requestViewportFrame(false);
+      clearViewportPendingMotion();
+      vpDelta.reset = true;
+      pumpViewport();
       showToast('Reset viewport camera', 'ok');
     }
 
@@ -3573,10 +3720,10 @@
     }
 
     async function loadSponza(opts = {}) {
+      clearViewportPendingMotion();
       const res = await callTool('native_load_sponza', { with_lights: true }, { silent: !!opts.silent });
       if (res && res.ok === false) return false;
       await callTool('native_render_config', { taa: true, skylight_samples: 4, reflection_samples: 1, rt_gi: true, tone_map: 'agx', rt_denoise: 0.75 }, { silent: !!opts.silent });
-      await callTool('native_render_frame', { frames: 12 }, { silent: true });
       await refreshStatus();
       return new Promise((resolve) => {
         requestViewportFrame(false, () => {
@@ -3587,9 +3734,9 @@
     }
 
     async function loadStudio(opts = {}) {
+      clearViewportPendingMotion();
       const res = await callTool('native_render_config', { studio_mode: true, taa: true, skylight_samples: 4, reflection_samples: 1, rt_gi: true, tone_map: 'agx', rt_denoise: 0.75 }, { silent: !!opts.silent });
       if (res && res.ok === false) return false;
-      await callTool('native_render_frame', { frames: 12 }, { silent: true });
       await refreshStatus();
       return new Promise((resolve) => {
         requestViewportFrame(false, () => {
@@ -3834,41 +3981,70 @@
       document.getElementById('bar-particles').style.width = Math.min(100, (particles / 2048) * 100) + '%';
     }
 
-    /* Viewport Orbit / Fly Camera & Global Shortcuts */
+    /* Unreal-Exact Viewport Camera Controls (Zero Drift, Single-In-Flight Pump) */
     (function setupViewportControls() {
-      let dragging = false, rightHeld = false, lastX = 0, lastY = 0, flyBusy = false, wheelSettle = null;
+      let dragButton = -1, lastX = 0, lastY = 0;
       const vp = document.getElementById('viewport');
       vp.addEventListener('contextmenu', (e) => e.preventDefault());
-      vp.addEventListener('mousedown', (e) => { dragging = true; rightHeld = e.button === 2; lastX = e.clientX; lastY = e.clientY; });
-      window.addEventListener('mouseup', () => {
-        if (!dragging) return;
-        dragging = false; rightHeld = false;
-        requestViewportFrame(false);
+
+      vp.addEventListener('pointerdown', (e) => {
+        dragButton = e.button;
+        vpRightHeld = e.button === 2;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        try { vp.setPointerCapture(e.pointerId); } catch (_) {}
       });
-      window.addEventListener('mousemove', async (e) => {
-        if (!dragging || flyBusy) return;
-        const dx = e.clientX - lastX, dy = e.clientY - lastY;
-        lastX = e.clientX; lastY = e.clientY;
-        if (Math.abs(dx) + Math.abs(dy) < 2) return;
-        flyBusy = true;
-        try {
-          await callTool('native_fly_camera', { orbit_yaw: -dx * 0.006, orbit_pitch: dy * 0.005 }, { silent: true });
-          requestViewportFrame(true);
-        } finally { flyBusy = false; }
+
+      function endDrag(e) {
+        if (dragButton < 0) return;
+        dragButton = -1;
+        vpRightHeld = false;
+        vpKeysHeld.clear();
+        // Zero any remaining mouse delta so camera stops dead immediately
+        vpDelta.look_yaw = 0; vpDelta.look_pitch = 0;
+        vpDelta.orbit_yaw = 0; vpDelta.orbit_pitch = 0;
+        vpDelta.pan_x = 0; vpDelta.pan_y = 0;
+        try { if (e && vp.hasPointerCapture(e.pointerId)) vp.releasePointerCapture(e.pointerId); } catch (_) {}
+        scheduleViewportSettle();
+      }
+
+      vp.addEventListener('pointerup', endDrag);
+      vp.addEventListener('pointercancel', endDrag);
+      window.addEventListener('blur', () => { dragButton = -1; vpRightHeld = false; clearViewportPendingMotion(); });
+
+      vp.addEventListener('pointermove', (e) => {
+        if (dragButton < 0) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (Math.abs(dx) + Math.abs(dy) < 1) return;
+
+        if (dragButton === 1 || (dragButton === 0 && e.shiftKey)) {
+          // MMB or Shift+LMB: Smooth Camera Pan
+          vpDelta.pan_x += -dx * 0.0018;
+          vpDelta.pan_y += dy * 0.0018;
+        } else if (dragButton === 0 && (e.altKey || statusState.studio_mode)) {
+          // Alt+LMB (or LMB in Studio turntable): Smooth Orbit
+          vpDelta.orbit_yaw += -dx * 0.005;
+          vpDelta.orbit_pitch += dy * 0.0045;
+        } else {
+          // RMB or LMB in 3D Worlds: True Unreal FPS Free-Look in place
+          vpDelta.look_yaw += -dx * 0.0042;
+          vpDelta.look_pitch += -dy * 0.0042;
+        }
+        pumpViewport();
       });
-      vp.addEventListener('wheel', async (e) => {
+
+      vp.addEventListener('wheel', (e) => {
         e.preventDefault();
-        if (flyBusy) return;
-        flyBusy = true;
-        try {
-          await callTool('native_fly_camera', { zoom_delta: e.deltaY > 0 ? 0.14 : -0.14 }, { silent: true });
-          requestViewportFrame(true);
-          clearTimeout(wheelSettle);
-          wheelSettle = setTimeout(() => requestViewportFrame(false), 180);
-        } finally { flyBusy = false; }
+        const dir = Math.sign(e.deltaY);
+        if (!dir) return;
+        vpDelta.zoom_delta = Math.max(-0.45, Math.min(0.45, vpDelta.zoom_delta + dir * 0.12));
+        pumpViewport();
       }, { passive: false });
 
-      window.addEventListener('keydown', async (e) => {
+      window.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandPalette(); return; }
         if ((e.ctrlKey || e.metaKey) && e.code === 'Space') { e.preventDefault(); toggleBottomDrawer(); return; }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
@@ -3883,27 +4059,28 @@
         if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); sceneUndo(); return; }
         if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); sceneRedo(); return; }
         if (activeWorkspace !== 'level') return;
-        if (!rightHeld && !e.shiftKey) {
+
+        if (!vpRightHeld && !e.shiftKey) {
           if (k === 'q') { setGizmoMode('select'); return; }
           if (k === 'w') { setGizmoMode('move'); return; }
           if (k === 'e') { setGizmoMode('rotate'); return; }
           if (k === 'r') { setGizmoMode('scale'); return; }
+          if (k === 'f') { resetViewportCamera(); return; }
         }
-        if (flyBusy) return;
-        const step = 0.6;
-        const map = {
-          w: { move_forward: step }, s: { move_forward: -step },
-          d: { move_right: step }, a: { move_right: -step },
-          e: { move_up: step }, q: { move_up: -step },
-          arrowup: { move_forward: step }, arrowdown: { move_forward: -step },
-          arrowright: { move_right: step }, arrowleft: { move_right: -step }
-        };
-        if (!map[k]) return;
-        flyBusy = true;
-        try {
-          await callTool('native_fly_camera', map[k], { silent: true });
-          requestViewportFrame(true);
-        } finally { flyBusy = false; }
+        const flyKeys = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', 'q', 'e'];
+        if (flyKeys.includes(k) && (k.startsWith('arrow') || vpRightHeld)) {
+          e.preventDefault();
+          vpKeysHeld.add(k);
+          pumpViewport();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (vpKeysHeld.delete(k) && vpKeysHeld.size === 0) {
+          vpDelta.move_forward = 0; vpDelta.move_right = 0; vpDelta.move_up = 0;
+          scheduleViewportSettle();
+        }
       });
     })();
 
@@ -5129,6 +5306,7 @@
         if (scrim) scrim.classList.remove('show');
         setStatusText(loaded ? 'Ready · Sponza 262k' : 'Ready');
       } else {
+        requestViewportFrame(false);
         setStatusText('Ready');
       }
     })();

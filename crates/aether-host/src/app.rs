@@ -498,6 +498,12 @@ impl NativeAgentSession {
             self.renderer.set_ibl_intensity(studio.environment_intensity);
             self.renderer.set_ssr(false);
             self.renderer.set_bounce_field(false);
+            self.renderer.set_terrain(None);
+            self.renderer.set_foliage(&[]);
+            self.renderer.configure_gpu_particles(None);
+            self.point_lights.clear();
+            self.renderer.set_point_lights(&[]);
+            self.camera_override = None;
             self.renderer.reset_temporal_history();
             self.imported_scene = None;
             self.studio_mode = true;
@@ -626,16 +632,45 @@ impl NativeAgentSession {
     }
 
     pub fn capture_png_bytes(&mut self, frames: u32) -> Result<Vec<u8>, String> {
-        for _ in 0..frames.max(1) {
+        let count = frames.max(1);
+        let t0 = Instant::now();
+        for _ in 0..count {
             self.sync_scene()?;
             self.renderer.frame();
+        }
+        let ms_per_frame = (t0.elapsed().as_secs_f64() * 1000.0) / (count as f64);
+        if ms_per_frame > 0.05 {
+            self.last_gpu_ms = Some((ms_per_frame * 0.7, ms_per_frame));
         }
         let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
         let (width, height) = self.renderer.size();
         encode_png(&rgba, width, height)
     }
 
-    /// Ultra-low-latency uncompressed 24-bit BMP capture (~0.4 ms vs ~25 ms PNG) for silky-smooth Studio viewport orbit/fly.
+    /// Ultra-low-latency fast Baseline 4:2:0 JPEG capture (~45 KB vs 2.76 MB BMP) for 60 FPS LAN viewport streaming.
+    pub fn capture_fast_jpeg_bytes(
+        &mut self,
+        frames: u32,
+        quality: u8,
+    ) -> Result<(Vec<u8>, f64, u32, u32), String> {
+        let count = frames.clamp(1, 16);
+        let t0 = Instant::now();
+        for _ in 0..count {
+            self.sync_scene()?;
+            self.renderer.frame();
+        }
+        let ms_per_frame = (t0.elapsed().as_secs_f64() * 1000.0) / (count as f64);
+        if ms_per_frame > 0.05 {
+            self.last_gpu_ms = Some((ms_per_frame * 0.7, ms_per_frame));
+        }
+        let rgba = pollster::block_on(self.renderer.capture_rgba()).map_err(|e| e.to_string())?;
+        let (width, height) = self.renderer.size();
+        let jpg = crate::jpeg::encode_jpeg_rgba(&rgba, width, height, quality.clamp(50, 95));
+        Ok((jpg, ms_per_frame, width, height))
+    }
+
+    /// Legacy uncompressed 24-bit BMP helper retained for compatibility.
+    #[allow(dead_code)]
     pub fn capture_fast_bmp_bytes(&mut self) -> Result<Vec<u8>, String> {
         self.sync_scene()?;
         self.renderer.frame();
@@ -716,6 +751,9 @@ impl NativeAgentSession {
         self.renderer.set_ibl_intensity(0.95);
         self.renderer.set_tone_map(ToneMap::AcesFilmic);
         let _ = self.renderer.set_exposure(1.0);
+        self.renderer.set_terrain(None);
+        self.renderer.set_foliage(&[]);
+        self.renderer.configure_gpu_particles(None);
         self.renderer.reset_temporal_history();
         self.studio_mode = false;
         let camera = scene.suggested_camera();
@@ -893,6 +931,24 @@ impl NativeAgentSession {
     }
 
     fn fly_camera_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if args["reset"].as_bool().unwrap_or(false) {
+            self.camera_override = None;
+            self.renderer.reset_temporal_history();
+            self.sync_scene()?;
+            let cam = if self.studio_mode {
+                self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
+            } else if let Some((scene, _)) = &self.imported_scene {
+                scene.suggested_camera()
+            } else {
+                self.world_camera()
+            };
+            return Ok(json!({
+                "ok": true,
+                "reset": true,
+                "camera": { "eye": cam.eye, "target": cam.target, "fovy_deg": cam.fovy_deg },
+            }));
+        }
+
         let mut cam = self.camera_override.unwrap_or_else(|| {
             if self.studio_mode {
                 self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
@@ -904,34 +960,62 @@ impl NativeAgentSession {
         });
         let mut eye = Vec3::from_array(cam.eye);
         let mut target = Vec3::from_array(cam.target);
-        let offset = eye - target;
-        let mut dist = offset.length().max(0.25);
-        let mut dir_from_target = offset.try_normalize().unwrap_or(Vec3::Z);
+        let mut dist = (eye - target).length().max(0.25);
 
-        let orbit_yaw = args["orbit_yaw"].as_f64().unwrap_or(0.0) as f32;
-        let orbit_pitch = args["orbit_pitch"].as_f64().unwrap_or(0.0) as f32;
-        if orbit_yaw.abs() > 1e-6 || orbit_pitch.abs() > 1e-6 {
-            let yaw = dir_from_target.x.atan2(dir_from_target.z) + orbit_yaw;
-            let pitch = (dir_from_target.y.clamp(-0.98, 0.98).asin() + orbit_pitch).clamp(-1.45, 1.45);
-            dir_from_target = Vec3::new(
+        // 1) Unreal-style FPS Free-Look: rotate target in place around eye (eye stays fixed)
+        let look_yaw = args["look_yaw"].as_f64().unwrap_or(0.0) as f32;
+        let look_pitch = args["look_pitch"].as_f64().unwrap_or(0.0) as f32;
+        if look_yaw.abs() > 1e-6 || look_pitch.abs() > 1e-6 {
+            let fwd = (target - eye).try_normalize().unwrap_or(Vec3::NEG_Z);
+            let yaw = fwd.x.atan2(fwd.z) + look_yaw;
+            let pitch = (fwd.y.clamp(-0.985, 0.985).asin() + look_pitch).clamp(-1.42, 1.42);
+            let new_fwd = Vec3::new(
                 yaw.sin() * pitch.cos(),
                 pitch.sin(),
                 yaw.cos() * pitch.cos(),
             )
             .normalize_or_zero();
+            target = eye + new_fwd * dist;
         }
+
+        // 2) Orbit around target (Alt+LMB or Studio turntable)
+        let orbit_yaw = args["orbit_yaw"].as_f64().unwrap_or(0.0) as f32;
+        let orbit_pitch = args["orbit_pitch"].as_f64().unwrap_or(0.0) as f32;
+        if orbit_yaw.abs() > 1e-6 || orbit_pitch.abs() > 1e-6 {
+            let dir_from_target = (eye - target).try_normalize().unwrap_or(Vec3::Z);
+            let yaw = dir_from_target.x.atan2(dir_from_target.z) + orbit_yaw;
+            let pitch = (dir_from_target.y.clamp(-0.98, 0.98).asin() + orbit_pitch).clamp(-1.42, 1.42);
+            let next_dir = Vec3::new(
+                yaw.sin() * pitch.cos(),
+                pitch.sin(),
+                yaw.cos() * pitch.cos(),
+            )
+            .normalize_or_zero();
+            eye = target + next_dir * dist;
+        }
+
+        // 3) Smooth Dolly Zoom
         let zoom_delta = args["zoom_delta"].as_f64().unwrap_or(0.0) as f32;
         if zoom_delta.abs() > 1e-6 {
+            let dir_from_target = (eye - target).try_normalize().unwrap_or(Vec3::Z);
             dist = (dist * (1.0 + zoom_delta).clamp(0.2, 5.0)).clamp(0.3, 250.0);
+            eye = target + dir_from_target * dist;
         }
-        eye = target + dir_from_target * dist;
 
+        // 4) Camera Pan (MMB / Shift+LMB) & FPS Fly (RMB + WASD/QE)
         let forward = (target - eye).try_normalize().unwrap_or(Vec3::NEG_Z);
         let right = forward.cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X);
+        let cam_up = right.cross(forward).try_normalize().unwrap_or(Vec3::Y);
+        let pan_x = args["pan_x"].as_f64().unwrap_or(0.0) as f32;
+        let pan_y = args["pan_y"].as_f64().unwrap_or(0.0) as f32;
         let move_fwd = args["move_forward"].as_f64().unwrap_or(0.0) as f32;
         let move_right = args["move_right"].as_f64().unwrap_or(0.0) as f32;
         let move_up = args["move_up"].as_f64().unwrap_or(0.0) as f32;
-        let delta = forward * move_fwd + right * move_right + Vec3::Y * move_up;
+        let pan_scale = dist.clamp(1.0, 20.0);
+        let delta = forward * move_fwd
+            + right * (move_right + pan_x * pan_scale)
+            + cam_up * (pan_y * pan_scale)
+            + Vec3::Y * move_up;
         eye += delta;
         target += delta;
 
@@ -1736,6 +1820,11 @@ impl NativeAgentSession {
         self.editor.foliage = foliage;
 
         // 2) Populate SceneGraph + runtime world with Hero, Patrol Guards, Props & Lights
+        self.studio_mode = false;
+        self.imported_scene = None;
+        let _ = self.renderer.set_indexed_meshes(&[]);
+        let _ = self.renderer.set_hdr_environment(None);
+        self.renderer.reset_temporal_history();
         self.editor.reset_scene_to_root();
         let root_id = self.editor.root_id();
         let _ = self.runtime.call("boot_playable", json!({ "goal": &prompt }));
@@ -4152,9 +4241,10 @@ pub fn serve_stdio(mut session: NativeAgentSession) -> Result<(), String> {
 pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<(), String> {
     let listener = TcpListener::bind(bind_addr).map_err(|e| format!("bind {bind_addr}: {e}"))?;
     let actual = listener.local_addr().map_err(|e| e.to_string())?;
-    println!("{}", json!({ "listening": actual.to_string(), "protocol": PROTOCOL, "endpoints": ["GET /", "GET /health", "GET /api/introspect", "GET /agent/tools.json", "POST /aether/call", "POST /api/port/upload", "GET /frame.fast", "GET /frame.png"] }));
+    println!("{}", json!({ "listening": actual.to_string(), "protocol": PROTOCOL, "endpoints": ["GET /", "GET /health", "GET /api/introspect", "GET /agent/tools.json", "POST /aether/call", "POST /api/viewport/step", "POST /api/port/upload", "GET /frame.fast", "GET /frame.png"] }));
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
+        let _ = stream.set_nodelay(true);
         let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
         let mut request_line = String::new();
         if reader.read_line(&mut request_line).is_err() {
@@ -4200,15 +4290,51 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
                 let payload = session.status_json().to_string();
                 let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
             }
-            ("GET", "/frame.fast") => match session.capture_fast_bmp_bytes() {
-                Ok(bmp) => {
-                    let _ = write_http(&mut stream, "200 OK", "image/bmp", &bmp);
+            ("GET", "/frame.fast") => match session.capture_fast_jpeg_bytes(1, 82) {
+                Ok((jpg, ms, w, h)) => {
+                    let fps = if ms > 0.01 { (1000.0 / ms).min(999.0) } else { 0.0 };
+                    let extra = format!(
+                        "X-Aether-Ms: {ms:.2}\r\nX-Aether-Fps: {fps:.1}\r\nX-Aether-Width: {w}\r\nX-Aether-Height: {h}\r\n"
+                    );
+                    let _ = write_http_with_headers(&mut stream, "200 OK", "image/jpeg", &extra, &jpg);
                 }
                 Err(err) => {
                     let payload = json!({ "ok": false, "error": err }).to_string();
                     let _ = write_http(&mut stream, "500 Internal Server Error", "application/json", payload.as_bytes());
                 }
             },
+            ("POST", "/api/viewport/step") => {
+                let req = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
+                let has_cam = req["reset"].as_bool().unwrap_or(false)
+                    || req["look_yaw"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["look_pitch"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["orbit_yaw"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["orbit_pitch"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["pan_x"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["pan_y"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["zoom_delta"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["move_forward"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["move_right"].as_f64().unwrap_or(0.0).abs() > 1e-6
+                    || req["move_up"].as_f64().unwrap_or(0.0).abs() > 1e-6;
+                if has_cam {
+                    let _ = session.fly_camera_cmd(&req);
+                }
+                let frames = req["frames"].as_u64().unwrap_or(1).clamp(1, 12) as u32;
+                let quality = req["quality"].as_u64().unwrap_or(82).clamp(50, 95) as u8;
+                match session.capture_fast_jpeg_bytes(frames, quality) {
+                    Ok((jpg, ms, w, h)) => {
+                        let fps = if ms > 0.01 { (1000.0 / ms).min(999.0) } else { 0.0 };
+                        let extra = format!(
+                            "X-Aether-Ms: {ms:.2}\r\nX-Aether-Fps: {fps:.1}\r\nX-Aether-Width: {w}\r\nX-Aether-Height: {h}\r\n"
+                        );
+                        let _ = write_http_with_headers(&mut stream, "200 OK", "image/jpeg", &extra, &jpg);
+                    }
+                    Err(err) => {
+                        let payload = json!({ "ok": false, "error": err }).to_string();
+                        let _ = write_http(&mut stream, "500 Internal Server Error", "application/json", payload.as_bytes());
+                    }
+                }
+            }
             ("GET", "/frame.png") => match session.capture_png_bytes(1) {
                 Ok(png) => {
                     let _ = write_http(&mut stream, "200 OK", "image/png", &png);
@@ -4262,15 +4388,26 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
 }
 
 fn write_http(stream: &mut impl Write, status: &str, content_type: &str, body: &[u8]) -> std::io::Result<()> {
+    write_http_with_headers(stream, status, content_type, "", body)
+}
+
+fn write_http_with_headers(
+    stream: &mut impl Write,
+    status: &str,
+    content_type: &str,
+    extra_headers: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra_headers}Connection: close\r\n\r\n",
         body.len()
     )?;
     stream.write_all(body)?;
     stream.flush()
 }
 
+#[allow(dead_code)]
 fn encode_bmp_rgb24(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     let w = width as usize;
     let h = height as usize;
@@ -5317,5 +5454,62 @@ End Actor"#,
         assert_eq!(ultra["volumetric_rt"], true);
         let lic = session.call("native_license", json!({ "action": "status" })).unwrap();
         assert!(lic["machine_id"].as_str().is_some());
+    }
+
+    #[test]
+    fn unreal_fps_freelook_pan_reset_and_fast_jpeg_capture_work() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 320,
+            height: 180,
+            backend: wgpu::Backends::VULKAN,
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open session");
+
+        // Set known initial camera
+        let _ = session
+            .call(
+                "native_render_config",
+                json!({ "camera": { "eye": [0.0, 2.0, 6.0], "target": [0.0, 2.0, 0.0] } }),
+            )
+            .unwrap();
+
+        // 1) FPS Free-Look: eye stays fixed while target rotates
+        let look = session
+            .call("native_fly_camera", json!({ "look_yaw": 0.4, "look_pitch": 0.2 }))
+            .unwrap();
+        let eye0 = look["camera"]["eye"].as_array().unwrap();
+        let tgt0 = look["camera"]["target"].as_array().unwrap();
+        assert!((eye0[0].as_f64().unwrap() - 0.0).abs() < 1e-4);
+        assert!((eye0[1].as_f64().unwrap() - 2.0).abs() < 1e-4);
+        assert!((eye0[2].as_f64().unwrap() - 6.0).abs() < 1e-4);
+        assert!(tgt0[0].as_f64().unwrap().abs() > 0.5, "target should rotate in X");
+        assert!(tgt0[1].as_f64().unwrap() > 2.5, "target should pitch upward");
+
+        // 2) Camera Pan: eye and target shift by identical delta
+        let pan = session
+            .call("native_fly_camera", json!({ "pan_x": 0.25, "pan_y": 0.1 }))
+            .unwrap();
+        let eye1 = pan["camera"]["eye"].as_array().unwrap();
+        let tgt1 = pan["camera"]["target"].as_array().unwrap();
+        for i in 0..3 {
+            let de = eye1[i].as_f64().unwrap() - eye0[i].as_f64().unwrap();
+            let dt = tgt1[i].as_f64().unwrap() - tgt0[i].as_f64().unwrap();
+            assert!((de - dt).abs() < 1e-3, "pan must shift eye & target equally on axis {i}");
+        }
+
+        // 3) Reset clears camera_override
+        let rst = session.call("native_fly_camera", json!({ "reset": true })).unwrap();
+        assert_eq!(rst["reset"], true);
+
+        // 4) Fast JPEG capture produces valid, compact JPEG and updates last_gpu_ms
+        let (jpg, _ms, w, h) = session.capture_fast_jpeg_bytes(1, 82).expect("fast jpeg");
+        assert_eq!((w, h), (320, 180));
+        assert!(jpg.starts_with(&[0xFF, 0xD8]));
+        assert!(jpg.ends_with(&[0xFF, 0xD9]));
+        assert!(jpg.len() < 150_000, "compact JPEG expected, got {}", jpg.len());
+        let (dw, dh, _) = crate::jpeg::decode_jpeg_rgba(&jpg).expect("decode fast jpeg");
+        assert_eq!((dw, dh), (320, 180));
     }
 }

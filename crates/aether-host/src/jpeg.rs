@@ -587,10 +587,466 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Err("no SOS entropy scan found in JPEG".into())
 }
 
+// ============================================================================
+// Pure-Rust Fast Baseline 4:2:0 YCbCr JPEG Encoder (Zero Dependencies)
+// ============================================================================
+
+const STD_LUMA_QUANT: [u8; 64] = [
+    16, 11, 10, 16, 24, 40, 51, 61,
+    12, 12, 14, 19, 26, 58, 60, 55,
+    14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62,
+    18, 22, 37, 56, 68, 109, 103, 77,
+    24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101,
+    72, 92, 95, 98, 112, 100, 103, 99,
+];
+
+const STD_CHROMA_QUANT: [u8; 64] = [
+    17, 18, 24, 47, 99, 99, 99, 99,
+    18, 21, 26, 66, 99, 99, 99, 99,
+    24, 26, 56, 99, 99, 99, 99, 99,
+    47, 66, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+];
+
+const STD_DC_LUM_NRCODES: [u8; 16] = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+const STD_DC_LUM_VALUES: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const STD_DC_CHR_NRCODES: [u8; 16] = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+const STD_DC_CHR_VALUES: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+const STD_AC_LUM_NRCODES: [u8; 16] = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125];
+const STD_AC_LUM_VALUES: [u8; 162] = [
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0,
+    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+    0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+    0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
+    0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5,
+    0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2,
+    0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+    0xF9, 0xFA,
+];
+
+const STD_AC_CHR_NRCODES: [u8; 16] = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119];
+const STD_AC_CHR_VALUES: [u8; 162] = [
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0,
+    0x15, 0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26,
+    0x27, 0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+    0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+    0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5,
+    0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3,
+    0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA,
+    0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8,
+    0xF9, 0xFA,
+];
+
+fn build_enc_huff(counts: &[u8; 16], values: &[u8]) -> [(u16, u8); 256] {
+    let mut lut = [(0u16, 0u8); 256];
+    let mut code = 0u32;
+    let mut idx = 0usize;
+    for len in 1..=16u8 {
+        let n = counts[(len - 1) as usize] as usize;
+        for _ in 0..n {
+            if idx < values.len() {
+                lut[values[idx] as usize] = (code as u16, len);
+                idx += 1;
+            }
+            code += 1;
+        }
+        code <<= 1;
+    }
+    lut
+}
+
+fn scale_quant_table(base: &[u8; 64], quality: u8) -> [u8; 64] {
+    let q = quality.clamp(10, 98) as u32;
+    let scale = if q < 50 { 5000 / q } else { 200 - q * 2 };
+    let mut out = [1u8; 64];
+    for i in 0..64 {
+        let v = (base[i] as u32 * scale + 50) / 100;
+        out[i] = v.clamp(1, 255) as u8;
+    }
+    out
+}
+
+fn build_dct_basis() -> [[f32; 8]; 8] {
+    let mut t = [[0.0f32; 8]; 8];
+    let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
+    for u in 0..8 {
+        let alpha = if u == 0 { inv_sqrt2 } else { 1.0 };
+        for x in 0..8 {
+            t[u][x] = 0.5 * alpha * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / 16.0).cos();
+        }
+    }
+    t
+}
+
+#[inline]
+fn forward_dct_quant_zigzag(
+    block: &[f32; 64],
+    basis: &[[f32; 8]; 8],
+    inv_quant: &[f32; 64],
+) -> [i16; 64] {
+    let mut tmp = [0.0f32; 64];
+    // Row 1D DCT
+    for y in 0..8 {
+        let row = y * 8;
+        let r0 = block[row];
+        let r1 = block[row + 1];
+        let r2 = block[row + 2];
+        let r3 = block[row + 3];
+        let r4 = block[row + 4];
+        let r5 = block[row + 5];
+        let r6 = block[row + 6];
+        let r7 = block[row + 7];
+        for u in 0..8 {
+            let b = &basis[u];
+            tmp[row + u] = r0 * b[0]
+                + r1 * b[1]
+                + r2 * b[2]
+                + r3 * b[3]
+                + r4 * b[4]
+                + r5 * b[5]
+                + r6 * b[6]
+                + r7 * b[7];
+        }
+    }
+    // Column 1D DCT -> quantize directly in natural order, then zigzag
+    let mut nat = [0i16; 64];
+    for u in 0..8 {
+        let c0 = tmp[u];
+        let c1 = tmp[8 + u];
+        let c2 = tmp[16 + u];
+        let c3 = tmp[24 + u];
+        let c4 = tmp[32 + u];
+        let c5 = tmp[40 + u];
+        let c6 = tmp[48 + u];
+        let c7 = tmp[56 + u];
+        for v in 0..8 {
+            let b = &basis[v];
+            let sum = c0 * b[0]
+                + c1 * b[1]
+                + c2 * b[2]
+                + c3 * b[3]
+                + c4 * b[4]
+                + c5 * b[5]
+                + c6 * b[6]
+                + c7 * b[7];
+            let idx = v * 8 + u;
+            nat[idx] = (sum * inv_quant[idx]).round().clamp(-2047.0, 2047.0) as i16;
+        }
+    }
+    let mut zz = [0i16; 64];
+    for i in 0..64 {
+        zz[i] = nat[ZIGZAG[i]];
+    }
+    zz
+}
+
+struct JpegBitWriter {
+    buf: Vec<u8>,
+    bit_buf: u64,
+    bit_count: u32,
+}
+
+impl JpegBitWriter {
+    fn new(cap: usize) -> Self {
+        Self {
+            buf: Vec::with_capacity(cap),
+            bit_buf: 0,
+            bit_count: 0,
+        }
+    }
+
+    #[inline]
+    fn write_bits(&mut self, bits: u16, len: u8) {
+        if len == 0 {
+            return;
+        }
+        self.bit_buf = (self.bit_buf << len) | (bits as u64 & ((1u64 << len) - 1));
+        self.bit_count += len as u32;
+        while self.bit_count >= 8 {
+            self.bit_count -= 8;
+            let byte = ((self.bit_buf >> self.bit_count) & 0xFF) as u8;
+            self.buf.push(byte);
+            if byte == 0xFF {
+                self.buf.push(0x00);
+            }
+        }
+    }
+
+    fn flush_pad(&mut self) {
+        if self.bit_count > 0 {
+            let pad = (8 - self.bit_count) as u8;
+            self.write_bits((1u16 << pad) - 1, pad);
+        }
+    }
+}
+
+#[inline]
+fn encode_vlc(val: i16) -> (u8, u16) {
+    if val == 0 {
+        return (0, 0);
+    }
+    let abs = val.unsigned_abs();
+    let cat = (16 - abs.leading_zeros()) as u8;
+    let bits = if val > 0 {
+        val as u16
+    } else {
+        ((1i32 << cat) - 1 + val as i32) as u16
+    };
+    (cat, bits)
+}
+
+#[inline]
+fn write_block_entropy(
+    bw: &mut JpegBitWriter,
+    zz: &[i16; 64],
+    prev_dc: &mut i16,
+    dc_lut: &[(u16, u8); 256],
+    ac_lut: &[(u16, u8); 256],
+) {
+    let diff = zz[0] - *prev_dc;
+    *prev_dc = zz[0];
+    let (dc_cat, dc_bits) = encode_vlc(diff);
+    let (hcode, hlen) = dc_lut[dc_cat as usize];
+    bw.write_bits(hcode, hlen);
+    bw.write_bits(dc_bits, dc_cat);
+
+    let mut last_nz = 63usize;
+    while last_nz > 0 && zz[last_nz] == 0 {
+        last_nz -= 1;
+    }
+    if last_nz == 0 {
+        let (eob_c, eob_l) = ac_lut[0x00];
+        bw.write_bits(eob_c, eob_l);
+        return;
+    }
+
+    let mut run = 0u8;
+    for &coef in &zz[1..=last_nz] {
+        if coef == 0 {
+            run += 1;
+            if run == 16 {
+                let (zrl_c, zrl_l) = ac_lut[0xF0];
+                bw.write_bits(zrl_c, zrl_l);
+                run = 0;
+            }
+        } else {
+            let (cat, bits) = encode_vlc(coef);
+            let sym = ((run << 4) | cat) as usize;
+            let (ac_c, ac_l) = ac_lut[sym];
+            bw.write_bits(ac_c, ac_l);
+            bw.write_bits(bits, cat);
+            run = 0;
+        }
+    }
+    if last_nz < 63 {
+        let (eob_c, eob_l) = ac_lut[0x00];
+        bw.write_bits(eob_c, eob_l);
+    }
+}
+
+fn push_dht(out: &mut Vec<u8>, tc_th: u8, counts: &[u8; 16], values: &[u8]) {
+    let len = (2 + 1 + 16 + values.len()) as u16;
+    out.extend_from_slice(&[0xFF, 0xC4, (len >> 8) as u8, (len & 0xFF) as u8, tc_th]);
+    out.extend_from_slice(counts);
+    out.extend_from_slice(values);
+}
+
+/// Fast, zero-dependency pure-Rust Baseline 4:2:0 YCbCr JPEG encoder for ultra-low-latency viewport streaming.
+pub fn encode_jpeg_rgba(rgba: &[u8], width: u32, height: u32, quality: u8) -> Vec<u8> {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return Vec::new();
+    }
+
+    let q_luma = scale_quant_table(&STD_LUMA_QUANT, quality);
+    let q_chroma = scale_quant_table(&STD_CHROMA_QUANT, quality);
+    let mut inv_q_luma = [0.0f32; 64];
+    let mut inv_q_chroma = [0.0f32; 64];
+    for i in 0..64 {
+        inv_q_luma[i] = 1.0 / (q_luma[i] as f32);
+        inv_q_chroma[i] = 1.0 / (q_chroma[i] as f32);
+    }
+
+    let dc_lum = build_enc_huff(&STD_DC_LUM_NRCODES, &STD_DC_LUM_VALUES);
+    let dc_chr = build_enc_huff(&STD_DC_CHR_NRCODES, &STD_DC_CHR_VALUES);
+    let ac_lum = build_enc_huff(&STD_AC_LUM_NRCODES, &STD_AC_LUM_VALUES);
+    let ac_chr = build_enc_huff(&STD_AC_CHR_NRCODES, &STD_AC_CHR_VALUES);
+    let basis = build_dct_basis();
+
+    let mut bw = JpegBitWriter::new((w * h / 6).max(4096));
+
+    // SOI + APP0 (JFIF 1.01)
+    bw.buf.extend_from_slice(&[
+        0xFF, 0xD8,
+        0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+    ]);
+
+    // DQT 0 (Luma) & DQT 1 (Chroma) in zigzag order
+    bw.buf.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x43, 0x00]);
+    for &zi in &ZIGZAG {
+        bw.buf.push(q_luma[zi]);
+    }
+    bw.buf.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x43, 0x01]);
+    for &zi in &ZIGZAG {
+        bw.buf.push(q_chroma[zi]);
+    }
+
+    // SOF0 (Baseline DCT, 3 components, Y=2x2, Cb=1x1, Cr=1x1)
+    bw.buf.extend_from_slice(&[
+        0xFF, 0xC0, 0x00, 0x11, 0x08,
+        (height >> 8) as u8, (height & 0xFF) as u8,
+        (width >> 8) as u8, (width & 0xFF) as u8,
+        0x03,
+        0x01, 0x22, 0x00, // Y:  h=2, v=2, q=0
+        0x02, 0x11, 0x01, // Cb: h=1, v=1, q=1
+        0x03, 0x11, 0x01, // Cr: h=1, v=1, q=1
+    ]);
+
+    // DHT (DC0, AC0, DC1, AC1)
+    push_dht(&mut bw.buf, 0x00, &STD_DC_LUM_NRCODES, &STD_DC_LUM_VALUES);
+    push_dht(&mut bw.buf, 0x10, &STD_AC_LUM_NRCODES, &STD_AC_LUM_VALUES);
+    push_dht(&mut bw.buf, 0x01, &STD_DC_CHR_NRCODES, &STD_DC_CHR_VALUES);
+    push_dht(&mut bw.buf, 0x11, &STD_AC_CHR_NRCODES, &STD_AC_CHR_VALUES);
+
+    // SOS
+    bw.buf.extend_from_slice(&[
+        0xFF, 0xDA, 0x00, 0x0C, 0x03,
+        0x01, 0x00,
+        0x02, 0x11,
+        0x03, 0x11,
+        0x00, 0x3F, 0x00,
+    ]);
+
+    let mut prev_y = 0i16;
+    let mut prev_cb = 0i16;
+    let mut prev_cr = 0i16;
+    let mut y_blocks = [[0.0f32; 64]; 4];
+    let mut cb_block = [0.0f32; 64];
+    let mut cr_block = [0.0f32; 64];
+
+    let max_x = w - 1;
+    let max_y = h - 1;
+    for mcu_y in (0..h).step_by(16) {
+        for mcu_x in (0..w).step_by(16) {
+            for cy in 0..8usize {
+                let sy0 = (mcu_y + cy * 2).min(max_y);
+                let sy1 = (mcu_y + cy * 2 + 1).min(max_y);
+                let row0 = sy0 * w;
+                let row1 = sy1 * w;
+                let by_top = (cy & 3) * 2;
+                let b_row = if cy < 4 { 0 } else { 2 };
+                for cx in 0..8usize {
+                    let sx0 = (mcu_x + cx * 2).min(max_x);
+                    let sx1 = (mcu_x + cx * 2 + 1).min(max_x);
+                    let p00 = (row0 + sx0) * 4;
+                    let p01 = (row0 + sx1) * 4;
+                    let p10 = (row1 + sx0) * 4;
+                    let p11 = (row1 + sx1) * 4;
+
+                    let r00 = rgba[p00] as f32;
+                    let g00 = rgba[p00 + 1] as f32;
+                    let b00 = rgba[p00 + 2] as f32;
+                    let r01 = rgba[p01] as f32;
+                    let g01 = rgba[p01 + 1] as f32;
+                    let b01 = rgba[p01 + 2] as f32;
+                    let r10 = rgba[p10] as f32;
+                    let g10 = rgba[p10 + 1] as f32;
+                    let b10 = rgba[p10 + 2] as f32;
+                    let r11 = rgba[p11] as f32;
+                    let g11 = rgba[p11 + 1] as f32;
+                    let b11 = rgba[p11 + 2] as f32;
+
+                    let b_idx = b_row + if cx < 4 { 0 } else { 1 };
+                    let bx = (cx & 3) * 2;
+                    let i00 = by_top * 8 + bx;
+                    y_blocks[b_idx][i00] = 0.299 * r00 + 0.587 * g00 + 0.114 * b00 - 128.0;
+                    y_blocks[b_idx][i00 + 1] = 0.299 * r01 + 0.587 * g01 + 0.114 * b01 - 128.0;
+                    y_blocks[b_idx][i00 + 8] = 0.299 * r10 + 0.587 * g10 + 0.114 * b10 - 128.0;
+                    y_blocks[b_idx][i00 + 9] = 0.299 * r11 + 0.587 * g11 + 0.114 * b11 - 128.0;
+
+                    let r_avg = 0.25 * (r00 + r01 + r10 + r11);
+                    let g_avg = 0.25 * (g00 + g01 + g10 + g11);
+                    let b_avg = 0.25 * (b00 + b01 + b10 + b11);
+                    let c_idx = cy * 8 + cx;
+                    cb_block[c_idx] = -0.168736 * r_avg - 0.331264 * g_avg + 0.5 * b_avg;
+                    cr_block[c_idx] = 0.5 * r_avg - 0.418688 * g_avg - 0.081312 * b_avg;
+                }
+            }
+
+            for yb in &y_blocks {
+                let zz = forward_dct_quant_zigzag(yb, &basis, &inv_q_luma);
+                write_block_entropy(&mut bw, &zz, &mut prev_y, &dc_lum, &ac_lum);
+            }
+            let zz_cb = forward_dct_quant_zigzag(&cb_block, &basis, &inv_q_chroma);
+            write_block_entropy(&mut bw, &zz_cb, &mut prev_cb, &dc_chr, &ac_chr);
+            let zz_cr = forward_dct_quant_zigzag(&cr_block, &basis, &inv_q_chroma);
+            write_block_entropy(&mut bw, &zz_cr, &mut prev_cr, &dc_chr, &ac_chr);
+        }
+    }
+
+    bw.flush_pad();
+    bw.buf.extend_from_slice(&[0xFF, 0xD9]);
+    bw.buf
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn encode_and_decode_jpeg_roundtrip_high_psnr() {
+        for (w, h) in [(133u32, 79u32), (1280u32, 720u32)] {
+            let mut src = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let i = ((y * w + x) * 4) as usize;
+                    let r = ((x * 255) / w.max(1)) as u8;
+                    let g = ((y * 255) / h.max(1)) as u8;
+                    let b = (((x + y) * 127) / (w + h).max(1)) as u8;
+                    src[i] = r;
+                    src[i + 1] = g;
+                    src[i + 2] = b;
+                    src[i + 3] = 255;
+                }
+            }
+            let jpg = encode_jpeg_rgba(&src, w, h, 84);
+            assert!(jpg.starts_with(&[0xFF, 0xD8]));
+            assert!(jpg.ends_with(&[0xFF, 0xD9]));
+            if w == 1280 {
+                assert!(
+                    jpg.len() < (w * h * 3) as usize / 15,
+                    "expected >15x compression on 720p gradient, got {} bytes",
+                    jpg.len()
+                );
+            }
+            let (dw, dh, dec) = decode_jpeg_rgba(&jpg).expect("decode roundtrip");
+            assert_eq!((dw, dh), (w, h));
+            let mut mse = 0.0f64;
+            let pixels = (w * h) as usize;
+            for i in 0..pixels {
+                for c in 0..3 {
+                    let d = src[i * 4 + c] as f64 - dec[i * 4 + c] as f64;
+                    mse += d * d;
+                }
+            }
+            mse /= (pixels * 3) as f64;
+            let psnr = if mse < 1e-6 { 99.0 } else { 10.0 * (255.0_f64 * 255.0 / mse).log10() };
+            assert!(psnr > 30.0, "expected PSNR > 30 dB for {w}x{h}, got {psnr:.2} dB");
+        }
+    }
 
     #[test]
     fn decodes_minimal_synthetic_grayscale_baseline_jpeg() {
