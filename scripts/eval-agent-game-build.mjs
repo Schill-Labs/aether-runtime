@@ -40,7 +40,12 @@ function runRustEval() {
   return execFileSync(
     'cargo',
     ['test', '-p', 'aether-agent', '--test', 'eval_game_build', '--', '--nocapture'],
-    { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, AETHER_WRITE_EVAL_RECORDINGS: '1' },
+    },
   )
 }
 

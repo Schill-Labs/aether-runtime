@@ -15,7 +15,13 @@ fn hash_of(rt: &mut ToolRuntime) -> String {
 }
 
 fn recordings_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals/recordings")
+    if std::env::var_os("AETHER_WRITE_EVAL_RECORDINGS")
+        .is_some_and(|v| !v.is_empty() && v != "0")
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals/recordings")
+    } else {
+        std::env::temp_dir().join(format!("aether_eval_recordings_{}", std::process::id()))
+    }
 }
 
 #[test]

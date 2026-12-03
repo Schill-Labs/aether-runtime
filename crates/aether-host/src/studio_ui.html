@@ -2952,7 +2952,7 @@
           <span class="muted">API Key or Access Token</span>
           <input id="signin-api-key" type="password" placeholder="sk-... / msy_... / tsk_...">
           <span class="muted">Custom Endpoint (optional, e.g. Ollama / Forge3D)</span>
-          <input id="signin-endpoint" class="mono-input" type="text" placeholder="http://127.0.0.1:11434">
+          <input id="signin-endpoint" class="mono-input" type="text" placeholder="http://127.0.0.1:11434/v1">
           <span class="muted">Preferred Model (optional)</span>
           <input id="signin-model" class="mono-input" type="text" placeholder="e.g. gpt-5-codex, claude-sonnet-4, meshy-4">
         </div>
@@ -5190,7 +5190,7 @@
       document.getElementById('signin-provider-id').value = providerId;
       document.getElementById('signin-title').textContent = 'Sign In — ' + providerName;
       document.getElementById('signin-api-key').value = '';
-      document.getElementById('signin-endpoint').value = providerId === 'local_ollama' ? 'http://127.0.0.1:11434' : (providerId === 'forge3d_local' ? 'http://127.0.0.1:8188' : '');
+      document.getElementById('signin-endpoint').value = providerId === 'local_ollama' ? 'http://127.0.0.1:11434/v1' : (providerId === 'forge3d_local' ? 'http://127.0.0.1:8000' : '');
       document.getElementById('signin-model').value = '';
       document.getElementById('signin-modal').classList.add('open');
       setTimeout(() => document.getElementById('signin-api-key').focus(), 40);

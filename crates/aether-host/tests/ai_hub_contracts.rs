@@ -261,7 +261,7 @@ impl MockByokServer {
                     (
                         "200 OK",
                         "application/json",
-                        json!({"object": "list", "data": [{"id": "qwen2.5-coder:14b"}]})
+                        json!({"object": "list", "data": [{"id": "qwen2.5-coder:14b-instruct-q4_K_M"}]})
                             .to_string()
                             .into_bytes(),
                     )

@@ -106,7 +106,7 @@ pub const PROVIDER_CATALOG: &[ProviderSpec] = &[
         id: "local_ollama",
         name: "Local Ollama / OpenAI-Compatible",
         kind: ProviderKind::CodingAgent,
-        default_model: "qwen2.5-coder:14b",
+        default_model: "qwen2.5-coder:14b-instruct-q4_K_M",
         default_base_url: "http://127.0.0.1:11434/v1",
         env_var: None,
         signin_url: "https://ollama.com/download",
@@ -185,6 +185,23 @@ pub const PROVIDER_CATALOG: &[ProviderSpec] = &[
 pub fn find_provider(id: &str) -> Option<&'static ProviderSpec> {
     let needle = id.trim().to_ascii_lowercase();
     PROVIDER_CATALOG.iter().find(|p| p.id == needle)
+}
+
+/// Normalize a `local_ollama` endpoint so host-only URLs (`http://127.0.0.1:11434`)
+/// receive `/v1`, while custom proxy paths (e.g. `/ollama/v1`) are preserved.
+pub fn normalize_local_ollama_base(endpoint: &str) -> String {
+    let trimmed = endpoint.trim().trim_end_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+    for scheme in ["http://", "https://"] {
+        if lower.starts_with(scheme) {
+            let rest = &trimmed[scheme.len()..];
+            if !rest.is_empty() && !rest.contains('/') {
+                return format!("{trimmed}/v1");
+            }
+            return trimmed.to_string();
+        }
+    }
+    trimmed.to_string()
 }
 
 /// Mask an API key for safe display in JSON and logs (e.g., `msy_••••1234`).
@@ -588,7 +605,13 @@ impl AiHub {
         let clean_endpoint = endpoint
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|s| s.trim_end_matches('/').to_string());
+            .map(|s| {
+                if spec.id == "local_ollama" {
+                    normalize_local_ollama_base(s)
+                } else {
+                    s.trim_end_matches('/').to_string()
+                }
+            });
         let clean_model = model
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -1241,12 +1264,17 @@ impl AiHub {
                 let (key, _src) = self.resolve_key(spec);
                 let has_creds = !spec.requires_key || !key.is_empty();
                 if has_creds {
-                    let base = self
+                    let raw_base = self
                         .accounts
                         .get(spec.id)
                         .and_then(|a| a.endpoint.as_deref())
-                        .unwrap_or(spec.default_base_url)
-                        .trim_end_matches('/');
+                        .unwrap_or(spec.default_base_url);
+                    let base_owned = if spec.id == "local_ollama" {
+                        normalize_local_ollama_base(raw_base)
+                    } else {
+                        raw_base.trim_end_matches('/').to_string()
+                    };
+                    let base = base_owned.as_str();
                     let model = model_override
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
@@ -1331,7 +1359,12 @@ impl AiHub {
 
         let raw_text = match provider_id {
             "openai_codex" | "local_ollama" => {
-                let url = format!("{base}/chat/completions");
+                let normalized_base = if provider_id == "local_ollama" {
+                    normalize_local_ollama_base(base)
+                } else {
+                    base.trim_end_matches('/').to_string()
+                };
+                let url = format!("{normalized_base}/chat/completions");
                 let mut headers = Vec::new();
                 if !api_key.is_empty() {
                     headers.push(("Authorization", format!("Bearer {api_key}")));
@@ -1460,7 +1493,12 @@ impl AiHub {
         api_key: &str,
         endpoint: &str,
     ) -> (bool, Option<Value>, Option<String>) {
-        let base = endpoint.trim_end_matches('/');
+        let base_owned = if spec.id == "local_ollama" {
+            normalize_local_ollama_base(endpoint)
+        } else {
+            endpoint.trim_end_matches('/').to_string()
+        };
+        let base = base_owned.as_str();
         match spec.id {
             "antigravity" => (
                 true,
@@ -3457,5 +3495,21 @@ mod tests {
         assert!(tools6.contains(&"native_set_point_lights"));
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn local_ollama_base_normalizes_host_root_and_preserves_custom_paths() {
+        assert_eq!(
+            normalize_local_ollama_base("http://127.0.0.1:11434"),
+            "http://127.0.0.1:11434/v1"
+        );
+        assert_eq!(
+            normalize_local_ollama_base("http://127.0.0.1:11434/"),
+            "http://127.0.0.1:11434/v1"
+        );
+        assert_eq!(
+            normalize_local_ollama_base("http://127.0.0.1:9999/ollama/v1"),
+            "http://127.0.0.1:9999/ollama/v1"
+        );
     }
 }

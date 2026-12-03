@@ -2092,8 +2092,9 @@ impl NativeAgentSession {
             ));
         }
         if let Some(spawn) = args["spawn_bodies"].as_array() {
-            let mut next_id = self.physics.bodies().len() as u32 + 1;
-            for b in spawn {
+            let base_id = self.physics.bodies().len() as u32 + 1;
+            for (offset, b) in spawn.iter().enumerate() {
+                let next_id = base_id + offset as u32;
                 let pos = parse_vec3_opt(&b["position"]).unwrap_or([0.0, 3.0, 0.0]);
                 let mass = b["mass"].as_f64().unwrap_or(1.0) as f32;
                 let radius = b["radius"].as_f64().unwrap_or(0.5) as f32;
@@ -2108,7 +2109,6 @@ impl NativeAgentSession {
                 }
                 self.world_partition.register_entity(next_id, pos);
                 self.physics.add_body(rb);
-                next_id += 1;
             }
         }
         let dt = args["dt"].as_f64().unwrap_or(1.0 / 60.0) as f32;
@@ -4885,8 +4885,8 @@ impl NativeAgentSession {
                 let png_bytes = encode_png(&pixels, cap_w, cap_h)?;
                 let sha256 = hex_sha256(&png_bytes);
 
-                let written_path: Option<String> = if cameras_to_capture.len() == 1 && single_path.is_some() {
-                    let p = Path::new(single_path.unwrap());
+                let written_path: Option<String> = if let (true, Some(p_str)) = (cameras_to_capture.len() == 1, single_path) {
+                    let p = Path::new(p_str);
                     if let Some(parent) = p.parent() {
                         if !parent.as_os_str().is_empty() {
                             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
