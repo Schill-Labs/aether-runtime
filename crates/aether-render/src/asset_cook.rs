@@ -2277,6 +2277,17 @@ impl ApakWriter {
         self.add_entry(name, &bundle.encode());
     }
 
+    /// Pack a cooked audio asset under `audio/<name>` (prepending `audio/` if missing).
+    pub fn add_audio_entry(&mut self, name: &str, data: &[u8]) {
+        let trimmed = name.trim_start_matches('/');
+        let entry_name = if trimmed.starts_with("audio/") {
+            trimmed.to_string()
+        } else {
+            format!("audio/{trimmed}")
+        };
+        self.add_entry(&entry_name, data);
+    }
+
     pub fn finish(self) -> Vec<u8> {
         let table_offset = 16u64 + self.payload.len() as u64;
         let mut out = Vec::with_capacity(table_offset as usize + self.entries.len() * 48);
@@ -3638,5 +3649,330 @@ mod tests {
                 .expect("DXIL entry");
             assert_eq!(&dxil_entry.bytecode[0..4], b"DXBC");
         }
+    }
+}
+
+// ============================================================================
+// Audio Cooking & EBU R128 (-20 LUFS / -1.5 dBTP) Normalization for `.apak`
+// ============================================================================
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedAudioAsset {
+    pub entry_name: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub frame_count: usize,
+    pub duration_secs: f32,
+    pub lufs_estimated: f32,
+    pub peak_dbfs: f32,
+    pub used_ffmpeg: bool,
+    pub bytes: Vec<u8>,
+}
+
+fn sanitize_audio_stem(raw: &str) -> String {
+    let stem = Path::new(raw)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(raw);
+    let mut out = String::with_capacity(stem.len());
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "audio_clip".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn encode_pcm16_wav_generic(samples: &[f32], sample_rate: u32, channels: u16) -> Vec<u8> {
+    let ch = channels.max(1);
+    let sr = sample_rate.max(8_000);
+    let bits_per_sample: u16 = 16;
+    let data_bytes = (samples.len() * 2) as u32;
+    let riff_size = 36u32.saturating_add(data_bytes);
+    let byte_rate = sr * u32::from(ch) * u32::from(bits_per_sample / 8);
+    let block_align = ch * (bits_per_sample / 8);
+
+    let mut out = Vec::with_capacity((44 + data_bytes) as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&ch.to_le_bytes());
+    out.extend_from_slice(&sr.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits_per_sample.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in samples {
+        let v = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+        let q = (v * 32767.0).round() as i16;
+        out.extend_from_slice(&q.to_le_bytes());
+    }
+    out
+}
+
+fn measure_lufs_and_peak(samples: &[f32]) -> (f32, f32) {
+    if samples.is_empty() {
+        return (-120.0, -120.0);
+    }
+    let mut sum_sq = 0.0f64;
+    let mut max_abs = 0.0f32;
+    for &s in samples {
+        let v = if s.is_finite() { s } else { 0.0 };
+        sum_sq += f64::from(v) * f64::from(v);
+        max_abs = max_abs.max(v.abs());
+    }
+    let rms = (sum_sq / samples.len() as f64).sqrt();
+    let lufs = if rms > 1e-6 {
+        (20.0 * rms.log10()) as f32
+    } else {
+        -120.0
+    };
+    let peak_dbfs = if max_abs > 1e-6 {
+        20.0 * max_abs.log10()
+    } else {
+        -120.0
+    };
+    (lufs, peak_dbfs)
+}
+
+fn normalize_lufs_pure_rust(samples: &[f32], target_lufs: f32, max_tp_db: f32) -> Vec<f32> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let (cur_lufs, _) = measure_lufs_and_peak(samples);
+    let max_peak = 10.0f32.powf(max_tp_db / 20.0).min(0.999);
+    let max_abs = samples
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, |m, v| m.max(v.abs()));
+
+    let gain = if cur_lufs > -70.0 && max_abs > 1e-6 {
+        let desired = 10.0f32.powf((target_lufs - cur_lufs) / 20.0);
+        let peak_cap = max_peak / max_abs;
+        desired.min(peak_cap).clamp(0.01, 100.0)
+    } else {
+        1.0
+    };
+
+    samples
+        .iter()
+        .map(|&s| {
+            if s.is_finite() {
+                (s * gain).clamp(-max_peak, max_peak)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+fn try_ffmpeg_loudnorm_wav(
+    raw_bytes: &[u8],
+    src_ext: &str,
+) -> Option<(Vec<u8>, u32, u16, Vec<f32>)> {
+    let ext = src_ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    if raw_bytes.is_empty() || ext.is_empty() {
+        return None;
+    }
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = std::process::id();
+    let dir = std::env::temp_dir().join(format!("aether_cook_aud_{pid}_{id}"));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return None;
+    }
+    let in_path = dir.join(format!("in.{ext}"));
+    let out_path = dir.join("out.wav");
+
+    let cleanup = |d: &Path| {
+        let _ = std::fs::remove_dir_all(d);
+    };
+
+    if std::fs::write(&in_path, raw_bytes).is_err() {
+        cleanup(&dir);
+        return None;
+    }
+
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-i",
+        ])
+        .arg(&in_path)
+        .args([
+            "-af",
+            "loudnorm=I=-20:TP=-1.5:LRA=11",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+        ])
+        .arg(&out_path)
+        .output();
+
+    let ok = status.as_ref().is_ok_and(|o| o.status.success());
+    if !ok {
+        cleanup(&dir);
+        return None;
+    }
+    let wav = std::fs::read(&out_path).ok();
+    cleanup(&dir);
+    let wav = wav?;
+    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return None;
+    }
+    let ch = u16::from_le_bytes([wav[22], wav[23]]).max(1);
+    let sr = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]).max(8_000);
+    let data_len = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
+    let data = wav.get(44..44 + data_len)?;
+    let mut pcm = Vec::with_capacity(data.len() / 2);
+    for chunk in data.as_chunks::<2>().0 {
+        pcm.push(f32::from(i16::from_le_bytes(*chunk)) / 32767.0);
+    }
+    if pcm.is_empty() || pcm.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    Some((wav, sr, ch, pcm))
+}
+
+/// Cook decoded audio samples (with optional source bytes for `ffmpeg` `-20 LUFS` EBU R128
+/// loudness normalization) into a `.wav` `.apak` entry under `audio/<stem>.wav`.
+///
+/// Falls back cleanly to pure-Rust RMS/peak `-20 LUFS` / `-1.5 dBTP` normalization when `ffmpeg`
+/// is unavailable or when cooking short synthetic clips (< 0.5s) / 0-sample header-only stubs.
+pub fn cook_audio_bytes(
+    stem: &str,
+    raw_bytes: Option<&[u8]>,
+    src_ext: &str,
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> Result<CookedAudioAsset, String> {
+    let clean_stem = sanitize_audio_stem(stem);
+    let entry_name = format!("audio/{clean_stem}.wav");
+    let sr = sample_rate.max(8_000);
+    let ch = channels.max(1);
+    let frames = samples.len() / usize::from(ch);
+    let duration_secs = frames as f32 / sr as f32;
+
+    if duration_secs >= 3.0 && !samples.is_empty() {
+        if let Some(raw) = raw_bytes {
+            if let Some((wav_bytes, out_sr, out_ch, pcm)) = try_ffmpeg_loudnorm_wav(raw, src_ext) {
+                let (lufs, peak) = measure_lufs_and_peak(&pcm);
+                if (-24.0..=-16.0).contains(&lufs) && peak <= -1.4 {
+                    let out_frames = pcm.len() / usize::from(out_ch.max(1));
+                    return Ok(CookedAudioAsset {
+                        entry_name,
+                        sample_rate: out_sr,
+                        channels: out_ch,
+                        frame_count: out_frames,
+                        duration_secs: out_frames as f32 / out_sr as f32,
+                        lufs_estimated: lufs,
+                        peak_dbfs: peak,
+                        used_ffmpeg: true,
+                        bytes: wav_bytes,
+                    });
+                }
+            }
+        }
+    }
+
+    // Pure-Rust fallback (also handles short fixtures and 0-sample header-only Ogg stubs cleanly).
+    let pcm = if samples.is_empty() {
+        vec![0.0f32; 64 * usize::from(ch)]
+    } else {
+        normalize_lufs_pure_rust(samples, -20.0, -1.5)
+    };
+    let wav_bytes = encode_pcm16_wav_generic(&pcm, sr, ch);
+    let (lufs, peak) = measure_lufs_and_peak(&pcm);
+    let out_frames = pcm.len() / usize::from(ch);
+    Ok(CookedAudioAsset {
+        entry_name,
+        sample_rate: sr,
+        channels: ch,
+        frame_count: out_frames,
+        duration_secs: out_frames as f32 / sr as f32,
+        lufs_estimated: lufs,
+        peak_dbfs: peak,
+        used_ffmpeg: false,
+        bytes: wav_bytes,
+    })
+}
+
+#[cfg(test)]
+mod audio_cook_tests {
+    use super::*;
+
+    #[test]
+    fn audio_cook_normalizes_to_minus_20_lufs_and_packs_into_apak() {
+        let sr = 48_000u32;
+        let len = sr as usize; // 1.0s
+        let sine: Vec<f32> = (0..len)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / sr as f32)).sin() * 0.8)
+            .collect();
+        let wav_in = encode_pcm16_wav_generic(&sine, sr, 1);
+
+        let cooked = cook_audio_bytes("hero_vo", Some(&wav_in), "wav", &sine, sr, 1)
+            .expect("cook 1s wav");
+        assert_eq!(cooked.entry_name, "audio/hero_vo.wav");
+        assert!(
+            (-24.0..=-16.0).contains(&cooked.lufs_estimated),
+            "expected ~ -20 LUFS, got {}",
+            cooked.lufs_estimated
+        );
+        assert!(
+            cooked.peak_dbfs <= -1.4,
+            "expected peak <= -1.5 dBTP, got {}",
+            cooked.peak_dbfs
+        );
+
+        let long_len = (sr as usize) * 3 + (sr as usize) / 2; // 3.5s for ffmpeg EBU R128 window
+        let long_sine: Vec<f32> = (0..long_len)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / sr as f32)).sin() * 0.8)
+            .collect();
+        let long_wav = encode_pcm16_wav_generic(&long_sine, sr, 1);
+        let cooked_long = cook_audio_bytes("long_vo", Some(&long_wav), "wav", &long_sine, sr, 1)
+            .expect("cook 3.5s wav");
+        assert!(
+            (-24.0..=-16.0).contains(&cooked_long.lufs_estimated),
+            "expected ~ -20 LUFS for 3.5s clip, got {}",
+            cooked_long.lufs_estimated
+        );
+        assert!(
+            cooked_long.peak_dbfs <= -1.4,
+            "expected peak <= -1.5 dBTP for 3.5s clip, got {}",
+            cooked_long.peak_dbfs
+        );
+
+        let stub = cook_audio_bytes("ambience", None, "ogg", &[], 44_100, 1)
+            .expect("cook 0-sample header stub");
+        assert_eq!(stub.entry_name, "audio/ambience.wav");
+        assert!(!stub.bytes.is_empty());
+
+        let mut writer = ApakWriter::new();
+        writer.add_audio_entry(&cooked.entry_name, &cooked.bytes);
+        writer.add_audio_entry(&stub.entry_name, &stub.bytes);
+        let apak = writer.finish();
+
+        let reader = ApakReader::open(&apak).expect("open apak");
+        reader.verify_all().expect("verify checksums");
+        assert!(reader.get("audio/hero_vo.wav").unwrap().is_some());
+        assert!(reader.get("audio/ambience.wav").unwrap().is_some());
     }
 }

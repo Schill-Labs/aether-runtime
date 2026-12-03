@@ -288,6 +288,56 @@ struct NativeAudioMixArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum AudioDeviceActionArg {
+    Status,
+    List,
+    Open,
+    Stop,
+    Headless,
+    SetMasterVolume,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioDeviceArgs {
+    action: Option<AudioDeviceActionArg>,
+    sample_rate: Option<u32>,
+    channels: Option<u16>,
+    prefer_headless: Option<bool>,
+    volume: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioPlayArgs {
+    preset: Option<String>,
+    path: Option<String>,
+    name: Option<String>,
+    source_id: Option<u32>,
+    gain: Option<f32>,
+    volume: Option<f32>,
+    pitch: Option<f32>,
+    looping: Option<bool>,
+    source_pos: Option<[f32; 3]>,
+    listener_pos: Option<[f32; 3]>,
+    bus: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioStopArgs {
+    source_id: Option<u32>,
+    all: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAudioImportArgs {
+    path: String,
+    name: Option<String>,
+    streaming: Option<bool>,
+    pos: Option<[f32; 3]>,
+    gain: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeSpawnParticlesArgs {
     origin: Option<[f32; 3]>,
     count: Option<u32>,
@@ -1324,7 +1374,7 @@ impl McpDispatcher {
         );
         push(
             "native_import_asset",
-            "Import glTF/GLB/OBJ assets (with Unity/Unreal PBR conversions) into UnifiedScene & GPU.",
+            "Import glTF/GLB/OBJ/FBX/STL/PLY meshes or .wav, .flac, .ogg, .opus audio assets (with Unity/Unreal PBR conversions) into UnifiedScene, AudioEngine, & GPU.",
             strict_schema_for::<NativeImportAssetArgs>(false),
         );
         push(
@@ -1371,6 +1421,41 @@ impl McpDispatcher {
             "native_audio_mix",
             "Synthesize procedural 3D spatial SFX, mix stereo frames, and encode RIFF/WAV.",
             strict_schema_for::<NativeAudioMixArgs>(false),
+        );
+        push(
+            "native_audio_device",
+            "Inspect, open, stop, or configure live OS WASAPI/cpal audio output device (with HeadlessNull fallback).",
+            strict_schema_for::<NativeAudioDeviceArgs>(false),
+        );
+        push(
+            "native_audio_play",
+            "Play a procedural SfxPreset or imported .wav/.flac/.ogg/.opus clip through the live OS audio mixer.",
+            strict_schema_for::<NativeAudioPlayArgs>(false),
+        );
+        push(
+            "native_play_audio",
+            "Alias for native_audio_play: play an SfxPreset or imported audio clip live.",
+            strict_schema_for::<NativeAudioPlayArgs>(false),
+        );
+        push(
+            "native_audio_stop",
+            "Stop one or all active live audio playback sources.",
+            strict_schema_for::<NativeAudioStopArgs>(false),
+        );
+        push(
+            "native_audio_import",
+            "Decode and import a .wav, .flac, .ogg, or .opus audio file into AudioEngine & cooking registry.",
+            strict_schema_for::<NativeAudioImportArgs>(false),
+        );
+        push(
+            "native_import_audio",
+            "Alias for native_audio_import: decode and import .wav/.flac/.ogg/.opus audio.",
+            strict_schema_for::<NativeAudioImportArgs>(false),
+        );
+        push(
+            "native_audio_load",
+            "Alias for native_audio_import: load and validate a .wav/.flac/.ogg/.opus audio asset.",
+            strict_schema_for::<NativeAudioImportArgs>(false),
         );
         push(
             "native_spawn_particles",

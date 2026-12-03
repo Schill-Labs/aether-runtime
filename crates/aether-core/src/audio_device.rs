@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 pub enum AudioBackendKind {
     Wasapi,
     WinMm,
+    Cpal,
     HeadlessNull,
 }
 
@@ -77,6 +78,7 @@ pub struct AudioOutputDevice {
     stats: Arc<AudioStatsAtomic>,
     thread: Option<JoinHandle<()>>,
     headless_cb: Option<RenderCallback>,
+    cpal_stream: Option<cpal::Stream>,
     #[cfg(windows)]
     wake_event: Option<Arc<win_audio::WakeEvent>>,
 }
@@ -92,20 +94,26 @@ impl std::fmt::Debug for AudioOutputDevice {
     }
 }
 
-/// Enumerate active audio render endpoints on the host OS.
+/// Enumerate active audio render endpoints on the host OS (WASAPI + `cpal` fallback).
 pub fn enumerate_output_devices() -> Vec<AudioEndpointInfo> {
     #[cfg(windows)]
     {
-        win_audio::enumerate_output_devices_win()
+        let devs = win_audio::enumerate_output_devices_win();
+        if !devs.is_empty() {
+            return devs;
+        }
     }
-    #[cfg(not(windows))]
-    {
-        Vec::new()
-    }
+    cpal_audio::enumerate_output_devices_cpal()
+}
+
+fn env_prefers_headless() -> bool {
+    std::env::var("AETHER_AUDIO_HEADLESS")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
 }
 
 impl AudioOutputDevice {
-    /// Open an audio output device using WASAPI -> WinMM -> `HeadlessNull` fallback.
+    /// Open an audio output device using WASAPI -> WinMM -> `cpal` -> `HeadlessNull` fallback.
     ///
     /// `render_fn` receives `(interleaved_stereo_f32, sample_rate, channels)`.
     pub fn open<F>(config: AudioDeviceConfig, render_fn: F) -> Result<Self, String>
@@ -114,7 +122,7 @@ impl AudioOutputDevice {
     {
         let config = sanitize_config(config);
         let cb: RenderCallback = Box::new(render_fn);
-        if config.prefer_headless {
+        if config.prefer_headless || env_prefers_headless() {
             return Ok(Self::from_headless(config, cb));
         }
 
@@ -124,14 +132,37 @@ impl AudioOutputDevice {
                 Ok(dev) => Ok(dev),
                 Err((_err, returned_cb)) => match win_audio::try_start_winmm(config, returned_cb) {
                     Ok(dev) => Ok(dev),
-                    Err((_err2, returned_cb2)) => Ok(Self::from_headless(config, returned_cb2)),
+                    Err((_err2, returned_cb2)) => match cpal_audio::try_start_cpal(config, returned_cb2) {
+                        Ok(dev) => Ok(dev),
+                        Err((_err3, returned_cb3)) => Ok(Self::from_headless(config, returned_cb3)),
+                    },
                 },
             }
         }
 
         #[cfg(not(windows))]
         {
-            Ok(Self::from_headless(config, cb))
+            match cpal_audio::try_start_cpal(config, cb) {
+                Ok(dev) => Ok(dev),
+                Err((_err, returned_cb)) => Ok(Self::from_headless(config, returned_cb)),
+            }
+        }
+    }
+
+    /// Open a cross-platform `cpal` output stream explicitly (falling back to `HeadlessNull` if
+    /// `prefer_headless` / `AETHER_AUDIO_HEADLESS=1` is set or no `cpal` device is available).
+    pub fn open_cpal<F>(config: AudioDeviceConfig, render_fn: F) -> Result<Self, String>
+    where
+        F: FnMut(&mut [f32], u32, u16) + Send + 'static,
+    {
+        let config = sanitize_config(config);
+        let cb: RenderCallback = Box::new(render_fn);
+        if config.prefer_headless || env_prefers_headless() {
+            return Ok(Self::from_headless(config, cb));
+        }
+        match cpal_audio::try_start_cpal(config, cb) {
+            Ok(dev) => Ok(dev),
+            Err((_err, returned_cb)) => Ok(Self::from_headless(config, returned_cb)),
         }
     }
 
@@ -190,6 +221,7 @@ impl AudioOutputDevice {
             stats: Arc::new(AudioStatsAtomic::default()),
             thread: None,
             headless_cb: Some(cb),
+            cpal_stream: None,
             #[cfg(windows)]
             wake_event: None,
         }
@@ -235,6 +267,7 @@ impl AudioOutputDevice {
     /// Signal the audio thread to stop and join it cleanly.
     pub fn stop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
+        self.cpal_stream = None;
         #[cfg(windows)]
         if let Some(ev) = self.wake_event.as_ref() {
             ev.signal();
@@ -729,6 +762,7 @@ mod win_audio {
                 stats,
                 thread: Some(handle),
                 headless_cb: None,
+                cpal_stream: None,
                 wake_event: Some(wake),
             }),
             Ok(Err((err, returned_cb))) => {
@@ -1154,6 +1188,7 @@ mod win_audio {
                 stats,
                 thread: Some(handle),
                 headless_cb: None,
+                cpal_stream: None,
                 wake_event: Some(wake),
             }),
             Ok(Err((err, returned_cb))) => {
@@ -1307,6 +1342,256 @@ mod win_audio {
     }
 }
 
+// ============================================================================
+// Cross-Platform `cpal` Audio Backend
+// ============================================================================
+
+mod cpal_audio {
+    use super::*;
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+
+    pub fn enumerate_output_devices_cpal() -> Vec<AudioEndpointInfo> {
+        let host = cpal::default_host();
+        let default_id = host
+            .default_output_device()
+            .and_then(|d| d.id().ok().map(|id| id.to_string()));
+        let Ok(devices) = host.output_devices() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for dev in devices {
+            let id = dev
+                .id()
+                .map(|i| i.to_string())
+                .or_else(|_| dev.description().map(|d| d.name().to_string()))
+                .unwrap_or_else(|_| dev.to_string());
+            if id.is_empty() {
+                continue;
+            }
+            let is_default = default_id.as_ref().is_some_and(|did| did == &id);
+            out.push(AudioEndpointInfo {
+                id,
+                is_default,
+                is_active: true,
+            });
+        }
+        out
+    }
+
+    pub fn try_start_cpal(
+        _config: AudioDeviceConfig,
+        cb: RenderCallback,
+    ) -> Result<AudioOutputDevice, (String, RenderCallback)> {
+        let host = cpal::default_host();
+        let Some(device) = host.default_output_device() else {
+            return Err(("cpal: no default output device".to_string(), cb));
+        };
+        let supported = match device.default_output_config() {
+            Ok(cfg) => cfg,
+            Err(e) => return Err((format!("cpal: default_output_config failed: {e}"), cb)),
+        };
+
+        let sample_format = supported.sample_format();
+        let sr = supported.sample_rate().max(8_000);
+        let ch = supported.channels().max(1);
+        let stream_cfg = supported.config();
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stats = Arc::new(AudioStatsAtomic::default());
+        let cb_slot = Arc::new(Mutex::new(Some(cb)));
+
+        let stop_err = Arc::clone(&stop_flag);
+        let stats_err = Arc::clone(&stats);
+        let err_cb = move |_err: cpal::Error| {
+            let _ = &stop_err;
+            stats_err.device_errors.fetch_add(1, Ordering::Relaxed);
+        };
+
+        let build_res = match sample_format {
+            cpal::SampleFormat::F32 => {
+                let cb_ref = Arc::clone(&cb_slot);
+                let stop_ref = Arc::clone(&stop_flag);
+                let stats_ref = Arc::clone(&stats);
+                let mut stereo_scratch = Vec::<f32>::new();
+                device.build_output_stream(
+                    stream_cfg,
+                    move |data: &mut [f32], _| {
+                        let frames = data.len() / usize::from(ch);
+                        if frames == 0 || stop_ref.load(Ordering::Acquire) {
+                            data.fill(0.0);
+                            return;
+                        }
+                        stereo_scratch.resize(frames * 2, 0.0);
+                        stereo_scratch.fill(0.0);
+                        if let Ok(mut guard) = cb_ref.lock() {
+                            if let Some(func) = guard.as_mut() {
+                                func(&mut stereo_scratch, sr, ch);
+                            }
+                        }
+                        for f in 0..frames {
+                            let l = stereo_scratch[f * 2];
+                            let r = stereo_scratch[f * 2 + 1];
+                            let base = f * usize::from(ch);
+                            if ch == 1 {
+                                data[base] = (l + r) * 0.5;
+                            } else {
+                                data[base] = l;
+                                data[base + 1] = r;
+                                for c in 2..usize::from(ch) {
+                                    data[base + c] = 0.0;
+                                }
+                            }
+                        }
+                        stats_ref
+                            .frames_rendered
+                            .fetch_add(frames as u64, Ordering::Relaxed);
+                        stats_ref.callbacks.fetch_add(1, Ordering::Relaxed);
+                    },
+                    err_cb,
+                    None,
+                )
+            }
+            cpal::SampleFormat::I16 => {
+                let cb_ref = Arc::clone(&cb_slot);
+                let stop_ref = Arc::clone(&stop_flag);
+                let stats_ref = Arc::clone(&stats);
+                let mut stereo_scratch = Vec::<f32>::new();
+                device.build_output_stream(
+                    stream_cfg,
+                    move |data: &mut [i16], _| {
+                        let frames = data.len() / usize::from(ch);
+                        if frames == 0 || stop_ref.load(Ordering::Acquire) {
+                            data.fill(0);
+                            return;
+                        }
+                        stereo_scratch.resize(frames * 2, 0.0);
+                        stereo_scratch.fill(0.0);
+                        if let Ok(mut guard) = cb_ref.lock() {
+                            if let Some(func) = guard.as_mut() {
+                                func(&mut stereo_scratch, sr, ch);
+                            }
+                        }
+                        let to_i16 = |s: f32| -> i16 {
+                            let v = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+                            (v * 32767.0).round() as i16
+                        };
+                        for f in 0..frames {
+                            let l = stereo_scratch[f * 2];
+                            let r = stereo_scratch[f * 2 + 1];
+                            let base = f * usize::from(ch);
+                            if ch == 1 {
+                                data[base] = to_i16((l + r) * 0.5);
+                            } else {
+                                data[base] = to_i16(l);
+                                data[base + 1] = to_i16(r);
+                                for c in 2..usize::from(ch) {
+                                    data[base + c] = 0;
+                                }
+                            }
+                        }
+                        stats_ref
+                            .frames_rendered
+                            .fetch_add(frames as u64, Ordering::Relaxed);
+                        stats_ref.callbacks.fetch_add(1, Ordering::Relaxed);
+                    },
+                    err_cb,
+                    None,
+                )
+            }
+            cpal::SampleFormat::U16 => {
+                let cb_ref = Arc::clone(&cb_slot);
+                let stop_ref = Arc::clone(&stop_flag);
+                let stats_ref = Arc::clone(&stats);
+                let mut stereo_scratch = Vec::<f32>::new();
+                device.build_output_stream(
+                    stream_cfg,
+                    move |data: &mut [u16], _| {
+                        let frames = data.len() / usize::from(ch);
+                        if frames == 0 || stop_ref.load(Ordering::Acquire) {
+                            data.fill(u16::MAX / 2);
+                            return;
+                        }
+                        stereo_scratch.resize(frames * 2, 0.0);
+                        stereo_scratch.fill(0.0);
+                        if let Ok(mut guard) = cb_ref.lock() {
+                            if let Some(func) = guard.as_mut() {
+                                func(&mut stereo_scratch, sr, ch);
+                            }
+                        }
+                        let to_u16 = |s: f32| -> u16 {
+                            let v = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+                            ((v * 0.5 + 0.5) * 65535.0).round() as u16
+                        };
+                        for f in 0..frames {
+                            let l = stereo_scratch[f * 2];
+                            let r = stereo_scratch[f * 2 + 1];
+                            let base = f * usize::from(ch);
+                            if ch == 1 {
+                                data[base] = to_u16((l + r) * 0.5);
+                            } else {
+                                data[base] = to_u16(l);
+                                data[base + 1] = to_u16(r);
+                                for c in 2..usize::from(ch) {
+                                    data[base + c] = 32768;
+                                }
+                            }
+                        }
+                        stats_ref
+                            .frames_rendered
+                            .fetch_add(frames as u64, Ordering::Relaxed);
+                        stats_ref.callbacks.fetch_add(1, Ordering::Relaxed);
+                    },
+                    err_cb,
+                    None,
+                )
+            }
+            other => {
+                let recovered = cb_slot
+                    .lock()
+                    .ok()
+                    .and_then(|mut g| g.take())
+                    .unwrap_or_else(|| Box::new(|_, _, _| {}));
+                return Err((format!("cpal: unsupported sample format {other:?}"), recovered));
+            }
+        };
+
+        let stream = match build_res {
+            Ok(s) => s,
+            Err(e) => {
+                let recovered = cb_slot
+                    .lock()
+                    .ok()
+                    .and_then(|mut g| g.take())
+                    .unwrap_or_else(|| Box::new(|_, _, _| {}));
+                return Err((format!("cpal: build_output_stream failed: {e}"), recovered));
+            }
+        };
+
+        if let Err(e) = stream.play() {
+            drop(stream);
+            let recovered = cb_slot
+                .lock()
+                .ok()
+                .and_then(|mut g| g.take())
+                .unwrap_or_else(|| Box::new(|_, _, _| {}));
+            return Err((format!("cpal: stream.play failed: {e}"), recovered));
+        }
+
+        Ok(AudioOutputDevice {
+            backend: AudioBackendKind::Cpal,
+            sample_rate: sr,
+            channels: ch,
+            stop_flag,
+            stats,
+            thread: None,
+            headless_cb: None,
+            cpal_stream: Some(stream),
+            #[cfg(windows)]
+            wake_event: None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1412,7 +1697,7 @@ mod tests {
                 assert_eq!(buf.len(), 512);
                 assert!(calls.load(Ordering::Relaxed) >= 1);
             }
-            AudioBackendKind::Wasapi | AudioBackendKind::WinMm => {
+            AudioBackendKind::Wasapi | AudioBackendKind::WinMm | AudioBackendKind::Cpal => {
                 std::thread::sleep(std::time::Duration::from_millis(80));
                 let stats = dev.stats();
                 assert!(
@@ -1502,5 +1787,33 @@ mod tests {
             assert!((8_000..=384_000).contains(&extreme_dev.sample_rate()));
             extreme_dev.stop();
         }
+    }
+
+    #[test]
+    fn cpal_backend_open_and_headless_fallback_stop_cleanly() {
+        let mut dev = AudioOutputDevice::open_cpal(
+            AudioDeviceConfig {
+                sample_rate: 48_000,
+                channels: 2,
+                buffer_frames: 480,
+                prefer_headless: false,
+            },
+            |out, _sr, _ch| {
+                out.fill(0.0);
+            },
+        )
+        .expect("open_cpal must succeed via cpal or HeadlessNull");
+        assert!(matches!(
+            dev.backend(),
+            AudioBackendKind::Cpal | AudioBackendKind::HeadlessNull
+        ));
+        if dev.backend() == AudioBackendKind::HeadlessNull {
+            let buf = dev.render_headless_frames(64);
+            assert_eq!(buf.len(), 128);
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        assert_eq!(dev.stats().device_errors, 0);
+        dev.stop();
     }
 }

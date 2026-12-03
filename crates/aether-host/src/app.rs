@@ -2,8 +2,10 @@
 //! directly to the native `aether-render` wgpu pipeline (Vulkan / DX12 / Metal).
 
 use crate::asset_import::{
-    import_asset, import_pack_directory, ChannelConvention, ImportOptions, ImportedScene,
+    decode_audio_file, import_asset, import_pack_directory, is_audio_extension, AudioAsset,
+    ChannelConvention, ImportOptions, ImportedScene,
 };
+use crate::editor::CookableAudioClip;
 use crate::game_port::PortedScene;
 use crate::mcp_schemas::McpDispatcher;
 use crate::studio::StudioScene;
@@ -18,12 +20,12 @@ use aether_render::{
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 const MATERIALS: &str = include_str!("../../../src/engine/render/materials.json");
@@ -59,6 +61,329 @@ impl Default for AppConfig {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct ImportedAudioRecord {
+    pub asset: AudioAsset,
+    pub raw_bytes: Vec<u8>,
+    pub pos: [f32; 3],
+    pub gain: f32,
+}
+
+enum LiveKiraBackend {
+    Cpal(Box<kira::AudioManager<kira::DefaultBackend>>),
+    Mock(Box<kira::AudioManager<kira::backend::mock::MockBackend>>),
+}
+
+impl LiveKiraBackend {
+    fn open(prefer_headless: bool) -> Self {
+        if !prefer_headless {
+            if let Ok(mgr) =
+                kira::AudioManager::<kira::DefaultBackend>::new(kira::AudioManagerSettings::default())
+            {
+                return Self::Cpal(Box::new(mgr));
+            }
+        }
+        let settings = kira::AudioManagerSettings {
+            backend_settings: kira::backend::mock::MockBackendSettings {
+                sample_rate: 48_000,
+            },
+            ..Default::default()
+        };
+        let mgr = kira::AudioManager::<kira::backend::mock::MockBackend>::new(settings)
+            .expect("MockBackend AudioManager must initialize");
+        Self::Mock(Box::new(mgr))
+    }
+
+    fn backend_name(&self) -> &'static str {
+        match self {
+            Self::Cpal(_) => "kira_cpal",
+            Self::Mock(_) => "kira_mock",
+        }
+    }
+
+    fn play_stereo_frames(&mut self, samples: &[f32], sample_rate: u32, channels: u16, gain: f32, looping: bool) -> bool {
+        if samples.is_empty() || sample_rate == 0 {
+            return false;
+        }
+        let ch = usize::from(channels.max(1));
+        let mut frames = Vec::with_capacity(samples.len() / ch);
+        if ch == 1 {
+            for &s in samples {
+                let v = if s.is_finite() { s } else { 0.0 };
+                frames.push(kira::Frame::from_mono(v));
+            }
+        } else {
+            for frame in samples.chunks_exact(ch) {
+                let l = if frame[0].is_finite() { frame[0] } else { 0.0 };
+                let r = if frame[1].is_finite() { frame[1] } else { l };
+                frames.push(kira::Frame::new(l, r));
+            }
+        }
+        if frames.is_empty() {
+            return false;
+        }
+        let vol_db = if gain <= 1e-4 {
+            kira::Decibels::SILENCE
+        } else {
+            kira::Decibels(20.0 * gain.clamp(1e-4, 2.0).log10())
+        };
+        let mut settings = kira::sound::static_sound::StaticSoundSettings::new()
+            .volume(vol_db);
+        if looping {
+            settings = settings.loop_region(..);
+        }
+        let data = kira::sound::static_sound::StaticSoundData {
+            sample_rate,
+            frames: Arc::from(frames),
+            settings,
+            slice: None,
+        };
+        match self {
+            Self::Cpal(mgr) => mgr.play(data).is_ok(),
+            Self::Mock(mgr) => mgr.play(data).is_ok(),
+        }
+    }
+}
+
+/// Live OS WASAPI / `cpal` / `kira` / `HeadlessNull` playback controller kept separate from
+/// deterministic `NativeAgentSession::audio` so `WorldHash` & `AuxStateSnapshot` remain deterministic.
+struct LiveAudioController {
+    live_engine: Arc<Mutex<aether_core::AudioEngine>>,
+    live_mixer: Arc<Mutex<aether_core::AudioMixer>>,
+    output_device: Option<aether_core::AudioOutputDevice>,
+    kira: Option<LiveKiraBackend>,
+    next_source_id: u32,
+    prefer_headless: bool,
+}
+
+impl LiveAudioController {
+    fn env_headless() -> bool {
+        std::env::var("AETHER_AUDIO_HEADLESS")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false)
+    }
+
+    fn new(prefer_headless: bool) -> Self {
+        let use_headless = prefer_headless || Self::env_headless();
+        let live_engine = Arc::new(Mutex::new(aether_core::AudioEngine::new(48_000)));
+        let live_mixer = Arc::new(Mutex::new(aether_core::AudioMixer::new()));
+        let output_device = aether_core::AudioOutputDevice::open_engine(
+            aether_core::AudioDeviceConfig {
+                sample_rate: 48_000,
+                channels: 2,
+                buffer_frames: 480,
+                prefer_headless: use_headless,
+            },
+            Arc::clone(&live_engine),
+        )
+        .ok();
+        let kira = Some(LiveKiraBackend::open(use_headless));
+        Self {
+            live_engine,
+            live_mixer,
+            output_device,
+            kira,
+            next_source_id: 1,
+            prefer_headless: use_headless,
+        }
+    }
+
+    fn open_device(
+        &mut self,
+        sample_rate: u32,
+        channels: u16,
+        prefer_headless: bool,
+    ) -> Result<(), String> {
+        self.stop_device();
+        let use_headless = prefer_headless || Self::env_headless();
+        self.prefer_headless = use_headless;
+        let dev = aether_core::AudioOutputDevice::open_engine(
+            aether_core::AudioDeviceConfig {
+                sample_rate: sample_rate.clamp(8_000, 384_000),
+                channels: channels.clamp(1, 8),
+                buffer_frames: 480,
+                prefer_headless: use_headless,
+            },
+            Arc::clone(&self.live_engine),
+        )?;
+        self.output_device = Some(dev);
+        self.kira = Some(LiveKiraBackend::open(use_headless));
+        Ok(())
+    }
+
+    fn stop_device(&mut self) {
+        if let Some(mut dev) = self.output_device.take() {
+            dev.stop();
+        }
+    }
+
+    fn ensure_open(&mut self) {
+        if self.output_device.is_none() {
+            let _ = self.open_device(48_000, 2, self.prefer_headless);
+        }
+    }
+
+    fn set_master_volume(&mut self, volume: f32) -> f32 {
+        let clamped = if volume.is_finite() {
+            volume.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        if let Ok(mut eng) = self.live_engine.lock() {
+            eng.master_volume = clamped;
+        }
+        if let Ok(mut mix) = self.live_mixer.lock() {
+            mix.set_bus_gain(aether_core::MixerBus::Master, clamped);
+        }
+        clamped
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn play_clip(
+        &mut self,
+        mono_samples: Vec<f32>,
+        raw_samples: &[f32],
+        sample_rate: u32,
+        channels: u16,
+        source_pos: [f32; 3],
+        listener_pos: Option<[f32; 3]>,
+        gain: f32,
+        pitch: f32,
+        looping: bool,
+        bus: aether_core::MixerBus,
+    ) -> (u32, bool) {
+        self.ensure_open();
+        let id = self.next_source_id;
+        self.next_source_id = self.next_source_id.wrapping_add(1).max(1);
+
+        let bus_gain = self
+            .live_mixer
+            .lock()
+            .map(|m| m.bus_gains[bus as usize] * m.bus_gains[aether_core::MixerBus::Master as usize])
+            .unwrap_or(1.0);
+        let eff_gain = (gain * bus_gain).clamp(0.0, 2.0);
+
+        if let Ok(mut eng) = self.live_engine.lock() {
+            if let Some(lp) = listener_pos {
+                eng.listener.position = lp;
+            }
+            if eng.sources().len() >= 64 {
+                let finished_ids: Vec<u32> = eng
+                    .sources()
+                    .iter()
+                    .filter(|s| !s.playing)
+                    .map(|s| s.id)
+                    .collect();
+                for fid in finished_ids {
+                    eng.remove_source(fid);
+                }
+            }
+            let mut src = aether_core::AudioSource::new(
+                id,
+                source_pos,
+                mono_samples,
+                sample_rate.max(8_000),
+            );
+            src.volume = eff_gain;
+            src.pitch = pitch.clamp(0.1, 8.0);
+            src.looping = looping;
+            eng.add_source(src);
+        }
+
+        if let Some(dev) = self.output_device.as_mut() {
+            if dev.backend() == aether_core::AudioBackendKind::HeadlessNull {
+                let _ = dev.render_headless_frames(64);
+            }
+        }
+
+        let mut kira_played = false;
+        if matches!(bus, aether_core::MixerBus::Music) && !raw_samples.is_empty() {
+            if let Some(kira) = self.kira.as_mut() {
+                kira_played =
+                    kira.play_stereo_frames(raw_samples, sample_rate, channels, eff_gain, looping);
+            }
+        }
+        (id, kira_played)
+    }
+
+    fn stop_sources(&mut self, source_id: Option<u32>, all: bool) -> usize {
+        let mut removed = 0usize;
+        if let Ok(mut eng) = self.live_engine.lock() {
+            if all || source_id.is_none() {
+                removed = eng.sources().len();
+                eng.clear();
+            } else if let Some(id) = source_id {
+                if eng.remove_source(id) {
+                    removed = 1;
+                }
+            }
+        }
+        removed
+    }
+
+    fn status_json(&self) -> Value {
+        let endpoints = aether_core::enumerate_output_devices();
+        let endpoint_list: Vec<Value> = endpoints
+            .iter()
+            .map(|e| {
+                json!({
+                    "id": e.id,
+                    "is_default": e.is_default,
+                    "is_active": e.is_active,
+                })
+            })
+            .collect();
+        let (master_volume, active_sources) = self
+            .live_engine
+            .lock()
+            .map(|e| (e.master_volume, e.sources().len()))
+            .unwrap_or((1.0, 0));
+        let kira_backend = self
+            .kira
+            .as_ref()
+            .map(|k| k.backend_name())
+            .unwrap_or("none");
+        if let Some(dev) = self.output_device.as_ref() {
+            let st = dev.stats();
+            json!({
+                "ok": true,
+                "active": true,
+                "backend": format!("{:?}", st.backend),
+                "kira_backend": kira_backend,
+                "sample_rate": st.sample_rate,
+                "channels": st.channels,
+                "frames_rendered": st.frames_rendered,
+                "callbacks": st.callbacks,
+                "device_errors": st.device_errors,
+                "master_volume": master_volume,
+                "active_sources": active_sources,
+                "endpoints": endpoint_list,
+            })
+        } else {
+            json!({
+                "ok": true,
+                "active": false,
+                "backend": "Stopped",
+                "kira_backend": kira_backend,
+                "sample_rate": 48_000,
+                "channels": 2,
+                "frames_rendered": 0,
+                "callbacks": 0,
+                "device_errors": 0,
+                "master_volume": master_volume,
+                "active_sources": active_sources,
+                "endpoints": endpoint_list,
+            })
+        }
+    }
+}
+
+impl Drop for LiveAudioController {
+    fn drop(&mut self) {
+        self.stop_device();
+    }
+}
+
 /// Live native engine session combining `aether-agent::ToolRuntime` and hardware `wgpu` rendering.
 pub struct NativeAgentSession {
     runtime: ToolRuntime,
@@ -75,6 +400,8 @@ pub struct NativeAgentSession {
     last_gpu_ms: Option<(f64, f64)>,
     physics: aether_core::PhysicsWorld,
     audio: aether_core::AudioEngine,
+    live_audio: LiveAudioController,
+    imported_audio: HashMap<String, ImportedAudioRecord>,
     particles: aether_render::ParticleSystem,
     world_partition: aether_core::WorldPartition,
     weather: aether_core::WeatherSystem,
@@ -186,6 +513,8 @@ impl NativeAgentSession {
             last_gpu_ms: None,
             physics,
             audio: aether_core::AudioEngine::new(48_000),
+            live_audio: LiveAudioController::new(false),
+            imported_audio: HashMap::new(),
             particles: aether_render::ParticleSystem::new(),
             world_partition: aether_core::WorldPartition::new(16.0, 32.0, 48.0),
             weather: aether_core::WeatherSystem::default(),
@@ -425,23 +754,25 @@ impl NativeAgentSession {
             }));
         }
 
-        if path.exists() && path.is_file() && lower.ends_with(".wav") {
-            let bytes = fs::read(path).map_err(|e| format!("read WAV {}: {e}", path.display()))?;
-            let (sample_rate, channels, raw_samples) =
-                aether_core::decode_wav(&bytes).map_err(|e| format!("decode WAV: {e}"))?;
-            let mono: Vec<f32> = if channels <= 1 {
-                raw_samples
-            } else {
-                let ch = channels as usize;
-                raw_samples
-                    .chunks_exact(ch)
-                    .map(|frame| frame.iter().sum::<f32>() / (ch as f32))
-                    .collect()
-            };
+        let ext_lower = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if path.exists() && path.is_file() && is_audio_extension(&ext_lower) {
+            let (asset, raw_bytes) = decode_audio_file(path)?;
+            let mono = asset.mono_samples();
             let sample_count = mono.len();
+            let frames = asset.frame_count();
+            let sample_rate = asset.sample_rate;
+            let channels = asset.channels;
+            let format_str = asset.format.as_str();
+            let duration_secs = asset.duration_secs;
+            let streaming = asset.streaming;
+
             let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                 let aux = self.capture_aux_snapshot();
-                Some(self.unified.begin_tx("import_generated_wav", aux))
+                Some(self.unified.begin_tx("import_generated_audio", aux))
             } else {
                 None
             };
@@ -462,11 +793,26 @@ impl NativeAgentSession {
             self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
 
             let ent_name = if name.trim().is_empty() {
-                "GeneratedAudio"
+                if asset.name.is_empty() {
+                    "GeneratedAudio"
+                } else {
+                    asset.name.as_str()
+                }
             } else {
                 name.trim()
-            };
-            let eid = self.unified.scene.spawn(ent_name);
+            }
+            .to_string();
+            self.imported_audio.insert(
+                ent_name.clone(),
+                ImportedAudioRecord {
+                    asset: asset.clone(),
+                    raw_bytes,
+                    pos,
+                    gain: 1.0,
+                },
+            );
+
+            let eid = self.unified.scene.spawn(&ent_name);
             if let Some(ent) = self.unified.scene.get_mut(eid) {
                 ent.transform = Transform::from_trs(Vec3::from_array(pos), Quat::IDENTITY, Vec3::ONE);
                 ent.tags.insert("ai_generated".to_string());
@@ -508,14 +854,18 @@ impl NativeAgentSession {
             return Ok(json!({
                 "ok": true,
                 "imported": true,
-                "asset_kind": "wav",
+                "asset_kind": format_str,
+                "format": format_str,
                 "name": ent_name,
                 "entity_id": eid.0,
                 "audio_source_id": src_id,
                 "active_audio_sources": self.audio.sources().len(),
                 "sample_rate": sample_rate,
                 "channels": channels,
+                "frames": frames,
                 "samples": sample_count,
+                "duration_secs": duration_secs,
+                "streaming": streaming,
                 "asset_path": asset_path,
                 "entities": self.unified.scene.len(),
                 "world_hash": self.unified.deterministic_scene_hash(),
@@ -654,6 +1004,13 @@ impl NativeAgentSession {
                     "native_physics_step",
                     "native_raycast",
                     "native_audio_mix",
+                    "native_audio_device",
+                    "native_audio_play",
+                    "native_play_audio",
+                    "native_audio_stop",
+                    "native_audio_import",
+                    "native_import_audio",
+                    "native_audio_load",
                     "native_spawn_particles",
                     "native_generate_lod",
                     "native_set_weather",
@@ -752,6 +1109,12 @@ impl NativeAgentSession {
             "native_physics_step" => self.physics_step_cmd(&args),
             "native_raycast" => self.raycast_cmd(&args),
             "native_audio_mix" => self.audio_mix_cmd(&args),
+            "native_audio_device" => self.audio_device_cmd(&args),
+            "native_audio_play" | "native_play_audio" => self.audio_play_cmd(&args),
+            "native_audio_stop" => self.audio_stop_cmd(&args),
+            "native_audio_import" | "native_import_audio" | "native_audio_load" => {
+                self.audio_import_cmd(&args)
+            }
             "native_spawn_particles" => self.spawn_particles_cmd(&args),
             "native_generate_lod" => self.generate_lod_cmd(&args),
             "native_set_weather" => self.set_weather_cmd(&args),
@@ -1436,9 +1799,18 @@ impl NativeAgentSession {
         let path = args["path"]
             .as_str()
             .ok_or("native_import_asset requires string 'path'")?;
+        let p = Path::new(path);
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if is_audio_extension(&ext) {
+            return self.audio_import_cmd(args);
+        }
         let options = Self::parse_import_options(args);
         let keep_camera = args["keep_camera"].as_bool().unwrap_or(false);
-        let scene = import_asset(Path::new(path), &options)?;
+        let scene = import_asset(p, &options)?;
         self.apply_imported_scene(scene, keep_camera)
     }
 
@@ -2158,18 +2530,34 @@ impl NativeAgentSession {
         }
     }
 
+    fn parse_sfx_preset(raw: &str) -> Option<aether_core::SfxPreset> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "impact" | "hit" => Some(aether_core::SfxPreset::Impact),
+            "fire" | "fire_crackle" | "crackle" => Some(aether_core::SfxPreset::FireCrackle),
+            "chime" | "bell" => Some(aether_core::SfxPreset::Chime),
+            "whoosh" | "wind" => Some(aether_core::SfxPreset::Whoosh),
+            "footstep" | "step" => Some(aether_core::SfxPreset::Footstep),
+            _ => None,
+        }
+    }
+
+    fn parse_mixer_bus(raw: Option<&str>) -> aether_core::MixerBus {
+        match raw.unwrap_or("sfx").trim().to_ascii_lowercase().as_str() {
+            "master" => aether_core::MixerBus::Master,
+            "voice" | "vo" => aether_core::MixerBus::Voice,
+            "music" | "bgm" => aether_core::MixerBus::Music,
+            "ui" => aether_core::MixerBus::Ui,
+            _ => aether_core::MixerBus::Sfx,
+        }
+    }
+
     fn audio_mix_cmd(&mut self, args: &Value) -> Result<Value, String> {
         if let Some(lp) = parse_vec3_opt(&args["listener_pos"]) {
             self.audio.listener.position = lp;
         }
         if let Some(preset_str) = args["preset"].as_str() {
-            let preset = match preset_str.to_ascii_lowercase().as_str() {
-                "fire" | "fire_crackle" => aether_core::SfxPreset::FireCrackle,
-                "chime" => aether_core::SfxPreset::Chime,
-                "whoosh" => aether_core::SfxPreset::Whoosh,
-                "footstep" => aether_core::SfxPreset::Footstep,
-                _ => aether_core::SfxPreset::Impact,
-            };
+            let preset = Self::parse_sfx_preset(preset_str)
+                .unwrap_or(aether_core::SfxPreset::Impact);
             let pos = parse_vec3_opt(&args["source_pos"]).unwrap_or([2.0, 0.0, -1.0]);
             let samples = aether_core::synth_sfx(preset, self.audio.sample_rate);
             let id = self.audio.sources().len() as u32 + 1;
@@ -2180,7 +2568,13 @@ impl NativeAgentSession {
                 self.audio.sample_rate,
             ));
         }
-        let frames = args["frames"].as_u64().unwrap_or(512).clamp(64, 48_000) as usize;
+        let frames = if let Some(u) = args["frames"].as_u64() {
+            u.clamp(64, 48_000) as usize
+        } else if let Some(i) = args["frames"].as_i64() {
+            i.clamp(64, 48_000) as usize
+        } else {
+            512
+        };
         let stereo = self.audio.mix_stereo(frames);
         let peak_l = stereo
             .iter()
@@ -2200,6 +2594,292 @@ impl NativeAgentSession {
             "peak_r": peak_r,
             "wav_bytes": wav.len()
         }))
+    }
+
+    fn audio_device_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .unwrap_or("status")
+            .trim()
+            .to_ascii_lowercase();
+        match action.as_str() {
+            "status" => {
+                self.live_audio.ensure_open();
+                Ok(self.live_audio.status_json())
+            }
+            "list" => {
+                let endpoints = aether_core::enumerate_output_devices();
+                let list: Vec<Value> = endpoints
+                    .iter()
+                    .map(|e| {
+                        json!({
+                            "id": e.id,
+                            "is_default": e.is_default,
+                            "is_active": e.is_active,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "ok": true,
+                    "count": list.len(),
+                    "endpoints": list,
+                }))
+            }
+            "open" | "headless" => {
+                let sr = args["sample_rate"].as_u64().unwrap_or(48_000).clamp(8_000, 384_000) as u32;
+                let ch = args["channels"].as_u64().unwrap_or(2).clamp(1, 8) as u16;
+                let prefer_headless =
+                    action == "headless" || args["prefer_headless"].as_bool().unwrap_or(false);
+                self.live_audio.open_device(sr, ch, prefer_headless)?;
+                Ok(self.live_audio.status_json())
+            }
+            "stop" => {
+                self.live_audio.stop_device();
+                Ok(self.live_audio.status_json())
+            }
+            "set_master_volume" => {
+                let vol_raw = args["volume"].as_f64().unwrap_or(1.0) as f32;
+                if !vol_raw.is_finite() {
+                    return Err("invalid volume: non-finite".to_string());
+                }
+                let master_volume = self.live_audio.set_master_volume(vol_raw);
+                let mut st = self.live_audio.status_json();
+                if let Some(obj) = st.as_object_mut() {
+                    obj.insert("master_volume".into(), json!(master_volume));
+                }
+                Ok(st)
+            }
+            other => Err(format!("unknown native_audio_device action '{other}'")),
+        }
+    }
+
+    fn audio_import_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path_str = args["path"]
+            .as_str()
+            .ok_or("native_audio_import requires string 'path'")?;
+        let path = Path::new(path_str);
+        let (mut asset, raw_bytes) = decode_audio_file(path)?;
+        if let Some(custom_name) = args["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            asset.name = custom_name.to_string();
+        }
+        if let Some(streaming) = args["streaming"].as_bool() {
+            asset.streaming = streaming;
+        }
+        let pos = Self::parse_vec3_finite(&args["pos"], "pos")?.unwrap_or([0.0, 0.0, 0.0]);
+        let gain_raw = args["gain"].as_f64().unwrap_or(1.0) as f32;
+        if !gain_raw.is_finite() {
+            return Err("invalid audio gain: non-finite".to_string());
+        }
+        let gain = gain_raw.clamp(0.0, 2.0);
+        let mono = asset.mono_samples();
+        let frames = asset.frame_count();
+        let sample_rate = asset.sample_rate;
+        let channels = asset.channels;
+        let format_str = asset.format.as_str();
+        let duration_secs = asset.duration_secs;
+        let streaming = asset.streaming;
+        let clip_name = asset.name.clone();
+
+        let src_id = self
+            .audio
+            .sources()
+            .iter()
+            .map(|s| s.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        let mut src = aether_core::AudioSource::new(src_id, pos, mono, sample_rate);
+        src.volume = gain;
+        self.audio.add_source(src);
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
+
+        self.imported_audio.insert(
+            clip_name.clone(),
+            ImportedAudioRecord {
+                asset,
+                raw_bytes,
+                pos,
+                gain,
+            },
+        );
+
+        Ok(json!({
+            "ok": true,
+            "name": clip_name,
+            "format": format_str,
+            "sample_rate": sample_rate,
+            "channels": channels,
+            "frames": frames,
+            "duration_secs": duration_secs,
+            "streaming": streaming,
+            "source_id": src_id,
+            "active_sources": self.audio.sources().len(),
+            "imported": {
+                "ok": true,
+                "name": clip_name,
+                "format": format_str,
+                "sample_rate": sample_rate,
+                "channels": channels,
+                "frames": frames,
+                "duration_secs": duration_secs,
+                "streaming": streaming,
+                "source_path": path_str,
+            }
+        }))
+    }
+
+    fn audio_play_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let gain_raw = args["gain"]
+            .as_f64()
+            .or_else(|| args["volume"].as_f64())
+            .unwrap_or(1.0) as f32;
+        if !gain_raw.is_finite() {
+            return Err("invalid gain: non-finite".to_string());
+        }
+        let gain = gain_raw.clamp(0.0, 2.0);
+        let pitch_raw = args["pitch"].as_f64().unwrap_or(1.0) as f32;
+        if !pitch_raw.is_finite() {
+            return Err("invalid pitch: non-finite".to_string());
+        }
+        let pitch = pitch_raw.clamp(0.1, 8.0);
+        let looping = args["looping"].as_bool().unwrap_or(false);
+        let source_pos = Self::parse_vec3_finite(&args["source_pos"], "source_pos")?
+            .unwrap_or([0.0, 0.0, -1.0]);
+        let listener_pos = Self::parse_vec3_finite(&args["listener_pos"], "listener_pos")?;
+        let bus = Self::parse_mixer_bus(args["bus"].as_str());
+
+        let (label, mono, raw_samples, sample_rate, channels) = if let Some(path_str) =
+            args["path"].as_str().map(str::trim).filter(|s| !s.is_empty())
+        {
+            let existing = self
+                .imported_audio
+                .values()
+                .find(|rec| rec.asset.source_path == path_str)
+                .cloned();
+            let rec = match existing {
+                Some(r) => r,
+                None => {
+                    let (asset, raw_bytes) = decode_audio_file(Path::new(path_str))?;
+                    let r = ImportedAudioRecord {
+                        asset: asset.clone(),
+                        raw_bytes,
+                        pos: source_pos,
+                        gain,
+                    };
+                    self.imported_audio.insert(asset.name.clone(), r.clone());
+                    r
+                }
+            };
+            (
+                rec.asset.name.clone(),
+                rec.asset.mono_samples(),
+                rec.asset.samples.clone(),
+                rec.asset.sample_rate,
+                rec.asset.channels,
+            )
+        } else if let Some(name_str) = args["name"].as_str().map(str::trim).filter(|s| !s.is_empty())
+        {
+            if let Some(rec) = self.imported_audio.get(name_str) {
+                (
+                    rec.asset.name.clone(),
+                    rec.asset.mono_samples(),
+                    rec.asset.samples.clone(),
+                    rec.asset.sample_rate,
+                    rec.asset.channels,
+                )
+            } else if let Some(preset) = Self::parse_sfx_preset(name_str) {
+                let sfx = aether_core::synth_sfx(preset, 48_000);
+                (name_str.to_string(), sfx.clone(), sfx, 48_000, 1)
+            } else {
+                return Err(format!("unknown audio clip or preset '{name_str}'"));
+            }
+        } else if let Some(sid) = args["source_id"].as_u64() {
+            let src = self
+                .audio
+                .sources()
+                .iter()
+                .find(|s| u64::from(s.id) == sid)
+                .ok_or_else(|| format!("audio source_id {sid} not found"))?;
+            (
+                format!("source_{sid}"),
+                src.samples.clone(),
+                src.samples.clone(),
+                src.sample_rate,
+                1,
+            )
+        } else {
+            let preset_name = args["preset"].as_str().unwrap_or("chime");
+            let preset = Self::parse_sfx_preset(preset_name)
+                .ok_or_else(|| format!("unknown SFX preset '{preset_name}'"))?;
+            let sfx = aether_core::synth_sfx(preset, 48_000);
+            (preset_name.to_string(), sfx.clone(), sfx, 48_000, 1)
+        };
+
+        let sample_len = mono.len();
+        let (live_source_id, kira_played) = self.live_audio.play_clip(
+            mono,
+            &raw_samples,
+            sample_rate,
+            channels,
+            source_pos,
+            listener_pos,
+            gain,
+            pitch,
+            looping,
+            bus,
+        );
+        let dev_status = self.live_audio.status_json();
+        Ok(json!({
+            "ok": true,
+            "clip": label,
+            "source_id": live_source_id,
+            "gain": gain,
+            "pitch": pitch,
+            "looping": looping,
+            "sample_rate": sample_rate,
+            "channels": channels,
+            "samples": sample_len,
+            "kira_played": kira_played,
+            "backend": dev_status["backend"],
+        }))
+    }
+
+    fn audio_stop_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let all = args["all"].as_bool().unwrap_or(args["source_id"].is_null());
+        let source_id = args["source_id"].as_u64().map(|v| v as u32);
+        let stopped = self.live_audio.stop_sources(source_id, all);
+        Ok(json!({
+            "ok": true,
+            "stopped_sources": stopped,
+            "all": all,
+        }))
+    }
+
+    fn collect_cookable_audio_clips(&self) -> Vec<CookableAudioClip> {
+        let mut clips = Vec::new();
+        for (name, rec) in &self.imported_audio {
+            clips.push(CookableAudioClip {
+                name: name.clone(),
+                ext: rec.asset.format.as_str().to_string(),
+                raw_bytes: Some(rec.raw_bytes.clone()),
+                samples: rec.asset.samples.clone(),
+                sample_rate: rec.asset.sample_rate,
+                channels: rec.asset.channels,
+            });
+        }
+        if clips.is_empty() {
+            for src in self.audio.sources() {
+                clips.push(CookableAudioClip {
+                    name: format!("source_{}", src.id),
+                    ext: "wav".to_string(),
+                    raw_bytes: None,
+                    samples: src.samples.clone(),
+                    sample_rate: src.sample_rate,
+                    channels: 1,
+                });
+            }
+        }
+        clips
     }
 
     fn spawn_particles_cmd(&mut self, args: &Value) -> Result<Value, String> {
@@ -2500,6 +3180,53 @@ impl NativeAgentSession {
                 "step_dt": 0.1
             }));
         }
+        let action = args["action"].as_str().unwrap_or("inspect");
+        if matches!(action, "scrub" | "play") {
+            if let Some(cues) = val["frame"]["audio_cues"].as_array() {
+                for cue in cues {
+                    let clip = cue["clip"]
+                        .as_str()
+                        .or_else(|| cue.as_str())
+                        .unwrap_or("chime");
+                    let vol = cue["volume"].as_f64().unwrap_or(1.0) as f32;
+                    let gain = if vol.is_finite() {
+                        vol.clamp(0.0, 2.0)
+                    } else {
+                        1.0
+                    };
+                    if let Some(rec) = self.imported_audio.get(clip) {
+                        self.live_audio.play_clip(
+                            rec.asset.mono_samples(),
+                            &rec.asset.samples,
+                            rec.asset.sample_rate,
+                            rec.asset.channels,
+                            rec.pos,
+                            None,
+                            gain,
+                            1.0,
+                            false,
+                            aether_core::MixerBus::Sfx,
+                        );
+                    } else {
+                        let preset = Self::parse_sfx_preset(clip)
+                            .unwrap_or(aether_core::SfxPreset::Chime);
+                        let sfx = aether_core::synth_sfx(preset, 48_000);
+                        self.live_audio.play_clip(
+                            sfx.clone(),
+                            &sfx,
+                            48_000,
+                            1,
+                            [0.0, 0.0, -1.0],
+                            None,
+                            gain,
+                            1.0,
+                            false,
+                            aether_core::MixerBus::Sfx,
+                        );
+                    }
+                }
+            }
+        }
         Ok(val)
     }
 
@@ -2516,8 +3243,13 @@ impl NativeAgentSession {
             "weather_hour": self.weather.time_of_day.hour,
             "platform_target": self.platform_target.profile().display_name,
         });
-        self.editor
-            .handle_cook_and_package(args, snapshot, self.platform_target)
+        let audio_clips = self.collect_cookable_audio_clips();
+        self.editor.handle_cook_and_package_with_audio(
+            args,
+            snapshot,
+            self.platform_target,
+            &audio_clips,
+        )
     }
 
     fn live_profiler_json(&self) -> Value {
@@ -3696,6 +4428,8 @@ impl NativeAgentSession {
                 "node_count": self.editor.blueprint.nodes.len(),
                 "edge_count": self.editor.blueprint.edges.len(),
             },
+            "audio_device": self.live_audio.status_json(),
+            "imported_audio_count": self.imported_audio.len(),
             "ai_accounts_summary": accounts["summary"],
             "license": {
                 "tier": license["tier"],
@@ -7684,5 +8418,98 @@ End Actor"#,
         assert!(jpg.len() < 150_000, "compact JPEG expected, got {}", jpg.len());
         let (dw, dh, _) = crate::jpeg::decode_jpeg_rgba(&jpg).expect("decode fast jpeg");
         assert_eq!((dw, dh), (320, 180));
+    }
+
+    #[test]
+    fn m1_audio_device_play_import_cook_and_mix_clamping_work_end_to_end() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let intro = session.call("native_engine_introspect", json!({})).unwrap();
+        assert_eq!(intro["audio_device"]["ok"], true);
+
+        let dev_status = session
+            .call("native_audio_device", json!({ "action": "status" }))
+            .unwrap();
+        assert_eq!(dev_status["ok"], true);
+
+        let dev_headless = session
+            .call("native_audio_device", json!({ "action": "headless" }))
+            .unwrap();
+        assert_eq!(dev_headless["backend"], "HeadlessNull");
+
+        // Boundary clamping on native_audio_mix and native_audio_play
+        let mix_lo = session
+            .call("native_audio_mix", json!({ "preset": "chime", "frames": 0 }))
+            .unwrap();
+        assert_eq!(mix_lo["frames"], 64);
+        let mix_hi = session
+            .call("native_audio_mix", json!({ "preset": "impact", "frames": 999999 }))
+            .unwrap();
+        assert_eq!(mix_hi["frames"], 48000);
+
+        for preset in ["impact", "fire_crackle", "chime", "whoosh", "footstep"] {
+            let played = session
+                .call("native_audio_play", json!({ "preset": preset, "gain": 0.5 }))
+                .unwrap();
+            assert_eq!(played["ok"], true);
+        }
+        let clamp_neg = session
+            .call("native_play_audio", json!({ "preset": "chime", "gain": -2.0 }))
+            .unwrap();
+        assert_eq!(clamp_neg["gain"], 0.0);
+        let clamp_hi = session
+            .call("native_audio_play", json!({ "preset": "chime", "gain": 10.0 }))
+            .unwrap();
+        assert_eq!(clamp_hi["gain"], 2.0);
+        let stopped = session
+            .call("native_audio_stop", json!({ "all": true }))
+            .unwrap();
+        assert_eq!(stopped["ok"], true);
+
+        // Import valid WAV and cook into game.apak
+        let dir = std::env::temp_dir().join(format!("aether_m1_audio_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let wav_path = dir.join("sfx_cook.wav");
+        let wav_bytes = aether_core::encode_wav(&vec![0.25f32; 1024], 44_100);
+        fs::write(&wav_path, &wav_bytes).unwrap();
+
+        let imp = session
+            .call("native_audio_load", json!({ "path": wav_path.display().to_string() }))
+            .unwrap();
+        assert_eq!(imp["ok"], true);
+        assert_eq!(imp["format"], "wav");
+
+        // Reject missing & 0-byte files cleanly
+        let zero_path = dir.join("empty.opus");
+        fs::write(&zero_path, b"").unwrap();
+        assert!(session
+            .call("native_audio_import", json!({ "path": zero_path.display().to_string() }))
+            .is_err());
+        assert!(session
+            .call("native_audio_import", json!({ "path": dir.join("missing.wav").display().to_string() }))
+            .is_err());
+
+        let pkg_dir = dir.join("cook_out");
+        let cooked = session
+            .call(
+                "native_cook_and_package",
+                json!({ "output_dir": pkg_dir.display().to_string(), "texture_dim": 32 }),
+            )
+            .unwrap();
+        assert_eq!(cooked["ok"], true);
+        let apak_raw = fs::read(pkg_dir.join("game.apak")).unwrap();
+        let reader = aether_render::ApakReader::open(&apak_raw).unwrap();
+        reader.verify_all().unwrap();
+        assert!(reader.names().any(|n| n.starts_with("audio/") && n.ends_with(".wav")));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

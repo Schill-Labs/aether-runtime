@@ -29,6 +29,10 @@ image = { version = "=0.25.6", default-features = false, features = ["hdr"] }
 bytemuck.workspace = true
 sha2 = "=0.10.9"
 wgpu.workspace = true
+cpal.workspace = true
+kira.workspace = true
+symphonia.workspace = true
+symphonia-opus.workspace = true
 
 [features]
 amd-fsr = ["aether-render/amd-fsr"]

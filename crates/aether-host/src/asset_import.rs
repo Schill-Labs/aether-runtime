@@ -2,8 +2,9 @@
 //! with Unity/Unreal PBR channel conversions, strict DRM refusal, and GPU upload adapters.
 
 use aether_core::{
-    AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, Skeleton,
+    decode_audio_bytes, AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, Skeleton,
 };
+pub use aether_core::{AudioAsset, AudioFormat};
 use aether_render::{
     Camera, IndexedMaterial, IndexedMesh, MaterialExtras, MeshInstance, PbrTextureSet, RgbaMap,
     TangentNormalMap, TemporalInstance, Vertex, MAX_INSTANCES,
@@ -390,6 +391,43 @@ fn apply_channel_conventions(
     notes
 }
 
+pub fn is_audio_extension(ext: &str) -> bool {
+    matches!(
+        ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str(),
+        "wav" | "flac" | "ogg" | "opus"
+    )
+}
+
+pub fn decode_audio_file(path: &Path) -> Result<(AudioAsset, Vec<u8>), String> {
+    check_drm_path(path)?;
+    if !path.exists() {
+        return Err(format!("audio file not found: {}", path.display()));
+    }
+    if !path.is_file() {
+        return Err(format!("audio path is not a file: {}", path.display()));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("read audio {}: {e}", path.display()))?;
+    if bytes.is_empty() {
+        return Err(format!(
+            "empty audio file (zero bytes): {}",
+            path.display()
+        ));
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("audio");
+    let mut asset = decode_audio_bytes(&bytes, Some(&ext), stem)?;
+    asset.source_path = path.display().to_string();
+    Ok((asset, bytes))
+}
+
 pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScene, String> {
     check_drm_path(path)?;
     if !path.exists() {
@@ -409,8 +447,33 @@ pub fn import_asset(path: &Path, options: &ImportOptions) -> Result<ImportedScen
         "fbx" => load_fbx_ascii(path, options),
         "stl" => load_stl(path, options),
         "ply" => load_ply(path, options),
+        "wav" | "flac" | "ogg" | "opus" => {
+            let (asset, _) = decode_audio_file(path)?;
+            Ok(ImportedScene {
+                source_path: path.display().to_string(),
+                format: asset.format.as_str().to_string(),
+                convention: options.convention,
+                images: Vec::new(),
+                parts: Vec::new(),
+                bounds_min: [0.0; 3],
+                bounds_max: [0.0; 3],
+                total_vertices: 0,
+                total_triangles: 0,
+                conversions_applied: vec![format!(
+                    "audio_decoded:{}:{}:{}ch:{}frames",
+                    asset.format.as_str(),
+                    asset.sample_rate,
+                    asset.channels,
+                    asset.frame_count()
+                )],
+                skeleton_joints: Vec::new(),
+                animations: Vec::new(),
+                morph_target_count: 0,
+                morph_target_names: Vec::new(),
+            })
+        }
         _ => Err(format!(
-            "unsupported mesh extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx (ASCII), .stl, .ply (or pass a pack directory)",
+            "unsupported extension '.{ext}' for {}; supported legal exports: .gltf, .glb, .obj, .fbx (ASCII), .stl, .ply, .wav, .flac, .ogg, .opus (or pass a pack directory)",
             path.display()
         )),
     }
@@ -425,8 +488,16 @@ pub fn import_pack_directory(
     }
     let mut meshes = Vec::new();
     let mut textures = Vec::new();
+    let mut audio_files = Vec::new();
     let mut drm_found = Vec::new();
-    collect_files_recursive(root, 0, &mut meshes, &mut textures, &mut drm_found)?;
+    collect_files_recursive(
+        root,
+        0,
+        &mut meshes,
+        &mut textures,
+        &mut audio_files,
+        &mut drm_found,
+    )?;
     if let Some(first_drm) = drm_found.first() {
         check_drm_path(first_drm)?;
     }
@@ -439,6 +510,7 @@ pub fn import_pack_directory(
             "convention": options.convention.as_str(),
             "discovered_meshes": meshes.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "discovered_textures": textures.len(),
+            "discovered_audio": audio_files.len(),
             "primary_mesh": primary.display().to_string(),
             "imported": scene.summary_json(),
         });
@@ -569,6 +641,7 @@ fn collect_files_recursive(
     depth: usize,
     meshes: &mut Vec<PathBuf>,
     textures: &mut Vec<PathBuf>,
+    audio_files: &mut Vec<PathBuf>,
     drm_found: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     if depth > 6 {
@@ -578,7 +651,7 @@ fn collect_files_recursive(
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_files_recursive(&path, depth + 1, meshes, textures, drm_found)?;
+            collect_files_recursive(&path, depth + 1, meshes, textures, audio_files, drm_found)?;
             continue;
         }
         let lower = path.to_string_lossy().to_ascii_lowercase();
@@ -594,6 +667,7 @@ fn collect_files_recursive(
         match ext.as_str() {
             "gltf" | "glb" | "obj" | "fbx" | "stl" | "ply" => meshes.push(path),
             "png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" | "webp" => textures.push(path),
+            "wav" | "flac" | "ogg" | "opus" => audio_files.push(path),
             _ => {}
         }
     }

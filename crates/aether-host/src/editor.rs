@@ -20,8 +20,9 @@ use aether_core::{
     Anchor,
 };
 use aether_render::{
-    compress_rgba_to_bc7_mode6, ApakReader, ApakWriter, Camera, FoliageField, FoliageInstance,
-    GpuParticleConfig, PlatformTarget, Renderer, TerrainSystem, WaterWakeSim, MAX_GPU_PARTICLES,
+    compress_rgba_to_bc7_mode6, cook_audio_bytes, ApakReader, ApakWriter, Camera, FoliageField,
+    FoliageInstance, GpuParticleConfig, PlatformTarget, Renderer, TerrainSystem, WaterWakeSim,
+    MAX_GPU_PARTICLES,
 };
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
@@ -29,6 +30,17 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// Audio asset input passed into `.apak` cooking during `native_cook_and_package`.
+#[derive(Clone, Debug)]
+pub struct CookableAudioClip {
+    pub name: String,
+    pub ext: String,
+    pub raw_bytes: Option<Vec<u8>>,
+    pub samples: Vec<f32>,
+    pub sample_rate: u32,
+    pub channels: u16,
+}
 
 /// Full editor and gameplay subsystem state embedded in `NativeAgentSession`.
 pub struct EditorState {
@@ -1545,6 +1557,16 @@ impl EditorState {
         project_snapshot: Value,
         platform_target: PlatformTarget,
     ) -> Result<Value, String> {
+        self.handle_cook_and_package_with_audio(args, project_snapshot, platform_target, &[])
+    }
+
+    pub fn handle_cook_and_package_with_audio(
+        &mut self,
+        args: &Value,
+        project_snapshot: Value,
+        platform_target: PlatformTarget,
+        audio_clips: &[CookableAudioClip],
+    ) -> Result<Value, String> {
         let t0 = Instant::now();
         let tex_dim = args["texture_dim"].as_u64().unwrap_or(64).clamp(16, 256) as u32;
         // Align to multiple of 4 for BC7 blocks
@@ -1601,6 +1623,40 @@ impl EditorState {
         writer.add_entry("textures/orm.bc7", &bc7_orm);
         writer.add_entry("project.aether.json", &project_bytes);
         writer.add_entry("scene_graph.json", &scene_json);
+
+        let mut cooked_audio_meta = Vec::with_capacity(audio_clips.len());
+        let mut used_audio_entries = std::collections::HashSet::new();
+        for (idx, clip) in audio_clips.iter().enumerate() {
+            let cooked = cook_audio_bytes(
+                &clip.name,
+                clip.raw_bytes.as_deref(),
+                &clip.ext,
+                &clip.samples,
+                clip.sample_rate,
+                clip.channels,
+            )?;
+            let mut entry_name = cooked.entry_name.clone();
+            if !used_audio_entries.insert(entry_name.clone()) {
+                let stem = entry_name
+                    .trim_start_matches("audio/")
+                    .trim_end_matches(".wav");
+                entry_name = format!("audio/{stem}_{}.wav", idx + 1);
+                used_audio_entries.insert(entry_name.clone());
+            }
+            writer.add_audio_entry(&entry_name, &cooked.bytes);
+            cooked_audio_meta.push(json!({
+                "entry": entry_name,
+                "sample_rate": cooked.sample_rate,
+                "channels": cooked.channels,
+                "frame_count": cooked.frame_count,
+                "duration_secs": cooked.duration_secs,
+                "lufs_estimated": cooked.lufs_estimated,
+                "peak_dbfs": cooked.peak_dbfs,
+                "used_ffmpeg": cooked.used_ffmpeg,
+                "bytes": cooked.bytes.len(),
+            }));
+        }
+
         let apak_bytes = writer.finish();
 
         // Round-trip verify with ApakReader
@@ -1624,6 +1680,8 @@ impl EditorState {
             "apak_file": "game.apak",
             "apak_bytes": apak_bytes.len(),
             "apak_entries": entry_count,
+            "cooked_audio_count": cooked_audio_meta.len(),
+            "cooked_audio": cooked_audio_meta,
             "vram_uncompressed_bytes": raw_total,
             "vram_bc7_bytes": bc7_total,
             "vram_savings_ratio": savings_ratio,
@@ -1679,6 +1737,7 @@ impl EditorState {
             "apak_path": apak_path.display().to_string(),
             "apak_bytes": apak_bytes.len(),
             "apak_entries": entry_count,
+            "cooked_audio_count": cooked_audio_meta.len(),
             "vram_uncompressed_bytes": raw_total,
             "vram_bc7_bytes": bc7_total,
             "vram_savings_ratio": savings_ratio,

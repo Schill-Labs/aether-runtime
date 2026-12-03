@@ -10,6 +10,9 @@ description = "Custom SoA sim core for Aether (agent-owned layouts)"
 glam.workspace = true
 rayon.workspace = true
 serde.workspace = true
+cpal.workspace = true
+symphonia.workspace = true
+symphonia-opus.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [

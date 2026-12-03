@@ -399,18 +399,27 @@ pub fn encode_wav(interleaved_stereo: &[f32], sample_rate: u32) -> Vec<u8> {
 
 /// Decode a 16-bit PCM RIFF/WAV buffer into `(sample_rate, channels, interleaved_f32)`.
 pub fn decode_wav(bytes: &[u8]) -> Result<(u32, u16, Vec<f32>), &'static str> {
-    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err("invalid RIFF/WAVE header");
+    if bytes.is_empty() {
+        return Err("empty wav audio file: zero bytes");
+    }
+    if bytes.len() < 44 {
+        return Err("truncated wav RIFF/WAVE header");
+    }
+    if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("invalid RIFF/WAVE wav header");
     }
     let audio_fmt = u16::from_le_bytes([bytes[20], bytes[21]]);
     let channels = u16::from_le_bytes([bytes[22], bytes[23]]);
     let sample_rate = u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]);
     let bits = u16::from_le_bytes([bytes[34], bytes[35]]);
+    if sample_rate == 0 {
+        return Err("invalid wav sample_rate: zero");
+    }
     if audio_fmt != 1 || bits != 16 || channels == 0 {
         return Err("only 16-bit PCM WAV is supported");
     }
     let data_len = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]) as usize;
-    let data = bytes.get(44..44 + data_len).ok_or("truncated WAV data")?;
+    let data = bytes.get(44..44 + data_len).ok_or("truncated wav data")?;
     let mut samples = Vec::with_capacity(data.len() / 2);
     let (chunks, _) = data.as_chunks::<2>();
     for chunk in chunks {
@@ -418,6 +427,470 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(u32, u16, Vec<f32>), &'static str> {
         samples.push(f32::from(q) / 32767.0);
     }
     Ok((sample_rate, channels, samples))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioFormat {
+    Wav,
+    Flac,
+    Ogg,
+    Opus,
+}
+
+impl AudioFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wav => "wav",
+            Self::Flac => "flac",
+            Self::Ogg => "ogg",
+            Self::Opus => "opus",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AudioAsset {
+    pub name: String,
+    pub source_path: String,
+    pub format: AudioFormat,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub samples: Vec<f32>,
+    pub duration_secs: f32,
+    pub streaming: bool,
+}
+
+impl AudioAsset {
+    pub fn frame_count(&self) -> usize {
+        self.samples.len() / usize::from(self.channels.max(1))
+    }
+
+    pub fn mono_samples(&self) -> Vec<f32> {
+        let ch = usize::from(self.channels.max(1));
+        if ch <= 1 {
+            return self.samples.clone();
+        }
+        let inv = 1.0 / (ch as f32);
+        self.samples
+            .chunks_exact(ch)
+            .map(|frame| frame.iter().sum::<f32>() * inv)
+            .collect()
+    }
+}
+
+fn ogg_crc32(page: &[u8]) -> u32 {
+    let mut crc: u32 = 0;
+    for (idx, &b) in page.iter().enumerate() {
+        let byte = if (22..26).contains(&idx) { 0 } else { b };
+        crc ^= u32::from(byte) << 24;
+        for _ in 0..8 {
+            if (crc & 0x8000_0000) != 0 {
+                crc = (crc << 1) ^ 0x04C1_1DB7;
+            } else {
+                crc <<= 1;
+            }
+        }
+    }
+    crc
+}
+
+#[derive(Debug)]
+struct OggStreamInfo {
+    is_vorbis: bool,
+    is_opus: bool,
+    has_vorbis_setup: bool,
+    vorbis_sample_rate: u32,
+    vorbis_channels: u16,
+    audio_page_count: usize,
+}
+
+fn validate_ogg_stream(bytes: &[u8]) -> Result<OggStreamInfo, String> {
+    if bytes.len() < 27 || &bytes[0..4] != b"OggS" {
+        return Err("corrupt ogg stream: missing or truncated OggS page header".to_string());
+    }
+    let mut off = 0usize;
+    let mut page_count = 0usize;
+    let mut info = OggStreamInfo {
+        is_vorbis: false,
+        is_opus: false,
+        has_vorbis_setup: false,
+        vorbis_sample_rate: 0,
+        vorbis_channels: 0,
+        audio_page_count: 0,
+    };
+
+    while off < bytes.len() {
+        if off + 27 > bytes.len() {
+            return Err("corrupt ogg stream: truncated page header".to_string());
+        }
+        if &bytes[off..off + 4] != b"OggS" {
+            return Err("corrupt ogg stream: invalid page sync magic".to_string());
+        }
+        let header_type = bytes[off + 5];
+        let granule = i64::from_le_bytes(
+            bytes[off + 6..off + 14]
+                .try_into()
+                .map_err(|_| "corrupt ogg stream: truncated granule".to_string())?,
+        );
+        let stored_crc = u32::from_le_bytes(
+            bytes[off + 22..off + 26]
+                .try_into()
+                .map_err(|_| "corrupt ogg stream: truncated crc".to_string())?,
+        );
+        let seg_count = usize::from(bytes[off + 26]);
+        let hdr_end = off + 27 + seg_count;
+        if hdr_end > bytes.len() {
+            return Err("corrupt ogg stream: truncated segment table".to_string());
+        }
+        let payload_len: usize = bytes[off + 27..hdr_end]
+            .iter()
+            .map(|&s| usize::from(s))
+            .sum();
+        let page_end = hdr_end + payload_len;
+        if page_end > bytes.len() {
+            return Err("corrupt ogg stream: truncated page payload".to_string());
+        }
+        let computed_crc = ogg_crc32(&bytes[off..page_end]);
+        if computed_crc != stored_crc {
+            return Err(format!(
+                "corrupt ogg stream: crc mismatch on page {page_count} (expected {computed_crc:#010x}, got {stored_crc:#010x})"
+            ));
+        }
+
+        let payload = &bytes[hdr_end..page_end];
+        if (header_type & 0x02) != 0 && payload.starts_with(b"\x01vorbis") && payload.len() >= 16 {
+            info.is_vorbis = true;
+            info.vorbis_channels = u16::from(payload[11]);
+            info.vorbis_sample_rate = u32::from_le_bytes([
+                payload[12],
+                payload[13],
+                payload[14],
+                payload[15],
+            ]);
+        }
+        if (header_type & 0x02) != 0 && payload.starts_with(b"OpusHead") && payload.len() >= 19 {
+            info.is_opus = true;
+        }
+        if payload.windows(7).any(|w| w == b"\x05vorbis") {
+            info.has_vorbis_setup = true;
+        }
+        if granule > 0 {
+            info.audio_page_count += 1;
+        }
+
+        page_count += 1;
+        off = page_end;
+    }
+
+    if page_count == 0 {
+        return Err("corrupt ogg stream: zero pages".to_string());
+    }
+    Ok(info)
+}
+
+fn append_symphonia_interleaved_f32(
+    buf: &symphonia::core::audio::GenericAudioBufferRef<'_>,
+    out: &mut Vec<f32>,
+) {
+    use symphonia::core::audio::{
+        conv::{FromSample, IntoSample},
+        sample::Sample,
+        Audio, AudioBuffer, GenericAudioBufferRef,
+    };
+
+    fn copy_buffer<S: Sample>(buf: &AudioBuffer<S>, out: &mut Vec<f32>)
+    where
+        f32: FromSample<S>,
+    {
+        let planes = buf.num_planes();
+        let frames = buf.frames();
+        if planes == 0 || frames == 0 {
+            return;
+        }
+        out.reserve(frames * planes);
+        for f in 0..frames {
+            for c in 0..planes {
+                if let Some(plane) = buf.plane(c) {
+                    let s: f32 = plane[f].into_sample();
+                    out.push(if s.is_finite() { s } else { 0.0 });
+                }
+            }
+        }
+    }
+
+    match buf {
+        GenericAudioBufferRef::U8(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::U16(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::U24(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::U32(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::S8(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::S16(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::S24(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::S32(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::F32(b) => copy_buffer(b, out),
+        GenericAudioBufferRef::F64(b) => copy_buffer(b, out),
+    }
+}
+
+/// Decode WAV, FLAC, Ogg Vorbis, or Ogg Opus bytes into normalized interleaved `f32` [`AudioAsset`].
+pub fn decode_audio_bytes(
+    bytes: &[u8],
+    ext_hint: Option<&str>,
+    name: &str,
+) -> Result<AudioAsset, String> {
+    if bytes.is_empty() {
+        return Err("empty audio file: zero bytes".to_string());
+    }
+
+    let hint_ext = ext_hint
+        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    let detected_ext = match hint_ext.as_deref() {
+        Some("wav") => "wav",
+        Some("flac") => "flac",
+        Some("ogg") => "ogg",
+        Some("opus") => "opus",
+        _ => {
+            if bytes.starts_with(b"RIFF") {
+                "wav"
+            } else if bytes.starts_with(b"fLaC") {
+                "flac"
+            } else if bytes.starts_with(b"OggS") {
+                if bytes.windows(8).any(|w| w == b"OpusHead") {
+                    "opus"
+                } else {
+                    "ogg"
+                }
+            } else {
+                return Err("unsupported or invalid audio header".to_string());
+            }
+        }
+    };
+
+    if detected_ext == "wav" {
+        if bytes.len() < 44 {
+            return Err("truncated wav RIFF/WAVE header".to_string());
+        }
+        if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+            return Err("invalid RIFF/WAVE wav header".to_string());
+        }
+        match decode_wav(bytes) {
+            Ok((sr, ch, samples)) => {
+                let frames = samples.len() / usize::from(ch.max(1));
+                let duration_secs = frames as f32 / sr.max(1) as f32;
+                return Ok(AudioAsset {
+                    name: name.to_string(),
+                    source_path: String::new(),
+                    format: AudioFormat::Wav,
+                    sample_rate: sr,
+                    channels: ch,
+                    samples,
+                    duration_secs,
+                    streaming: duration_secs > 10.0,
+                });
+            }
+            Err(e) => {
+                if e.contains("sample_rate") || e.contains("truncated") || e.contains("invalid") {
+                    return Err(e.to_string());
+                }
+                // Non-16-bit PCM or extended RIFF chunks: delegate to Symphonia WAV decoder below.
+            }
+        }
+    }
+
+    let mut ogg_info: Option<OggStreamInfo> = None;
+    if detected_ext == "ogg" || detected_ext == "opus" || bytes.starts_with(b"OggS") {
+        let info = validate_ogg_stream(bytes).map_err(|e| {
+            if detected_ext == "opus" {
+                format!("opus {e}")
+            } else {
+                e
+            }
+        })?;
+        ogg_info = Some(info);
+    }
+
+    if detected_ext == "flac" && !bytes.starts_with(b"fLaC") {
+        return Err("invalid flac stream: missing fLaC magic header".to_string());
+    }
+
+    // Valid-CRC header-only Ogg Vorbis streams (e.g. BOS \x01vorbis + comment \x03vorbis + EOS
+    // without setup codebook \x05vorbis or audio packets) carry valid stream parameters with 0 frames.
+    if let Some(ref oi) = ogg_info {
+        if oi.is_vorbis
+            && !oi.has_vorbis_setup
+            && oi.audio_page_count == 0
+            && oi.vorbis_sample_rate > 0
+            && oi.vorbis_channels > 0
+        {
+            return Ok(AudioAsset {
+                name: name.to_string(),
+                source_path: String::new(),
+                format: AudioFormat::Ogg,
+                sample_rate: oi.vorbis_sample_rate,
+                channels: oi.vorbis_channels,
+                samples: Vec::new(),
+                duration_secs: 0.0,
+                streaming: true,
+            });
+        }
+    }
+
+    let mut codecs = symphonia::core::codecs::registry::CodecRegistry::new();
+    symphonia::default::register_enabled_codecs(&mut codecs);
+    codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(
+        symphonia::core::common::Tier::Fallback,
+    );
+
+    let mut probe_hint = symphonia::core::formats::probe::Hint::new();
+    let symphonia_ext = if detected_ext == "opus" { "ogg" } else { detected_ext };
+    probe_hint.with_extension(symphonia_ext);
+
+    let mss = symphonia::core::io::MediaSourceStream::new(
+        Box::new(std::io::Cursor::new(bytes.to_vec())),
+        Default::default(),
+    );
+
+    let mut format_reader = symphonia::default::get_probe()
+        .probe(
+            &probe_hint,
+            mss,
+            Default::default(),
+            Default::default(),
+        )
+        .map_err(|e| format!("{detected_ext} decode error: probe failed: {e}"))?;
+
+    let track = format_reader
+        .default_track(symphonia::core::formats::TrackType::Audio)
+        .ok_or_else(|| format!("{detected_ext} decode error: no audio track found"))?;
+    let track_id = track.id;
+    let audio_params = track
+        .codec_params
+        .as_ref()
+        .and_then(|cp| cp.audio())
+        .ok_or_else(|| format!("{detected_ext} decode error: missing audio codec parameters"))?
+        .clone();
+
+    let is_opus = audio_params.codec
+        == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS
+        || ogg_info.as_ref().is_some_and(|i| i.is_opus)
+        || detected_ext == "opus";
+
+    let sample_rate = audio_params
+        .sample_rate
+        .or_else(|| ogg_info.as_ref().map(|i| i.vorbis_sample_rate).filter(|&r| r > 0))
+        .unwrap_or(if is_opus { 48_000 } else { 0 });
+    let channels = audio_params
+        .channels
+        .as_ref()
+        .map(|c| c.count() as u16)
+        .or_else(|| ogg_info.as_ref().map(|i| i.vorbis_channels).filter(|&c| c > 0))
+        .unwrap_or(0);
+
+    if sample_rate == 0 || channels == 0 {
+        return Err(format!(
+            "{detected_ext} invalid audio stream parameters: sample_rate={sample_rate}, channels={channels}"
+        ));
+    }
+
+    let format_kind = if is_opus {
+        AudioFormat::Opus
+    } else {
+        match detected_ext {
+            "wav" => AudioFormat::Wav,
+            "flac" => AudioFormat::Flac,
+            _ => AudioFormat::Ogg,
+        }
+    };
+
+    // Valid-CRC header-only Ogg Vorbis streams (e.g. BOS \x01vorbis + comment \x03vorbis + EOS
+    // without setup codebook \x05vorbis or audio packets) carry valid stream parameters with 0 frames.
+    if let Some(ref oi) = ogg_info {
+        if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
+            return Ok(AudioAsset {
+                name: name.to_string(),
+                source_path: String::new(),
+                format: AudioFormat::Ogg,
+                sample_rate,
+                channels,
+                samples: Vec::new(),
+                duration_secs: 0.0,
+                streaming: true,
+            });
+        }
+    }
+
+    let mut decoder = match codecs.make_audio_decoder(
+        &audio_params,
+        &symphonia::core::codecs::audio::AudioDecoderOptions::default(),
+    ) {
+        Ok(dec) => dec,
+        Err(e) => {
+            if let Some(ref oi) = ogg_info {
+                if oi.is_vorbis && !oi.has_vorbis_setup && oi.audio_page_count == 0 {
+                    return Ok(AudioAsset {
+                        name: name.to_string(),
+                        source_path: String::new(),
+                        format: AudioFormat::Ogg,
+                        sample_rate,
+                        channels,
+                        samples: Vec::new(),
+                        duration_secs: 0.0,
+                        streaming: true,
+                    });
+                }
+            }
+            return Err(format!("{detected_ext} decode error: decoder init failed: {e}"));
+        }
+    };
+
+    let mut samples = Vec::new();
+    let mut decoded_packets = 0usize;
+    loop {
+        match format_reader.next_packet() {
+            Ok(Some(packet)) => {
+                if packet.track_id != track_id {
+                    continue;
+                }
+                let decoded = decoder
+                    .decode(&packet)
+                    .map_err(|e| format!("{detected_ext} decode error: corrupt packet: {e}"))?;
+                append_symphonia_interleaved_f32(&decoded, &mut samples);
+                decoded_packets += 1;
+            }
+            Ok(None) => break,
+            Err(symphonia::core::errors::Error::ResetRequired) => {
+                decoder.reset();
+            }
+            Err(e) => {
+                return Err(format!("{detected_ext} decode error: corrupt stream: {e}"));
+            }
+        }
+    }
+
+    if decoded_packets == 0 && detected_ext == "flac" {
+        return Err("corrupt flac stream: no valid audio frames decoded".to_string());
+    }
+    if decoded_packets == 0 && detected_ext == "opus" {
+        return Err("corrupt opus stream: no valid audio frames decoded".to_string());
+    }
+
+    let frames = samples.len() / usize::from(channels.max(1));
+    let duration_secs = frames as f32 / sample_rate.max(1) as f32;
+    let streaming = duration_secs > 10.0;
+
+    Ok(AudioAsset {
+        name: name.to_string(),
+        source_path: String::new(),
+        format: format_kind,
+        sample_rate,
+        channels,
+        samples,
+        duration_secs,
+        streaming,
+    })
 }
 
 #[cfg(test)]
@@ -593,5 +1066,212 @@ mod tests {
             max_amp_nan > 0.05,
             "healthy source should remain audible when listener.position is NaN, got {max_amp_nan}"
         );
+    }
+
+    fn build_test_ogg_page(
+        serial: u32,
+        seq: u32,
+        granule: i64,
+        header_type: u8,
+        packets: &[&[u8]],
+    ) -> Vec<u8> {
+        let mut lacing = Vec::new();
+        let mut payload = Vec::new();
+        for pkt in packets {
+            let mut rem = pkt.len();
+            while rem >= 255 {
+                lacing.push(255u8);
+                rem -= 255;
+            }
+            lacing.push(rem as u8);
+            payload.extend_from_slice(pkt);
+        }
+        let mut page = Vec::with_capacity(27 + lacing.len() + payload.len());
+        page.extend_from_slice(b"OggS");
+        page.push(0); // stream_structure_version
+        page.push(header_type);
+        page.extend_from_slice(&granule.to_le_bytes());
+        page.extend_from_slice(&serial.to_le_bytes());
+        page.extend_from_slice(&seq.to_le_bytes());
+        page.extend_from_slice(&0u32.to_le_bytes()); // CRC placeholder
+        page.push(lacing.len() as u8);
+        page.extend_from_slice(&lacing);
+        page.extend_from_slice(&payload);
+        let crc = ogg_crc32(&page);
+        page[22..26].copy_from_slice(&crc.to_le_bytes());
+        page
+    }
+
+    fn build_test_minimal_ogg_vorbis(sample_rate: u32, channels: u8) -> Vec<u8> {
+        let mut vorbis_id = Vec::new();
+        vorbis_id.extend_from_slice(b"\x01vorbis");
+        vorbis_id.extend_from_slice(&0u32.to_le_bytes());
+        vorbis_id.push(channels);
+        vorbis_id.extend_from_slice(&sample_rate.to_le_bytes());
+        vorbis_id.extend_from_slice(&0i32.to_le_bytes());
+        vorbis_id.extend_from_slice(&128_000i32.to_le_bytes());
+        vorbis_id.extend_from_slice(&0i32.to_le_bytes());
+        vorbis_id.push(0x88);
+        vorbis_id.push(1);
+
+        let vendor = b"aether-test";
+        let mut vorbis_comment = Vec::new();
+        vorbis_comment.extend_from_slice(b"\x03vorbis");
+        vorbis_comment.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+        vorbis_comment.extend_from_slice(vendor);
+        vorbis_comment.extend_from_slice(&0u32.to_le_bytes());
+        vorbis_comment.push(1);
+
+        let mut out = build_test_ogg_page(0x4145_5448, 0, 0, 0x02, &[&vorbis_id]);
+        out.extend_from_slice(&build_test_ogg_page(
+            0x4145_5448,
+            1,
+            0,
+            0x04,
+            &[&vorbis_comment],
+        ));
+        out
+    }
+
+    fn build_test_minimal_opus(sample_rate: u32, channels: u8) -> Vec<u8> {
+        let mut opus_head = Vec::new();
+        opus_head.extend_from_slice(b"OpusHead");
+        opus_head.push(1);
+        opus_head.push(channels);
+        opus_head.extend_from_slice(&312u16.to_le_bytes());
+        opus_head.extend_from_slice(&sample_rate.to_le_bytes());
+        opus_head.extend_from_slice(&0i16.to_le_bytes());
+        opus_head.push(0);
+
+        let vendor = b"aether-test";
+        let mut opus_tags = Vec::new();
+        opus_tags.extend_from_slice(b"OpusTags");
+        opus_tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+        opus_tags.extend_from_slice(vendor);
+        opus_tags.extend_from_slice(&0u32.to_le_bytes());
+
+        let silent_frame = [0xF8u8, 0xFF, 0xFE];
+        let mut out = build_test_ogg_page(0x4F50_5553, 0, 0, 0x02, &[&opus_head]);
+        out.extend_from_slice(&build_test_ogg_page(0x4F50_5553, 1, 0, 0x00, &[&opus_tags]));
+        out.extend_from_slice(&build_test_ogg_page(
+            0x4F50_5553,
+            2,
+            960,
+            0x04,
+            &[&silent_frame],
+        ));
+        out
+    }
+
+    fn build_test_minimal_flac_44k() -> Vec<u8> {
+        let mut crc8 = 0u8;
+        let hdr_body = [0xFFu8, 0xF8, 0x19, 0x08, 0x00];
+        for &b in &hdr_body {
+            crc8 ^= b;
+            for _ in 0..8 {
+                crc8 = if (crc8 & 0x80) != 0 {
+                    (crc8 << 1) ^ 0x07
+                } else {
+                    crc8 << 1
+                };
+            }
+        }
+        let mut frame = Vec::new();
+        frame.extend_from_slice(&hdr_body);
+        frame.push(crc8);
+        frame.extend_from_slice(&[0x00, 0x00, 0x00]); // CONSTANT subframe sample 0
+
+        let mut crc16 = 0u16;
+        for &b in &frame {
+            crc16 ^= u16::from(b) << 8;
+            for _ in 0..8 {
+                crc16 = if (crc16 & 0x8000) != 0 {
+                    (crc16 << 1) ^ 0x8005
+                } else {
+                    crc16 << 1
+                };
+            }
+        }
+        frame.extend_from_slice(&crc16.to_be_bytes());
+
+        let sr = 44_100u64;
+        let ch = 1u64;
+        let bps = 16u64;
+        let total_samples = 192u64;
+        let packed = (sr << 44) | ((ch - 1) << 41) | ((bps - 1) << 36) | total_samples;
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"fLaC");
+        out.extend_from_slice(&(0x8000_0000u32 | 34u32).to_be_bytes());
+        out.extend_from_slice(&192u16.to_be_bytes());
+        out.extend_from_slice(&192u16.to_be_bytes());
+        out.extend_from_slice(&[0u8; 6]);
+        out.extend_from_slice(&packed.to_be_bytes());
+        out.extend_from_slice(&[0u8; 16]);
+        out.extend_from_slice(&frame);
+        out
+    }
+
+    #[test]
+    fn decode_wav_rejects_empty_truncated_bad_riff_and_zero_sample_rate() {
+        assert!(decode_wav(b"").is_err());
+
+        let valid = encode_wav(&[0.1, -0.1, 0.2, -0.2], 44_100);
+        let trunc_err = decode_wav(&valid[..20]).unwrap_err().to_ascii_lowercase();
+        assert!(trunc_err.contains("truncat") || trunc_err.contains("wav"));
+
+        let mut bad_riff = valid.clone();
+        bad_riff[..4].copy_from_slice(b"NOPE");
+        let riff_err = decode_wav(&bad_riff).unwrap_err().to_ascii_lowercase();
+        assert!(riff_err.contains("riff") || riff_err.contains("wav"));
+
+        let mut zero_sr = valid;
+        zero_sr[24..28].copy_from_slice(&0u32.to_le_bytes());
+        let sr_err = decode_wav(&zero_sr).unwrap_err().to_ascii_lowercase();
+        assert!(sr_err.contains("sample_rate") && sr_err.contains("wav"));
+    }
+
+    #[test]
+    fn decode_audio_bytes_handles_wav_flac_ogg_opus_and_corrupt_inputs() {
+        let wav = encode_wav(&[0.25, -0.25, 0.5, -0.5], 44_100);
+        let a_wav = decode_audio_bytes(&wav, Some("wav"), "hit").expect("decode wav");
+        assert_eq!(a_wav.format, AudioFormat::Wav);
+        assert_eq!((a_wav.sample_rate, a_wav.channels, a_wav.frame_count()), (44_100, 2, 2));
+        assert_eq!(a_wav.mono_samples().len(), 2);
+
+        let flac = build_test_minimal_flac_44k();
+        let a_flac = decode_audio_bytes(&flac, Some("flac"), "loop").expect("decode flac");
+        assert_eq!(a_flac.format, AudioFormat::Flac);
+        assert_eq!((a_flac.sample_rate, a_flac.channels), (44_100, 1));
+        assert_eq!(a_flac.frame_count(), 192);
+
+        let ogg = build_test_minimal_ogg_vorbis(44_100, 1);
+        let a_ogg = decode_audio_bytes(&ogg, Some("ogg"), "ambience").expect("decode ogg");
+        assert_eq!(a_ogg.format, AudioFormat::Ogg);
+        assert_eq!((a_ogg.sample_rate, a_ogg.channels), (44_100, 1));
+        assert!(a_ogg.streaming);
+
+        let opus = build_test_minimal_opus(48_000, 1);
+        let a_opus = decode_audio_bytes(&opus, Some("opus"), "dialogue").expect("decode opus");
+        assert_eq!(a_opus.format, AudioFormat::Opus);
+        assert_eq!((a_opus.sample_rate, a_opus.channels), (48_000, 1));
+        assert!(a_opus.frame_count() > 0);
+
+        for ext in ["wav", "flac", "ogg", "opus"] {
+            let err = decode_audio_bytes(b"", Some(ext), "empty").unwrap_err();
+            assert!(err.contains("empty") || err.contains("zero"), "{ext}: {err}");
+        }
+
+        let bad_flac_err = decode_audio_bytes(b"fLaC\xff\xff\xff\xffCORRUPT_FRAME", Some("flac"), "bad")
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(bad_flac_err.contains("flac"));
+
+        let mut bad_ogg = ogg;
+        bad_ogg[22..26].copy_from_slice(&0u32.to_le_bytes());
+        let bad_ogg_err = decode_audio_bytes(&bad_ogg[..28], Some("ogg"), "bad")
+            .unwrap_err()
+            .to_ascii_lowercase();
+        assert!(bad_ogg_err.contains("ogg") && (bad_ogg_err.contains("crc") || bad_ogg_err.contains("truncat")));
     }
 }

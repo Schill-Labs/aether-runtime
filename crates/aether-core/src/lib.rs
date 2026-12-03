@@ -46,7 +46,8 @@ pub use animation::{
     RootMotionDelta, Skeleton, SkinnedVertex,
 };
 pub use audio::{
-    decode_wav, encode_wav, synth_sfx, AudioEngine, AudioListener, AudioSource, SfxPreset,
+    decode_audio_bytes, decode_wav, encode_wav, synth_sfx, AudioAsset, AudioEngine, AudioFormat,
+    AudioListener, AudioSource, SfxPreset,
 };
 pub use audio_device::{
     enumerate_output_devices, AudioBackendKind, AudioDeviceConfig, AudioEndpointInfo,

@@ -79,13 +79,13 @@ pub use bindless::{
 pub use gizmo::{GizmoAxis, GizmoDrawState, GizmoMode};
 pub use asset_cook::{
     compress_rgb_f32_to_bc6h_ufloat, compress_rgba_f16_to_bc6h_ufloat, compress_rgba_to_bc1,
-    compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_udim_tiles_hdr_f32,
+    compress_rgba_to_bc4, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_udim_tiles_hdr_f32,
     cook_udim_tiles_rgba8, decode_bc6h_ufloat, decode_bc7_mode6, fnv1a_64,
     upload_bc6h_texture_or_fallback, upload_bc7_texture_or_fallback, ApakCrypto, ApakReader,
-    ApakWriter, CookedUdimVirtualTexture, PrecompiledShaderBundle, PrecompiledShaderEntry,
-    PsoDiskCache, ShaderBytecodeKind, UdimTileCoord, UdimVirtualTextureDesc, VTexCookFormat,
-    VTexPageEntry, VTexTileConfig, APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION,
-    DEFAULT_SHADER_BUNDLE_ENTRY, SHDR_MAGIC, SHDR_VERSION,
+    ApakWriter, CookedAudioAsset, CookedUdimVirtualTexture, PrecompiledShaderBundle,
+    PrecompiledShaderEntry, PsoDiskCache, ShaderBytecodeKind, UdimTileCoord,
+    UdimVirtualTextureDesc, VTexCookFormat, VTexPageEntry, VTexTileConfig, APAK_ENCRYPTED_VERSION,
+    APAK_MAGIC, APAK_VERSION, DEFAULT_SHADER_BUNDLE_ENTRY, SHDR_MAGIC, SHDR_VERSION,
 };
 pub use visbuffer::{VisBufferEngine, VisBufferStats, VisMaterialDesc};
 pub use vtex::{VTexBudgetConfig, VTexHandle, VTexStats, VTexVertex};
