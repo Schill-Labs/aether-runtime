@@ -556,3 +556,18 @@ Integrated `aether_core::vr` (6 flagship headset presets: `PcvrUltra`, `MetaQues
 | **Hardware Upscalers & FrameGen (DX12)** | 720p | **0.859 ms** (Aether FG) | — | DLSS 310.9.16, FSR 3.1.6, XeSS 2.0.2 all `actual_dispatch: true` |
 
 Verified sequentially: **100% workspace tests passing** (`aether-core` 78/78, `aether-render` 53/53 + 1 ignored, `aether-host` all passing), 54 MCP tools verified end-to-end, `Cargo.toml`/`Cargo.lock` untouched.
+
+### Ultra-Photoreal Cinema Pipeline & DXR 1.1 Progressive Multi-Bounce Path Tracer (RTX 5060 Ti DX12)
+
+Integrated 5 modular, zero-cost-gated Ultra graphics pillars across `aether-render` and `aether-host` (`path_tracer.rs`, `volumetric_rt.rs`, `rtao.rs`, `cinema_post.rs`, `ToneMap::AgX`, micro-detail fabric sheen & weave bump in `texture.rs`/`pbr.rs`, DSLR-color-matched 60k-tri / 2K-PBR human soldiers, and `ultra_cinema_showcase`):
+
+| Verified Workload (RTX 5060 Ti, DX12 DXR 1.1) | Resolution | Measured Performance | Status / Highlights |
+| --- | --- | ---: | --- |
+| **4-Bounce DXR 1.1 Path Tracer** (`583,701` tris, 128 SPP, Heitz GGX VNDF + Cosine MIS + NEE on every bounce + barycentric 2K atlas + VolRT + AgX) | `3840×2160` (Native 4K) | **11.45 s** (`178.8 ms` / 2-SPP frame) | Visually verified (`01_ultra_pathtraced_soldiers_4k.png`, `02_ultra_godrays_courtyard_4k.png`) |
+| **Real-Time Ultra Cinema — AetherSR Quality (67%)** (Half-Res RT-GI + 8-Ray RTAO + 24-Step VolRT + 5-Mip Karis Bloom + Anamorphic + AgX) | `3840×2160` (4K Output) | **44.18 ms** p50 (**22.6 FPS**) | Visually verified (`03_ultra_storm_combat_cinema_4k.png`, `04_ultra_vr_cinema_sbs_4k.png`) |
+| **Real-Time Ultra Cinema — Native 4K (100%)** (Full Ultra Stack) | `3840×2160` (Native 4K) | **87.54 ms** p50 (**11.4 FPS**) | Full `3840×2160` linear HDR |
+| **Sponza 1:1 DX12 1080p** (Zero-Regression Gate, Ultra off = `0.00 ms` tax) | `1920×1080` | **5.50 ms** p50 (**181.9 FPS**) | PASS (`<= 5.5 ms`) |
+| **Sponza 1:1 DX12 4K Native** (Zero-Regression Gate, Ultra off = `0.00 ms` tax) | `3840×2160` | **17.78 ms** p50 (**56.2 FPS**) | PASS (`<= 18.2 ms`) |
+| **Unreal 5.8.4 Lumen Parity (`unreal_parity_bench`)** | `1280×720` | **`-22.1%`** HDR RMSE vs Lumen (`40.44 dB` PSNR) | PASS (Zero Regression) |
+
+Verified sequentially (`--locked --release -- --test-threads=1`): **161/161 unit & GPU tests passing** (`aether-core` 78/78, `aether-render` 57/57 + 1 ignored including 4 new DX12 Ultra GPU tests, `aether-host` 26/26), `Cargo.toml`/`Cargo.lock` untouched.

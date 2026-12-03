@@ -207,7 +207,7 @@ impl From<&MeshInstance> for InstanceGpu {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub eye: [f32; 3],
     pub target: [f32; 3],
@@ -1021,6 +1021,15 @@ fn shade_core(
         n = normalize(n + vec3<f32>(g.x, 0.0, g.y) * (pm * 0.24));
     }
 
+    // Zero-loop high-frequency 3D micro-detail normal bump (fabric weave / skin pores / stone grain; 0 cost when off).
+    if mat_params.hair_params.x <= 0.001 && mat_params.hair_params.z > 0.001 {
+        let wp_f = in.world_pos * 185.0;
+        let gx = cos(wp_f.x) * sin(wp_f.z + wp_f.y * 0.7);
+        let gy = cos(wp_f.y * 1.13 + wp_f.x * 0.5) * sin(wp_f.z * 0.9);
+        let gz = sin(wp_f.z) * cos(wp_f.x * 0.85 - wp_f.y);
+        n = normalize(n + vec3<f32>(gx, gy, gz) * (mat_params.hair_params.z * 0.16));
+    }
+
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
     let l = normalize(frame.light_dir.xyz);
     let h = normalize(v + l);
@@ -1197,6 +1206,12 @@ fn shade_core(
     }
 
     var ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness, in.clip.xy);
+    // Estevez-Kulla / Charlie grazing fabric sheen rim scatter (zero cost when hair_params.w == 0).
+    if hair_str <= 0.001 && mat_params.hair_params.w > 0.001 {
+        let graz = pow(clamp(1.0 - NoV, 0.0, 1.0), 4.0) * mat_params.hair_params.w;
+        let sheen_tint = mix(vec3<f32>(1.0), albedo, 0.45);
+        ibl += sheen_tint * (graz * 0.34 * frame.ibl_sky.w);
+    }
     // Clearcoat IBL specular reflection lobe (zero cost when coat_strength == 0).
     if coat_strength > 0.001 {
         let coat_f = F_Schlick(NoV, vec3<f32>(0.04)).x * coat_strength;

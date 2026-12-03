@@ -27,6 +27,10 @@ pub struct MaterialExtras {
     pub water_wave_scale: f32,
     pub water_wave_speed: f32,
     pub water_absorption: f32,
+    /// Estevez-Kulla / Charlie grazing cloth sheen (fabric fuzz/velvet rim light `[0.0, 1.0]`).
+    pub sheen_strength: f32,
+    /// High-frequency 3D micro-detail normal perturbation (fabric weave / skin pores / stone grain `[0.0, 1.0]`).
+    pub detail_bump: f32,
 }
 
 impl Default for MaterialExtras {
@@ -46,11 +50,21 @@ impl Default for MaterialExtras {
             water_wave_scale: 2.5,
             water_wave_speed: 1.2,
             water_absorption: 0.45,
+            sheen_strength: 0.0,
+            detail_bump: 0.0,
         }
     }
 }
 
 impl MaterialExtras {
+    pub fn tactical_fabric() -> Self {
+        Self {
+            sheen_strength: 0.38,
+            detail_bump: 0.28,
+            ..Self::default()
+        }
+    }
+
     pub fn skin() -> Self {
         Self {
             sss_color: [0.95, 0.25, 0.14],
@@ -58,6 +72,7 @@ impl MaterialExtras {
             sss_wrap: 0.55,
             clearcoat: 0.12,
             clearcoat_roughness: 0.22,
+            detail_bump: 0.14,
             ..Self::default()
         }
     }
@@ -120,6 +135,8 @@ impl MaterialExtras {
             || self.ior > 0.0
             || self.hair_strength > 0.0
             || self.water_strength > 0.0
+            || self.sheen_strength > 0.0
+            || self.detail_bump > 0.0
     }
 }
 
@@ -509,12 +526,21 @@ fn material_settings_buffer(
             extras.ior.max(0.0),
             extras.sss_wrap.clamp(0.0, 1.0),
         ],
-        hair_params: [
-            extras.hair_strength.clamp(0.0, 1.0),
-            extras.hair_primary_shift,
-            extras.hair_secondary_shift,
-            extras.hair_scatter.clamp(0.0, 1.0),
-        ],
+        hair_params: if extras.hair_strength > 0.001 {
+            [
+                extras.hair_strength.clamp(0.0, 1.0),
+                extras.hair_primary_shift,
+                extras.hair_secondary_shift,
+                extras.hair_scatter.clamp(0.0, 1.0),
+            ]
+        } else {
+            [
+                0.0,
+                0.0,
+                extras.detail_bump.clamp(0.0, 1.0),
+                extras.sheen_strength.clamp(0.0, 1.0),
+            ]
+        },
         water_params: [
             extras.water_strength.clamp(0.0, 1.0),
             extras.water_wave_scale.max(0.05),

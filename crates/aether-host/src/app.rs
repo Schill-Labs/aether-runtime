@@ -323,6 +323,7 @@ impl NativeAgentSession {
             "tone_map": match self.renderer.tone_map() {
                 ToneMap::Reinhard => "reinhard",
                 ToneMap::AcesFilmic => "aces",
+                ToneMap::AgX => "agx",
             },
             "exposure": self.renderer.exposure(),
             "studio_mode": self.studio_mode,
@@ -1041,6 +1042,7 @@ impl NativeAgentSession {
                 "tone_map": match self.renderer.tone_map() {
                     ToneMap::AcesFilmic => "aces",
                     ToneMap::Reinhard => "reinhard",
+                    ToneMap::AgX => "agx",
                 },
                 "exposure": self.renderer.exposure(),
             },

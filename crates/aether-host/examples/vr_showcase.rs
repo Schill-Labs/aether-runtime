@@ -18,11 +18,12 @@ use aether_host::asset_import::{
 use aether_render::{
     build_photoreal_campfire_hearth, build_photoreal_sandbag_bunker,
     build_photoreal_shelter_cabin, preferred_instance_descriptor, probe_openxr_runtime,
-    synthesize_pbr_material, Camera, CinematicPostConfig, ClearColor, HdrEnvironment,
-    IndexedMaterial, IndexedMesh, Light, LocalFogVolume, MaterialExtras, MeshInstance, ParticleGpu,
-    ParticleStreakGpu, PbrTextureSet, PhotorealMaterialKind, PointLight, ProceduralBuildingPart,
-    Renderer, RgbaMap, SurfaceRenderer, TangentNormalMap, TemporalInstance, ToneMap, Vertex,
-    VolumetricCloudsConfig, VrOpticsConfig, VrOutputMode, VrStereoCompositor,
+    synthesize_pbr_material, Camera, CinemaPostConfig, CinematicPostConfig, ClearColor,
+    HdrEnvironment, IndexedMaterial, IndexedMesh, Light, LocalFogVolume, MaterialExtras,
+    MeshInstance, ParticleGpu, ParticleStreakGpu, PbrTextureSet, PhotorealMaterialKind, PointLight,
+    ProceduralBuildingPart, Renderer, RgbaMap, RtaoConfig, SurfaceRenderer, TangentNormalMap,
+    TemporalInstance, ToneMap, Vertex, VolumetricCloudsConfig, VolumetricRtConfig, VrOpticsConfig,
+    VrOutputMode, VrStereoCompositor,
 };
 use glam::{Mat3, Mat4, Quat, Vec3};
 use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
@@ -359,14 +360,45 @@ fn setup_vr_world(renderer: &mut Renderer) -> Result<VrWorld, Box<dyn Error>> {
     renderer.set_clear(ClearColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 });
     renderer.set_ssr(false);
     renderer.set_bounce_field(false);
-    renderer.set_tone_map(ToneMap::AcesFilmic);
+    renderer.set_tone_map(ToneMap::AgX);
     let _ = renderer.set_exposure(0.98);
-    let _ = renderer.set_sun_angular_radius(1.4);
+    let _ = renderer.set_sun_angular_radius(1.6);
     let _ = renderer.set_ray_traced_skylight_samples(2);
     let _ = renderer.set_ray_traced_reflections(1);
     let _ = renderer.set_ray_traced_gi(true);
     renderer.set_half_res_rt_gi(true);
-    renderer.set_rt_denoise(0.82);
+    renderer.set_rt_denoise(0.84);
+    renderer.set_rtao_config(RtaoConfig {
+        enabled: true,
+        radius_m: 0.85,
+        rays_per_pixel: 8,
+        intensity: 1.15,
+        bias_m: 0.012,
+    });
+    renderer.set_volumetric_rt_config(VolumetricRtConfig {
+        enabled: true,
+        density: 0.022,
+        scattering: 1.0,
+        anisotropy_g: 0.78,
+        height_falloff: 0.14,
+        max_distance_m: 32.0,
+        steps: 24,
+        sun_boost: 2.1,
+        point_light_boost: 1.05,
+        fog_color: [0.88, 0.90, 0.96],
+    });
+    renderer.set_cinema_post_config(CinemaPostConfig {
+        enabled: true,
+        bloom_intensity: 0.28,
+        bloom_threshold: 1.10,
+        anamorphic_intensity: 0.14,
+        agx_punch: 1.20,
+        clarity_strength: 0.24,
+        chromatic_dispersion: 0.0,
+        film_grain: 0.006,
+        vignette_strength: 0.12,
+        exposure: 1.02,
+    });
 
     Ok(VrWorld {
         instances: asm.instances,

@@ -10,6 +10,7 @@ pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
 pub mod asset_cook;
+pub mod cinema_post;
 mod density;
 #[cfg(all(windows, any(feature = "intel-xess", feature = "intel-xess-framegen")))]
 mod dx12_com;
@@ -40,6 +41,7 @@ pub mod nvidia_framegen;
 pub mod oit;
 pub mod openxr_loader;
 mod particles;
+pub mod path_tracer;
 mod pbr;
 pub mod pbr_materials;
 pub mod platform;
@@ -49,11 +51,13 @@ mod ray_shadows;
 pub mod restir;
 mod rt;
 mod rt_engine;
+pub mod rtao;
 mod surface;
 mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+pub mod volumetric_rt;
 pub mod vr;
 mod weave;
 
@@ -142,11 +146,17 @@ pub enum RenderBackend {
     Wgpu,
 }
 
+pub use cinema_post::CinemaPostConfig;
+pub use path_tracer::PathTracerConfig;
+pub use rtao::RtaoConfig;
+pub use volumetric_rt::VolumetricRtConfig;
+
 /// Output display tone-mapping curve applied to scene-linear HDR radiance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToneMap {
     Reinhard,
     AcesFilmic,
+    AgX,
 }
 
 /// Linear clear color (sRGB target; values are written as float clear).
@@ -316,6 +326,7 @@ struct PostGpu {
 struct GpuState {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    output_format: wgpu::TextureFormat,
     /// Final composited target (readback source).
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -326,6 +337,10 @@ struct GpuState {
     temporal: Option<TemporalGpu>,
     taa: Option<TaaGpu>,
     half_res_gi: Option<half_res_gi::HalfResGiPass>,
+    path_tracer: Option<path_tracer::PathTracerPass>,
+    volumetric_rt: Option<volumetric_rt::VolumetricRtPass>,
+    rtao: Option<rtao::RtaoPass>,
+    cinema_post: Option<cinema_post::CinemaPostPass>,
     micromesh: Option<MicroMeshSceneGpu>,
     restir: Option<RestirScreenPass>,
     oit: Option<OitGlassPass>,
@@ -356,6 +371,10 @@ pub struct Renderer {
     ray_traced_reflection_samples: u32,
     ray_traced_gi: bool,
     half_res_rt_gi: bool,
+    path_tracer_cfg: PathTracerConfig,
+    volumetric_rt_cfg: VolumetricRtConfig,
+    rtao_cfg: RtaoConfig,
+    cinema_post_cfg: CinemaPostConfig,
     tone_map: ToneMap,
     exposure: f32,
     rcas_sharpness: f32,
@@ -418,6 +437,10 @@ impl Renderer {
             ray_traced_reflection_samples: 0,
             ray_traced_gi: false,
             half_res_rt_gi: false,
+            path_tracer_cfg: PathTracerConfig::default(),
+            volumetric_rt_cfg: VolumetricRtConfig::default(),
+            rtao_cfg: RtaoConfig::default(),
+            cinema_post_cfg: CinemaPostConfig::default(),
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -1280,6 +1303,10 @@ impl Renderer {
             ray_traced_reflection_samples: 0,
             ray_traced_gi: false,
             half_res_rt_gi: false,
+            path_tracer_cfg: PathTracerConfig::default(),
+            volumetric_rt_cfg: VolumetricRtConfig::default(),
+            rtao_cfg: RtaoConfig::default(),
+            cinema_post_cfg: CinemaPostConfig::default(),
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -1310,6 +1337,7 @@ impl Renderer {
             gpu: Some(GpuState {
                 device,
                 queue,
+                output_format,
                 texture,
                 view,
                 readback,
@@ -1369,6 +1397,10 @@ impl Renderer {
                 temporal,
                 taa: None,
                 half_res_gi: None,
+                path_tracer: None,
+                volumetric_rt: None,
+                rtao: None,
+                cinema_post: None,
                 micromesh: None,
                 restir: None,
                 oit: None,
@@ -1507,6 +1539,15 @@ impl Renderer {
             if let Some(half_gi) = gpu.half_res_gi.as_mut() {
                 half_gi.reset();
             }
+            if let Some(pt) = gpu.path_tracer.as_mut() {
+                pt.reset();
+            }
+            if let Some(vrt) = gpu.volumetric_rt.as_mut() {
+                vrt.reset();
+            }
+            if let Some(ao) = gpu.rtao.as_mut() {
+                ao.reset();
+            }
         }
     }
 
@@ -1566,7 +1607,14 @@ impl Renderer {
     }
 
     pub fn set_camera(&mut self, camera: Camera) {
-        self.camera = camera;
+        if self.camera != camera {
+            self.camera = camera;
+            if let Some(gpu) = self.gpu.as_mut() {
+                if let Some(pt) = gpu.path_tracer.as_mut() {
+                    pt.reset();
+                }
+            }
+        }
     }
 
     /// Override the camera view-projection matrix & eye position (e.g. exact OpenXR asymmetric
@@ -1710,7 +1758,12 @@ impl Renderer {
         if let Some(mm) = &mut gpu.micromesh {
             mm.resize_hiz(&gpu.device, target_w, target_h, &depth_view);
         }
-        if gpu.pbr.scene_albedo.is_some() || gpu.restir.is_some() || gpu.half_res_gi.is_some() {
+        if gpu.pbr.scene_albedo.is_some()
+            || gpu.restir.is_some()
+            || gpu.half_res_gi.is_some()
+            || gpu.path_tracer.is_some()
+            || gpu.rtao.is_some()
+        {
             let scene_albedo = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("aether-scene-albedo"),
                 size: render_extent,
@@ -1746,7 +1799,31 @@ impl Renderer {
                     taa.history_depth_views(),
                 );
             }
+            if let Some(pt) = &mut gpu.path_tracer {
+                pt.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                    &new_temporal.color_view,
+                );
+            }
+            if let Some(ao) = &mut gpu.rtao {
+                ao.resize(
+                    &gpu.device,
+                    target_w,
+                    target_h,
+                    &depth_view,
+                    &scene_aux_view,
+                    &scene_albedo_view,
+                );
+            }
             gpu.pbr.scene_albedo = Some((scene_albedo, scene_albedo_view));
+        }
+        if let Some(vrt) = &mut gpu.volumetric_rt {
+            vrt.resize(&gpu.device, target_w, target_h, &depth_view);
         }
         if let Some(oit) = &mut gpu.oit {
             oit.resize(&gpu.device, target_w, target_h);
@@ -1995,6 +2072,131 @@ impl Renderer {
 
     pub fn half_res_rt_gi(&self) -> bool {
         self.half_res_rt_gi
+    }
+
+    /// Configure the progressive full-res multi-bounce hardware ray-traced path tracer (0.00 ms when disabled).
+    pub fn set_path_tracer_config(&mut self, cfg: PathTracerConfig) {
+        let reset = self.path_tracer_cfg.enabled != cfg.enabled
+            || self.path_tracer_cfg.max_bounces != cfg.max_bounces;
+        self.path_tracer_cfg = cfg;
+        if cfg.enabled {
+            self.ensure_scene_albedo_and_mrt_pipelines(true);
+            let Some(gpu) = self.gpu.as_mut() else {
+                return;
+            };
+            if gpu.path_tracer.is_none() {
+                if let (Some(shadows), Some((_, albedo_view)), Some(temporal)) = (
+                    &gpu.pbr.ray_shadows,
+                    &gpu.pbr.scene_albedo,
+                    &gpu.temporal,
+                ) {
+                    gpu.path_tracer = Some(path_tracer::PathTracerPass::new(
+                        &gpu.device,
+                        self.render_width,
+                        self.render_height,
+                        &gpu.pbr.frame_bgl,
+                        &gpu.pbr.environment.layout,
+                        &shadows.layout,
+                        &gpu.pbr.depth_view,
+                        &gpu.pbr.scene_aux_view,
+                        albedo_view,
+                        &temporal.color_view,
+                    ));
+                }
+            } else if reset {
+                if let Some(pt) = gpu.path_tracer.as_mut() {
+                    pt.reset();
+                }
+            }
+        } else if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(pt) = gpu.path_tracer.as_mut() {
+                pt.reset();
+            }
+        }
+    }
+
+    /// Reset progressive path-tracer sample accumulation to 0.
+    pub fn reset_path_tracer(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(pt) = gpu.path_tracer.as_mut() {
+                pt.reset();
+            }
+        }
+    }
+
+    /// Number of progressively accumulated path-traced frames since the last reset.
+    pub fn path_tracer_samples(&self) -> u32 {
+        self.gpu
+            .as_ref()
+            .and_then(|g| g.path_tracer.as_ref())
+            .map_or(0, |pt| pt.accumulated_frames() * self.path_tracer_cfg.samples_per_frame.max(1))
+    }
+
+    /// Configure true hardware-ray-traced volumetric god-rays & shadowed mist (0.00 ms when disabled).
+    pub fn set_volumetric_rt_config(&mut self, cfg: VolumetricRtConfig) {
+        self.volumetric_rt_cfg = cfg;
+        if cfg.enabled {
+            let Some(gpu) = self.gpu.as_mut() else {
+                return;
+            };
+            if gpu.volumetric_rt.is_none() {
+                if let Some(shadows) = &gpu.pbr.ray_shadows {
+                    gpu.volumetric_rt = Some(volumetric_rt::VolumetricRtPass::new(
+                        &gpu.device,
+                        self.render_width,
+                        self.render_height,
+                        &gpu.pbr.frame_bgl,
+                        &shadows.layout,
+                        &gpu.pbr.depth_view,
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Configure hardware-ray-traced micro-contact AO & Jimenez multi-bounce colored AO (0.00 ms when disabled).
+    pub fn set_rtao_config(&mut self, cfg: RtaoConfig) {
+        self.rtao_cfg = cfg;
+        if cfg.enabled {
+            self.ensure_scene_albedo_and_mrt_pipelines(true);
+            let Some(gpu) = self.gpu.as_mut() else {
+                return;
+            };
+            if gpu.rtao.is_none() {
+                if let (Some(shadows), Some((_, albedo_view))) = (
+                    &gpu.pbr.ray_shadows,
+                    &gpu.pbr.scene_albedo,
+                ) {
+                    gpu.rtao = Some(rtao::RtaoPass::new(
+                        &gpu.device,
+                        self.render_width,
+                        self.render_height,
+                        &shadows.layout,
+                        &gpu.pbr.depth_view,
+                        &gpu.pbr.scene_aux_view,
+                        albedo_view,
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Configure linear-HDR cinema optical post-processing (5-mip Karis bloom, anamorphic glare, AgX, clarity, grain).
+    pub fn set_cinema_post_config(&mut self, cfg: CinemaPostConfig) {
+        self.cinema_post_cfg = cfg;
+        if cfg.enabled {
+            let Some(gpu) = self.gpu.as_mut() else {
+                return;
+            };
+            if gpu.cinema_post.is_none() {
+                gpu.cinema_post = Some(cinema_post::CinemaPostPass::new(
+                    &gpu.device,
+                    self.width,
+                    self.height,
+                    gpu.output_format,
+                ));
+            }
+        }
     }
 
     fn ensure_half_res_gi_pass(&mut self) {
@@ -2967,9 +3169,30 @@ impl Renderer {
         };
         let tone_map_exposure = match self.tone_map {
             ToneMap::Reinhard => self.exposure,
-            ToneMap::AcesFilmic => -self.exposure,
+            ToneMap::AcesFilmic | ToneMap::AgX => -self.exposure,
         };
-        let use_half_res_gi = self.half_res_rt_gi
+        let use_path_tracer = self.path_tracer_cfg.enabled
+            && gpu.temporal.is_some()
+            && gpu.pbr.ray_shadows.is_some()
+            && gpu.path_tracer.is_some()
+            && gpu.pbr.scene_albedo.is_some()
+            && gpu.pbr.half_gi_pipelines.is_some();
+        let use_rtao = self.rtao_cfg.enabled
+            && !use_path_tracer
+            && gpu.temporal.is_some()
+            && gpu.pbr.ray_shadows.is_some()
+            && gpu.rtao.is_some()
+            && gpu.pbr.scene_albedo.is_some()
+            && gpu.pbr.half_gi_pipelines.is_some();
+        let use_vol_rt = self.volumetric_rt_cfg.enabled
+            && gpu.temporal.is_some()
+            && gpu.pbr.ray_shadows.is_some()
+            && gpu.volumetric_rt.is_some();
+        let use_cinema_post = self.cinema_post_cfg.enabled
+            && gpu.temporal.is_some()
+            && gpu.cinema_post.is_some();
+        let use_half_res_gi = !use_path_tracer
+            && self.half_res_rt_gi
             && self.ray_traced_gi
             && self.ray_traced_skylight_samples > 0
             && gpu.temporal.is_some()
@@ -3248,11 +3471,12 @@ impl Renderer {
             }
         }
 
-        // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth (+ optional exact albedo MRT for ReSTIR / Half-Res GI)
+        // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth (+ optional exact albedo MRT for ReSTIR / Half-Res GI / PathTracer / RTAO)
+        let use_half_gi_mrt = use_half_res_gi || use_path_tracer || use_rtao;
         let use_restir_albedo = ((self.restir_gi_enabled
             && !self.dynamic_lights.is_empty()
             && gpu.pbr.restir_pipelines.is_some())
-            || use_half_res_gi)
+            || use_half_gi_mrt)
             && gpu.pbr.scene_albedo.is_some();
         {
             let clear = wgpu::Color {
@@ -3310,7 +3534,7 @@ impl Renderer {
             }
             let (pipe_main, pipe_ds, pipe_blend, pipe_earlyz, pipe_earlyz_ds) = if use_restir_albedo
             {
-                let rp = if use_half_res_gi {
+                let rp = if use_half_gi_mrt {
                     gpu.pbr
                         .half_gi_pipelines
                         .as_ref()
@@ -3728,8 +3952,26 @@ impl Renderer {
             );
         }
 
-        // Dedicated Half-Resolution Multi-Bounce Hardware RT-GI + 3x3 Joint-Bilateral Additive HDR Composite.
-        if use_half_res_gi {
+        // Pass 2A: Progressive Multi-Bounce Hardware Path Tracer OR Half-Res Infinite-Bounce RT-GI
+        if use_path_tracer {
+            if let (Some(pt), Some(shadows), Some(temporal)) = (
+                &mut gpu.path_tracer,
+                &gpu.pbr.ray_shadows,
+                &gpu.temporal,
+            ) {
+                pt.execute(
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.path_tracer_cfg,
+                    inv_vp,
+                    [self.camera.znear, self.camera.zfar],
+                    &gpu.pbr.bind_group,
+                    &gpu.pbr.environment.group,
+                    &shadows.bind_group,
+                    &temporal.color_view,
+                );
+            }
+        } else if use_half_res_gi {
             if let (Some(half_gi), Some(shadows), Some(temporal), Some(taa)) = (
                 &mut gpu.half_res_gi,
                 &gpu.pbr.ray_shadows,
@@ -3739,7 +3981,7 @@ impl Renderer {
                 half_gi.execute(
                     &gpu.queue,
                     &mut encoder,
-                    vp.inverse(),
+                    inv_vp,
                     previous,
                     [self.camera.znear, self.camera.zfar],
                     taa.read_slot(),
@@ -3752,7 +3994,47 @@ impl Renderer {
             }
         }
 
-        if self.taa_enabled {
+        // Pass 2B: Hardware-Ray-Traced Micro-Contact AO & Multi-Bounce Colored Crevice Shadowing
+        if use_rtao {
+            if let (Some(ao), Some(shadows), Some(temporal)) = (
+                &mut gpu.rtao,
+                &gpu.pbr.ray_shadows,
+                &gpu.temporal,
+            ) {
+                ao.execute(
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.rtao_cfg,
+                    inv_vp,
+                    [self.camera.znear, self.camera.zfar],
+                    &shadows.bind_group,
+                    &temporal.color_view,
+                );
+            }
+        }
+
+        // Pass 2C: Hardware-Ray-Traced Volumetric God-Rays & Shadowed Atmospheric Scattering
+        if use_vol_rt {
+            if let (Some(vrt), Some(shadows), Some(temporal)) = (
+                &mut gpu.volumetric_rt,
+                &gpu.pbr.ray_shadows,
+                &gpu.temporal,
+            ) {
+                vrt.execute(
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.volumetric_rt_cfg,
+                    inv_vp,
+                    [self.camera.znear, self.camera.zfar],
+                    self.weather_params[0],
+                    &gpu.pbr.bind_group,
+                    &shadows.bind_group,
+                    &temporal.color_view,
+                );
+            }
+        }
+
+        if self.taa_enabled && !use_path_tracer {
             if let Some(taa) = &mut gpu.taa {
                 taa.resolve(
                     &gpu.queue,
@@ -3770,7 +4052,28 @@ impl Renderer {
         }
 
         // Provider composition owns the final image when requested by the surface.
-        if draw_post {
+        if draw_post && use_cinema_post {
+            if let (Some(cinema), Some(temporal)) = (&mut gpu.cinema_post, &gpu.temporal) {
+                let (hdr_view, hdr_size) = if !use_path_tracer && self.taa_enabled {
+                    if let Some(taa) = &gpu.taa {
+                        (taa.history_color_views()[taa.read_slot()], (self.width, self.height))
+                    } else {
+                        (&temporal.color_view, (self.render_width, self.render_height))
+                    }
+                } else {
+                    (&temporal.color_view, (self.render_width, self.render_height))
+                };
+                cinema.execute(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.cinema_post_cfg,
+                    hdr_view,
+                    hdr_size,
+                    output_view.unwrap_or(&gpu.view),
+                );
+            }
+        } else if draw_post {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("aether-post-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -5909,5 +6212,204 @@ mod tests {
         r.frame();
         let img = pollster::block_on(r.capture_rgba()).expect("capture ripple+streak frame");
         assert!(img.iter().any(|&b| b > 20), "rendered frame should be non-black");
+    }
+
+    fn make_quad_mesh(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3], p3: [f32; 3], n: [f32; 3]) -> IndexedMesh {
+        IndexedMesh {
+            vertices: vec![
+                Vertex { position: p0, normal: n },
+                Vertex { position: p1, normal: n },
+                Vertex { position: p2, normal: n },
+                Vertex { position: p3, normal: n },
+            ],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            emission: [0.0; 3],
+        }
+    }
+
+    fn open_test_rt_renderer(w: u32, h: u32) -> Option<Renderer> {
+        #[cfg(windows)]
+        let backends = wgpu::Backends::DX12;
+        #[cfg(not(windows))]
+        let backends = wgpu::Backends::PRIMARY;
+        let inst = wgpu::Instance::new(preferred_instance_descriptor(backends));
+        let adapter = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        }))
+        .or_else(|_| {
+            let fallback = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::PRIMARY));
+            pollster::block_on(fallback.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: None,
+                apply_limit_buckets: false,
+            }))
+        })
+        .ok()?;
+        pollster::block_on(Renderer::open_offscreen_taa_on_adapter(w, h, &adapter, true)).ok()
+    }
+
+    #[test]
+    fn gpu_path_tracer_multi_bounce_illuminates_dark_alcove_and_converges() {
+        let Some(mut r) = open_test_rt_renderer(128, 128) else {
+            return;
+        };
+        let floor = make_quad_mesh([-3.0, 0.0, 3.0], [3.0, 0.0, 3.0], [3.0, 0.0, -3.0], [-3.0, 0.0, -3.0], [0.0, 1.0, 0.0]);
+        let back_wall = make_quad_mesh([-3.0, 0.0, -2.5], [3.0, 0.0, -2.5], [3.0, 3.0, -2.5], [-3.0, 3.0, -2.5], [0.0, 0.0, 1.0]);
+        let ceiling = make_quad_mesh([-3.0, 2.5, -3.0], [3.0, 2.5, -3.0], [3.0, 2.5, 0.5], [-3.0, 2.5, 0.5], [0.0, -1.0, 0.0]);
+        r.set_indexed_meshes(&[floor, back_wall, ceiling]).expect("upload alcove");
+        r.set_light(Light { direction: [0.1, 0.9, 0.4], color: [1.0, 0.95, 0.85], intensity: 4.5 });
+        r.set_ibl_intensity(0.35);
+        r.set_path_tracer_config(PathTracerConfig {
+            enabled: true,
+            max_bounces: 4,
+            samples_per_frame: 2,
+            firefly_clamp: 12.0,
+            sky_bounce_boost: 1.0,
+        });
+        r.set_cinema_post_config(CinemaPostConfig { enabled: true, ..CinemaPostConfig::default() });
+        let inst = [
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.85, 0.45, 0.25], 0.75) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.78, 0.78, 0.78], 0.85) },
+            TemporalInstance { id: 3, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.70, 0.70, 0.70], 0.85) },
+        ];
+        let cam = Camera {
+            eye: [0.0, 1.2, 2.6],
+            target: [0.0, 1.1, -2.5],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 30.0,
+        };
+        r.set_temporal_scene(cam, &inst).expect("scene");
+        for _ in 0..16 {
+            r.frame();
+        }
+        assert_eq!(r.path_tracer_samples(), 32);
+        let rgba = pollster::block_on(r.capture_rgba()).expect("capture pt");
+        let mut center_sum = 0.0f64;
+        for y in 44..84 {
+            for x in 44..84 {
+                let i = (y * 128 + x) * 4;
+                center_sum += f64::from(rgba[i]) + f64::from(rgba[i + 1]) + f64::from(rgba[i + 2]);
+            }
+        }
+        let mean = center_sum / (40.0 * 40.0 * 3.0);
+        assert!(mean > 12.0, "multi-bounce path tracer should illuminate shadowed alcove, mean={mean}");
+    }
+
+    #[test]
+    fn gpu_volumetric_rt_godrays_cast_shadowed_light_shafts() {
+        let Some(mut r) = open_test_rt_renderer(128, 128) else {
+            return;
+        };
+        let floor = make_quad_mesh([-6.0, 0.0, 6.0], [6.0, 0.0, 6.0], [6.0, 0.0, -6.0], [-6.0, 0.0, -6.0], [0.0, 1.0, 0.0]);
+        let blocker = make_quad_mesh([-0.5, 0.0, -1.0], [0.5, 0.0, -1.0], [0.5, 4.0, -1.0], [-0.5, 4.0, -1.0], [0.0, 0.0, 1.0]);
+        r.set_indexed_meshes(&[floor, blocker]).expect("upload");
+        r.set_light(Light { direction: [0.2, 0.3, -0.9], color: [1.0, 0.88, 0.65], intensity: 5.0 });
+        r.set_volumetric_rt_config(VolumetricRtConfig {
+            enabled: true,
+            density: 0.09,
+            steps: 16,
+            sun_boost: 2.2,
+            ..VolumetricRtConfig::default()
+        });
+        r.set_cinema_post_config(CinemaPostConfig { enabled: true, ..CinemaPostConfig::default() });
+        let inst = [
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.3, 0.3, 0.32], 0.8) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.15, 0.15, 0.16], 0.8) },
+        ];
+        let cam = Camera {
+            eye: [0.0, 1.5, 4.5],
+            target: [0.0, 1.5, -2.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 40.0,
+        };
+        r.set_temporal_scene(cam, &inst).expect("scene");
+        for _ in 0..4 {
+            r.frame();
+        }
+        let rgba = pollster::block_on(r.capture_rgba()).expect("capture vol rt");
+        assert!(rgba.iter().any(|&b| b > 30), "volumetric RT god-rays should render visible light shafts");
+    }
+
+    #[test]
+    fn gpu_rtao_darkens_concave_corner_with_colored_multibounce() {
+        let Some(mut r) = open_test_rt_renderer(128, 128) else {
+            return;
+        };
+        let floor = make_quad_mesh([-4.0, 0.0, 4.0], [4.0, 0.0, 4.0], [4.0, 0.0, -4.0], [-4.0, 0.0, -4.0], [0.0, 1.0, 0.0]);
+        let wall = make_quad_mesh([-4.0, 0.0, -1.0], [4.0, 0.0, -1.0], [4.0, 4.0, -1.0], [-4.0, 4.0, -1.0], [0.0, 0.0, 1.0]);
+        r.set_indexed_meshes(&[floor, wall]).expect("upload");
+        r.set_light(Light { direction: [0.0, 1.0, 0.5], color: [1.0, 0.98, 0.95], intensity: 2.0 });
+        r.set_ibl_intensity(0.8);
+        let inst = [
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.75, 0.55, 0.42], 0.8) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.75, 0.55, 0.42], 0.8) },
+        ];
+        let cam = Camera {
+            eye: [0.0, 1.5, 3.0],
+            target: [0.0, 0.3, -1.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 30.0,
+        };
+        r.set_temporal_scene(cam, &inst).expect("scene");
+        r.set_rtao_config(RtaoConfig { enabled: false, ..RtaoConfig::default() });
+        r.frame();
+        let no_ao = pollster::block_on(r.capture_rgba()).expect("no ao");
+
+        r.set_rtao_config(RtaoConfig { enabled: true, radius_m: 1.2, rays_per_pixel: 8, intensity: 1.4, bias_m: 0.01 });
+        for _ in 0..4 {
+            r.frame();
+        }
+        let with_ao = pollster::block_on(r.capture_rgba()).expect("with ao");
+        let sum_no: u64 = no_ao.iter().map(|&b| u64::from(b)).sum();
+        let sum_ao: u64 = with_ao.iter().map(|&b| u64::from(b)).sum();
+        assert!(sum_ao < sum_no, "RTAO should darken concave floor-wall corner (no_ao={sum_no}, with_ao={sum_ao})");
+    }
+
+    #[test]
+    fn gpu_cinema_post_agx_bloom_preserves_hdr_highlights_without_clipping() {
+        let Some(mut r) = open_test_rt_renderer(128, 128) else {
+            return;
+        };
+        let mut emissive_quad = make_quad_mesh([-0.25, -0.25, 0.0], [0.25, -0.25, 0.0], [0.25, 0.25, 0.0], [-0.25, 0.25, 0.0], [0.0, 0.0, 1.0]);
+        emissive_quad.emission = [18.0, 9.0, 2.5];
+        let backdrop = make_quad_mesh([-4.0, -4.0, -0.5], [4.0, -4.0, -0.5], [4.0, 4.0, -0.5], [-4.0, 4.0, -0.5], [0.0, 0.0, 1.0]);
+        r.set_indexed_meshes(&[emissive_quad, backdrop]).expect("upload");
+        r.set_cinema_post_config(CinemaPostConfig {
+            enabled: true,
+            bloom_intensity: 0.45,
+            anamorphic_intensity: 0.25,
+            agx_punch: 1.12,
+            ..CinemaPostConfig::default()
+        });
+        let inst = [
+            TemporalInstance { id: 1, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [1.0, 0.8, 0.5], 0.5) },
+            TemporalInstance { id: 2, mesh: MeshInstance::dielectric([0.0; 3], 1.0, [0.02, 0.02, 0.02], 0.9) },
+        ];
+        let cam = Camera {
+            eye: [0.0, 0.0, 2.5],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 20.0,
+        };
+        r.set_temporal_scene(cam, &inst).expect("scene");
+        r.frame();
+        let rgba = pollster::block_on(r.capture_rgba()).expect("capture cinema post");
+        // Verify bloom halo spills smoothly into neighboring dark pixels around the bright emitter
+        let halo_idx = (64 * 128 + 38) * 4;
+        let center_idx = (64 * 128 + 64) * 4;
+        assert!(rgba[center_idx] > 180, "AgX emitter center should stay bright");
+        assert!(rgba[halo_idx] > 8, "5-mip HDR bloom + anamorphic streak should illuminate surrounding dark halo, got {}", rgba[halo_idx]);
     }
 }
