@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Aether — Pricing</title>
+    <title>Aether — Pricing (0% Royalty)</title>
     <meta
       name="description"
-      content="Aether subscription tiers: Agent and Studio. Skeleton pricing — not final list prices."
+      content="Aether Engine 0%-royalty proprietary tiers: Starter ($0), Indie Pro ($29/mo), Studio ($99/mo/seat), and Enterprise. BYOK AI included on every tier."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,6 +15,51 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/landing.css" />
+    <style>
+      .pricing-panel {
+        max-width: 68rem;
+      }
+      .tier-grid-four {
+        display: grid;
+        gap: 1rem;
+        margin: 0 0 1.5rem;
+        grid-template-columns: 1fr;
+      }
+      @media (min-width: 720px) {
+        .tier-grid-four {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      @media (min-width: 1080px) {
+        .tier-grid-four {
+          grid-template-columns: repeat(4, 1fr);
+        }
+      }
+      .tier.is-featured {
+        border-color: var(--brand);
+        box-shadow: 0 0 36px rgba(47, 224, 192, 0.12);
+      }
+      .badge {
+        display: inline-block;
+        margin-bottom: 0.5rem;
+        padding: 0.18rem 0.5rem;
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 0.72rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #042018;
+        background: var(--brand);
+      }
+      .royalty-pill {
+        display: inline-block;
+        margin: 0 0 1.25rem;
+        padding: 0.3rem 0.7rem;
+        border: 1px solid rgba(47, 224, 192, 0.45);
+        color: var(--brand);
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 0.8rem;
+      }
+    </style>
   </head>
   <body>
     <nav class="site-nav" aria-label="Product">
@@ -23,45 +68,72 @@
     </nav>
     <main class="hero doc">
       <div class="hero-visual" aria-hidden="true"></div>
-      <div class="doc-panel">
+      <div class="doc-panel pricing-panel">
         <h1 class="brand">Aether<span>.</span></h1>
-        <p class="headline">Pricing</p>
-        <p class="sketch">
-          Skeleton only — amounts are planning sketches, not published list prices. Checkout shows the
-          live Stripe price when configured.
+        <p class="headline">0% Royalty. Local GPU. BYOK AI.</p>
+        <p class="royalty-pill">
+          0% revenue royalty forever · BYOK AI included on all tiers (OpenAI/Codex, Claude, Gemini, Ollama, Meshy, Tripo3D)
         </p>
-        <div class="tier-grid">
-          <section class="tier" aria-labelledby="tier-agent">
-            <h2 id="tier-agent">Agent</h2>
-            <p class="price">Self-serve · sketch ~$49–99 / mo</p>
+        <p class="sketch">
+          Aether Studio runs natively on your own DX12/Vulkan GPU and connects directly to your own
+          AI agent &amp; 3D asset provider credits. Ship games without revenue-share surprises.
+        </p>
+        <div class="tier-grid-four">
+          <section class="tier" aria-labelledby="tier-starter">
+            <h2 id="tier-starter">Starter</h2>
+            <p class="price">$0 / mo · 0% royalty</p>
             <ul>
-              <li>1 seat, 1 hosted workspace</li>
-              <li>API key + <code>/agent/tools.json</code></li>
-              <li>Standard tool loop + soft caps</li>
-              <li>Community support</li>
-              <li>Optional trial window at launch</li>
+              <li>Full Aether Studio native binary</li>
+              <li>DX12 / Vulkan hardware RT</li>
+              <li>BYOK AI agents &amp; Meshy / Tripo3D</li>
+              <li>Single-scene Unity / Unreal / Godot port</li>
+              <li>Splash watermark on exported builds</li>
+            </ul>
+          </section>
+          <section class="tier is-featured" aria-labelledby="tier-indie-pro">
+            <span class="badge">Most Popular</span>
+            <h2 id="tier-indie-pro">Indie Pro</h2>
+            <p class="price">$29 / mo · 0% royalty</p>
+            <ul>
+              <li>Watermark-free commercial shipping</li>
+              <li>4K Path Tracer &amp; Ultra Cinema export</li>
+              <li>Full Unity / Unreal whole-project batch migration</li>
+              <li>14-day offline signed license lease (<code>aeth_lic_v1</code>)</li>
+              <li>BYOK AI &amp; native MCP included</li>
             </ul>
           </section>
           <section class="tier" aria-labelledby="tier-studio">
             <h2 id="tier-studio">Studio</h2>
-            <p class="price">Custom · contact</p>
+            <p class="price">$99 / mo / seat · 0% royalty</p>
             <ul>
-              <li>SSO + seat packs</li>
-              <li>SLA + dedicated capacity</li>
-              <li>Higher metering ceilings</li>
-              <li>Optional licensed SDK download (Path 2 add-on)</li>
-              <li>Design-partner onboarding</li>
+              <li>Everything in Indie Pro</li>
+              <li>Console C-ABI targets (PS5, Xbox, Switch 2, OpenXR VR)</li>
+              <li>Encrypted <code>.apak</code> asset packaging</li>
+              <li>Multi-seat team workspace &amp; 30-day offline lease</li>
+              <li>Priority engineering support</li>
+            </ul>
+          </section>
+          <section class="tier" aria-labelledby="tier-enterprise">
+            <h2 id="tier-enterprise">Enterprise</h2>
+            <p class="price">Custom · 0% royalty</p>
+            <ul>
+              <li>Everything in Studio</li>
+              <li>SSO &amp; SCIM seat provisioning</li>
+              <li>Dedicated SLA &amp; design-partner onboarding</li>
+              <li>Custom stripped binary builds &amp; 90-day offline lease</li>
+              <li>Optional private escrow / custom legal schedule</li>
             </ul>
           </section>
         </div>
         <div class="doc-body">
           <p>
-            Hosted SaaS is the product. Source, benches, and scorecard harness stay with the company.
-            Annual and Team seat packs may appear later — not committed here.
+            Proprietary stripped binaries ship with zero engine source exposure; private source,
+            benches, and scorecard harnesses remain with the company. Optional Aether Credit Packs
+            are available if you prefer single-bill 3D asset credits instead of BYOK.
           </p>
         </div>
         <div class="cta-row">
-          <a class="btn btn-primary" href="/">Subscribe</a>
+          <a class="btn btn-primary" href="/">Subscribe to Indie Pro ($29/mo)</a>
           <a class="btn btn-ghost" href="/docs">Docs</a>
         </div>
       </div>

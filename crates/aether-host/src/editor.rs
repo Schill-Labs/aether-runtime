@@ -57,6 +57,7 @@ pub struct EditorState {
     pub vram_uncompressed_bytes: u64,
     pub vram_bc7_bytes: u64,
     pub last_cpu_tick_ms: f64,
+    pub anim_editor: aether_core::AnimEditorState,
 
     // Internal bookkeeping for deterministic inspection & animation/netcode stepping
     root_id: u32,
@@ -319,6 +320,7 @@ impl EditorState {
             vram_uncompressed_bytes: 0,
             vram_bc7_bytes: 0,
             last_cpu_tick_ms: 0.0,
+            anim_editor: aether_core::AnimEditorState::new(),
             root_id,
             known_ids,
             next_bp_node_id: 4,
@@ -1886,4 +1888,399 @@ fn logic_action_to_json(action: &LogicAction) -> Value {
             json!({ "type": "EmitEvent", "name": name })
         }
     }
+}
+
+impl EditorState {
+    /// Complete AAA Animation Editor MCP & Studio UI handler.
+    pub fn handle_anim_editor(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("inspect");
+        match action {
+            "inspect" => Ok(self.anim_editor_inspect_json()),
+            "load_preset" => {
+                let preset = args["preset"].as_str().unwrap_or("biped_shooter");
+                self.anim_editor.load_preset(preset)?;
+                Ok(self.anim_editor_inspect_json())
+            }
+            "create_clip" => {
+                let name = args["name"].as_str().ok_or("create_clip requires 'name'")?;
+                let dur = args["duration"].as_f64().unwrap_or(1.5) as f32;
+                self.anim_editor.create_clip(name, dur)?;
+                self.anim_editor.active_clip = name.to_string();
+                Ok(self.anim_editor_inspect_json())
+            }
+            "set_keyframe" => {
+                let clip = args["clip"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.anim_editor.active_clip.clone());
+                let bone_str = args["bone"]
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| args["bone_index"].as_u64().map(|n| n.to_string()))
+                    .unwrap_or_else(|| "0".to_string());
+                let bone_idx = self
+                    .anim_editor
+                    .find_bone(&bone_str)
+                    .ok_or_else(|| format!("unknown bone '{bone_str}'"))?;
+                let time = args["time"].as_f64().unwrap_or(0.0) as f32;
+                let pos = read_vec3_any(args, &["pos", "position"]);
+                let rot_deg = read_vec3_any(args, &["rot_deg", "rotation_deg", "rot"]);
+                let scale = read_vec3_any(args, &["scale"]);
+                let interp = match args["interp"]
+                    .as_str()
+                    .unwrap_or("cubic")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "step" => Interpolation::Step,
+                    "linear" => Interpolation::Linear,
+                    _ => Interpolation::CubicSpline,
+                };
+                self.anim_editor
+                    .set_keyframe(&clip, bone_idx, time, pos, rot_deg, scale, interp)?;
+                Ok(self.anim_editor_inspect_json())
+            }
+            "delete_keyframe" => {
+                let clip = args["clip"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.anim_editor.active_clip.clone());
+                let bone_str = args["bone"]
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| args["bone_index"].as_u64().map(|n| n.to_string()))
+                    .unwrap_or_else(|| "0".to_string());
+                let bone_idx = self
+                    .anim_editor
+                    .find_bone(&bone_str)
+                    .ok_or_else(|| format!("unknown bone '{bone_str}'"))?;
+                let time = args["time"].as_f64().unwrap_or(0.0) as f32;
+                let removed = self.anim_editor.delete_keyframe(&clip, bone_idx, time)?;
+                let mut out = self.anim_editor_inspect_json();
+                out["removed"] = json!(removed);
+                Ok(out)
+            }
+            "mirror_pose" => {
+                let clip = args["clip"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.anim_editor.active_clip.clone());
+                let time = args["time"].as_f64().unwrap_or(0.0) as f32;
+                let mirrored = self.anim_editor.mirror_pose_lr(&clip, time)?;
+                let mut out = self.anim_editor_inspect_json();
+                out["mirrored_pairs"] = json!(mirrored);
+                Ok(out)
+            }
+            "add_notify" => {
+                let clip = args["clip"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.anim_editor.active_clip.clone());
+                let time = args["time"].as_f64().unwrap_or(0.0) as f32;
+                let event = args["event"].as_str().unwrap_or("footstep");
+                let payload = args["payload"].as_str().unwrap_or("");
+                let id = self.anim_editor.add_notify(&clip, time, event, payload)?;
+                let mut out = self.anim_editor_inspect_json();
+                out["notify_id"] = json!(id);
+                Ok(out)
+            }
+            "remove_notify" => {
+                let clip = args["clip"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| self.anim_editor.active_clip.clone());
+                let id = args["id"].as_u64().unwrap_or(0) as u32;
+                let removed = self.anim_editor.remove_notify(&clip, id);
+                let mut out = self.anim_editor_inspect_json();
+                out["removed"] = json!(removed);
+                Ok(out)
+            }
+            "add_state" => {
+                let name = args["name"].as_str().ok_or("add_state requires 'name'")?;
+                let clip = args["clip"]
+                    .as_str()
+                    .unwrap_or(&self.anim_editor.active_clip)
+                    .to_string();
+                let blend_space = args["blend_space"].as_str().map(str::to_string);
+                let looping = args["looping"].as_bool().unwrap_or(true);
+                let speed = args["speed"].as_f64().unwrap_or(1.0) as f32;
+                self.anim_editor.add_state(aether_core::AnimStateNode {
+                    name: name.to_string(),
+                    clip_name: clip,
+                    blend_space,
+                    looping,
+                    speed,
+                    editor_pos: [120.0 + self.anim_editor.states.len() as f32 * 40.0, 90.0],
+                });
+                Ok(self.anim_editor_inspect_json())
+            }
+            "add_transition" => {
+                let from = args["from"].as_str().ok_or("add_transition requires 'from'")?;
+                let to = args["to"].as_str().ok_or("add_transition requires 'to'")?;
+                let param = args["param"].as_str().unwrap_or("speed");
+                let op = match args["op"].as_str().unwrap_or("gt") {
+                    "lt" => CompareOp::Lt,
+                    "le" => CompareOp::Le,
+                    "ge" => CompareOp::Ge,
+                    "eq" => CompareOp::Eq,
+                    "ne" => CompareOp::Ne,
+                    _ => CompareOp::Gt,
+                };
+                let threshold = args["threshold"].as_f64().unwrap_or(0.5) as f32;
+                let duration_s = args["duration_s"].as_f64().unwrap_or(0.18) as f32;
+                self.anim_editor.add_transition(aether_core::AnimEdge {
+                    from: from.to_string(),
+                    to: to.to_string(),
+                    param: param.to_string(),
+                    op,
+                    threshold,
+                    duration_s,
+                    exit_time: args["exit_time"].as_f64().map(|v| v as f32),
+                    inertialize: args["inertialize"].as_bool().unwrap_or(true),
+                });
+                Ok(self.anim_editor_inspect_json())
+            }
+            "set_param" => {
+                if let Some(obj) = args["params"].as_object() {
+                    for (k, v) in obj {
+                        if let Some(f) = v.as_f64() {
+                            self.anim_editor.set_param(k, f as f32);
+                        }
+                    }
+                } else if let Some(name) = args["name"].as_str() {
+                    let val = args["value"].as_f64().unwrap_or(0.0) as f32;
+                    self.anim_editor.set_param(name, val);
+                }
+                let frame = self
+                    .anim_editor
+                    .evaluate(self.anim_editor.playback_time, 1.0 / 60.0);
+                Ok(eval_frame_to_json(&frame))
+            }
+            "set_blendspace" => {
+                let name = args["name"].as_str().unwrap_or("Locomotion2D").to_string();
+                let param_x = args["param_x"].as_str().unwrap_or("strafe").to_string();
+                let param_y = args["param_y"].as_str().unwrap_or("speed").to_string();
+                let samples = args["samples"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|s| {
+                                Some(aether_core::BlendSample2D {
+                                    clip_name: s["clip"].as_str().or_else(|| s["clip_name"].as_str())?.to_string(),
+                                    x: s["x"].as_f64().unwrap_or(0.0) as f32,
+                                    y: s["y"].as_f64().unwrap_or(0.0) as f32,
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.anim_editor.set_blend_space(aether_core::BlendSpace2D {
+                    name,
+                    param_x,
+                    param_y,
+                    samples,
+                });
+                Ok(self.anim_editor_inspect_json())
+            }
+            "set_ik" => {
+                let name = args["name"].as_str().ok_or("set_ik requires 'name'")?;
+                let enabled = args["enabled"].as_bool();
+                let target = read_vec3_any(args, &["target"]);
+                let weight = args["weight"].as_f64().map(|v| v as f32);
+                self.anim_editor.set_ik_target(name, enabled, target, weight)?;
+                Ok(self.anim_editor_inspect_json())
+            }
+            "set_facs" => {
+                if let Some(map) = args["weights"].as_object() {
+                    for (ch, v) in map {
+                        if let Some(w) = v.as_f64() {
+                            let _ = self.anim_editor.set_facs(ch, w as f32);
+                        }
+                    }
+                } else if let Some(ch) = args["channel"].as_str() {
+                    let w = args["weight"].as_f64().unwrap_or(0.0) as f32;
+                    self.anim_editor.set_facs(ch, w)?;
+                }
+                let frame = self
+                    .anim_editor
+                    .evaluate(self.anim_editor.playback_time, 1.0 / 60.0);
+                Ok(eval_frame_to_json(&frame))
+            }
+            "retarget" => {
+                let bones: Vec<String> = args["source_bones"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let mapping = self.anim_editor.retarget_from_bone_names(&bones);
+                Ok(json!({
+                    "ok": true,
+                    "source_rig_detected": mapping.source_rig_detected,
+                    "confidence": mapping.confidence,
+                    "mapped_count": mapping.mapped_bones.len(),
+                    "mapped_bones": mapping.mapped_bones.iter().map(|(src, dst, idx)| json!({
+                        "source": src, "target": dst, "target_index": idx
+                    })).collect::<Vec<_>>(),
+                    "unmapped_bones": mapping.unmapped_bones,
+                }))
+            }
+            "evaluate" => {
+                if let Some(clip) = args["clip"].as_str() {
+                    self.anim_editor.active_clip = clip.to_string();
+                }
+                if let Some(obj) = args["params"].as_object() {
+                    for (k, v) in obj {
+                        if let Some(f) = v.as_f64() {
+                            self.anim_editor.set_param(k, f as f32);
+                        }
+                    }
+                }
+                let time_s = args["time_s"]
+                    .as_f64()
+                    .or_else(|| args["time"].as_f64())
+                    .map(|v| v as f32)
+                    .unwrap_or(self.anim_editor.playback_time);
+                let dt_s = args["dt_s"].as_f64().unwrap_or(1.0 / 60.0) as f32;
+                let frame = self.anim_editor.evaluate(time_s, dt_s);
+                Ok(eval_frame_to_json(&frame))
+            }
+            other => Err(format!(
+                "unknown native_anim_editor action '{other}' (expected inspect|load_preset|create_clip|set_keyframe|delete_keyframe|mirror_pose|add_notify|remove_notify|add_state|add_transition|set_param|set_blendspace|set_ik|set_facs|retarget|evaluate)"
+            )),
+        }
+    }
+
+    pub fn anim_editor_inspect_json(&mut self) -> Value {
+        let frame = self
+            .anim_editor
+            .evaluate(self.anim_editor.playback_time, 0.0);
+        let active_clip = self.anim_editor.active_clip.clone();
+        let active_dur = self
+            .anim_editor
+            .clips
+            .iter()
+            .find(|c| c.name == active_clip)
+            .map(|c| c.duration)
+            .unwrap_or(1.5);
+        let bones: Vec<Value> = self
+            .anim_editor
+            .skeleton
+            .joints
+            .iter()
+            .enumerate()
+            .map(|(idx, j)| {
+                json!({
+                    "index": idx,
+                    "name": j.name,
+                    "parent": j.parent.map(|p| p as i64).unwrap_or(-1),
+                    "bind_pos": j.rest_translation.to_array(),
+                })
+            })
+            .collect();
+        let clips: Vec<Value> = self
+            .anim_editor
+            .clips
+            .iter()
+            .map(|c| json!({ "name": c.name, "duration": c.duration, "channels": c.channels.len() }))
+            .collect();
+        let keyframes: Vec<Value> = self
+            .anim_editor
+            .clip_keyframe_summary(&active_clip)
+            .into_iter()
+            .map(|(bone_idx, bone_name, times, interp)| {
+                json!({ "bone_index": bone_idx, "bone": bone_name, "times": times, "interp": interp })
+            })
+            .collect();
+        let notifies: Vec<Value> = self
+            .anim_editor
+            .clip_notifies
+            .get(&active_clip)
+            .map(|list| {
+                list.iter()
+                    .map(|n| json!({ "id": n.id, "time": n.time, "event": n.event, "payload": n.payload }))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let states: Vec<Value> = self
+            .anim_editor
+            .states
+            .iter()
+            .map(|s| {
+                json!({
+                    "name": s.name,
+                    "clip": s.clip_name,
+                    "blend_space": s.blend_space,
+                    "looping": s.looping,
+                    "speed": s.speed,
+                    "editor_pos": s.editor_pos,
+                })
+            })
+            .collect();
+        let transitions: Vec<Value> = self
+            .anim_editor
+            .transitions
+            .iter()
+            .map(|t| {
+                json!({
+                    "from": t.from,
+                    "to": t.to,
+                    "param": t.param,
+                    "threshold": t.threshold,
+                    "duration_s": t.duration_s,
+                    "inertialize": t.inertialize,
+                })
+            })
+            .collect();
+        let ik: Vec<Value> = self
+            .anim_editor
+            .ik_constraints
+            .iter()
+            .map(|c| json!({ "name": c.name, "enabled": c.enabled, "weight": c.weight, "target": c.target }))
+            .collect();
+        json!({
+            "ok": true,
+            "preset": self.anim_editor.preset_name,
+            "valid_presets": aether_core::VALID_PRESETS,
+            "active_state": self.anim_editor.active_state,
+            "active_clip": active_clip,
+            "duration": active_dur,
+            "bone_count": bones.len(),
+            "bones": bones,
+            "clips": clips,
+            "keyframes": keyframes,
+            "notifies": notifies,
+            "states": states,
+            "transitions": transitions,
+            "parameters": self.anim_editor.parameters,
+            "ik_constraints": ik,
+            "evaluated": eval_frame_to_json(&frame),
+        })
+    }
+}
+
+fn eval_frame_to_json(frame: &aether_core::EvaluatedAnimFrame) -> Value {
+    json!({
+        "ok": true,
+        "preset": frame.preset,
+        "active_state": frame.active_state,
+        "active_clip": frame.active_clip,
+        "time_s": frame.time_s,
+        "duration_s": frame.duration_s,
+        "blend_weights": frame.blend_weights.iter().map(|(c, w)| json!({ "clip": c, "weight": w })).collect::<Vec<_>>(),
+        "fired_notifies": frame.fired_notifies.iter().map(|n| json!({ "id": n.id, "time": n.time, "event": n.event, "payload": n.payload })).collect::<Vec<_>>(),
+        "joints": frame.joints.iter().map(|j| json!({
+            "index": j.index,
+            "name": j.name,
+            "parent": j.parent.map(|p| p as i64).unwrap_or(-1),
+            "world_pos": j.world_pos,
+            "local_pos": j.local_pos,
+            "local_rot_deg": j.local_rot_deg,
+            "local_scale": j.local_scale,
+        })).collect::<Vec<_>>(),
+        "ik_targets": frame.ik_targets.iter().map(|(n, t, r)| json!({ "name": n, "target": t, "reached": r })).collect::<Vec<_>>(),
+        "active_facs": frame.active_facs.iter().map(|(n, w)| json!({ "channel": n, "weight": w })).collect::<Vec<_>>(),
+    })
 }

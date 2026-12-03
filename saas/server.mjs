@@ -14,6 +14,11 @@ import {
   lookupByApiKey,
   isEntitled,
   ensureWorkspace,
+  PROPRIETARY_TIERS,
+  normalizeTier,
+  getTierSpec,
+  mintLicenseLease,
+  verifyLicenseLease,
 } from './entitlements.mjs'
 import {
   stripeConfig,
@@ -225,6 +230,7 @@ const server = createServer(async (req, res) => {
       } catch {
         return json(res, 400, { error: 'invalid_json' })
       }
+      const tier = normalizeTier(body.tier || body.plan || 'indie_pro')
       const origin = `${url.protocol}//${url.host}`
       const session = await createCheckoutSession({
         origin,
@@ -238,11 +244,16 @@ const server = createServer(async (req, res) => {
           subscriptionId: `sub_mock_${session.id.slice(-10)}`,
           status: 'active',
           email: body.email || 'mock@aether.local',
-          plan: 'indie',
+          plan: tier,
         })
-        return json(res, 200, { url: `${session.url}&key=${encodeURIComponent(apiKey)}`, id: session.id, mock: true })
+        return json(res, 200, {
+          url: `${session.url}&key=${encodeURIComponent(apiKey)}`,
+          id: session.id,
+          tier,
+          mock: true,
+        })
       }
-      return json(res, 200, { url: session.url, id: session.id })
+      return json(res, 200, { url: session.url, id: session.id, tier })
     }
 
     if (req.method === 'POST' && pathname === '/api/webhook') {
@@ -301,14 +312,92 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/entitlement') {
       const ent = await requireEntitlement(req, res)
       if (!ent) return
+      const tier = normalizeTier(ent.plan || 'indie_pro')
+      const tierSpec = getTierSpec(tier)
       return json(res, 200, {
         customerId: ent.customerId,
         status: ent.status,
         plan: ent.plan,
+        tier,
+        royaltyPercent: tierSpec.royaltyPercent,
+        features: tierSpec.features,
         apiKeyPrefix: ent.apiKeyPrefix,
         workspaceId: ent.workspaceId ?? null,
         workspaceName: ent.workspaceName ?? null,
         entitled: true,
+      })
+    }
+
+    if (req.method === 'GET' && pathname === '/api/license/tiers') {
+      return json(res, 200, {
+        royalty_percent: 0,
+        tiers: Object.values(PROPRIETARY_TIERS),
+      })
+    }
+
+    // Mint an offline-capable signed proprietary license lease (`aeth_lic_v1.<b64url>.<hmac_sha256_hex>`)
+    if (req.method === 'POST' && pathname === '/api/license/lease') {
+      const ent = await requireEntitlement(req, res)
+      if (!ent) return
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = raw.length ? JSON.parse(raw.toString('utf8')) : {}
+      } catch {
+        return json(res, 400, { error: 'invalid_json' })
+      }
+      const tierOrder = ['starter', 'indie_pro', 'studio', 'enterprise']
+      const entitledTier = normalizeTier(ent.plan || 'indie_pro')
+      const requestedTier = body.tier ? normalizeTier(body.tier) : entitledTier
+      if (tierOrder.indexOf(requestedTier) > tierOrder.indexOf(entitledTier)) {
+        return json(res, 403, {
+          error: 'tier_not_entitled',
+          message: `Account is entitled to '${entitledTier}', cannot mint '${requestedTier}' lease.`,
+        })
+      }
+      const minted = mintLicenseLease({
+        customerId: ent.customerId,
+        email: ent.email || '',
+        tier: requestedTier,
+        machineId: body.machine_id ?? body.machineId ?? null,
+        seats: body.seats,
+        ttlDays: body.ttl_days ?? body.ttlDays ?? 30,
+        offlineGraceDays: body.offline_grace_days ?? body.offlineGraceDays,
+      })
+      return json(res, 200, {
+        ok: true,
+        token: minted.token,
+        lease: minted.lease,
+        tier: minted.tierSpec.id,
+        royalty_percent: minted.tierSpec.royaltyPercent,
+        features: minted.tierSpec.features,
+      })
+    }
+
+    // Verify a signed `aeth_lic_v1` license lease token
+    if (req.method === 'POST' && pathname === '/api/license/verify') {
+      const raw = await readBody(req)
+      let body = {}
+      try {
+        body = raw.length ? JSON.parse(raw.toString('utf8')) : {}
+      } catch {
+        return json(res, 400, { valid: false, error: 'invalid_json' })
+      }
+      const result = verifyLicenseLease(body.token, {
+        machineId: body.machine_id ?? body.machineId ?? null,
+        nowUnix: body.now_unix ?? body.nowUnix ?? Math.floor(Date.now() / 1000),
+      })
+      if (!result.valid) {
+        return json(res, 400, { valid: false, error: result.error })
+      }
+      return json(res, 200, {
+        valid: true,
+        lease: result.lease,
+        tier: result.tierSpec.id,
+        royalty_percent: result.tierSpec.royaltyPercent,
+        features: result.features,
+        in_offline_grace: result.inOfflineGrace,
+        days_remaining: result.daysRemaining,
       })
     }
 

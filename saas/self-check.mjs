@@ -134,23 +134,134 @@ try {
   const pricing = await fetch(`${BASE}/pricing`)
   assert.equal(pricing.status, 200)
   const pricingHtml = await pricing.text()
-  assert.ok(pricingHtml.includes('Agent'))
+  assert.ok(pricingHtml.includes('Starter'))
+  assert.ok(pricingHtml.includes('Indie Pro'))
   assert.ok(pricingHtml.includes('Studio'))
-  assert.ok(pricingHtml.includes('Skeleton only'))
+  assert.ok(pricingHtml.includes('Enterprise'))
+  assert.ok(pricingHtml.includes('0% royalty'))
+  assert.ok(pricingHtml.includes('BYOK'))
+
+  // --- Proprietary License Lease mint / verify / tamper / expiry checks ---
+  const tiersRes = await fetch(`${BASE}/api/license/tiers`)
+  assert.equal(tiersRes.status, 200)
+  const tiersBody = await tiersRes.json()
+  assert.equal(tiersBody.royalty_percent, 0)
+  assert.equal(tiersBody.tiers.length, 4)
+
+  const leaseDenied = await fetch(`${BASE}/api/license/lease`, { method: 'POST' })
+  assert.equal(leaseDenied.status, 401)
 
   // Portal without key → 401
   const portalDenied = await fetch(`${BASE}/api/portal`, { method: 'POST' })
   assert.equal(portalDenied.status, 401)
 
-  // Re-subscribe after cancel so portal can open (mock)
+  // Re-subscribe after cancel so portal + license lease can run (mock)
   const checkout2 = await fetch(`${BASE}/api/checkout`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify({ tier: 'indie_pro', email: 'indie@aether.local' }),
   })
   const co2 = await checkout2.json()
   const key2 = new URL(co2.url).searchParams.get('key')
   assert.ok(key2?.startsWith('aeth_'))
+
+  // Mint machine-bound Indie Pro offline lease
+  const leaseRes = await fetch(`${BASE}/api/license/lease`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key2}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ machine_id: 'a1b2c3d4e5f60708', ttl_days: 30 }),
+  })
+  assert.equal(leaseRes.status, 200)
+  const leaseBody = await leaseRes.json()
+  assert.equal(leaseBody.ok, true)
+  assert.equal(leaseBody.tier, 'indie_pro')
+  assert.equal(leaseBody.royalty_percent, 0)
+  assert.equal(leaseBody.features.watermark_free_shipping, true)
+  assert.equal(leaseBody.features.encrypted_apak, false)
+  assert.ok(leaseBody.token.startsWith('aeth_lic_v1.'))
+  const tokenParts = leaseBody.token.split('.')
+  assert.equal(tokenParts.length, 3)
+  assert.equal(tokenParts[2].length, 64)
+
+  // Verify valid lease (matching machine_id)
+  const verifyOk = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: leaseBody.token, machine_id: 'a1b2c3d4e5f60708' }),
+  })
+  assert.equal(verifyOk.status, 200)
+  const verifyOkBody = await verifyOk.json()
+  assert.equal(verifyOkBody.valid, true)
+  assert.equal(verifyOkBody.tier, 'indie_pro')
+  assert.equal(verifyOkBody.lease.machine_id, 'a1b2c3d4e5f60708')
+
+  // Reject mismatched machine_id
+  const verifyBadMachine = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: leaseBody.token, machine_id: 'ffffffffffffffff' }),
+  })
+  assert.equal(verifyBadMachine.status, 400)
+  const badMachineBody = await verifyBadMachine.json()
+  assert.equal(badMachineBody.valid, false)
+
+  // Reject tampered payload (escalate tier to enterprise without re-signing)
+  const tamperedPayloadObj = { ...leaseBody.lease, tier: 'enterprise' }
+  const tamperedPayloadB64 = Buffer.from(JSON.stringify(tamperedPayloadObj), 'utf8').toString('base64url')
+  const tamperedPayloadToken = `${tokenParts[0]}.${tamperedPayloadB64}.${tokenParts[2]}`
+  const verifyTamperPayload = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: tamperedPayloadToken }),
+  })
+  assert.equal(verifyTamperPayload.status, 400)
+  assert.equal((await verifyTamperPayload.json()).valid, false)
+
+  // Reject tampered signature
+  const flippedHex = tokenParts[2].endsWith('0') ? `${tokenParts[2].slice(0, 63)}1` : `${tokenParts[2].slice(0, 63)}0`
+  const tamperedSigToken = `${tokenParts[0]}.${tokenParts[1]}.${flippedHex}`
+  const verifyTamperSig = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: tamperedSigToken }),
+  })
+  assert.equal(verifyTamperSig.status, 400)
+  assert.equal((await verifyTamperSig.json()).valid, false)
+
+  // Reject expired token past 14-day offline grace window
+  const pastGraceUnix = leaseBody.lease.expires_at_unix + 14 * 86_400 + 5
+  const verifyExpired = await fetch(`${BASE}/api/license/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: leaseBody.token, now_unix: pastGraceUnix }),
+  })
+  assert.equal(verifyExpired.status, 400)
+  assert.equal((await verifyExpired.json()).valid, false)
+
+  // Studio tier checkout → Studio lease has console C-ABI & encrypted .apak enabled
+  const checkoutStudio = await fetch(`${BASE}/api/checkout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tier: 'studio', email: 'studio@aether.local' }),
+  })
+  const coStudio = await checkoutStudio.json()
+  const keyStudio = new URL(coStudio.url).searchParams.get('key')
+  const studioLeaseRes = await fetch(`${BASE}/api/license/lease`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${keyStudio}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ seats: 5 }),
+  })
+  assert.equal(studioLeaseRes.status, 200)
+  const studioLease = await studioLeaseRes.json()
+  assert.equal(studioLease.tier, 'studio')
+  assert.equal(studioLease.features.encrypted_apak, true)
+  assert.equal(studioLease.features.console_c_abi_targets, true)
 
   const portal = await fetch(`${BASE}/api/portal`, {
     method: 'POST',

@@ -8,6 +8,7 @@
 //! Plus lean `InstanceSoa` fill for agent `burst_spawn` / scorecard.
 
 pub mod acoustics;
+pub mod anim_editor;
 pub mod animation;
 pub mod audio;
 pub mod character_ai;
@@ -30,6 +31,7 @@ pub use acoustics::{
     decode_ima_adpcm, encode_ima_adpcm, AcousticWorld, AudioMixer, HrtfSpatializer, MixerBus,
     ReverbZone,
 };
+pub use anim_editor::*;
 pub use animation::{
     skin_vertices, AnimChannel, AnimationClip, AnimationPlayer, ChannelValues, Interpolation,
     Joint, JointPose, Skeleton, SkinnedVertex,

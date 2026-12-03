@@ -1,7 +1,10 @@
+pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
 pub mod editor;
 pub mod game_port;
 pub mod jpeg;
+pub mod license;
 pub mod orb_rush;
+pub mod project_porter;
 pub mod studio;
