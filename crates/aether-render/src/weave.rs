@@ -340,8 +340,12 @@ mod tests {
         w.set_intents(&demo_intent_grid(16, 9, 0.06));
         w.set_camera_drift(0.03, 0.0);
         let s = w.bench_presents(8);
+        assert_eq!(s.present_pixels, 1280 * 720);
+        assert_eq!(s.intent_samples, 16 * 9);
+        assert!(s.add_latency_ms.is_finite() && s.present_fps.is_finite());
         // Check synthesis throughput in release builds.
         // Canonical numbers: `cargo bench -p aether-render --bench intent_weave`.
+        #[cfg(not(debug_assertions))]
         assert!(
             s.add_latency_ms <= 16.0,
             "CPU synthesis took {:.3} ms (16 ms budget)",
