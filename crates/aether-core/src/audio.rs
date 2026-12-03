@@ -402,24 +402,76 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(u32, u16, Vec<f32>), &'static str> {
     if bytes.is_empty() {
         return Err("empty wav audio file: zero bytes");
     }
-    if bytes.len() < 44 {
+    if bytes.len() < 12 {
         return Err("truncated wav RIFF/WAVE header");
     }
     if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err("invalid RIFF/WAVE wav header");
     }
-    let audio_fmt = u16::from_le_bytes([bytes[20], bytes[21]]);
-    let channels = u16::from_le_bytes([bytes[22], bytes[23]]);
-    let sample_rate = u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]);
-    let bits = u16::from_le_bytes([bytes[34], bytes[35]]);
-    if sample_rate == 0 {
-        return Err("invalid wav sample_rate: zero");
+
+    let mut fmt_info: Option<(u16, u16, u32, u16)> = None;
+    let mut data_slice: Option<&[u8]> = None;
+    let mut pos = 12usize;
+
+    while pos < bytes.len() {
+        // Tolerate a single trailing pad byte only if both required chunks were already found.
+        if pos + 8 > bytes.len() {
+            if fmt_info.is_some() && data_slice.is_some() && bytes.len() - pos == 1 {
+                break;
+            }
+            return Err("truncated wav chunk header");
+        }
+        let chunk_id = &bytes[pos..pos + 4];
+        let chunk_size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let payload_start = pos + 8;
+        let payload_end = payload_start
+            .checked_add(chunk_size)
+            .ok_or("truncated wav chunk")?;
+
+        if chunk_id == b"fmt " {
+            if chunk_size < 16 || payload_end > bytes.len() {
+                return Err("truncated wav fmt chunk");
+            }
+            let audio_fmt = u16::from_le_bytes([bytes[payload_start], bytes[payload_start + 1]]);
+            let channels = u16::from_le_bytes([bytes[payload_start + 2], bytes[payload_start + 3]]);
+            let sample_rate = u32::from_le_bytes([
+                bytes[payload_start + 4],
+                bytes[payload_start + 5],
+                bytes[payload_start + 6],
+                bytes[payload_start + 7],
+            ]);
+            let bits = u16::from_le_bytes([bytes[payload_start + 14], bytes[payload_start + 15]]);
+            if sample_rate == 0 {
+                return Err("invalid wav sample_rate: zero");
+            }
+            if channels == 0 {
+                return Err("invalid wav channels: zero");
+            }
+            fmt_info = Some((audio_fmt, channels, sample_rate, bits));
+        } else if chunk_id == b"data" {
+            if payload_end > bytes.len() {
+                return Err("truncated wav data");
+            }
+            data_slice = Some(&bytes[payload_start..payload_end]);
+        } else if payload_end > bytes.len() {
+            return Err("truncated wav chunk");
+        }
+
+        // RIFF chunks are word-aligned (2 bytes): odd-sized chunks have 1 pad byte.
+        pos = payload_end.saturating_add(chunk_size & 1);
     }
-    if audio_fmt != 1 || bits != 16 || channels == 0 {
+
+    let (audio_fmt, channels, sample_rate, bits) =
+        fmt_info.ok_or("invalid wav: missing fmt chunk")?;
+    if audio_fmt != 1 || bits != 16 {
         return Err("only 16-bit PCM WAV is supported");
     }
-    let data_len = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]) as usize;
-    let data = bytes.get(44..44 + data_len).ok_or("truncated wav data")?;
+    let data = data_slice.ok_or("truncated wav: missing data chunk")?;
     let mut samples = Vec::with_capacity(data.len() / 2);
     let (chunks, _) = data.as_chunks::<2>();
     for chunk in chunks {
@@ -670,12 +722,6 @@ pub fn decode_audio_bytes(
     };
 
     if detected_ext == "wav" {
-        if bytes.len() < 44 {
-            return Err("truncated wav RIFF/WAVE header".to_string());
-        }
-        if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-            return Err("invalid RIFF/WAVE wav header".to_string());
-        }
         match decode_wav(bytes) {
             Ok((sr, ch, samples)) => {
                 let frames = samples.len() / usize::from(ch.max(1));
@@ -695,7 +741,7 @@ pub fn decode_audio_bytes(
                 if e.contains("sample_rate") || e.contains("truncated") || e.contains("invalid") {
                     return Err(e.to_string());
                 }
-                // Non-16-bit PCM or extended RIFF chunks: delegate to Symphonia WAV decoder below.
+                // Non-16-bit PCM (e.g. 24-bit PCM / 32-bit float): delegate to Symphonia WAV decoder below.
             }
         }
     }
@@ -775,8 +821,13 @@ pub fn decode_audio_bytes(
 
     let is_opus = audio_params.codec
         == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS
-        || ogg_info.as_ref().is_some_and(|i| i.is_opus)
-        || detected_ext == "opus";
+        || ogg_info.as_ref().is_some_and(|i| i.is_opus);
+    let is_vorbis = audio_params.codec
+        == symphonia::core::codecs::audio::well_known::CODEC_ID_VORBIS
+        || ogg_info.as_ref().is_some_and(|i| i.is_vorbis);
+    let is_flac = audio_params.codec
+        == symphonia::core::codecs::audio::well_known::CODEC_ID_FLAC
+        || bytes.starts_with(b"fLaC");
 
     let sample_rate = audio_params
         .sample_rate
@@ -797,6 +848,10 @@ pub fn decode_audio_bytes(
 
     let format_kind = if is_opus {
         AudioFormat::Opus
+    } else if is_vorbis {
+        AudioFormat::Ogg
+    } else if is_flac {
+        AudioFormat::Flac
     } else {
         match detected_ext {
             "wav" => AudioFormat::Wav,
@@ -870,10 +925,10 @@ pub fn decode_audio_bytes(
         }
     }
 
-    if decoded_packets == 0 && detected_ext == "flac" {
+    if decoded_packets == 0 && format_kind == AudioFormat::Flac {
         return Err("corrupt flac stream: no valid audio frames decoded".to_string());
     }
-    if decoded_packets == 0 && detected_ext == "opus" {
+    if decoded_packets == 0 && format_kind == AudioFormat::Opus {
         return Err("corrupt opus stream: no valid audio frames decoded".to_string());
     }
 
@@ -1273,5 +1328,77 @@ mod tests {
             .unwrap_err()
             .to_ascii_lowercase();
         assert!(bad_ogg_err.contains("ogg") && (bad_ogg_err.contains("crc") || bad_ogg_err.contains("truncat")));
+    }
+
+    #[test]
+    fn decode_wav_and_audio_bytes_handle_list_info_and_odd_junk_chunks_before_data() {
+        let sr = 48_000u32;
+        let ch = 2u16;
+        let frames = 240usize;
+        let mut pcm_i16 = Vec::with_capacity(frames * usize::from(ch));
+        for i in 0..frames {
+            let v = ((i as f32 * 0.05).sin() * 16000.0).round() as i16;
+            pcm_i16.push(v);
+            pcm_i16.push(-v);
+        }
+        let data_bytes_len = (pcm_i16.len() * 2) as u32;
+
+        // Extended 18-byte fmt chunk + odd-sized JUNK chunk (5 bytes + 1 pad byte) + LIST/INFO chunk + data
+        let mut fmt_payload = Vec::new();
+        fmt_payload.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        fmt_payload.extend_from_slice(&ch.to_le_bytes());
+        fmt_payload.extend_from_slice(&sr.to_le_bytes());
+        fmt_payload.extend_from_slice(&(sr * u32::from(ch) * 2).to_le_bytes());
+        fmt_payload.extend_from_slice(&(ch * 2).to_le_bytes());
+        fmt_payload.extend_from_slice(&16u16.to_le_bytes());
+        fmt_payload.extend_from_slice(&0u16.to_le_bytes()); // cbSize = 0
+
+        let junk_payload = b"JUNK5"; // 5 bytes (odd!) -> requires 1 pad byte
+        let list_payload = b"INFOISFT\x0e\x00\x00\x00Lavf63.16.100\x00";
+
+        let mut body = Vec::new();
+        body.extend_from_slice(b"WAVE");
+        body.extend_from_slice(b"fmt ");
+        body.extend_from_slice(&(fmt_payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(&fmt_payload);
+        body.extend_from_slice(b"JUNK");
+        body.extend_from_slice(&(junk_payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(junk_payload);
+        body.push(0); // RIFF 2-byte word alignment pad
+        body.extend_from_slice(b"LIST");
+        body.extend_from_slice(&(list_payload.len() as u32).to_le_bytes());
+        body.extend_from_slice(list_payload);
+        body.extend_from_slice(b"data");
+        body.extend_from_slice(&data_bytes_len.to_le_bytes());
+        for s in &pcm_i16 {
+            body.extend_from_slice(&s.to_le_bytes());
+        }
+
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&body);
+
+        let (dec_sr, dec_ch, dec_samples) = decode_wav(&wav).expect("decode wav with LIST+JUNK");
+        assert_eq!((dec_sr, dec_ch), (sr, ch));
+        assert_eq!(dec_samples.len(), pcm_i16.len());
+        for (&orig, &dec) in pcm_i16.iter().zip(&dec_samples) {
+            assert!((f32::from(orig) / 32767.0 - dec).abs() < 1e-5);
+        }
+
+        let asset = decode_audio_bytes(&wav, Some("wav"), "list_test").expect("decode_audio_bytes");
+        assert_eq!(asset.format, AudioFormat::Wav);
+        assert_eq!(asset.sample_rate, sr);
+        assert_eq!(asset.channels, ch);
+        assert_eq!(asset.frame_count(), frames);
+    }
+
+    #[test]
+    fn decode_audio_bytes_labels_vorbis_in_opus_extension_as_ogg() {
+        let vorbis = build_test_minimal_ogg_vorbis(44_100, 2);
+        let asset = decode_audio_bytes(&vorbis, Some("opus"), "vorbis_as_opus")
+            .expect("decode vorbis with .opus extension");
+        assert_eq!(asset.format, AudioFormat::Ogg);
+        assert_eq!((asset.sample_rate, asset.channels), (44_100, 2));
     }
 }

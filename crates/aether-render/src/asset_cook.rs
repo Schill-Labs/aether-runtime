@@ -3721,10 +3721,12 @@ fn encode_pcm16_wav_generic(samples: &[f32], sample_rate: u32, channels: u16) ->
     out
 }
 
-fn measure_lufs_and_peak(samples: &[f32]) -> (f32, f32) {
+fn measure_lufs_and_peak(samples: &[f32], channels: u16) -> (f32, f32) {
     if samples.is_empty() {
         return (-120.0, -120.0);
     }
+    let ch = usize::from(channels.max(1));
+    let frames = (samples.len() / ch).max(1);
     let mut sum_sq = 0.0f64;
     let mut max_abs = 0.0f32;
     for &s in samples {
@@ -3732,9 +3734,10 @@ fn measure_lufs_and_peak(samples: &[f32]) -> (f32, f32) {
         sum_sq += f64::from(v) * f64::from(v);
         max_abs = max_abs.max(v.abs());
     }
-    let rms = (sum_sq / samples.len() as f64).sqrt();
-    let lufs = if rms > 1e-6 {
-        (20.0 * rms.log10()) as f32
+    // ITU-R BS.1770 / EBU R128 sums channel mean-square energies (sum_c z_c) across channels.
+    let mean_power = sum_sq / frames as f64;
+    let lufs = if mean_power > 1e-12 {
+        (10.0 * mean_power.log10()) as f32
     } else {
         -120.0
     };
@@ -3746,11 +3749,16 @@ fn measure_lufs_and_peak(samples: &[f32]) -> (f32, f32) {
     (lufs, peak_dbfs)
 }
 
-fn normalize_lufs_pure_rust(samples: &[f32], target_lufs: f32, max_tp_db: f32) -> Vec<f32> {
+fn normalize_lufs_pure_rust(
+    samples: &[f32],
+    channels: u16,
+    target_lufs: f32,
+    max_tp_db: f32,
+) -> Vec<f32> {
     if samples.is_empty() {
         return Vec::new();
     }
-    let (cur_lufs, _) = measure_lufs_and_peak(samples);
+    let (cur_lufs, _) = measure_lufs_and_peak(samples, channels);
     let max_peak = 10.0f32.powf(max_tp_db / 20.0).min(0.999);
     let max_abs = samples
         .iter()
@@ -3776,6 +3784,67 @@ fn normalize_lufs_pure_rust(samples: &[f32], target_lufs: f32, max_tp_db: f32) -
             }
         })
         .collect()
+}
+
+fn parse_pcm16_wav_chunks(bytes: &[u8]) -> Option<(u32, u16, Vec<f32>)> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut fmt_info: Option<(u16, u16, u32, u16)> = None;
+    let mut data_slice: Option<&[u8]> = None;
+    let mut pos = 12usize;
+    while pos < bytes.len() {
+        if pos + 8 > bytes.len() {
+            if fmt_info.is_some() && data_slice.is_some() && bytes.len() - pos == 1 {
+                break;
+            }
+            return None;
+        }
+        let chunk_id = &bytes[pos..pos + 4];
+        let chunk_size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let payload_start = pos + 8;
+        let payload_end = payload_start.checked_add(chunk_size)?;
+        if payload_end > bytes.len() {
+            return None;
+        }
+        if chunk_id == b"fmt " {
+            if chunk_size < 16 {
+                return None;
+            }
+            let audio_fmt = u16::from_le_bytes([bytes[payload_start], bytes[payload_start + 1]]);
+            let ch = u16::from_le_bytes([bytes[payload_start + 2], bytes[payload_start + 3]]);
+            let sr = u32::from_le_bytes([
+                bytes[payload_start + 4],
+                bytes[payload_start + 5],
+                bytes[payload_start + 6],
+                bytes[payload_start + 7],
+            ]);
+            let bits = u16::from_le_bytes([bytes[payload_start + 14], bytes[payload_start + 15]]);
+            if audio_fmt != 1 || bits != 16 || ch == 0 || sr == 0 {
+                return None;
+            }
+            fmt_info = Some((audio_fmt, ch, sr, bits));
+        } else if chunk_id == b"data" {
+            data_slice = Some(&bytes[payload_start..payload_end]);
+        }
+        pos = payload_end.saturating_add(chunk_size & 1);
+    }
+
+    let (_, ch, sr, _) = fmt_info?;
+    let data = data_slice?;
+    let mut pcm = Vec::with_capacity(data.len() / 2);
+    for chunk in data.as_chunks::<2>().0 {
+        pcm.push(f32::from(i16::from_le_bytes(*chunk)) / 32767.0);
+    }
+    if pcm.is_empty() || pcm.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    Some((sr.max(8_000), ch.max(1), pcm))
 }
 
 fn try_ffmpeg_loudnorm_wav(
@@ -3814,6 +3883,8 @@ fn try_ffmpeg_loudnorm_wav(
         ])
         .arg(&in_path)
         .args([
+            "-map_metadata",
+            "-1",
             "-af",
             "loudnorm=I=-20:TP=-1.5:LRA=11",
             "-ar",
@@ -3834,20 +3905,7 @@ fn try_ffmpeg_loudnorm_wav(
     let wav = std::fs::read(&out_path).ok();
     cleanup(&dir);
     let wav = wav?;
-    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
-        return None;
-    }
-    let ch = u16::from_le_bytes([wav[22], wav[23]]).max(1);
-    let sr = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]).max(8_000);
-    let data_len = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
-    let data = wav.get(44..44 + data_len)?;
-    let mut pcm = Vec::with_capacity(data.len() / 2);
-    for chunk in data.as_chunks::<2>().0 {
-        pcm.push(f32::from(i16::from_le_bytes(*chunk)) / 32767.0);
-    }
-    if pcm.is_empty() || pcm.iter().any(|v| !v.is_finite()) {
-        return None;
-    }
+    let (sr, ch, pcm) = parse_pcm16_wav_chunks(&wav)?;
     Some((wav, sr, ch, pcm))
 }
 
@@ -3874,7 +3932,7 @@ pub fn cook_audio_bytes(
     if duration_secs >= 3.0 && !samples.is_empty() {
         if let Some(raw) = raw_bytes {
             if let Some((wav_bytes, out_sr, out_ch, pcm)) = try_ffmpeg_loudnorm_wav(raw, src_ext) {
-                let (lufs, peak) = measure_lufs_and_peak(&pcm);
+                let (lufs, peak) = measure_lufs_and_peak(&pcm, out_ch);
                 if (-24.0..=-16.0).contains(&lufs) && peak <= -1.4 {
                     let out_frames = pcm.len() / usize::from(out_ch.max(1));
                     return Ok(CookedAudioAsset {
@@ -3897,10 +3955,10 @@ pub fn cook_audio_bytes(
     let pcm = if samples.is_empty() {
         vec![0.0f32; 64 * usize::from(ch)]
     } else {
-        normalize_lufs_pure_rust(samples, -20.0, -1.5)
+        normalize_lufs_pure_rust(samples, ch, -20.0, -1.5)
     };
     let wav_bytes = encode_pcm16_wav_generic(&pcm, sr, ch);
-    let (lufs, peak) = measure_lufs_and_peak(&pcm);
+    let (lufs, peak) = measure_lufs_and_peak(&pcm, ch);
     let out_frames = pcm.len() / usize::from(ch);
     Ok(CookedAudioAsset {
         entry_name,
@@ -3959,6 +4017,63 @@ mod audio_cook_tests {
             "expected peak <= -1.5 dBTP for 3.5s clip, got {}",
             cooked_long.peak_dbfs
         );
+
+        let has_ffmpeg = std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if has_ffmpeg {
+            assert!(
+                cooked_long.used_ffmpeg,
+                "expected cooked_long.used_ffmpeg == true when ffmpeg is available on PATH"
+            );
+        }
+
+        // Stereo pure-Rust fallback must sum channel powers per ITU-R BS.1770 / EBU R128
+        let mut stereo_sine = Vec::with_capacity(long_len * 2);
+        for &s in &long_sine {
+            stereo_sine.push(s);
+            stereo_sine.push(s);
+        }
+        let cooked_stereo = cook_audio_bytes("stereo_pure", None, "wav", &stereo_sine, sr, 2)
+            .expect("cook stereo pure rust");
+        assert!(!cooked_stereo.used_ffmpeg);
+        assert!(
+            (-21.0..=-19.0).contains(&cooked_stereo.lufs_estimated),
+            "expected stereo pure-Rust LUFS in [-21.0, -19.0], got {}",
+            cooked_stereo.lufs_estimated
+        );
+        if has_ffmpeg {
+            let tmp_dir = std::env::temp_dir().join(format!("aether_ebur128_test_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            std::fs::create_dir_all(&tmp_dir).unwrap();
+            let tmp_wav = tmp_dir.join("stereo_pure.wav");
+            std::fs::write(&tmp_wav, &cooked_stereo.bytes).unwrap();
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-nostats", "-i"])
+                .arg(&tmp_wav)
+                .args(["-af", "ebur128=peak=true", "-f", "null", "-"])
+                .output()
+                .expect("run ffmpeg ebur128");
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let integrated = stderr
+                .lines()
+                .rev()
+                .find_map(|line| {
+                    let trimmed = line.trim();
+                    if let Some(rest) = trimmed.strip_prefix("I:") {
+                        rest.split_whitespace().next()?.parse::<f32>().ok()
+                    } else {
+                        None
+                    }
+                })
+                .expect("parse ffmpeg ebur128 integrated LUFS");
+            assert!(
+                (-21.0..=-19.0).contains(&integrated),
+                "expected stereo pure-Rust ebur128 LUFS in [-21.0, -19.0], got {integrated}"
+            );
+        }
 
         let stub = cook_audio_bytes("ambience", None, "ogg", &[], 44_100, 1)
             .expect("cook 0-sample header stub");

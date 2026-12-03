@@ -2,13 +2,14 @@
 //! directly to the native `aether-render` wgpu pipeline (Vulkan / DX12 / Metal).
 
 use crate::asset_import::{
-    decode_audio_file, import_asset, import_pack_directory, is_audio_extension, AudioAsset,
-    ChannelConvention, ImportOptions, ImportedScene,
+    decode_audio_file, import_asset, import_pack_directory, is_audio_extension, ChannelConvention,
+    ImportOptions, ImportedScene,
 };
 use crate::editor::CookableAudioClip;
 use crate::game_port::PortedScene;
 use crate::mcp_schemas::McpDispatcher;
 use crate::studio::StudioScene;
+pub use crate::unified_bridge::ImportedAudioRecord;
 use crate::unified_bridge::{AuxStateSnapshot, MaterialPresetInfo, SceneSourceMode, UnifiedBridge};
 use aether_agent::{ToolRuntime, PROTOCOL};
 use aether_core::world_doc::{EntityId, MeshRef, PhysicsComponentRef, Transform};
@@ -61,50 +62,85 @@ impl Default for AppConfig {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ImportedAudioRecord {
-    pub asset: AudioAsset,
-    pub raw_bytes: Vec<u8>,
-    pub pos: [f32; 3],
-    pub gain: f32,
-}
-
-enum LiveKiraBackend {
+enum LiveKiraManager {
     Cpal(Box<kira::AudioManager<kira::DefaultBackend>>),
     Mock(Box<kira::AudioManager<kira::backend::mock::MockBackend>>),
 }
 
+struct LiveKiraBackend {
+    manager: LiveKiraManager,
+    active_handles: Vec<(u32, kira::sound::static_sound::StaticSoundHandle)>,
+}
+
 impl LiveKiraBackend {
     fn open(prefer_headless: bool) -> Self {
-        if !prefer_headless {
+        let manager = if !prefer_headless {
             if let Ok(mgr) =
                 kira::AudioManager::<kira::DefaultBackend>::new(kira::AudioManagerSettings::default())
             {
-                return Self::Cpal(Box::new(mgr));
+                LiveKiraManager::Cpal(Box::new(mgr))
+            } else {
+                let settings = kira::AudioManagerSettings {
+                    backend_settings: kira::backend::mock::MockBackendSettings {
+                        sample_rate: 48_000,
+                    },
+                    ..Default::default()
+                };
+                let mgr = kira::AudioManager::<kira::backend::mock::MockBackend>::new(settings)
+                    .expect("MockBackend AudioManager must initialize");
+                LiveKiraManager::Mock(Box::new(mgr))
             }
-        }
-        let settings = kira::AudioManagerSettings {
-            backend_settings: kira::backend::mock::MockBackendSettings {
-                sample_rate: 48_000,
-            },
-            ..Default::default()
+        } else {
+            let settings = kira::AudioManagerSettings {
+                backend_settings: kira::backend::mock::MockBackendSettings {
+                    sample_rate: 48_000,
+                },
+                ..Default::default()
+            };
+            let mgr = kira::AudioManager::<kira::backend::mock::MockBackend>::new(settings)
+                .expect("MockBackend AudioManager must initialize");
+            LiveKiraManager::Mock(Box::new(mgr))
         };
-        let mgr = kira::AudioManager::<kira::backend::mock::MockBackend>::new(settings)
-            .expect("MockBackend AudioManager must initialize");
-        Self::Mock(Box::new(mgr))
+        Self {
+            manager,
+            active_handles: Vec::new(),
+        }
     }
 
     fn backend_name(&self) -> &'static str {
-        match self {
-            Self::Cpal(_) => "kira_cpal",
-            Self::Mock(_) => "kira_mock",
+        match self.manager {
+            LiveKiraManager::Cpal(_) => "kira_cpal",
+            LiveKiraManager::Mock(_) => "kira_mock",
         }
     }
 
-    fn play_stereo_frames(&mut self, samples: &[f32], sample_rate: u32, channels: u16, gain: f32, looping: bool) -> bool {
+    fn prune_stopped(&mut self) {
+        self.active_handles
+            .retain(|(_, h)| h.state() != kira::sound::PlaybackState::Stopped);
+    }
+
+    fn active_handle_count(&self) -> usize {
+        self.active_handles
+            .iter()
+            .filter(|(_, h)| h.state() != kira::sound::PlaybackState::Stopped)
+            .count()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn play_stereo_frames(
+        &mut self,
+        source_id: u32,
+        samples: &[f32],
+        sample_rate: u32,
+        channels: u16,
+        gain: f32,
+        pitch: f32,
+        looping: bool,
+    ) -> bool {
         if samples.is_empty() || sample_rate == 0 {
             return false;
         }
+        self.prune_stopped();
         let ch = usize::from(channels.max(1));
         let mut frames = Vec::with_capacity(samples.len() / ch);
         if ch == 1 {
@@ -128,7 +164,8 @@ impl LiveKiraBackend {
             kira::Decibels(20.0 * gain.clamp(1e-4, 2.0).log10())
         };
         let mut settings = kira::sound::static_sound::StaticSoundSettings::new()
-            .volume(vol_db);
+            .volume(vol_db)
+            .playback_rate(kira::PlaybackRate(f64::from(pitch.clamp(0.1, 8.0))));
         if looping {
             settings = settings.loop_region(..);
         }
@@ -138,10 +175,40 @@ impl LiveKiraBackend {
             settings,
             slice: None,
         };
-        match self {
-            Self::Cpal(mgr) => mgr.play(data).is_ok(),
-            Self::Mock(mgr) => mgr.play(data).is_ok(),
+        let played = match &mut self.manager {
+            LiveKiraManager::Cpal(mgr) => mgr.play(data).ok(),
+            LiveKiraManager::Mock(mgr) => mgr.play(data).ok(),
+        };
+        if let Some(handle) = played {
+            self.active_handles.push((source_id, handle));
+            true
+        } else {
+            false
         }
+    }
+
+    fn stop_handles(&mut self, source_id: Option<u32>, all: bool) -> usize {
+        self.prune_stopped();
+        if all || source_id.is_none() {
+            let count = self.active_handles.len();
+            for (_, mut handle) in self.active_handles.drain(..) {
+                handle.stop(kira::Tween::default());
+            }
+            return count;
+        }
+        let target = source_id.expect("checked above");
+        let mut stopped = 0usize;
+        let mut kept = Vec::with_capacity(self.active_handles.len());
+        for (id, mut handle) in self.active_handles.drain(..) {
+            if id == target {
+                handle.stop(kira::Tween::default());
+                stopped += 1;
+            } else {
+                kept.push((id, handle));
+            }
+        }
+        self.active_handles = kept;
+        stopped
     }
 }
 
@@ -212,6 +279,9 @@ impl LiveAudioController {
     }
 
     fn stop_device(&mut self) {
+        if let Some(mut kira) = self.kira.take() {
+            kira.stop_handles(None, true);
+        }
         if let Some(mut dev) = self.output_device.take() {
             dev.stop();
         }
@@ -263,44 +333,55 @@ impl LiveAudioController {
             .unwrap_or(1.0);
         let eff_gain = (gain * bus_gain).clamp(0.0, 2.0);
 
-        if let Ok(mut eng) = self.live_engine.lock() {
-            if let Some(lp) = listener_pos {
-                eng.listener.position = lp;
-            }
-            if eng.sources().len() >= 64 {
-                let finished_ids: Vec<u32> = eng
-                    .sources()
-                    .iter()
-                    .filter(|s| !s.playing)
-                    .map(|s| s.id)
-                    .collect();
-                for fid in finished_ids {
-                    eng.remove_source(fid);
-                }
-            }
-            let mut src = aether_core::AudioSource::new(
-                id,
-                source_pos,
-                mono_samples,
-                sample_rate.max(8_000),
-            );
-            src.volume = eff_gain;
-            src.pitch = pitch.clamp(0.1, 8.0);
-            src.looping = looping;
-            eng.add_source(src);
-        }
-
-        if let Some(dev) = self.output_device.as_mut() {
-            if dev.backend() == aether_core::AudioBackendKind::HeadlessNull {
-                let _ = dev.render_headless_frames(64);
-            }
-        }
-
         let mut kira_played = false;
         if matches!(bus, aether_core::MixerBus::Music) && !raw_samples.is_empty() {
             if let Some(kira) = self.kira.as_mut() {
-                kira_played =
-                    kira.play_stereo_frames(raw_samples, sample_rate, channels, eff_gain, looping);
+                kira_played = kira.play_stereo_frames(
+                    id,
+                    raw_samples,
+                    sample_rate,
+                    channels,
+                    eff_gain,
+                    pitch,
+                    looping,
+                );
+            }
+        }
+
+        // Route Music clips exclusively through `kira` when active; fall back to `live_engine`
+        // for SFX/Voice/UI/Ambience buses or when `kira` is unavailable/failed.
+        if !kira_played {
+            if let Ok(mut eng) = self.live_engine.lock() {
+                if let Some(lp) = listener_pos {
+                    eng.listener.position = lp;
+                }
+                if eng.sources().len() >= 64 {
+                    let finished_ids: Vec<u32> = eng
+                        .sources()
+                        .iter()
+                        .filter(|s| !s.playing)
+                        .map(|s| s.id)
+                        .collect();
+                    for fid in finished_ids {
+                        eng.remove_source(fid);
+                    }
+                }
+                let mut src = aether_core::AudioSource::new(
+                    id,
+                    source_pos,
+                    mono_samples,
+                    sample_rate.max(8_000),
+                );
+                src.volume = eff_gain;
+                src.pitch = pitch.clamp(0.1, 8.0);
+                src.looping = looping;
+                eng.add_source(src);
+            }
+
+            if let Some(dev) = self.output_device.as_mut() {
+                if dev.backend() == aether_core::AudioBackendKind::HeadlessNull {
+                    let _ = dev.render_headless_frames(64);
+                }
             }
         }
         (id, kira_played)
@@ -310,13 +391,16 @@ impl LiveAudioController {
         let mut removed = 0usize;
         if let Ok(mut eng) = self.live_engine.lock() {
             if all || source_id.is_none() {
-                removed = eng.sources().len();
+                removed += eng.sources().len();
                 eng.clear();
             } else if let Some(id) = source_id {
                 if eng.remove_source(id) {
-                    removed = 1;
+                    removed += 1;
                 }
             }
+        }
+        if let Some(kira) = self.kira.as_mut() {
+            removed += kira.stop_handles(source_id, all);
         }
         removed
     }
@@ -333,11 +417,17 @@ impl LiveAudioController {
                 })
             })
             .collect();
-        let (master_volume, active_sources) = self
+        let (master_volume, engine_sources) = self
             .live_engine
             .lock()
             .map(|e| (e.master_volume, e.sources().len()))
             .unwrap_or((1.0, 0));
+        let kira_active_handles = self
+            .kira
+            .as_ref()
+            .map(|k| k.active_handle_count())
+            .unwrap_or(0);
+        let active_sources = engine_sources + kira_active_handles;
         let kira_backend = self
             .kira
             .as_ref()
@@ -350,6 +440,7 @@ impl LiveAudioController {
                 "active": true,
                 "backend": format!("{:?}", st.backend),
                 "kira_backend": kira_backend,
+                "kira_active_handles": kira_active_handles,
                 "sample_rate": st.sample_rate,
                 "channels": st.channels,
                 "frames_rendered": st.frames_rendered,
@@ -365,6 +456,7 @@ impl LiveAudioController {
                 "active": false,
                 "backend": "Stopped",
                 "kira_backend": kira_backend,
+                "kira_active_handles": kira_active_handles,
                 "sample_rate": 48_000,
                 "channels": 2,
                 "frames_rendered": 0,
@@ -760,7 +852,7 @@ impl NativeAgentSession {
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         if path.exists() && path.is_file() && is_audio_extension(&ext_lower) {
-            let (asset, raw_bytes) = decode_audio_file(path)?;
+            let (mut asset, raw_bytes) = decode_audio_file(path)?;
             let mono = asset.mono_samples();
             let sample_count = mono.len();
             let frames = asset.frame_count();
@@ -792,20 +884,21 @@ impl NativeAgentSession {
             ));
             self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
 
-            let ent_name = if name.trim().is_empty() {
-                if asset.name.is_empty() {
-                    "GeneratedAudio"
-                } else {
-                    asset.name.as_str()
-                }
+            let base_stem = if asset.name.is_empty() {
+                "GeneratedAudio"
             } else {
-                name.trim()
-            }
-            .to_string();
+                asset.name.as_str()
+            };
+            let ent_name = self.resolve_audio_import_key(
+                (!name.trim().is_empty()).then_some(name.trim()),
+                base_stem,
+                path,
+            );
+            asset.name = ent_name.clone();
             self.imported_audio.insert(
                 ent_name.clone(),
                 ImportedAudioRecord {
-                    asset: asset.clone(),
+                    asset,
                     raw_bytes,
                     pos,
                     gain: 1.0,
@@ -2653,15 +2746,98 @@ impl NativeAgentSession {
         }
     }
 
+    fn resolve_audio_import_key(
+        &self,
+        explicit_name: Option<&str>,
+        stem: &str,
+        path: &Path,
+    ) -> String {
+        if let Some(custom) = explicit_name.map(str::trim).filter(|s| !s.is_empty()) {
+            return custom.to_string();
+        }
+        let source_path = path.display().to_string();
+        let base = if stem.trim().is_empty() {
+            "audio"
+        } else {
+            stem.trim()
+        };
+        let slot_matches_or_free = |key: &str| -> bool {
+            self.imported_audio
+                .get(key)
+                .is_none_or(|rec| rec.asset.source_path == source_path)
+        };
+        if slot_matches_or_free(base) {
+            return base.to_string();
+        }
+        let ext_clean: String = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
+        let ext_candidate = if ext_clean.is_empty() {
+            base.to_string()
+        } else {
+            format!("{base}_{ext_clean}")
+        };
+        if slot_matches_or_free(&ext_candidate) {
+            return ext_candidate;
+        }
+        let mut idx = 2usize;
+        loop {
+            let numbered = format!("{ext_candidate}_{idx}");
+            if slot_matches_or_free(&numbered) {
+                return numbered;
+            }
+            idx += 1;
+        }
+    }
+
+    fn lookup_imported_audio(&self, query: &str) -> Option<&ImportedAudioRecord> {
+        if let Some(rec) = self.imported_audio.get(query) {
+            return Some(rec);
+        }
+        let file_name_matches: Vec<&ImportedAudioRecord> = self
+            .imported_audio
+            .values()
+            .filter(|rec| {
+                Path::new(&rec.asset.source_path)
+                    .file_name()
+                    .and_then(|f| f.to_str())
+                    .is_some_and(|f| f == query)
+            })
+            .collect();
+        if file_name_matches.len() == 1 {
+            return Some(file_name_matches[0]);
+        }
+        let stem_matches: Vec<&ImportedAudioRecord> = self
+            .imported_audio
+            .values()
+            .filter(|rec| {
+                Path::new(&rec.asset.source_path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s == query)
+                    || rec.asset.name == query
+            })
+            .collect();
+        if stem_matches.len() == 1 {
+            return Some(stem_matches[0]);
+        }
+        None
+    }
+
     fn audio_import_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let path_str = args["path"]
             .as_str()
             .ok_or("native_audio_import requires string 'path'")?;
         let path = Path::new(path_str);
         let (mut asset, raw_bytes) = decode_audio_file(path)?;
-        if let Some(custom_name) = args["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-            asset.name = custom_name.to_string();
-        }
+        let explicit_name = args["name"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let clip_name = self.resolve_audio_import_key(explicit_name, &asset.name, path);
+        asset.name = clip_name.clone();
         if let Some(streaming) = args["streaming"].as_bool() {
             asset.streaming = streaming;
         }
@@ -2678,7 +2854,13 @@ impl NativeAgentSession {
         let format_str = asset.format.as_str();
         let duration_secs = asset.duration_secs;
         let streaming = asset.streaming;
-        let clip_name = asset.name.clone();
+
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("audio_import", aux))
+        } else {
+            None
+        };
 
         let src_id = self
             .audio
@@ -2702,6 +2884,11 @@ impl NativeAgentSession {
                 gain,
             },
         );
+
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
 
         Ok(json!({
             "ok": true,
@@ -2759,14 +2946,18 @@ impl NativeAgentSession {
             let rec = match existing {
                 Some(r) => r,
                 None => {
-                    let (asset, raw_bytes) = decode_audio_file(Path::new(path_str))?;
+                    let path = Path::new(path_str);
+                    let (mut asset, raw_bytes) = decode_audio_file(path)?;
+                    let key = self.resolve_audio_import_key(None, &asset.name, path);
+                    asset.name = key.clone();
                     let r = ImportedAudioRecord {
-                        asset: asset.clone(),
+                        asset,
                         raw_bytes,
                         pos: source_pos,
                         gain,
                     };
-                    self.imported_audio.insert(asset.name.clone(), r.clone());
+                    self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
+                    self.imported_audio.insert(key, r.clone());
                     r
                 }
             };
@@ -2779,7 +2970,7 @@ impl NativeAgentSession {
             )
         } else if let Some(name_str) = args["name"].as_str().map(str::trim).filter(|s| !s.is_empty())
         {
-            if let Some(rec) = self.imported_audio.get(name_str) {
+            if let Some(rec) = self.lookup_imported_audio(name_str) {
                 (
                     rec.asset.name.clone(),
                     rec.asset.mono_samples(),
@@ -2867,6 +3058,7 @@ impl NativeAgentSession {
                 channels: rec.asset.channels,
             });
         }
+        clips.sort_by(|a, b| a.name.cmp(&b.name));
         if clips.is_empty() {
             for src in self.audio.sources() {
                 clips.push(CookableAudioClip {
@@ -3194,13 +3386,22 @@ impl NativeAgentSession {
                     } else {
                         1.0
                     };
-                    if let Some(rec) = self.imported_audio.get(clip) {
-                        self.live_audio.play_clip(
+                    let imported_clip = self.lookup_imported_audio(clip).map(|rec| {
+                        (
                             rec.asset.mono_samples(),
-                            &rec.asset.samples,
+                            rec.asset.samples.clone(),
                             rec.asset.sample_rate,
                             rec.asset.channels,
                             rec.pos,
+                        )
+                    });
+                    if let Some((mono, raw, sr, ch, pos)) = imported_clip {
+                        self.live_audio.play_clip(
+                            mono,
+                            &raw,
+                            sr,
+                            ch,
+                            pos,
                             None,
                             gain,
                             1.0,
@@ -5818,6 +6019,7 @@ impl NativeAgentSession {
             selected_entity: self.unified.selected_entity,
             custom_hdr_env: Some(self.custom_hdr_env.clone()),
             audio_sources: Some(self.audio.sources().to_vec()),
+            imported_audio: Some(self.imported_audio.clone()),
             legacy_indexed_meshes_active: self.legacy_indexed_meshes_active,
             aux_mutation_epoch: self.aux_mutation_epoch,
         }
@@ -5849,6 +6051,9 @@ impl NativeAgentSession {
             for src in sources {
                 self.audio.add_source(src);
             }
+        }
+        if let Some(imported_audio) = aux.imported_audio {
+            self.imported_audio = imported_audio;
         }
         if self.legacy_indexed_meshes_active && !aux.legacy_indexed_meshes_active {
             let _ = self.renderer.set_indexed_meshes(&[]);
@@ -8509,6 +8714,210 @@ End Actor"#,
         let reader = aether_render::ApakReader::open(&apak_raw).unwrap();
         reader.verify_all().unwrap();
         assert!(reader.names().any(|n| n.starts_with("audio/") && n.ends_with(".wav")));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m1_tx_rollback_restores_imported_audio_and_excludes_from_play_and_cook() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let dir = std::env::temp_dir().join(format!("aether_m1_tx_rb_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let wav_path = dir.join("tx_clip.wav");
+        fs::write(&wav_path, aether_core::encode_wav(&vec![0.25f32; 1024], 48_000)).unwrap();
+
+        let intro_before = session.call("native_engine_introspect", json!({})).unwrap();
+        assert_eq!(intro_before["imported_audio_count"], 0);
+
+        let tx = session
+            .call("begin_tx", json!({ "label": "audio_import_tx" }))
+            .unwrap();
+        let tx_id = tx["tx_id"].as_u64().unwrap();
+
+        let imp = session
+            .call(
+                "native_audio_import",
+                json!({ "path": wav_path.display().to_string(), "name": "rolled_back_clip" }),
+            )
+            .unwrap();
+        assert_eq!(imp["ok"], true);
+        let intro_mid = session.call("native_engine_introspect", json!({})).unwrap();
+        assert_eq!(intro_mid["imported_audio_count"], 1);
+
+        let rb = session
+            .call("rollback", json!({ "tx_id": tx_id }))
+            .unwrap();
+        assert_eq!(rb["rolled_back"], true);
+
+        let intro_after = session.call("native_engine_introspect", json!({})).unwrap();
+        assert_eq!(intro_after["imported_audio_count"], 0);
+
+        assert!(
+            session
+                .call("native_audio_play", json!({ "name": "rolled_back_clip" }))
+                .is_err(),
+            "rolled-back audio clip must not be playable"
+        );
+
+        let pkg_dir = dir.join("cook_out");
+        session
+            .call(
+                "native_cook_and_package",
+                json!({ "output_dir": pkg_dir.display().to_string(), "texture_dim": 32 }),
+            )
+            .unwrap();
+        let apak_raw = fs::read(pkg_dir.join("game.apak")).unwrap();
+        let reader = aether_render::ApakReader::open(&apak_raw).unwrap();
+        assert!(
+            !reader.names().any(|n| n.contains("rolled_back_clip")),
+            "rolled-back audio clip must not be packed into game.apak"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m1_music_bus_uses_kira_without_double_playback_and_stops_handles() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        session
+            .call("native_audio_device", json!({ "action": "headless" }))
+            .unwrap();
+
+        let played = session
+            .call(
+                "native_audio_play",
+                json!({ "preset": "chime", "bus": "music", "looping": true, "gain": 0.25 }),
+            )
+            .unwrap();
+        assert_eq!(played["kira_played"], true);
+        let source_id = played["source_id"].as_u64().unwrap();
+
+        // Must NOT double-play into live_engine when kira succeeded on Music bus
+        assert_eq!(
+            session.live_audio.live_engine.lock().unwrap().sources().len(),
+            0,
+            "Music bus playback via kira must not duplicate into live_engine"
+        );
+        let st_playing = session
+            .call("native_audio_device", json!({ "action": "status" }))
+            .unwrap();
+        assert_eq!(st_playing["kira_active_handles"], 1);
+        assert_eq!(st_playing["active_sources"], 1);
+
+        let stopped = session
+            .call("native_audio_stop", json!({ "source_id": source_id }))
+            .unwrap();
+        assert_eq!(stopped["stopped_sources"], 1);
+
+        let st_after_stop = session
+            .call("native_audio_device", json!({ "action": "status" }))
+            .unwrap();
+        assert_eq!(st_after_stop["kira_active_handles"], 0);
+        assert_eq!(st_after_stop["active_sources"], 0);
+
+        // Start another looping music clip then stop device -> clears kira cleanly
+        session
+            .call(
+                "native_audio_play",
+                json!({ "preset": "chime", "bus": "music", "looping": true, "gain": 0.25 }),
+            )
+            .unwrap();
+        let dev_stopped = session
+            .call("native_audio_device", json!({ "action": "stop" }))
+            .unwrap();
+        assert_eq!(dev_stopped["active"], false);
+        assert_eq!(dev_stopped["kira_backend"], "none");
+        assert_eq!(dev_stopped["kira_active_handles"], 0);
+    }
+
+    #[test]
+    fn m1_imported_audio_disambiguates_colliding_stems_and_cooks_all() {
+        let mut session = NativeAgentSession::open(AppConfig {
+            width: 160,
+            height: 90,
+            backend: wgpu::Backends::empty(),
+            ray_traced_shadows: false,
+            taa: false,
+        })
+        .expect("open stub session");
+
+        let dir = std::env::temp_dir().join(format!("aether_m1_stem_col_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let dir_a = dir.join("a");
+        let dir_b = dir.join("b");
+        let dir_c = dir.join("c");
+        fs::create_dir_all(&dir_a).unwrap();
+        fs::create_dir_all(&dir_b).unwrap();
+        fs::create_dir_all(&dir_c).unwrap();
+
+        let p1 = dir_a.join("shared_clip.wav");
+        let p2 = dir_b.join("shared_clip.wav");
+        let p3 = dir_c.join("shared_clip.wav");
+        let wav = aether_core::encode_wav(&vec![0.3f32; 512], 48_000);
+        fs::write(&p1, &wav).unwrap();
+        fs::write(&p2, &wav).unwrap();
+        fs::write(&p3, &wav).unwrap();
+
+        let r1 = session
+            .call("native_audio_import", json!({ "path": p1.display().to_string() }))
+            .unwrap();
+        let r2 = session
+            .call("native_audio_import", json!({ "path": p2.display().to_string() }))
+            .unwrap();
+        let r3 = session
+            .call("native_audio_import", json!({ "path": p3.display().to_string() }))
+            .unwrap();
+        let n1 = r1["name"].as_str().unwrap().to_string();
+        let n2 = r2["name"].as_str().unwrap().to_string();
+        let n3 = r3["name"].as_str().unwrap().to_string();
+        assert_ne!(n1, n2);
+        assert_ne!(n2, n3);
+        assert_ne!(n1, n3);
+
+        let intro = session.call("native_engine_introspect", json!({})).unwrap();
+        assert_eq!(intro["imported_audio_count"], 3);
+
+        for name in [&n1, &n2, &n3] {
+            let played = session
+                .call("native_audio_play", json!({ "name": name }))
+                .unwrap();
+            assert_eq!(played["ok"], true);
+        }
+
+        let pkg_dir = dir.join("cook_out");
+        let cooked = session
+            .call(
+                "native_cook_and_package",
+                json!({ "output_dir": pkg_dir.display().to_string(), "texture_dim": 32 }),
+            )
+            .unwrap();
+        assert_eq!(cooked["cooked_audio_count"], 3);
+
+        let apak_raw = fs::read(pkg_dir.join("game.apak")).unwrap();
+        let reader = aether_render::ApakReader::open(&apak_raw).unwrap();
+        reader.verify_all().unwrap();
+        let audio_entries: Vec<&str> = reader
+            .names()
+            .filter(|n| n.starts_with("audio/") && n.ends_with(".wav"))
+            .collect();
+        assert_eq!(audio_entries.len(), 3);
 
         let _ = fs::remove_dir_all(&dir);
     }

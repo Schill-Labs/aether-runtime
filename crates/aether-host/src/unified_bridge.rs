@@ -2,7 +2,7 @@
 //! `ImportedScene`, and `StudioScene` onto a single authoritative `aether_core::world_doc::UnifiedScene`
 //! synced 1:1 to `aether_render::Renderer::try_sync_scene_snapshot` & GPU skinning.
 
-use crate::asset_import::ImportedScene;
+use crate::asset_import::{AudioAsset, ImportedScene};
 use crate::editor::EditorState;
 use crate::studio::StudioScene;
 use aether_agent::ToolRuntime;
@@ -22,7 +22,7 @@ use aether_render::{
 };
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -54,6 +54,14 @@ pub enum SceneSourceMode {
 
 pub type HdrPanoramaData = (u32, u32, Vec<[f32; 3]>);
 
+#[derive(Clone, Debug)]
+pub struct ImportedAudioRecord {
+    pub asset: AudioAsset,
+    pub raw_bytes: Vec<u8>,
+    pub pos: [f32; 3],
+    pub gain: f32,
+}
+
 #[derive(Clone)]
 pub struct AuxStateSnapshot {
     pub mode: SceneSourceMode,
@@ -76,6 +84,7 @@ pub struct AuxStateSnapshot {
     pub selected_entity: Option<EntityId>,
     pub custom_hdr_env: Option<Option<HdrPanoramaData>>,
     pub audio_sources: Option<Vec<aether_core::AudioSource>>,
+    pub imported_audio: Option<HashMap<String, ImportedAudioRecord>>,
     pub legacy_indexed_meshes_active: bool,
     pub aux_mutation_epoch: u64,
 }
@@ -153,6 +162,21 @@ impl AuxStateSnapshot {
                 .map(|s| s.iter().map(|src| src.id).collect::<Vec<u32>>())
         };
         if audio_sig(&self.audio_sources) != audio_sig(&other.audio_sources) {
+            return true;
+        }
+        let imported_audio_sig = |ia: &Option<HashMap<String, ImportedAudioRecord>>| {
+            ia.as_ref().map(|m| {
+                let mut keys: Vec<(&str, &str)> = m
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.asset.source_path.as_str()))
+                    .collect();
+                keys.sort_unstable();
+                keys.into_iter()
+                    .map(|(k, p)| format!("{k}:{p}"))
+                    .collect::<Vec<_>>()
+            })
+        };
+        if imported_audio_sig(&self.imported_audio) != imported_audio_sig(&other.imported_audio) {
             return true;
         }
         false
@@ -2029,6 +2053,7 @@ impl UnifiedBridge {
             selected_entity: self.selected_entity,
             custom_hdr_env: None,
             audio_sources: None,
+            imported_audio: None,
             legacy_indexed_meshes_active: false,
             aux_mutation_epoch: 0,
         }

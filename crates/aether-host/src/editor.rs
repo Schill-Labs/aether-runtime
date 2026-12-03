@@ -1640,8 +1640,22 @@ impl EditorState {
                 let stem = entry_name
                     .trim_start_matches("audio/")
                     .trim_end_matches(".wav");
-                entry_name = format!("audio/{stem}_{}.wav", idx + 1);
-                used_audio_entries.insert(entry_name.clone());
+                let ext_clean: String = clip
+                    .ext
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .collect();
+                let ext_candidate = if ext_clean.is_empty() {
+                    format!("audio/{stem}_{}.wav", idx + 1)
+                } else {
+                    format!("audio/{stem}_{ext_clean}.wav")
+                };
+                if used_audio_entries.insert(ext_candidate.clone()) {
+                    entry_name = ext_candidate;
+                } else {
+                    entry_name = format!("audio/{stem}_{}.wav", idx + 1);
+                    used_audio_entries.insert(entry_name.clone());
+                }
             }
             writer.add_audio_entry(&entry_name, &cooked.bytes);
             cooked_audio_meta.push(json!({
