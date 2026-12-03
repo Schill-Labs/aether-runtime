@@ -164,6 +164,19 @@ impl AudioEngine {
         &self.sources
     }
 
+    pub fn sources_mut(&mut self) -> &mut [AudioSource] {
+        &mut self.sources
+    }
+
+    pub fn remove_source(&mut self, id: u32) -> bool {
+        if let Some(pos) = self.sources.iter().position(|s| s.id == id) {
+            self.sources.swap_remove(pos);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn clear(&mut self) {
         self.sources.clear();
     }
@@ -171,50 +184,140 @@ impl AudioEngine {
     /// Mix `frame_count` interleaved stereo frames `[L0, R0, L1, R1, ...]` with 3D spatialization.
     pub fn mix_stereo(&mut self, frame_count: usize) -> Vec<f32> {
         let mut out = vec![0.0f32; frame_count * 2];
-        let l_pos = Vec3::from_array(self.listener.position);
-        let l_right = Vec3::from_array(self.listener.right)
-            .try_normalize()
-            .unwrap_or(Vec3::X);
-        let l_vel = Vec3::from_array(self.listener.velocity);
+        self.mix_stereo_into(&mut out);
+        out
+    }
+
+    /// Mix interleaved stereo frames directly into a caller-provided slice (`out.len() / 2` frames)
+    /// with zero heap allocations.
+    pub fn mix_stereo_into(&mut self, out: &mut [f32]) {
+        out.fill(0.0);
+        let frame_count = out.len() / 2;
+        if frame_count == 0 {
+            return;
+        }
+        let l_pos_raw = Vec3::from_array(self.listener.position);
+        let l_pos = if l_pos_raw.is_finite() {
+            l_pos_raw
+        } else {
+            Vec3::ZERO
+        };
+        let l_right_raw = Vec3::from_array(self.listener.right);
+        let l_right = if l_right_raw.is_finite() {
+            l_right_raw.try_normalize().unwrap_or(Vec3::X)
+        } else {
+            Vec3::X
+        };
+        let l_vel_raw = Vec3::from_array(self.listener.velocity);
+        let l_vel = if l_vel_raw.is_finite() {
+            l_vel_raw
+        } else {
+            Vec3::ZERO
+        };
 
         for src in &mut self.sources {
             if !src.playing || src.samples.is_empty() {
                 continue;
             }
             let s_pos = Vec3::from_array(src.position);
-            let s_vel = Vec3::from_array(src.velocity);
-            let to_src = s_pos - l_pos;
-            let dist = to_src.length();
-            let dir = if dist > 1.0e-5 {
-                to_src / dist
+            let s_vel_raw = Vec3::from_array(src.velocity);
+            let s_vel = if s_vel_raw.is_finite() {
+                s_vel_raw
             } else {
                 Vec3::ZERO
             };
+            let (dir, dist, atten) = if l_pos.is_finite() && s_pos.is_finite() {
+                let to_src = s_pos - l_pos;
+                let dist = to_src.length();
+                if dist.is_finite() {
+                    let dir = if dist > 1.0e-5 {
+                        to_src / dist
+                    } else {
+                        Vec3::ZERO
+                    };
+                    let min_d = if src.min_dist.is_finite() {
+                        src.min_dist.max(0.05)
+                    } else {
+                        0.05
+                    };
+                    let max_d = if src.max_dist.is_finite() {
+                        src.max_dist.max(min_d + 0.05)
+                    } else {
+                        (min_d + 0.05).max(64.0)
+                    };
+                    let clamped = dist.clamp(min_d, max_d);
+                    let raw_atten = (min_d / clamped)
+                        * (1.0 - ((clamped - min_d) / (max_d - min_d)).powi(2)).max(0.0);
+                    let atten = if raw_atten.is_finite() {
+                        raw_atten
+                    } else {
+                        0.0
+                    };
+                    (dir, dist, atten)
+                } else {
+                    (Vec3::ZERO, 0.0, 0.0)
+                }
+            } else {
+                (Vec3::ZERO, 0.0, 0.0)
+            };
 
-            let min_d = src.min_dist.max(0.05);
-            let max_d = src.max_dist.max(min_d + 0.05);
-            let clamped = dist.clamp(min_d, max_d);
-            let atten = (min_d / clamped) * (1.0 - ((clamped - min_d) / (max_d - min_d)).powi(2)).max(0.0);
+            let volume = if src.volume.is_finite() {
+                src.volume.max(0.0)
+            } else {
+                0.0
+            };
 
             // Equal-power stereo panning from listener right vector.
             let pan = dir.dot(l_right).clamp(-1.0, 1.0);
             let angle = (pan + 1.0) * 0.5 * FRAC_PI_2;
-            let gain_l = angle.cos() * atten * src.volume;
-            let gain_r = angle.sin() * atten * src.volume;
+            let raw_gain_l = angle.cos() * atten * volume;
+            let raw_gain_r = angle.sin() * atten * volume;
+            let gain_l = if raw_gain_l.is_finite() {
+                raw_gain_l
+            } else {
+                0.0
+            };
+            let gain_r = if raw_gain_r.is_finite() {
+                raw_gain_r
+            } else {
+                0.0
+            };
 
             // Doppler shift along listener-to-source axis.
+            let doppler_factor = if self.doppler_factor.is_finite() {
+                self.doppler_factor
+            } else {
+                0.0
+            };
             let v_rel = (s_vel - l_vel).dot(dir);
-            let doppler = if self.doppler_factor > 0.0 && dist > 1.0e-4 {
-                (SPEED_OF_SOUND / (SPEED_OF_SOUND + v_rel * self.doppler_factor).max(30.0))
+            let doppler = if v_rel.is_finite() && doppler_factor > 0.0 && dist > 1.0e-4 {
+                (SPEED_OF_SOUND / (SPEED_OF_SOUND + v_rel * doppler_factor).max(30.0))
                     .clamp(0.25, 4.0)
             } else {
                 1.0
             };
-            let step = (src.sample_rate as f64 / self.sample_rate as f64)
-                * f64::from(src.pitch.clamp(0.1, 8.0) * doppler);
+            let out_rate = self.sample_rate.max(8000) as f64;
+            let src_rate = src.sample_rate.max(8000) as f64;
+            let pitch = if src.pitch.is_finite() {
+                src.pitch.clamp(0.1, 8.0)
+            } else {
+                1.0
+            };
+            let raw_step = (src_rate / out_rate) * f64::from(pitch * doppler);
+            let step = if raw_step.is_finite() && raw_step >= 0.0 {
+                raw_step
+            } else {
+                1.0
+            };
+            if !src.cursor.is_finite() || src.cursor < 0.0 {
+                src.cursor = 0.0;
+            }
             let sample_len = src.samples.len();
 
             for frame in 0..frame_count {
+                if !src.cursor.is_finite() || src.cursor < 0.0 {
+                    src.cursor = 0.0;
+                }
                 let idx = src.cursor.floor() as usize;
                 if idx >= sample_len {
                     if src.looping {
@@ -233,19 +336,34 @@ impl AudioEngine {
                     i0
                 };
                 let frac = (src.cursor - src.cursor.floor()) as f32;
-                let s = src.samples[i0] * (1.0 - frac) + src.samples[i1] * frac;
-                out[frame * 2] += s * gain_l;
-                out[frame * 2 + 1] += s * gain_r;
+                let s_raw = src.samples[i0] * (1.0 - frac) + src.samples[i1] * frac;
+                let s = if s_raw.is_finite() { s_raw } else { 0.0 };
+                let contrib_l = s * gain_l;
+                if contrib_l.is_finite() {
+                    out[frame * 2] += contrib_l;
+                }
+                let contrib_r = s * gain_r;
+                if contrib_r.is_finite() {
+                    out[frame * 2 + 1] += contrib_r;
+                }
                 src.cursor += step;
             }
         }
 
         // Master volume + soft-clip tanh limiter.
-        let master = self.master_volume.max(0.0);
-        for sample in &mut out {
-            *sample = (*sample * master).tanh();
+        let master = if self.master_volume.is_finite() {
+            self.master_volume.max(0.0)
+        } else {
+            1.0
+        };
+        for sample in &mut out[..frame_count * 2] {
+            let v = if sample.is_nan() {
+                0.0
+            } else {
+                (*sample * master).tanh()
+            };
+            *sample = if v.is_finite() { v } else { 0.0 };
         }
-        out
     }
 }
 
@@ -365,5 +483,114 @@ mod tests {
         for (a, b) in stereo.iter().zip(&decoded) {
             assert!((a - b).abs() < 1.0e-3);
         }
+    }
+
+    #[test]
+    fn sample_rate_zero_with_looping_source_produces_finite_output() {
+        let mut eng = AudioEngine::new(48_000);
+        eng.sample_rate = 0;
+        let mut src = AudioSource::new(1, [0.0, 0.0, 0.0], vec![0.4f32; 16], 48_000);
+        src.looping = true;
+        src.cursor = f64::NAN;
+        eng.add_source(src);
+
+        let stereo = eng.mix_stereo(64);
+        assert_eq!(stereo.len(), 128);
+        assert!(
+            stereo.iter().all(|v| v.is_finite()),
+            "mix_stereo with sample_rate=0 and looping source must never output NaN/Inf"
+        );
+        assert!(stereo.iter().any(|&v| v.abs() > 0.01));
+    }
+
+    #[test]
+    fn mix_stereo_into_sanitizes_non_finite_inputs_while_advancing_cursor() {
+        let mut eng = AudioEngine::new(48_000);
+        eng.listener = AudioListener {
+            position: [f32::NAN, 0.0, 0.0],
+            forward: [0.0, 0.0, -1.0],
+            right: [f32::INFINITY, 0.0, 0.0],
+            velocity: [f32::NEG_INFINITY, 0.0, 0.0],
+        };
+        eng.master_volume = f32::NAN;
+
+        let mut s_nan_pos = AudioSource::new(1, [f32::NAN, 0.0, 0.0], vec![0.5; 32], 48_000);
+        s_nan_pos.volume = f32::INFINITY;
+        eng.add_source(s_nan_pos);
+
+        let mut s_inf_dist =
+            AudioSource::new(2, [f32::INFINITY, 0.0, 0.0], vec![f32::NAN, 0.3, f32::INFINITY], 48_000);
+        s_inf_dist.min_dist = f32::INFINITY;
+        s_inf_dist.max_dist = f32::INFINITY;
+        s_inf_dist.volume = f32::NAN;
+        s_inf_dist.velocity = [f32::NAN, 0.0, 0.0];
+        eng.add_source(s_inf_dist);
+
+        // Also test finite listener with non-finite source samples & volume
+        let mut eng2 = AudioEngine::new(48_000);
+        let mut s_bad_samples =
+            AudioSource::new(3, [1.0, 0.0, 0.0], vec![f32::NAN, 0.4, f32::INFINITY, -0.4], 48_000);
+        s_bad_samples.volume = f32::INFINITY;
+        eng2.add_source(s_bad_samples);
+
+        let mut buf1 = vec![0.0f32; 128];
+        eng.mix_stereo_into(&mut buf1);
+        assert!(buf1.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+        assert!(eng.sources()[0].cursor > 0.0 || !eng.sources()[0].playing);
+        assert!(!eng.sources()[1].playing, "3-sample non-looping source should finish");
+
+        let mut buf2 = vec![0.0f32; 128];
+        eng2.mix_stereo_into(&mut buf2);
+        assert!(buf2.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+        assert!(!eng2.sources()[0].playing);
+    }
+
+    #[test]
+    fn mix_stereo_into_preserves_healthy_source_with_finite_overflow_and_nan_listener() {
+        // 1. Finite-overflowing source (volume=1e38, samples=[1e38]) must not silence healthy source
+        let mut eng_overflow = AudioEngine::new(48_000);
+        let mut s_overflow = AudioSource::new(1, [1.0, 0.0, 0.0], vec![1.0e38; 64], 48_000);
+        s_overflow.volume = 1.0e38;
+        eng_overflow.add_source(s_overflow);
+        eng_overflow.add_source(AudioSource::new(2, [2.0, 0.0, 0.0], vec![0.4; 64], 48_000));
+
+        let mut buf_overflow = vec![0.0f32; 128];
+        eng_overflow.mix_stereo_into(&mut buf_overflow);
+        assert!(buf_overflow.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+        let max_amp_overflow = buf_overflow.iter().copied().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(
+            max_amp_overflow > 0.05,
+            "healthy source should remain audible alongside finite-overflowing source, got {max_amp_overflow}"
+        );
+
+        // 2. Finite contributions summing to +Inf should saturate cleanly to 1.0 (not snap to 0.0)
+        let mut eng_sum_inf = AudioEngine::new(48_000);
+        for id in 1..=4 {
+            let mut s = AudioSource::new(id, [0.5, 0.0, 0.0], vec![1.0e38; 32], 48_000);
+            s.volume = 1.0;
+            eng_sum_inf.add_source(s);
+        }
+        eng_sum_inf.add_source(AudioSource::new(5, [1.0, 0.0, 0.0], vec![0.25; 32], 48_000));
+        let mut buf_sum_inf = vec![0.0f32; 64];
+        eng_sum_inf.mix_stereo_into(&mut buf_sum_inf);
+        assert!(buf_sum_inf.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+        let max_amp_sum = buf_sum_inf.iter().copied().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(
+            max_amp_sum > 0.9,
+            "positive overflow sum should saturate to ~1.0, got {max_amp_sum}"
+        );
+
+        // 3. NaN listener.position falls back to Vec3::ZERO so coexisting healthy sources remain audible
+        let mut eng_nan_listener = AudioEngine::new(48_000);
+        eng_nan_listener.listener.position = [f32::NAN, 0.0, 0.0];
+        eng_nan_listener.add_source(AudioSource::new(10, [2.0, 0.0, 0.0], vec![0.4; 64], 48_000));
+        let mut buf_nan = vec![0.0f32; 128];
+        eng_nan_listener.mix_stereo_into(&mut buf_nan);
+        assert!(buf_nan.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+        let max_amp_nan = buf_nan.iter().copied().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(
+            max_amp_nan > 0.05,
+            "healthy source should remain audible when listener.position is NaN, got {max_amp_nan}"
+        );
     }
 }

@@ -42,3 +42,10 @@ graphify-out/.graphify_build_state.json
 graphify-out/.graphify_labels.json
 graphify-out/.graphify_labels.json.sig
 graphify-out/.graphify_labels.pending.json
+
+# Local caches, GPU framegen reports & Python bytecode
+.cache/
+aether-gpu-framegen/*-report.json
+__pycache__/
+*.pyc
+

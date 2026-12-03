@@ -21,7 +21,7 @@ const AAA_TOOLS: &[&str] = &[
 ];
 
 fn native_has(name: &str) -> bool {
-    NATIVE_DONE.iter().any(|t| *t == name)
+    NATIVE_DONE.contains(&name)
 }
 
 fn missing_aaa_tools() -> Vec<&'static str> {

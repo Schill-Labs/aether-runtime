@@ -294,7 +294,18 @@ use crate::ease::{
     boot_playable_steps, ease_measure_json, repair_json, skill_graph_from_steps,
     skill_graph_index, STEPS_TO_PLAYABLE_MEASURED,
 };
-use crate::playtest_critic::playtest_critic;
+use crate::playtest_critic::{
+    playtest_critic, run_unified_playtest_critic, PlaytestCriticRequest, PLAYTEST_LIT_STEPS,
+};
+use crate::spatial::{
+    audit_overlaps, fill_room_layout, frame_camera_on_actor, keep_walkable_clearance,
+    place_on_ground, snap_against_wall, AuditOverlapsRequest, FillRoomLayoutRequest,
+    FrameCameraRequest, PlaceOnGroundRequest, SnapAgainstWallRequest, WalkableClearanceRequest,
+};
+use aether_core::world_doc::{
+    CameraDef, EntityId, MeshRef, PhysicsComponentRef, Transform, UnifiedEntity, UnifiedScene,
+};
+use glam::{Mat3, Quat, Vec3};
 use crate::skill_latch::{skill_latch_plan, UNITY7_CLI_STEPS_LITERATURE};
 use crate::ship_playable::{measure_steps_to_playable, phases as ship_phases, schema_tokens, ship_playable_steps};
 use crate::probe::{budget_observe, ProbeArgs, SealArgs};
@@ -332,9 +343,8 @@ use aether_core::{
     lane_bake, BakeObstacle, FlowField, GridNav, InstanceSoa, LaneBakeOpts, NavMesh, NavPoint,
     PathFollower, SoaStore,
 };
-use glam::Vec3;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 const QUALITY_TIERS: &[&str] = &["ultra", "high", "balanced", "fast", "auto"];
@@ -737,6 +747,8 @@ pub struct ToolRuntime {
     last_error: Option<String>,
     /// Digest world memory slots (named digest packs — not Editor RAG).
     world_memory: std::collections::BTreeMap<String, Value>,
+    /// Optional per-entity local half-extents preserved across UnifiedScene bridges.
+    entity_bounds: std::collections::BTreeMap<i32, [f32; 3]>,
 }
 
 impl Default for ToolRuntime {
@@ -1061,6 +1073,7 @@ impl ToolRuntime {
             paid_packs: PaidPackRegistry::default(),
             last_error: None,
             world_memory: std::collections::BTreeMap::new(),
+            entity_bounds: std::collections::BTreeMap::new(),
         }
     }
 
@@ -1416,6 +1429,7 @@ impl ToolRuntime {
                 self.assets.scrub_ids(&ids);
                 for id in &ids {
                     self.pack_latch.scrub_entity(*id);
+                    self.entity_bounds.remove(id);
                 }
                 if all {
                     self.pack_latch.clear();
@@ -2439,7 +2453,7 @@ impl ToolRuntime {
                     .get("mood")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "mood required".to_string())?;
-                if !MOODS.iter().any(|m| *m == name) {
+                if !MOODS.contains(&name) {
                     return Err(format!("unknown mood: {name}"));
                 }
                 self.world.mood = name.into();
@@ -2475,7 +2489,7 @@ impl ToolRuntime {
                     .get("tier")
                     .and_then(|v| v.as_str())
                     .unwrap_or("auto");
-                if !QUALITY_TIERS.iter().any(|t| *t == tier) {
+                if !QUALITY_TIERS.contains(&tier) {
                     return Err(format!("unknown tier: {tier}"));
                 }
                 // auto → balanced base (TS FrameBudget starts high+auto; native stores resolved tier)
@@ -4746,12 +4760,146 @@ impl ToolRuntime {
                 Ok(out)
             }
             "playtest_critic" => {
-                let failures = args
-                    .get("failures")
-                    .and_then(|v| v.as_array())
-                    .cloned()
-                    .unwrap_or_default();
-                Ok(playtest_critic(&failures))
+                let normalized_args = if args.is_null() {
+                    json!({})
+                } else {
+                    args.clone()
+                };
+                if !normalized_args.is_object() {
+                    return Err("playtest_critic args: expected JSON object or null".to_string());
+                }
+                let has_failures = normalized_args.get("failures").is_some();
+                let unified_mode = normalized_args
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    == Some("unified");
+                let req: PlaytestCriticRequest = serde_json::from_value(normalized_args.clone())
+                    .map_err(|e| format!("playtest_critic args: {e}"))?;
+                if has_failures && !unified_mode {
+                    let failures = match normalized_args.get("failures") {
+                        Some(Value::Array(arr)) => arr.clone(),
+                        Some(Value::Null) | None => Vec::new(),
+                        Some(_) => {
+                            return Err(
+                                "playtest_critic args: 'failures' must be an array".to_string(),
+                            );
+                        }
+                    };
+                    let mut out = playtest_critic(&failures);
+                    if self.world.size() > 0 {
+                        let (scene, _) = self
+                            .to_unified_scene_with_bounds(normalized_args.get("entity_bounds"));
+                        let report = run_unified_playtest_critic(&scene, req);
+                        if let Some(obj) = out.as_object_mut() {
+                            obj.insert(
+                                "unified".into(),
+                                serde_json::to_value(&report).unwrap_or(Value::Null),
+                            );
+                        }
+                    }
+                    Ok(out)
+                } else {
+                    let (scene, _) =
+                        self.to_unified_scene_with_bounds(normalized_args.get("entity_bounds"));
+                    let report = run_unified_playtest_critic(&scene, req);
+                    let mut val = serde_json::to_value(&report)
+                        .map_err(|e| format!("playtest_critic serialize: {e}"))?;
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("ok".into(), json!(report.passed));
+                        obj.insert("invention".into(), json!("playtest_critic"));
+                        obj.insert("outer_steps".into(), json!(1.0));
+                        obj.insert("lit_steps".into(), json!(PLAYTEST_LIT_STEPS));
+                        if has_failures {
+                            let failures = match normalized_args.get("failures") {
+                                Some(Value::Array(arr)) => arr.clone(),
+                                Some(Value::Null) | None => Vec::new(),
+                                Some(_) => {
+                                    return Err(
+                                        "playtest_critic args: 'failures' must be an array"
+                                            .to_string(),
+                                    );
+                                }
+                            };
+                            let legacy = playtest_critic(&failures);
+                            if let Some(plans) = legacy.get("plans").cloned() {
+                                obj.insert("plans".into(), plans);
+                            }
+                        }
+                    }
+                    Ok(val)
+                }
+            }
+            "place_on_ground" => {
+                let req: PlaceOnGroundRequest = serde_json::from_value(args.clone())
+                    .map_err(|e| format!("place_on_ground args: {e}"))?;
+                let (mut scene, cam_id) =
+                    self.to_unified_scene_with_bounds(args.get("entity_bounds"));
+                let report = place_on_ground(&mut scene, req)?;
+                let _ = self.apply_unified_scene_edits(&scene, Some(cam_id));
+                serde_json::to_value(&report)
+                    .map_err(|e| format!("place_on_ground serialize: {e}"))
+            }
+            "snap_against_wall" => {
+                let req: SnapAgainstWallRequest = serde_json::from_value(args.clone())
+                    .map_err(|e| format!("snap_against_wall args: {e}"))?;
+                let (mut scene, cam_id) =
+                    self.to_unified_scene_with_bounds(args.get("entity_bounds"));
+                let report = snap_against_wall(&mut scene, req)?;
+                let _ = self.apply_unified_scene_edits(&scene, Some(cam_id));
+                serde_json::to_value(&report)
+                    .map_err(|e| format!("snap_against_wall serialize: {e}"))
+            }
+            "fill_room_layout" => {
+                let req: FillRoomLayoutRequest = serde_json::from_value(args.clone())
+                    .map_err(|e| format!("fill_room_layout args: {e}"))?;
+                let (mut scene, cam_id) =
+                    self.to_unified_scene_with_bounds(args.get("entity_bounds"));
+                let mut report = fill_room_layout(&mut scene, req)?;
+                let id_map = self.apply_unified_scene_edits(&scene, Some(cam_id));
+                report.spawned_entity_ids = report
+                    .spawned_entity_ids
+                    .into_iter()
+                    .map(|uid| id_map.get(&uid).copied().unwrap_or(uid))
+                    .collect();
+                serde_json::to_value(&report)
+                    .map_err(|e| format!("fill_room_layout serialize: {e}"))
+            }
+            "keep_walkable_clearance" => {
+                let req: WalkableClearanceRequest = serde_json::from_value(args.clone())
+                    .map_err(|e| format!("keep_walkable_clearance args: {e}"))?;
+                let (mut scene, cam_id) =
+                    self.to_unified_scene_with_bounds(args.get("entity_bounds"));
+                let report = keep_walkable_clearance(&mut scene, req)?;
+                let _ = self.apply_unified_scene_edits(&scene, Some(cam_id));
+                serde_json::to_value(&report)
+                    .map_err(|e| format!("keep_walkable_clearance serialize: {e}"))
+            }
+            "frame_camera_on_actor" => {
+                let req: FrameCameraRequest = serde_json::from_value(args.clone())
+                    .map_err(|e| format!("frame_camera_on_actor args: {e}"))?;
+                let (mut scene, cam_id) =
+                    self.to_unified_scene_with_bounds(args.get("entity_bounds"));
+                let report = frame_camera_on_actor(&mut scene, req)?;
+                let _ = self.apply_unified_scene_edits(&scene, Some(cam_id));
+                serde_json::to_value(&report)
+                    .map_err(|e| format!("frame_camera_on_actor serialize: {e}"))
+            }
+            "audit_overlaps" => {
+                let normalized_args = if args.is_null() {
+                    json!({})
+                } else {
+                    args.clone()
+                };
+                if !normalized_args.is_object() {
+                    return Err("audit_overlaps args: expected JSON object or null".to_string());
+                }
+                let req: AuditOverlapsRequest = serde_json::from_value(normalized_args.clone())
+                    .map_err(|e| format!("audit_overlaps args: {e}"))?;
+                let (scene, _) =
+                    self.to_unified_scene_with_bounds(normalized_args.get("entity_bounds"));
+                let report = audit_overlaps(&scene, req)?;
+                serde_json::to_value(&report)
+                    .map_err(|e| format!("audit_overlaps serialize: {e}"))
             }
             "ease_measure" => {
                 let tipped = args.get("tipped").and_then(|v| v.as_u64()).map(|n| n as usize);
@@ -5388,17 +5536,14 @@ impl ToolRuntime {
         if node.is_none() && clip.is_none() {
             return Err("clip_play requires node or clip".into());
         }
-        if self.assets.clip_graphs.get(&id).is_none() {
+        if let std::collections::btree_map::Entry::Vacant(e) = self.assets.clip_graphs.entry(id) {
             if available.is_empty() {
                 return Err("clip_play failed (need glTF clips)".into());
             }
-            self.assets.clip_graphs.insert(
-                id,
-                ClipGraph {
-                    entity_id: id,
-                    ..Default::default()
-                },
-            );
+            e.insert(ClipGraph {
+                entity_id: id,
+                ..Default::default()
+            });
         }
         let graph = self
             .assets
@@ -5516,7 +5661,7 @@ impl ToolRuntime {
             .unwrap_or("speed");
         let author_tokens = recipe_author_tokens(&args);
         // Ensure clips exist (stub path for agent loops).
-        if self.assets.gltf_clips.get(&id).is_none() {
+        if !self.assets.gltf_clips.contains_key(&id) {
             if self.world.get(id).is_none() {
                 return Err("clip_recipe failed".into());
             }
@@ -5543,10 +5688,10 @@ impl ToolRuntime {
             }]
         });
         let defined = self.clip_graph_define(define)?;
-        if self.assets.poses.get(&id).is_none() {
+        if let std::collections::btree_map::Entry::Vacant(e) = self.assets.poses.entry(id) {
             let mut sk = PoseSkeleton::humanoid8(id);
             sk.recipe = Some(recipe.to_string());
-            self.assets.poses.insert(id, sk);
+            e.insert(sk);
         } else if let Some(sk) = self.assets.poses.get_mut(&id) {
             sk.recipe = Some(recipe.to_string());
         }
@@ -5568,7 +5713,7 @@ impl ToolRuntime {
             .and_then(|v| v.as_i64())
             .ok_or_else(|| "id required".to_string())? as i32;
         let t = args.get("t").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-        if self.assets.poses.get(&id).is_none() {
+        if !self.assets.poses.contains_key(&id) {
             if self.world.get(id).is_none() {
                 return Err("pose_seal failed".into());
             }
@@ -5840,7 +5985,7 @@ impl ToolRuntime {
         });
         self.blackboard.insert(
             "nav_walk".into(),
-            json!(result.walk.iter().copied().collect::<Vec<_>>()),
+            json!(result.walk),
         );
         self.blackboard.insert("nav_blocked".into(), json!(blocked));
         self.blackboard
@@ -12581,6 +12726,157 @@ impl ToolRuntime {
             .seal(platform, input_map, safe_area, storage, cert)
     }
 
+    /// Bridge `ToolRuntime::world` (+ optional per-entity half-extents) into a canonical `UnifiedScene`.
+    pub fn to_unified_scene(&self) -> UnifiedScene {
+        self.to_unified_scene_with_bounds(None).0
+    }
+
+    pub(crate) fn to_unified_scene_with_bounds(
+        &self,
+        bounds_map: Option<&Value>,
+    ) -> (UnifiedScene, EntityId) {
+        let mut scene = UnifiedScene::new(self.world.scene.clone());
+        let bounds_obj = bounds_map.and_then(|v| v.as_object());
+
+        for e in self.world.values() {
+            if e.id <= 0 {
+                continue;
+            }
+            let eid = EntityId(e.id as u64);
+            let mut ent = UnifiedEntity::new(eid, e.name.clone());
+            ent.tags = e.tags.clone();
+            ent.transform = Transform::from_trs(
+                Vec3::new(e.x, e.y, e.z),
+                Quat::from_rotation_y(e.yaw),
+                Vec3::splat(e.scale.max(0.001)),
+            );
+            let custom_he = bounds_obj
+                .and_then(|m| m.get(&e.id.to_string()))
+                .and_then(|arr| arr.as_array())
+                .filter(|a| a.len() == 3)
+                .map(|a| {
+                    [
+                        a[0].as_f64().unwrap_or(0.5) as f32,
+                        a[1].as_f64().unwrap_or(0.5) as f32,
+                        a[2].as_f64().unwrap_or(0.5) as f32,
+                    ]
+                });
+            let he = custom_he
+                .or_else(|| self.entity_bounds.get(&e.id).copied())
+                .unwrap_or([0.5, 0.5, 0.5]);
+            ent.mesh = Some(MeshRef {
+                bounds_min: [-he[0], -he[1], -he[2]],
+                bounds_max: he,
+                ..Default::default()
+            });
+            ent.physics = Some(PhysicsComponentRef {
+                body_type: if e.tags.contains("player") || e.tags.contains("dynamic") {
+                    "Dynamic".to_string()
+                } else {
+                    "Static".to_string()
+                },
+                half_extents: he,
+                is_trigger: e.tags.contains("trigger"),
+                ..Default::default()
+            });
+            scene.insert_entity(ent);
+        }
+
+        let cam_id = scene.spawn("RuntimeCamera");
+        let cam = self.world.camera;
+        let cy = cam.yaw.cos();
+        let sy = cam.yaw.sin();
+        let cp = cam.pitch.cos();
+        let sp = cam.pitch.sin();
+        let forward = Vec3::new(sy * cp, sp, -cy * cp).normalize_or_zero();
+        let right = Vec3::new(cy, 0.0, sy).normalize_or_zero();
+        let up = Vec3::new(-sy * sp, cp, cy * sp).normalize_or_zero();
+        let cam_rot = Quat::from_mat3(&Mat3::from_cols(right, up, -forward)).normalize();
+        if let Some(cam_ent) = scene.get_mut(cam_id) {
+            cam_ent.transform =
+                Transform::from_trs(Vec3::new(cam.x, cam.y, cam.z), cam_rot, Vec3::ONE);
+            cam_ent.camera = Some(CameraDef {
+                is_primary: true,
+                ..Default::default()
+            });
+        }
+        scene.active_camera = Some(cam_id);
+        scene.propagate_transforms();
+        (scene, cam_id)
+    }
+
+    pub(crate) fn apply_unified_scene_edits(
+        &mut self,
+        scene: &UnifiedScene,
+        cam_entity_id: Option<EntityId>,
+    ) -> BTreeMap<u64, u64> {
+        let existing_ids: HashSet<i32> = self.world.values().map(|e| e.id).collect();
+        let mut spawned_id_map = BTreeMap::new();
+
+        for (&eid, uent) in &scene.entities {
+            if Some(eid) == cam_entity_id || uent.camera.is_some() {
+                continue;
+            }
+            let pos = Vec3::from_array(uent.transform.translation);
+            let q = Quat::from_array(uent.transform.rotation).normalize();
+            let fz = q * Vec3::Z;
+            let yaw = fz.x.atan2(fz.z);
+            let scale = ((uent.transform.scale[0].abs()
+                + uent.transform.scale[1].abs()
+                + uent.transform.scale[2].abs())
+                / 3.0)
+                .max(0.01);
+
+            if let Ok(id32) = i32::try_from(eid.0) {
+                if existing_ids.contains(&id32) {
+                    if let Some(ent) = self.world.get_mut(id32) {
+                        ent.x = pos.x;
+                        ent.y = pos.y;
+                        ent.z = pos.z;
+                        ent.yaw = yaw;
+                        ent.scale = scale;
+                        continue;
+                    }
+                }
+            }
+            let new_id = self.world.spawn(
+                uent.name.clone(),
+                uent.tags.iter().cloned(),
+                pos.x,
+                pos.y,
+                pos.z,
+                yaw,
+                scale,
+            );
+            spawned_id_map.insert(eid.0, new_id as u64);
+            if let Some(m) = &uent.mesh {
+                let he = [
+                    ((m.bounds_max[0] - m.bounds_min[0]) * 0.5).abs().max(0.01),
+                    ((m.bounds_max[1] - m.bounds_min[1]) * 0.5).abs().max(0.01),
+                    ((m.bounds_max[2] - m.bounds_min[2]) * 0.5).abs().max(0.01),
+                ];
+                self.entity_bounds.insert(new_id, he);
+            } else if let Some(p) = &uent.physics {
+                self.entity_bounds.insert(new_id, p.half_extents);
+            }
+        }
+
+        let active_cam = scene.active_camera.or(cam_entity_id);
+        if let Some(cid) = active_cam {
+            if let Some(cam_ent) = scene.entities.get(&cid) {
+                let pos = cam_ent.transform.translation;
+                let q = Quat::from_array(cam_ent.transform.rotation).normalize();
+                let fwd = (q * Vec3::NEG_Z).normalize_or_zero();
+                self.world.camera.x = pos[0];
+                self.world.camera.y = pos[1];
+                self.world.camera.z = pos[2];
+                self.world.camera.pitch = fwd.y.clamp(-1.0, 1.0).asin();
+                self.world.camera.yaw = fwd.x.atan2(-fwd.z);
+            }
+        }
+
+        spawned_id_map
+    }
 }
 
 struct FoundPath {

@@ -7,10 +7,14 @@
 //! ARKit/FACS facial rig controls, and frame-accurate `AnimNotify` timelines.
 
 use crate::animation::{
-    AnimChannel, AnimationClip, ChannelValues, Interpolation, Joint, JointPose, Skeleton,
+    AnimChannel, AnimationClip, ChannelValues, GpuPoseOutput, Interpolation, Joint, JointPose,
+    RootMotionDelta, Skeleton,
 };
 use crate::character_ai::{MorphTargetRig, FACS_CHANNELS};
-use crate::motion::{solve_fabrik, solve_two_bone_ik, Inertializer};
+use crate::motion::{
+    solve_fabrik, solve_two_bone_ik, Inertializer, MotionDatabase, MotionFeature, MotionMatcher,
+    PhysicalHitReaction,
+};
 use crate::scene::CompareOp;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::collections::HashMap;
@@ -151,6 +155,46 @@ pub struct LayerMask {
     pub bone_weights: Vec<f32>,
 }
 
+impl LayerMask {
+    /// Construct a hierarchical bone mask selecting `root_bone` and all its descendants.
+    pub fn from_bone_branch(
+        name: impl Into<String>,
+        clip_name: impl Into<String>,
+        skeleton: &Skeleton,
+        root_bone: usize,
+        weight: f32,
+    ) -> Self {
+        let n = skeleton.joints.len();
+        let mut bone_weights = vec![0.0f32; n];
+        if root_bone < n {
+            bone_weights[root_bone] = 1.0;
+            for _ in 0..n {
+                let mut changed = false;
+                for i in 0..n {
+                    if bone_weights[i] == 0.0 {
+                        if let Some(p) = skeleton.joints[i].parent {
+                            if p < n && bone_weights[p] > 0.0 {
+                                bone_weights[i] = 1.0;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+        }
+        Self {
+            name: name.into(),
+            additive: false,
+            weight: weight.clamp(0.0, 1.0),
+            clip_name: clip_name.into(),
+            bone_weights,
+        }
+    }
+}
+
 /// Solver configuration for a procedural Inverse Kinematics constraint.
 #[derive(Clone, Debug, PartialEq)]
 pub enum IkConstraintKind {
@@ -261,6 +305,8 @@ pub struct AnimEditorState {
     last_poses: Vec<JointPose>,
     prev_last_poses: Vec<JointPose>,
     last_dt: f32,
+    pub motion_matcher: Option<MotionMatcher>,
+    pub hit_reaction: PhysicalHitReaction,
 }
 
 impl Default for AnimEditorState {
@@ -304,6 +350,8 @@ impl AnimEditorState {
             last_poses: Vec::new(),
             prev_last_poses: Vec::new(),
             last_dt: 1.0 / 60.0,
+            motion_matcher: None,
+            hit_reaction: PhysicalHitReaction::new(1),
         };
         let _ = state.load_preset("biped_shooter");
         state
@@ -356,6 +404,8 @@ impl AnimEditorState {
 
         let joint_count = self.skeleton.joints.len().max(1);
         self.inertializer = Inertializer::new(joint_count, 0.12);
+        self.hit_reaction = PhysicalHitReaction::new(joint_count);
+        self.motion_matcher = None;
         Ok(())
     }
 
@@ -534,13 +584,14 @@ impl AnimEditorState {
         let rest = self.skeleton.rest_poses();
 
         // Snapshot which channel types each pair animates (or needs mirrored).
-        let mut writes: Vec<(
+        type MirroredChannelWrite = (
             usize,
             Option<Vec3>,
             Option<Quat>,
             Option<Vec3>,
             Interpolation,
-        )> = Vec::new();
+        );
+        let mut writes: Vec<MirroredChannelWrite> = Vec::new();
 
         for &(a, b) in &pairs {
             let clip = &self.clips[clip_idx];
@@ -817,6 +868,72 @@ impl AnimEditorState {
     /// Evaluate the state machine, 2D blend space or clip, crossfade/inertialization,
     /// masked/additive layers, IK constraints, forward kinematics, notifies, and FACS weights.
     pub fn evaluate(&mut self, time_s: f32, dt_s: f32) -> EvaluatedAnimFrame {
+        let (frame, _poses, _rm) = self.evaluate_internal(time_s, dt_s, None);
+        frame
+    }
+
+    /// Evaluate the state machine and return both the editor frame and GPU-ready
+    /// `[[[f32; 4]; 4]]` skinning palette + 52 ARKit FACS morph weights + `RootMotionDelta`.
+    pub fn evaluate_gpu_pose(
+        &mut self,
+        time_s: f32,
+        dt_s: f32,
+    ) -> (EvaluatedAnimFrame, GpuPoseOutput) {
+        let (frame, poses, root_motion) = self.evaluate_internal(time_s, dt_s, None);
+        let gpu = GpuPoseOutput {
+            bone_matrices: self.skeleton.compute_skin_matrices_gpu(&poses),
+            morph_weights: self.morph_rig.weights,
+            root_motion,
+        };
+        (frame, gpu)
+    }
+
+    /// Index all clips into a [`MotionMatcher`] for responsive trajectory-driven pose matching.
+    pub fn enable_motion_matching(&mut self, sample_dt: f32) {
+        let mut db = MotionDatabase::default();
+        let left_foot = self.find_bone("LeftFoot").unwrap_or(0);
+        let right_foot = self.find_bone("RightFoot").unwrap_or(0);
+        for (cid, clip) in self.clips.iter().enumerate() {
+            db.build_from_clip(cid, clip, &self.skeleton, 0, left_foot, right_foot, sample_dt);
+        }
+        let jc = self.skeleton.joints.len().max(1);
+        self.motion_matcher = Some(MotionMatcher::new(jc, 0.12, db));
+    }
+
+    /// Evaluate using the active [`MotionMatcher`] if enabled (falls back to normal state evaluation).
+    pub fn evaluate_motion_matched(
+        &mut self,
+        query: &MotionFeature,
+        dt_s: f32,
+    ) -> (EvaluatedAnimFrame, GpuPoseOutput) {
+        let dt = dt_s.max(0.0);
+        let next_t = self.playback_time + dt;
+        let override_poses = if let Some(mm) = &mut self.motion_matcher {
+            let poses = mm.step(query, &self.skeleton, &self.clips, dt);
+            if let Some(clip) = self.clips.get(mm.current_clip) {
+                self.active_clip = clip.name.clone();
+            }
+            Some(poses)
+        } else {
+            None
+        };
+        let (frame, poses, root_motion) =
+            self.evaluate_internal(next_t, dt, override_poses);
+        let gpu = GpuPoseOutput {
+            bone_matrices: self.skeleton.compute_skin_matrices_gpu(&poses),
+            morph_weights: self.morph_rig.weights,
+            root_motion,
+        };
+        (frame, gpu)
+    }
+
+    fn evaluate_internal(
+        &mut self,
+        time_s: f32,
+        dt_s: f32,
+        motion_matched_poses: Option<Vec<JointPose>>,
+    ) -> (EvaluatedAnimFrame, Vec<JointPose>, RootMotionDelta) {
+        let prev_t = self.playback_time;
         let dt = dt_s.max(0.0);
         let t_in = time_s.max(0.0);
         self.playback_time = t_in;
@@ -859,9 +976,18 @@ impl AnimEditorState {
             triggered_inertialize = use_inertialize;
         }
 
-        // 2. Sample active state (2D blend space or direct clip).
+        // 2. Sample active state (2D blend space or direct clip) or use MotionMatcher poses.
         let (mut poses, blend_weights, dominant_clip, duration_s, state_looping) =
-            self.sample_state(&self.active_state, t_in);
+            if let Some(mm_poses) = motion_matched_poses {
+                let dur = self
+                    .clips
+                    .iter()
+                    .find(|c| c.name == self.active_clip)
+                    .map_or(1.0, |c| c.duration.max(1.0e-4));
+                (mm_poses, vec![(self.active_clip.clone(), 1.0)], String::new(), dur, true)
+            } else {
+                self.sample_state(&self.active_state, t_in)
+            };
         if !dominant_clip.is_empty() {
             self.active_clip = dominant_clip;
         }
@@ -871,6 +997,12 @@ impl AnimEditorState {
         } else {
             t_in.clamp(0.0, duration_s)
         };
+        let root_motion = self
+            .clips
+            .iter()
+            .find(|c| c.name == self.active_clip)
+            .map(|c| c.extract_root_motion(&self.skeleton, 0, prev_t, t_in, is_looping))
+            .unwrap_or_default();
 
         // 3. Apply state transition crossfade or critically-damped inertialization.
         if triggered_inertialize && !self.last_poses.is_empty() {
@@ -948,6 +1080,9 @@ impl AnimEditorState {
             }
         }
 
+        // Apply physical hit reaction spring overlay before IK.
+        self.hit_reaction.step_and_apply(dt, &mut poses);
+
         // Record pre-IK pose continuity for future inertialized transitions.
         self.prev_last_poses = std::mem::replace(&mut self.last_poses, poses.clone());
         if dt > 1.0e-5 {
@@ -1008,7 +1143,7 @@ impl AnimEditorState {
             })
             .collect();
 
-        EvaluatedAnimFrame {
+        let frame = EvaluatedAnimFrame {
             preset: self.preset_name.clone(),
             active_state: self.active_state.clone(),
             active_clip: self.active_clip.clone(),
@@ -1019,7 +1154,8 @@ impl AnimEditorState {
             joints,
             ik_targets,
             active_facs,
-        }
+        };
+        (frame, poses, root_motion)
     }
 
     // ------------------------------------------------------------------------
@@ -1045,7 +1181,7 @@ impl AnimEditorState {
     ) -> (Vec<JointPose>, Vec<(String, f32)>, String, f32, bool) {
         let node = self.states.iter().find(|s| s.name == state_name);
         let speed = node.map_or(1.0, |n| n.speed) * self.playback_speed;
-        let looping = node.map_or(true, |n| n.looping);
+        let looping = node.is_none_or(|n| n.looping);
         let scaled_t = (time_s * speed).max(0.0);
 
         // BlendSpace2D path
@@ -2062,34 +2198,7 @@ fn sample_clip_clamped(clip: &AnimationClip, skeleton: &Skeleton, time: f32) -> 
 }
 
 fn compute_world_matrices(skeleton: &Skeleton, local_poses: &[JointPose]) -> Vec<Mat4> {
-    let n = skeleton.joints.len();
-    let locals: Vec<Mat4> = (0..n)
-        .map(|i| local_poses.get(i).map_or(Mat4::IDENTITY, |p| p.to_mat4()))
-        .collect();
-    let mut world: Vec<Option<Mat4>> = vec![None; n];
-    let mut stack: Vec<usize> = Vec::with_capacity(16);
-    for start in 0..n {
-        if world[start].is_some() {
-            continue;
-        }
-        stack.clear();
-        let mut cur = start;
-        while world[cur].is_none() {
-            stack.push(cur);
-            match skeleton.joints[cur].parent {
-                Some(p) if p < n && !stack.contains(&p) => cur = p,
-                _ => break,
-            }
-        }
-        while let Some(idx) = stack.pop() {
-            let w = match skeleton.joints[idx].parent {
-                Some(p) if p < n => world[p].unwrap_or(Mat4::IDENTITY) * locals[idx],
-                _ => locals[idx],
-            };
-            world[idx] = Some(w);
-        }
-    }
-    world.into_iter().map(|m| m.unwrap_or(Mat4::IDENTITY)).collect()
+    skeleton.compute_world_matrices(local_poses)
 }
 
 fn align_bone_world_dir(
@@ -2167,12 +2276,13 @@ fn apply_ik_constraint(
             let hip_p = world_mats[*hip_bone].transform_point3(Vec3::ZERO);
             let knee_p = world_mats[*knee_bone].transform_point3(Vec3::ZERO);
             let foot_p = world_mats[*foot_bone].transform_point3(Vec3::ZERO);
-            // Lock planted feet (at or near ground) and prevent sinking below ground_y.
-            if foot_p.y > *ground_y + 0.08 {
-                return;
-            }
             let l1 = (knee_p - hip_p).length().max(1.0e-4);
             let l2 = (foot_p - knee_p).length().max(1.0e-4);
+            // Snap planted or slightly elevated feet onto terrain (upward or downward within leg reach).
+            let within_down_reach = (hip_p.y - *ground_y) <= (l1 + l2 + 0.05) && foot_p.y <= *ground_y + 0.35;
+            if foot_p.y > *ground_y + 0.08 && !within_down_reach {
+                return;
+            }
             // Infer forward vs reverse-joint pole direction from rest knee offset.
             let pole_z = if skeleton.joints[*knee_bone].rest_translation.z < -0.05 {
                 -0.8
@@ -3446,5 +3556,37 @@ mod tests {
             f_wrap.fired_notifies.iter().any(|n| n.event == "loop_wrap_cue"),
             "notify at 0.01s should fire when stepping across 1.0s loop wrap"
         );
+    }
+
+    #[test]
+    fn gpu_pose_output_motion_matching_and_branch_layer_mask() {
+        let mut ed = AnimEditorState::new();
+        ed.set_facs("jawOpen", 0.72).unwrap();
+        let (frame, gpu) = ed.evaluate_gpu_pose(0.25, 1.0 / 60.0);
+        assert_eq!(gpu.bone_matrices.len(), ed.skeleton.joints.len());
+        assert!((gpu.morph_weights[FACS_CHANNELS.iter().position(|&c| c == "jawOpen").unwrap()] - 0.72).abs() < 1e-5);
+        let pose_ref = gpu.to_skeleton_pose_ref("biped_shooter", Some(frame.active_clip), frame.time_s);
+        assert_eq!(pose_ref.bone_matrices.len(), ed.skeleton.joints.len());
+
+        let spine = ed.find_bone("Spine").unwrap();
+        let mask = LayerMask::from_bone_branch("UpperBranch", "AimDownSights", &ed.skeleton, spine, 1.0);
+        let l_thigh = ed.find_bone("LeftThigh").unwrap();
+        let head = ed.find_bone("Head").unwrap();
+        assert_eq!(mask.bone_weights[l_thigh], 0.0);
+        assert_eq!(mask.bone_weights[head], 1.0);
+
+        ed.enable_motion_matching(0.1);
+        let query = MotionFeature {
+            clip_id: 0,
+            frame_time: 0.0,
+            future_pos_xz: [[0.0, 0.3], [0.0, 0.6], [0.0, 0.9]],
+            future_dir_xz: [[0.0, 1.0]; 3],
+            left_foot_pos: [-0.1, 0.0, 0.0],
+            right_foot_pos: [0.1, 0.0, 0.0],
+            hip_velocity: [0.0, 0.0, 1.5],
+        };
+        let (mm_frame, mm_gpu) = ed.evaluate_motion_matched(&query, 1.0 / 60.0);
+        assert_eq!(mm_gpu.bone_matrices.len(), ed.skeleton.joints.len());
+        assert!(!mm_frame.active_clip.is_empty());
     }
 }

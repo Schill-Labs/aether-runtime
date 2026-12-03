@@ -126,7 +126,7 @@ fn main() -> ExitCode {
         "note": "AssetDatabase/Content Browser + MCP agent import/bind — not in-process tool call",
     });
 
-    let beats_all = p50 <= 250.0 && p50 <= 300.0 && p50 <= 120.0 && p50 <= 180.0;
+    let beats_all = p50 <= [250.0, 300.0, 120.0, 180.0].into_iter().fold(f64::INFINITY, f64::min);
     let margin = if p50 > 0.0 { 120.0 / p50 } else { 0.0 };
 
     let gates = json!({

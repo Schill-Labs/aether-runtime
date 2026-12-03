@@ -20,7 +20,33 @@ use wgpu::util::DeviceExt;
 pub const MAX_MESHLET_VERTICES: usize = 64;
 pub const MAX_MESHLET_TRIANGLES: usize = 124;
 
-const MESHLET_CULL_WGSL: &str = include_str!("meshlet_cull.wgsl");
+pub(crate) const MESHLET_CULL_WGSL: &str = include_str!("meshlet_cull.wgsl");
+
+pub(crate) const CS_PREPARE_PASS2_WGSL: &str = r#"
+struct CullStatsRead {
+    data: array<u32, 12>,
+};
+
+struct DispatchIndirectArgs {
+    x: u32,
+    y: u32,
+    z: u32,
+    max_occ: u32,
+};
+
+@group(0) @binding(0) var<storage, read> stats: CullStatsRead;
+@group(0) @binding(1) var<storage, read_write> dispatch_args: DispatchIndirectArgs;
+@group(0) @binding(2) var<storage, read> occluded_list: array<u32>;
+
+@compute @workgroup_size(1, 1, 1)
+fn cs_prepare_pass2() {
+    let occ = min(stats.data[11u], arrayLength(&occluded_list));
+    dispatch_args.x = min((occ + 63u) / 64u, 65535u);
+    dispatch_args.y = 1u;
+    dispatch_args.z = 1u;
+    dispatch_args.max_occ = occ;
+}
+"#;
 
 const HIZ_COPY_WGSL: &str = r#"
 @group(0) @binding(0) var src_depth: texture_depth_2d;
@@ -243,16 +269,36 @@ pub struct MeshletCullStats {
     pub _pad: [u32; 3],
 }
 
+impl MeshletCullStats {
+    /// Clusters surviving Pass-1 cull (drawn before Pass-1 Hi-Z build).
+    #[inline]
+    pub fn pass1_visible(&self) -> u32 {
+        self._pad[0]
+    }
+
+    /// Clusters recovered in Pass-2 disocclusion re-test (drawn in Pass 2).
+    #[inline]
+    pub fn pass2_visible(&self) -> u32 {
+        self._pad[1]
+    }
+
+    /// Clusters rejected by Pass-1 prior-frame Hi-Z and queued into `occluded_list` for Pass 2.
+    #[inline]
+    pub fn pass1_occluded(&self) -> u32 {
+        self._pad[2]
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct CullUniformsGpu {
-    view_proj: [[f32; 4]; 4],
-    prev_view_proj: [[f32; 4]; 4],
-    frustum_planes: [[f32; 4]; 6],
-    camera_pos_fov_scale: [f32; 4],
-    params: [f32; 4],
-    hiz_params: [f32; 4],
-    counts: [u32; 4],
+pub(crate) struct CullUniformsGpu {
+    pub view_proj: [[f32; 4]; 4],
+    pub prev_view_proj: [[f32; 4]; 4],
+    pub frustum_planes: [[f32; 4]; 6],
+    pub camera_pos_fov_scale: [f32; 4],
+    pub params: [f32; 4],
+    pub hiz_params: [f32; 4],
+    pub counts: [u32; 4],
 }
 
 #[repr(C)]
@@ -421,12 +467,14 @@ impl MeshletVert for DrawVertex {
 }
 
 /// Partition an indexed mesh into hardware-aligned spatial meshlets (<=64 verts, <=124 tris).
+#[allow(clippy::too_many_arguments)]
 fn build_level_meshlets<V: MeshletVert>(
     vertices: &[V],
     indices: &[u32],
     lod_level: u32,
     self_error: f32,
     owner_inst: f32,
+    double_sided: bool,
     out_vertices: &mut Vec<V>,
     out_indices: &mut Vec<u32>,
 ) -> Vec<MeshletGpu> {
@@ -487,7 +535,10 @@ fn build_level_meshlets<V: MeshletVert>(
         let first_index = out_indices.len() as u32;
         let pts: Vec<Vec3> = cluster_verts.iter().map(|v| v.pos()).collect();
         let (center, radius) = compute_sphere(&pts);
-        let cone = compute_normal_cone(cluster_normals);
+        let mut cone = compute_normal_cone(cluster_normals);
+        if double_sided {
+            cone[3] = 1.0;
+        }
 
         out_vertices.extend_from_slice(cluster_verts);
         for tri in cluster_tris.iter() {
@@ -1059,11 +1110,13 @@ fn decimate_for_dag_level<V: MeshletVert>(
 }
 
 /// Append one mesh's monotonic Cluster LOD DAG into shared vertex/index/meshlet buffers.
+#[allow(clippy::too_many_arguments)]
 fn append_mesh_dag<V: MeshletVert>(
     vertices: &[V],
     indices: &[u32],
     max_levels: u32,
     owner_inst: f32,
+    double_sided: bool,
     all_vertices: &mut Vec<V>,
     all_indices: &mut Vec<u32>,
     all_meshlets: &mut Vec<MeshletGpu>,
@@ -1084,6 +1137,7 @@ fn append_mesh_dag<V: MeshletVert>(
             level,
             cur_error,
             owner_inst,
+            double_sided,
             all_vertices,
             all_indices,
         );
@@ -1147,6 +1201,7 @@ pub fn build_meshlet_dag(vertices: &[Vertex], indices: &[u32], max_levels: u32) 
         indices,
         max_levels,
         0.0,
+        false,
         &mut all_vertices,
         &mut all_indices,
         &mut all_meshlets,
@@ -1235,7 +1290,7 @@ pub fn generate_displaced_icosphere(
     (verts, indices)
 }
 
-fn extract_frustum_planes(vp: Mat4) -> [[f32; 4]; 6] {
+pub(crate) fn extract_frustum_planes(vp: Mat4) -> [[f32; 4]; 6] {
     let r0 = vp.row(0);
     let r1 = vp.row(1);
     let r2 = vp.row(2);
@@ -1457,7 +1512,7 @@ impl HizPyramid {
     }
 }
 
-fn create_cull_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(crate) fn create_cull_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("aether-meshlet-cull-bgl"),
         entries: &[
@@ -1541,13 +1596,96 @@ fn create_cull_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
         ],
     })
 }
 
-/// Real GPU Compute Culling (LOD + Frustum + Cone + Hi-Z) + Indirect Draw Meshlet Engine.
+pub(crate) fn create_prep_pass2_pipeline(
+    device: &wgpu::Device,
+    stats_buf: &wgpu::Buffer,
+    pass2_dispatch_buf: &wgpu::Buffer,
+    occluded_list_buf: &wgpu::Buffer,
+) -> (wgpu::ComputePipeline, wgpu::BindGroup) {
+    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("aether-meshlet-prep-p2-bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("aether-meshlet-prep-p2-bg"),
+        layout: &bgl,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: stats_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: pass2_dispatch_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: occluded_list_buf.as_entire_binding() },
+        ],
+    });
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("aether-meshlet-prep-p2-wgsl"),
+        source: wgpu::ShaderSource::Wgsl(CS_PREPARE_PASS2_WGSL.into()),
+    });
+    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("aether-meshlet-prep-p2-pl"),
+        bind_group_layouts: &[Some(&bgl)],
+        immediate_size: 0,
+    });
+    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("aether-meshlet-prep-p2-pipe"),
+        layout: Some(&pl),
+        module: &shader,
+        entry_point: Some("cs_prepare_pass2"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    (pipe, bg)
+}
+
+/// Real GPU Compute Culling (2-Pass Hi-Z + DAG LOD + Frustum + Cone) + Indirect Draw Meshlet Engine.
 pub struct MeshletGpuEngine {
-    cull_pipeline: wgpu::ComputePipeline,
+    cull_pass1_pipeline: wgpu::ComputePipeline,
+    cull_pass2_pipeline: wgpu::ComputePipeline,
+    prep_pass2_pipeline: wgpu::ComputePipeline,
+    prep_pass2_bg: wgpu::BindGroup,
     raster_pipeline: wgpu::RenderPipeline,
     cull_bind_group: wgpu::BindGroup,
     raster_bind_group: wgpu::BindGroup,
@@ -1555,8 +1693,11 @@ pub struct MeshletGpuEngine {
     raster_uniform_buf: wgpu::Buffer,
     vertex_buf: wgpu::Buffer,
     index_buf: wgpu::Buffer,
+    instance_buf: wgpu::Buffer,
     visible_instances_buf: wgpu::Buffer,
     indirect_buf: wgpu::Buffer,
+    _occluded_list_buf: wgpu::Buffer,
+    pass2_dispatch_buf: wgpu::Buffer,
     stats_buf: wgpu::Buffer,
     stats_readback_buf: wgpu::Buffer,
     color_tex: wgpu::Texture,
@@ -1588,16 +1729,19 @@ impl MeshletGpuEngine {
         let instance_count = instances.len() as u32;
         // Max visible meshlets per frame (a continuous DAG cut renders <= lod0_meshlets per instance).
         let max_draws = (dag.lod0_meshlets.max(1) * instance_count).min(262_144);
+        let occluded_cap = u64::from(meshlet_count)
+            .saturating_mul(u64::from(instance_count))
+            .clamp(1, 1_048_576);
 
         let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-meshlet-vb"),
             contents: cast_slice(&dag.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
         });
         let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-meshlet-ib"),
             contents: cast_slice(&dag.indices),
-            usage: wgpu::BufferUsages::INDEX,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
         });
         let meshlet_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-meshlet-ssbo"),
@@ -1607,11 +1751,12 @@ impl MeshletGpuEngine {
         let instance_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-meshlet-inst-ssbo"),
             contents: cast_slice(instances),
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
+        // Disjoint Pass-1 [0..max_draws) and Pass-2 [max_draws..2*max_draws) slices.
         let indirect_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-meshlet-indirect"),
-            size: u64::from(max_draws) * 20,
+            size: u64::from(max_draws) * 2 * 20,
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_DST,
@@ -1619,8 +1764,20 @@ impl MeshletGpuEngine {
         });
         let visible_instances_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-meshlet-visible-inst"),
-            size: u64::from(max_draws) * 4,
+            size: u64::from(max_draws) * 2 * 4,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        });
+        let occluded_list_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-meshlet-occluded-list"),
+            size: occluded_cap * 4,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let pass2_dispatch_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-meshlet-p2-dispatch"),
+            size: 16,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
             mapped_at_creation: false,
         });
         let stats_size = std::mem::size_of::<MeshletCullStats>() as u64;
@@ -1676,6 +1833,7 @@ impl MeshletGpuEngine {
                 wgpu::BindGroupEntry { binding: 5, resource: stats_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&hiz.full_view) },
                 wgpu::BindGroupEntry { binding: 7, resource: group_counts_dummy.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: occluded_list_buf.as_entire_binding() },
             ],
         });
         let cull_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1683,14 +1841,24 @@ impl MeshletGpuEngine {
             bind_group_layouts: &[Some(&cull_bgl)],
             immediate_size: 0,
         });
-        let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("aether-meshlet-cull-pipe"),
+        let cull_pass1_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("aether-meshlet-cull-p1-pipe"),
             layout: Some(&cull_pl),
             module: &cull_shader,
-            entry_point: Some("cs_cull"),
+            entry_point: Some("cs_cull_pass1"),
             compilation_options: Default::default(),
             cache: None,
         });
+        let cull_pass2_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("aether-meshlet-cull-p2-pipe"),
+            layout: Some(&cull_pl),
+            module: &cull_shader,
+            entry_point: Some("cs_cull_pass2"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let (prep_pass2_pipeline, prep_pass2_bg) =
+            create_prep_pass2_pipeline(device, &stats_buf, &pass2_dispatch_buf, &occluded_list_buf);
 
         let raster_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aether-meshlet-raster-wgsl"),
@@ -1832,7 +2000,10 @@ impl MeshletGpuEngine {
         let hiz_copy_bg = hiz.make_copy_bg(device, &depth_view);
 
         Ok(Self {
-            cull_pipeline,
+            cull_pass1_pipeline,
+            cull_pass2_pipeline,
+            prep_pass2_pipeline,
+            prep_pass2_bg,
             raster_pipeline,
             cull_bind_group,
             raster_bind_group,
@@ -1840,8 +2011,11 @@ impl MeshletGpuEngine {
             raster_uniform_buf,
             vertex_buf,
             index_buf,
+            instance_buf,
             visible_instances_buf,
             indirect_buf,
+            _occluded_list_buf: occluded_list_buf,
+            pass2_dispatch_buf,
             stats_buf,
             stats_readback_buf,
             color_tex,
@@ -1859,6 +2033,13 @@ impl MeshletGpuEngine {
         })
     }
 
+    pub fn update_instances(&self, queue: &wgpu::Queue, instances: &[MeshletInstanceGpu]) {
+        let count = instances.len().min(self.instance_count as usize);
+        if count > 0 {
+            queue.write_buffer(&self.instance_buf, 0, cast_slice(&instances[..count]));
+        }
+    }
+
     pub fn reset_hiz(&self) {
         self.prev_vp.set(None);
     }
@@ -1867,16 +2048,33 @@ impl MeshletGpuEngine {
         u64::from(self.lod0_triangles_per_instance) * u64::from(self.instance_count)
     }
 
-    /// Execute GPU compute culling (DAG LOD + Frustum + Normal-Cone + Hi-Z) + GPU indirect rasterization.
-    pub fn cull_and_render(
+    fn readback_stats_sync(&self, device: &wgpu::Device) -> Result<MeshletCullStats, RenderError> {
+        let slice = self.stats_readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv()
+            .map_err(|e| RenderError::MapAsync(e.to_string()))?
+            .map_err(|e| RenderError::MapAsync(format!("{e:?}")))?;
+        let data = slice
+            .get_mapped_range()
+            .map_err(|e| RenderError::MapAsync(format!("{e:?}")))?;
+        let s: MeshletCullStats = *bytemuck::from_bytes(&data);
+        drop(data);
+        self.stats_readback_buf.unmap();
+        Ok(s)
+    }
+
+    fn encode_pass1_and_raster_setup(
         &self,
-        device: &wgpu::Device,
         queue: &wgpu::Queue,
         camera: Camera,
         light: Light,
         pixel_error_threshold: f32,
         weather_wind: [f32; 4],
-    ) -> Result<MeshletCullStats, RenderError> {
+    ) -> Mat4 {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (vp, eye) = camera.view_proj(aspect);
         let proj_scale = 0.5 * self.height as f32 / (camera.fovy_deg.to_radians() * 0.5).tan().max(1e-4);
@@ -1912,78 +2110,257 @@ impl MeshletGpuEngine {
         queue.write_buffer(&self.cull_uniform_buf, 0, bytes_of(&cull_u));
         queue.write_buffer(&self.raster_uniform_buf, 0, bytes_of(&raster_u));
         queue.write_buffer(&self.stats_buf, 0, bytes_of(&zero_stats));
+        vp
+    }
 
-        // Pass 1: GPU compute culling & indirect draw compaction.
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("aether-meshlet-cull-enc"),
+    fn encode_pass1_cull(&self, enc: &mut wgpu::CommandEncoder) {
+        let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("aether-meshlet-cull-p1"),
+            timestamp_writes: None,
         });
+        cpass.set_pipeline(&self.cull_pass1_pipeline);
+        cpass.set_bind_group(0, &self.cull_bind_group, &[]);
+        let total_jobs = self.meshlet_count * self.instance_count;
+        cpass.dispatch_workgroups(total_jobs.div_ceil(64), 1, 1);
+    }
+
+    fn encode_pass2_cull(&self, enc: &mut wgpu::CommandEncoder) {
         {
-            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("aether-meshlet-cull-pass"),
+            let mut prep = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("aether-meshlet-prep-p2"),
                 timestamp_writes: None,
             });
-            cpass.set_pipeline(&self.cull_pipeline);
-            cpass.set_bind_group(0, &self.cull_bind_group, &[]);
-            let total_jobs = self.meshlet_count * self.instance_count;
-            cpass.dispatch_workgroups(total_jobs.div_ceil(64), 1, 1);
+            prep.set_pipeline(&self.prep_pass2_pipeline);
+            prep.set_bind_group(0, &self.prep_pass2_bg, &[]);
+            prep.dispatch_workgroups(1, 1, 1);
         }
-        encoder.copy_buffer_to_buffer(
-            &self.stats_buf,
-            0,
-            &self.stats_readback_buf,
-            0,
-            std::mem::size_of::<MeshletCullStats>() as u64,
-        );
-        queue.submit(Some(encoder.finish()));
-
-        // Read back exact GPU visible draw count.
-        let stats = {
-            let slice = self.stats_readback_buf.slice(..);
-            let (tx, rx) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |r| {
-                let _ = tx.send(r);
-            });
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-            rx.recv()
-                .map_err(|e| RenderError::MapAsync(e.to_string()))?
-                .map_err(|e| RenderError::MapAsync(format!("{e:?}")))?;
-            let data = slice
-                .get_mapped_range()
-                .map_err(|e| RenderError::MapAsync(format!("{e:?}")))?;
-            let s: MeshletCullStats = *bytemuck::from_bytes(&data);
-            drop(data);
-            self.stats_readback_buf.unmap();
-            s
-        };
-
-        // Pass 2: GPU Indirect Rasterization of all surviving meshlets.
-        let draw_count = stats.visible_meshlets.min(self.max_draws);
-        let mut r_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("aether-meshlet-raster-enc"),
-        });
         {
-            let mut rpass = r_enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("aether-meshlet-raster-pass"),
+            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("aether-meshlet-cull-p2"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.cull_pass2_pipeline);
+            cpass.set_bind_group(0, &self.cull_bind_group, &[]);
+            cpass.dispatch_workgroups_indirect(&self.pass2_dispatch_buf, 0);
+        }
+    }
+
+    /// Execute 2-pass GPU compute culling (DAG LOD + Frustum + Normal-Cone + 2-Pass Hi-Z) + GPU indirect rasterization.
+    pub fn cull_and_render(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        camera: Camera,
+        light: Light,
+        pixel_error_threshold: f32,
+        weather_wind: [f32; 4],
+    ) -> Result<MeshletCullStats, RenderError> {
+        let vp = self.encode_pass1_and_raster_setup(queue, camera, light, pixel_error_threshold, weather_wind);
+        let clear_color = wgpu::Color { r: 0.22, g: 0.36, b: 0.58, a: 1.0 };
+
+        if device.features().contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT) {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-meshlet-2pass-enc"),
+            });
+            self.encode_pass1_cull(&mut enc);
+            {
+                let mut rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("aether-meshlet-raster-pass1"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear_color), store: wgpu::StoreOp::Store },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+                rpass.set_pipeline(&self.raster_pipeline);
+                rpass.set_bind_group(0, &self.raster_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+                rpass.set_vertex_buffer(1, self.visible_instances_buf.slice(..));
+                rpass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.multi_draw_indexed_indirect_count(&self.indirect_buf, 0, &self.stats_buf, 36, self.max_draws);
+            }
+            self.hiz.build(&mut enc, &self.hiz_copy_bg);
+            self.encode_pass2_cull(&mut enc);
+            {
+                let mut rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("aether-meshlet-raster-pass2"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+                rpass.set_pipeline(&self.raster_pipeline);
+                rpass.set_bind_group(0, &self.raster_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+                rpass.set_vertex_buffer(1, self.visible_instances_buf.slice(..));
+                rpass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.multi_draw_indexed_indirect_count(
+                    &self.indirect_buf,
+                    u64::from(self.max_draws) * 20,
+                    &self.stats_buf,
+                    40,
+                    self.max_draws,
+                );
+            }
+            self.hiz.build(&mut enc, &self.hiz_copy_bg);
+            enc.copy_buffer_to_buffer(
+                &self.stats_buf,
+                0,
+                &self.stats_readback_buf,
+                0,
+                std::mem::size_of::<MeshletCullStats>() as u64,
+            );
+            queue.submit(Some(enc.finish()));
+            let stats = self.readback_stats_sync(device)?;
+            self.prev_vp.set(Some(vp));
+            Ok(stats)
+        } else {
+            // Non-MULTI_DRAW_INDIRECT_COUNT fallback (e.g. WARP): read back Pass-1 and Pass-2 counts.
+            let mut enc1 = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-meshlet-p1-cull-enc"),
+            });
+            self.encode_pass1_cull(&mut enc1);
+            enc1.copy_buffer_to_buffer(
+                &self.stats_buf,
+                0,
+                &self.stats_readback_buf,
+                0,
+                std::mem::size_of::<MeshletCullStats>() as u64,
+            );
+            queue.submit(Some(enc1.finish()));
+            let s1 = self.readback_stats_sync(device)?;
+            let p1_count = s1.pass1_visible().min(self.max_draws);
+
+            let mut enc2 = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-meshlet-p1-raster-p2-cull-enc"),
+            });
+            {
+                let mut rpass = enc2.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("aether-meshlet-raster-pass1-fb"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear_color), store: wgpu::StoreOp::Store },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+                rpass.set_pipeline(&self.raster_pipeline);
+                rpass.set_bind_group(0, &self.raster_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+                rpass.set_vertex_buffer(1, self.visible_instances_buf.slice(..));
+                rpass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                for slot in 0..p1_count {
+                    rpass.draw_indexed_indirect(&self.indirect_buf, u64::from(slot) * 20);
+                }
+            }
+            self.hiz.build(&mut enc2, &self.hiz_copy_bg);
+            self.encode_pass2_cull(&mut enc2);
+            enc2.copy_buffer_to_buffer(
+                &self.stats_buf,
+                0,
+                &self.stats_readback_buf,
+                0,
+                std::mem::size_of::<MeshletCullStats>() as u64,
+            );
+            queue.submit(Some(enc2.finish()));
+            let s2 = self.readback_stats_sync(device)?;
+            let p2_count = s2.pass2_visible().min(self.max_draws);
+
+            let mut enc3 = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-meshlet-p2-raster-enc"),
+            });
+            {
+                let mut rpass = enc3.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("aether-meshlet-raster-pass2-fb"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    ..Default::default()
+                });
+                rpass.set_pipeline(&self.raster_pipeline);
+                rpass.set_bind_group(0, &self.raster_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+                rpass.set_vertex_buffer(1, self.visible_instances_buf.slice(..));
+                rpass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                for slot in 0..p2_count {
+                    rpass.draw_indexed_indirect(&self.indirect_buf, u64::from(self.max_draws + slot) * 20);
+                }
+            }
+            self.hiz.build(&mut enc3, &self.hiz_copy_bg);
+            queue.submit(Some(enc3.finish()));
+            self.prev_vp.set(Some(vp));
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            Ok(s2)
+        }
+    }
+
+    /// True zero-CPU-stall GPU-driven 2-pass Hi-Z cull (DAG LOD + Frustum + Cone + 2-Pass Hi-Z) +
+    /// `multi_draw_indexed_indirect_count` frame (DX12 & Vulkan).
+    pub fn cull_and_render_gpu_driven(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        camera: Camera,
+        light: Light,
+        pixel_error_threshold: f32,
+        weather_wind: [f32; 4],
+    ) {
+        let vp = self.encode_pass1_and_raster_setup(queue, camera, light, pixel_error_threshold, weather_wind);
+        let clear_color = wgpu::Color { r: 0.22, g: 0.36, b: 0.58, a: 1.0 };
+
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("aether-meshlet-gpu-driven-2pass"),
+        });
+        self.encode_pass1_cull(&mut enc);
+        {
+            let mut rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("aether-meshlet-raster-pass1"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.color_view,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.22,
-                            g: 0.36,
-                            b: 0.58,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear_color), store: wgpu::StoreOp::Store },
                     depth_slice: None,
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -1995,114 +2372,22 @@ impl MeshletGpuEngine {
             rpass.set_vertex_buffer(0, self.vertex_buf.slice(..));
             rpass.set_vertex_buffer(1, self.visible_instances_buf.slice(..));
             rpass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-            if device
-                .features()
-                .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
-                && draw_count > 0
-            {
-                rpass.multi_draw_indexed_indirect_count(
-                    &self.indirect_buf,
-                    0,
-                    &self.stats_buf,
-                    0,
-                    self.max_draws,
-                );
-            } else {
-                for slot in 0..draw_count {
-                    rpass.draw_indexed_indirect(&self.indirect_buf, u64::from(slot) * 20);
-                }
-            }
+            rpass.multi_draw_indexed_indirect_count(&self.indirect_buf, 0, &self.stats_buf, 36, self.max_draws);
         }
-        self.hiz.build(&mut r_enc, &self.hiz_copy_bg);
-        queue.submit(Some(r_enc.finish()));
-        self.prev_vp.set(Some(vp));
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        Ok(stats)
-    }
-
-    /// True zero-CPU-stall GPU-driven cull (DAG LOD + Frustum + Cone + Hi-Z) + single-call
-    /// `multi_draw_indexed_indirect_count` frame (DX12 & Vulkan).
-    pub fn cull_and_render_gpu_driven(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        camera: Camera,
-        light: Light,
-        pixel_error_threshold: f32,
-        weather_wind: [f32; 4],
-    ) {
-        let aspect = self.width as f32 / self.height.max(1) as f32;
-        let (vp, eye) = camera.view_proj(aspect);
-        let proj_scale =
-            0.5 * self.height as f32 / (camera.fovy_deg.to_radians() * 0.5).tan().max(1e-4);
-        let (prev_vp, hiz_en) = match self.prev_vp.get() {
-            Some(p) => (p, 1.0),
-            None => (vp, 0.0),
-        };
-
-        let cull_u = CullUniformsGpu {
-            view_proj: vp.to_cols_array_2d(),
-            prev_view_proj: prev_vp.to_cols_array_2d(),
-            frustum_planes: extract_frustum_planes(vp),
-            camera_pos_fov_scale: [eye.x, eye.y, eye.z, proj_scale],
-            params: [pixel_error_threshold.max(0.1), camera.znear.max(0.01), 1.0, 1.0],
-            hiz_params: [
-                hiz_en,
-                self.hiz.width as f32,
-                self.hiz.height as f32,
-                self.hiz.mip_count.saturating_sub(1) as f32,
-            ],
-            counts: [self.meshlet_count, self.instance_count, self.max_draws, 0],
-        };
-        let ldir = Vec3::from_array(light.direction).normalize_or_zero();
-        let raster_u = RasterUniformsGpu {
-            view_proj: vp.to_cols_array_2d(),
-            camera_pos: [eye.x, eye.y, eye.z, 1.0],
-            light_dir: [ldir.x, ldir.y, ldir.z, light.intensity],
-            light_color: [light.color[0], light.color[1], light.color[2], 1.0],
-            weather_wind,
-        };
-        let zero_stats = MeshletCullStats::default();
-        queue.write_buffer(&self.cull_uniform_buf, 0, bytes_of(&cull_u));
-        queue.write_buffer(&self.raster_uniform_buf, 0, bytes_of(&raster_u));
-        queue.write_buffer(&self.stats_buf, 0, bytes_of(&zero_stats));
-
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("aether-meshlet-gpu-driven"),
-        });
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("aether-meshlet-cull-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.cull_pipeline);
-            cpass.set_bind_group(0, &self.cull_bind_group, &[]);
-            let total_jobs = self.meshlet_count * self.instance_count;
-            cpass.dispatch_workgroups(total_jobs.div_ceil(64), 1, 1);
-        }
+        self.hiz.build(&mut enc, &self.hiz_copy_bg);
+        self.encode_pass2_cull(&mut enc);
         {
             let mut rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("aether-meshlet-raster-pass"),
+                label: Some("aether-meshlet-raster-pass2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.color_view,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.22,
-                            g: 0.36,
-                            b: 0.58,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                     depth_slice: None,
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -2116,9 +2401,9 @@ impl MeshletGpuEngine {
             rpass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             rpass.multi_draw_indexed_indirect_count(
                 &self.indirect_buf,
-                0,
+                u64::from(self.max_draws) * 20,
                 &self.stats_buf,
-                0,
+                40,
                 self.max_draws,
             );
         }
@@ -2181,25 +2466,31 @@ impl MeshletGpuEngine {
 pub(crate) struct MicroMeshGroupMeta {
     pub material: Option<Arc<wgpu::BindGroup>>,
     pub double_sided: bool,
-    pub _alpha_masked: bool,
+    pub alpha_masked: bool,
     pub alpha_blend: bool,
 }
 
 /// Unified multi-material GPU-driven MicroMesh scene integrated directly into `Renderer::draw_timed`.
-/// Performs a single GPU compute cull (DAG LOD + Frustum + Normal-Cone + Hi-Z Occlusion against
-/// `Renderer`'s previous-frame depth buffer) and compacts per-material-group `DrawIndexedIndirect`
+///
+/// Performs 2-pass Hi-Z GPU compute culling (DAG LOD, frustum, normal-cone, prior-frame Hi-Z,
+/// and current-frame disocclusion re-test) and compacts per-material-group `DrawIndexedIndirect`
 /// commands referencing `Renderer`'s own `instance_buf` and `temporal.prior_buffer`.
 pub(crate) struct MicroMeshSceneGpu {
-    cull_pipeline: wgpu::ComputePipeline,
+    cull_pass1_pipeline: wgpu::ComputePipeline,
+    cull_pass2_pipeline: wgpu::ComputePipeline,
+    prep_pass2_pipeline: wgpu::ComputePipeline,
+    prep_pass2_bg: wgpu::BindGroup,
     cull_bgl: wgpu::BindGroupLayout,
     cull_bind_group: wgpu::BindGroup,
     cull_uniform_buf: wgpu::Buffer,
     pub vertex_buf: wgpu::Buffer,
     pub index_buf: wgpu::Buffer,
     meshlet_buf: wgpu::Buffer,
-    instance_buf: wgpu::Buffer,
+    pub instance_buf: wgpu::Buffer,
     pub indirect_buf: wgpu::Buffer,
-    visible_instances_buf: wgpu::Buffer,
+    pub visible_instances_buf: wgpu::Buffer,
+    occluded_list_buf: wgpu::Buffer,
+    pass2_dispatch_buf: wgpu::Buffer,
     pub stats_buf: wgpu::Buffer,
     stats_readback_buf: wgpu::Buffer,
     pub group_counts_buf: wgpu::Buffer,
@@ -2212,6 +2503,7 @@ pub(crate) struct MicroMeshSceneGpu {
     pub group_stride: u32,
     pub lod0_triangles: u32,
     mesh_groups: Vec<u32>,
+    tracked_bytes: u64,
 }
 
 pub(crate) struct MicroMeshInputSlice {
@@ -2254,7 +2546,7 @@ impl MicroMeshSceneGpu {
                 groups.push(MicroMeshGroupMeta {
                     material: slice.material.clone(),
                     double_sided: slice.double_sided,
-                    _alpha_masked: slice.alpha_masked,
+                    alpha_masked: slice.alpha_masked,
                     alpha_blend: slice.alpha_blend,
                 });
                 group_max_meshlets.push(0);
@@ -2269,6 +2561,7 @@ impl MicroMeshSceneGpu {
                 sub_indices,
                 4,
                 mesh_idx as f32,
+                slice.double_sided,
                 &mut dag_verts,
                 &mut dag_indices,
                 &mut dag_meshlets,
@@ -2290,31 +2583,36 @@ impl MicroMeshSceneGpu {
             .unwrap_or(1)
             .clamp(1, 65_536);
         let total_indirect = (groups.len() as u32).saturating_mul(group_stride);
+        let occluded_cap = u64::from(meshlet_count).clamp(1, 1_048_576);
 
         let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-mm-scene-vb"),
             contents: cast_slice(&dag_verts),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
         });
         let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-mm-scene-ib"),
             contents: cast_slice(&dag_indices),
-            usage: wgpu::BufferUsages::INDEX,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
         });
         let meshlet_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("aether-mm-scene-meshlets"),
             contents: cast_slice(&dag_meshlets),
             usage: wgpu::BufferUsages::STORAGE,
         });
+        let instance_buf_size =
+            u64::from(instance_count.max(1)) * std::mem::size_of::<MeshletInstanceGpu>() as u64;
         let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-insts"),
-            size: u64::from(instance_count.max(1)) * std::mem::size_of::<MeshletInstanceGpu>() as u64,
+            size: instance_buf_size,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // Disjoint Pass-1 [0..G*group_stride) and Pass-2 [G*group_stride..2*G*group_stride).
+        let indirect_buf_size = u64::from(total_indirect.max(1)) * 2 * 20;
         let indirect_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-indirect"),
-            size: u64::from(total_indirect.max(1)) * 20,
+            size: indirect_buf_size,
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_DST,
@@ -2326,11 +2624,25 @@ impl MicroMeshSceneGpu {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        let occluded_list_size = occluded_cap * 4;
+        let occluded_list_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-mm-scene-occluded"),
+            size: occluded_list_size,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let pass2_dispatch_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aether-mm-scene-p2-dispatch"),
+            size: 16,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
+            mapped_at_creation: false,
+        });
         let stats_size = std::mem::size_of::<MeshletCullStats>() as u64;
         let stats_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-stats"),
             size: stats_size,
             usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_DST
                 | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
@@ -2341,9 +2653,10 @@ impl MicroMeshSceneGpu {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
+        let group_counts_size = (groups.len().max(1) * 2 * 4) as u64;
         let group_counts_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-mm-scene-gcounts"),
-            size: (groups.len().max(1) * 4) as u64,
+            size: group_counts_size,
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_DST,
@@ -2370,6 +2683,7 @@ impl MicroMeshSceneGpu {
             &stats_buf,
             &hiz.full_view,
             &group_counts_buf,
+            &occluded_list_buf,
         );
         let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aether-mm-scene-cull-wgsl"),
@@ -2380,17 +2694,39 @@ impl MicroMeshSceneGpu {
             bind_group_layouts: &[Some(&cull_bgl)],
             immediate_size: 0,
         });
-        let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("aether-mm-scene-cull-pipe"),
+        let cull_pass1_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("aether-mm-scene-cull-p1-pipe"),
             layout: Some(&cull_pl),
             module: &cull_shader,
-            entry_point: Some("cs_cull"),
+            entry_point: Some("cs_cull_pass1"),
             compilation_options: Default::default(),
             cache: None,
         });
+        let cull_pass2_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("aether-mm-scene-cull-p2-pipe"),
+            layout: Some(&cull_pl),
+            module: &cull_shader,
+            entry_point: Some("cs_cull_pass2"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let (prep_pass2_pipeline, prep_pass2_bg) =
+            create_prep_pass2_pipeline(device, &stats_buf, &pass2_dispatch_buf, &occluded_list_buf);
+
+        let tracked_bytes = (dag_verts.len() * std::mem::size_of::<DrawVertex>()) as u64
+            + (dag_indices.len() * std::mem::size_of::<u32>()) as u64
+            + (dag_meshlets.len() * std::mem::size_of::<MeshletGpu>()) as u64
+            + instance_buf_size
+            + indirect_buf_size
+            + occluded_list_size
+            + group_counts_size
+            + stats_size * 2;
 
         Some(Self {
-            cull_pipeline,
+            cull_pass1_pipeline,
+            cull_pass2_pipeline,
+            prep_pass2_pipeline,
+            prep_pass2_bg,
             cull_bgl,
             cull_bind_group,
             cull_uniform_buf,
@@ -2400,6 +2736,8 @@ impl MicroMeshSceneGpu {
             instance_buf,
             indirect_buf,
             visible_instances_buf,
+            occluded_list_buf,
+            pass2_dispatch_buf,
             stats_buf,
             stats_readback_buf,
             group_counts_buf,
@@ -2412,6 +2750,7 @@ impl MicroMeshSceneGpu {
             group_stride,
             lod0_triangles: total_lod0_tris,
             mesh_groups,
+            tracked_bytes,
         })
     }
 
@@ -2427,6 +2766,7 @@ impl MicroMeshSceneGpu {
         stats_buf: &wgpu::Buffer,
         hiz_view: &wgpu::TextureView,
         group_counts_buf: &wgpu::Buffer,
+        occluded_list_buf: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aether-mm-scene-cull-bg"),
@@ -2440,6 +2780,7 @@ impl MicroMeshSceneGpu {
                 wgpu::BindGroupEntry { binding: 5, resource: stats_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(hiz_view) },
                 wgpu::BindGroupEntry { binding: 7, resource: group_counts_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: occluded_list_buf.as_entire_binding() },
             ],
         })
     }
@@ -2458,6 +2799,7 @@ impl MicroMeshSceneGpu {
             &self.stats_buf,
             &self.hiz.full_view,
             &self.group_counts_buf,
+            &self.occluded_list_buf,
         );
         self.prev_vp = None;
     }
@@ -2466,9 +2808,22 @@ impl MicroMeshSceneGpu {
         self.prev_vp = None;
     }
 
-    /// Upload current instance transforms & dispatch unified GPU compute cull (LOD + Frustum + Cone + Hi-Z).
+    pub fn tracked_vram_bytes(&self) -> u64 {
+        let mut hiz_bytes = 0u64;
+        let mut mw = self.hiz.width;
+        let mut mh = self.hiz.height;
+        for _ in 0..self.hiz.mip_count {
+            hiz_bytes += u64::from(mw) * u64::from(mh) * 4;
+            mw = (mw / 2).max(1);
+            mh = (mh / 2).max(1);
+        }
+        self.tracked_bytes + hiz_bytes
+    }
+
+    /// Upload current instance transforms & dispatch Pass-1 GPU compute cull
+    /// (LOD + Frustum + Cone + prior-frame Hi-Z).
     #[allow(clippy::too_many_arguments)]
-    pub fn cull(
+    pub fn cull_pass1(
         &self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
@@ -2511,20 +2866,48 @@ impl MicroMeshSceneGpu {
             counts: [self.meshlet_count, active_insts as u32, self.group_stride, self.group_stride],
         };
         let zero_stats = MeshletCullStats::default();
-        let zero_counts = vec![0u32; self.groups.len().max(1)];
+        let zero_counts = vec![0u32; self.groups.len().max(1) * 2];
         queue.write_buffer(&self.cull_uniform_buf, 0, bytes_of(&cull_u));
         queue.write_buffer(&self.stats_buf, 0, bytes_of(&zero_stats));
         queue.write_buffer(&self.group_counts_buf, 0, cast_slice(&zero_counts));
 
         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("aether-mm-scene-cull"),
+            label: Some("aether-mm-scene-cull-p1"),
             timestamp_writes: None,
         });
-        cpass.set_pipeline(&self.cull_pipeline);
+        cpass.set_pipeline(&self.cull_pass1_pipeline);
         cpass.set_bind_group(0, &self.cull_bind_group, &[]);
         cpass.dispatch_workgroups(self.meshlet_count.div_ceil(64), 1, 1);
     }
 
+    /// Dispatch Pass-2 indirect Hi-Z disocclusion re-test against current-frame Hi-Z.
+    pub fn cull_pass2(&self, encoder: &mut wgpu::CommandEncoder) {
+        {
+            let mut prep = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("aether-mm-scene-prep-p2"),
+                timestamp_writes: None,
+            });
+            prep.set_pipeline(&self.prep_pass2_pipeline);
+            prep.set_bind_group(0, &self.prep_pass2_bg, &[]);
+            prep.dispatch_workgroups(1, 1, 1);
+        }
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("aether-mm-scene-cull-p2"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.cull_pass2_pipeline);
+            cpass.set_bind_group(0, &self.cull_bind_group, &[]);
+            cpass.dispatch_workgroups_indirect(&self.pass2_dispatch_buf, 0);
+        }
+    }
+
+    /// Build current-frame Hi-Z pyramid from Pass-1 depth without advancing `prev_vp` yet.
+    pub fn build_hiz_current(&self, encoder: &mut wgpu::CommandEncoder) {
+        self.hiz.build(encoder, &self.hiz_copy_bg);
+    }
+
+    /// Rebuild Hi-Z pyramid after Pass 2 and record `vp` as next frame's `prev_vp`.
     pub fn build_hiz(&mut self, encoder: &mut wgpu::CommandEncoder, vp: Mat4) {
         self.hiz.build(encoder, &self.hiz_copy_bg);
         self.prev_vp = Some(vp);
@@ -2775,5 +3158,138 @@ mod tests {
         let rgba = engine.capture_rgba(&device, &queue).expect("capture");
         let lit_pixels = rgba.chunks_exact(4).filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
         assert!(lit_pixels > 500, "rendered meshlet frame must contain shaded geometry: {lit_pixels}");
+    }
+
+    fn run_meshlet_2pass_hiz_disocclusion(backends: wgpu::Backends, label: &str) {
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(backends));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("meshlet-2pass-hiz-test"),
+            required_features: adapter.features() & wgpu::Features::MULTI_DRAW_INDIRECT_COUNT,
+            required_limits: wgpu::Limits::default(),
+            ..Default::default()
+        }))
+        .expect("device");
+
+        let (verts, indices) = generate_displaced_icosphere(24, 48, 1.0, 0.04);
+        let dag = build_meshlet_dag(&verts, &indices, 4);
+
+        let occluder_in_front = MeshletInstanceGpu::from_instance(
+            &MeshInstance::dielectric([0.0, 0.0, 2.0], 3.2, [0.85, 0.2, 0.2], 0.4),
+            1.0,
+            0.0,
+        );
+        let center_target = MeshletInstanceGpu::from_instance(
+            &MeshInstance::dielectric([0.0, 0.0, -2.5], 0.85, [0.15, 0.9, 0.2], 0.35),
+            1.0,
+            0.0,
+        );
+        let side_anchor = MeshletInstanceGpu::from_instance(
+            &MeshInstance::dielectric([-2.8, 0.0, 0.0], 0.65, [0.2, 0.35, 0.9], 0.4),
+            1.0,
+            0.0,
+        );
+
+        let engine = MeshletGpuEngine::new(
+            &device,
+            &dag,
+            &[occluder_in_front, center_target, side_anchor],
+            320,
+            180,
+        )
+        .expect("engine");
+        let cam = Camera {
+            eye: [0.0, 0.0, 6.5],
+            target: [0.0, 0.0, -4.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 55.0,
+            znear: 0.1,
+            zfar: 200.0,
+        };
+        let light = Light {
+            direction: [0.0, 0.2, 1.0],
+            color: [1.0, 1.0, 1.0],
+            intensity: 3.0,
+        };
+
+        // Frame 0: initial frame with empty prior Hi-Z -> everything in frustum renders in Pass 1
+        // and seeds Hi-Z with the large foreground occluder at z=2.0.
+        let stats0 = engine
+            .cull_and_render(&device, &queue, cam, light, 1.5, [0.0; 4])
+            .expect("frame 0");
+        assert!(stats0.pass1_visible() > 0, "{label}: frame 0 pass1 visible");
+        assert_eq!(stats0.pass2_visible(), 0, "{label}: frame 0 pass2 must be 0");
+        assert_eq!(stats0.occlusion_culled, 0, "{label}: frame 0 occlusion_culled must be 0");
+
+        // Frame 1 (negative control): static scene; center_target remains hidden behind occluder.
+        // Pass 1 pushes center_target to occluded_list; Pass 2 re-tests current Hi-Z and keeps it culled.
+        let stats1 = engine
+            .cull_and_render(&device, &queue, cam, light, 1.5, [0.0; 4])
+            .expect("frame 1 static");
+        assert!(
+            stats1.pass1_occluded() > 0 && stats1.occlusion_culled > 0,
+            "{label}: static occluder must keep target occlusion-culled: {stats1:?}"
+        );
+        assert_eq!(
+            stats1.pass2_visible(),
+            0,
+            "{label}: static scene must not recover disoccluded clusters in pass 2: {stats1:?}"
+        );
+        assert_eq!(
+            stats1.visible_meshlets,
+            stats1.pass1_visible(),
+            "{label}: static visible meshlets must equal pass1_visible"
+        );
+
+        // Frame 2 (disocclusion): move occluder far off-frustum while keeping side_anchor + center_target.
+        // Pass 1 sees prior-frame Hi-Z blocking center_target -> pushes center_target to occluded_list,
+        // renders side_anchor into current depth + Pass-1 Hi-Z, and Pass 2 recovers center_target!
+        let occluder_moved_away = MeshletInstanceGpu::from_instance(
+            &MeshInstance::dielectric([40.0, 0.0, 2.0], 3.2, [0.85, 0.2, 0.2], 0.4),
+            1.0,
+            0.0,
+        );
+        engine.update_instances(&queue, &[occluder_moved_away, center_target, side_anchor]);
+        let stats2 = engine
+            .cull_and_render(&device, &queue, cam, light, 1.5, [0.0; 4])
+            .expect("frame 2 disocclusion");
+        assert!(
+            stats2.pass1_visible() > 0,
+            "{label}: unoccluded side_anchor must render in Pass 1: {stats2:?}"
+        );
+        assert!(
+            stats2.pass1_occluded() > 0 && stats2.pass2_visible() > 0,
+            "{label}: newly disoccluded center_target must be queued in Pass 1 and recovered in Pass 2: {stats2:?}"
+        );
+        assert_eq!(
+            stats2.visible_meshlets,
+            stats2.pass1_visible() + stats2.pass2_visible(),
+            "{label}: Pass-1 survivors and Pass-2 disoccluded draws must be disjoint (no double-draw): {stats2:?}"
+        );
+        assert_eq!(
+            stats2.occlusion_culled, 0,
+            "{label}: once occluder leaves, no clusters remain occluded after Pass 2: {stats2:?}"
+        );
+
+        let rgba = engine.capture_rgba(&device, &queue).expect("capture frame 2");
+        let center = (90 * 320 + 160) * 4;
+        assert!(
+            rgba[center + 1] > 45 && rgba[center + 1] > rgba[center] + 15,
+            "{label}: Pass-2 disoccluded green center target must rasterize to framebuffer, got {:?}",
+            &rgba[center..center + 4]
+        );
+    }
+
+    #[test]
+    fn gpu_meshlet_2pass_hiz_disocclusion_recovers_without_double_draw_dx12_and_vulkan() {
+        run_meshlet_2pass_hiz_disocclusion(wgpu::Backends::DX12, "DX12");
+        run_meshlet_2pass_hiz_disocclusion(wgpu::Backends::VULKAN, "Vulkan");
     }
 }

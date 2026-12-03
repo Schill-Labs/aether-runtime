@@ -196,6 +196,22 @@ struct PostVolumes {
     decals: array<DecalGpu, 64>,
 };
 
+struct AtmosphereUniforms {
+    inv_view_proj: mat4x4<f32>,
+    camera_pos_exposure: vec4<f32>,
+    sun_dir_intensity: vec4<f32>,
+    sun_color_radius: vec4<f32>,
+    radii_rayleigh_h: vec4<f32>,
+    rayleigh_scat_mie_g: vec4<f32>,
+    mie_ext_ozone: vec4<f32>,
+    ozone_abs_aerial_km: vec4<f32>,
+    ground_albedo_aerial_str: vec4<f32>,
+    flags_and_fx: vec4<f32>,
+    cloud_shadow_bounds: vec4<f32>,
+    cloud_params_extra: vec4<f32>,
+    cloud_wind_extra: vec4<f32>,
+};
+
 struct PostUniforms {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
@@ -221,6 +237,17 @@ struct PostUniforms {
 @group(0) @binding(4) var samp: sampler;
 @group(0) @binding(5) var<storage, read> post_volumes: PostVolumes;
 @group(0) @binding(6) var scene_motion: texture_2d<f32>;
+
+@group(1) @binding(0) var<uniform> atmos: AtmosphereUniforms;
+@group(1) @binding(1) var transmittance_lut: texture_2d<f32>;
+@group(1) @binding(2) var sky_view_lut: texture_2d<f32>;
+@group(1) @binding(3) var aerial_lut: texture_3d<f32>;
+@group(1) @binding(4) var atmos_samp: sampler;
+@group(1) @binding(5) var sky_view_samp: sampler;
+@group(1) @binding(6) var cloud_shape_lut: texture_3d<f32>;
+@group(1) @binding(7) var cloud_detail_lut: texture_3d<f32>;
+@group(1) @binding(8) var cloud_noise_samp: sampler;
+@group(1) @binding(9) var cloud_shadow_map: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
@@ -284,6 +311,75 @@ fn noise3d(p: vec3<f32>) -> f32 {
     );
 }
 
+fn aces_tonemap(hdr: vec3<f32>) -> vec3<f32> {
+    let c = max(hdr, vec3<f32>(0.0));
+    return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn sample_transmittance_lut(r_km: f32, mu: f32) -> vec3<f32> {
+    let r_bot = atmos.radii_rayleigh_h.x;
+    let r_top = atmos.radii_rayleigh_h.y;
+    let h = sqrt(max(r_top * r_top - r_bot * r_bot, 1.0e-4));
+    let rho = sqrt(max(r_km * r_km - r_bot * r_bot, 0.0));
+    let disc = max(r_km * r_km * (mu * mu - 1.0) + r_top * r_top, 0.0);
+    let d = max(-r_km * mu + sqrt(disc), 0.0);
+    let d_min = r_top - r_km;
+    let d_max = rho + h;
+    let u = clamp((d - d_min) / max(d_max - d_min, 1.0e-5), 0.0, 1.0);
+    let v = clamp(rho / h, 0.0, 1.0);
+    return textureSampleLevel(transmittance_lut, atmos_samp, vec2<f32>(u, v), 0.0).rgb;
+}
+
+fn sample_sky_view_lut(dir: vec3<f32>) -> vec3<f32> {
+    let phi = atan2(dir.z, dir.x);
+    let u = phi / 6.28318530718 + 0.5;
+    let l_ang = asin(clamp(dir.y, -1.0, 1.0));
+    let abs_n = sqrt(clamp(abs(l_ang) / 1.57079632679, 0.0, 1.0));
+    let v = 0.5 + select(-0.5, 0.5, l_ang >= 0.0) * abs_n;
+    return textureSampleLevel(sky_view_lut, sky_view_samp, vec2<f32>(u, clamp(v, 0.001, 0.999)), 0.0).rgb;
+}
+
+fn eval_physical_sky(sky_dir: vec3<f32>, sun_d: vec3<f32>) -> vec3<f32> {
+    var sky_rad = sample_sky_view_lut(sky_dir);
+    let r_cam = atmos.radii_rayleigh_h.x + max(atmos.camera_pos_exposure.y * 0.001, 0.002);
+    let sun_cos = dot(sky_dir, sun_d);
+    let sun_r = max(atmos.sun_color_radius.w, 0.0015);
+    let cos_edge = cos(sun_r);
+    let cos_outer = cos(sun_r * 2.2);
+    let disk = smoothstep(cos_outer, cos_edge, sun_cos);
+    let not_occluded = select(0.0, 1.0, sky_dir.y > -0.02 && sun_d.y > -0.02);
+    let sun_tr = sample_transmittance_lut(r_cam, sun_d.y);
+    sky_rad += atmos.sun_color_radius.xyz * sun_tr * (atmos.sun_dir_intensity.w * 18.0 * disk * not_occluded);
+
+    let night_w = smoothstep(0.04, -0.14, sun_d.y) * max(atmos.flags_and_fx.y, 0.0);
+    if night_w > 0.001 && sky_dir.y > -0.05 {
+        let airglow = vec3<f32>(0.006, 0.011, 0.026) * (0.65 + 0.35 * clamp(sky_dir.y, 0.0, 1.0));
+        let star_cell = floor(sky_dir * 260.0);
+        let sh = fract(sin(dot(star_cell, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+        let star_p = fract(sky_dir * 260.0) - vec3<f32>(0.5);
+        let star_d = length(star_p);
+        let star = select(0.0, smoothstep(0.32, 0.04, star_d) * pow(sh, 18.0) * 1.8, sh > 0.962);
+        let horiz_fade = smoothstep(-0.02, 0.18, sky_dir.y);
+        sky_rad += (airglow + vec3<f32>(0.85, 0.90, 1.0) * star * horiz_fade) * night_w;
+    }
+    return sky_rad * atmos.camera_pos_exposure.w;
+}
+
+fn sample_cloud_shadow(world_xz: vec2<f32>) -> f32 {
+    if atmos.cloud_shadow_bounds.w <= 0.5 || atmos.flags_and_fx.z <= 0.001 {
+        return 1.0;
+    }
+    let rel = (world_xz - atmos.cloud_shadow_bounds.xy) / max(atmos.cloud_shadow_bounds.z, 100.0);
+    let suv = rel * 0.5 + 0.5;
+    if suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0 {
+        return 1.0;
+    }
+    let edge = smoothstep(0.0, 0.08, suv.x) * smoothstep(1.0, 0.92, suv.x)
+             * smoothstep(0.0, 0.08, suv.y) * smoothstep(1.0, 0.92, suv.y);
+    let tr = textureSampleLevel(cloud_shadow_map, atmos_samp, suv, 0.0).r;
+    return mix(1.0, tr, edge * atmos.flags_and_fx.z);
+}
+
 fn cloud_density(p_world: vec3<f32>, alt_base: f32, thickness: f32, coverage: f32) -> f32 {
     let h = clamp((p_world.y - alt_base) / thickness, 0.0, 1.0);
     let height_profile = smoothstep(0.0, 0.18, h) * smoothstep(1.0, 0.55, h);
@@ -291,16 +387,21 @@ fn cloud_density(p_world: vec3<f32>, alt_base: f32, thickness: f32, coverage: f3
         return 0.0;
     }
     let wind_off = vec3<f32>(post.cloud_wind.x, 0.0, post.cloud_wind.y) * post.cloud_params.w;
-    let q = (p_world + wind_off) * 0.00055;
-    let n1 = noise3d(q);
-    let n2 = noise3d(q * 2.15 + vec3<f32>(3.1, 1.7, 2.3));
-    let n3 = noise3d(q * 4.55 + vec3<f32>(7.4, 5.2, 1.9));
-    let fbm = n1 * 0.56 + n2 * 0.29 + n3 * 0.15;
+    let p_adv = p_world + wind_off;
+    let uvw_shape = p_adv * 0.00022;
+    let s = textureSampleLevel(cloud_shape_lut, cloud_noise_samp, uvw_shape, 0.0);
+    let base_fbm = s.r * 0.62 + s.g * 0.23 + s.b * 0.10 + s.a * 0.05;
     let thresh = mix(0.76, 0.28, clamp(coverage, 0.0, 1.0));
-    return clamp((fbm - thresh) / max(1.0 - thresh, 0.12), 0.0, 1.0) * height_profile;
+    let base_d = clamp((base_fbm - thresh) / max(1.0 - thresh, 0.12), 0.0, 1.0) * height_profile;
+    if base_d <= 0.002 {
+        return 0.0;
+    }
+    let det = textureSampleLevel(cloud_detail_lut, cloud_noise_samp, p_adv * 0.00095, 0.0).a;
+    let erode = (1.0 - base_d) * 0.35 * (1.0 - det);
+    return max(base_d - erode, 0.0);
 }
 
-fn eval_volumetric_clouds(sky_dir: vec3<f32>, sun_d: vec3<f32>, sky_hdr: vec3<f32>) -> vec3<f32> {
+fn eval_volumetric_clouds(frag_xy: vec2<f32>, sky_dir: vec3<f32>, sun_d: vec3<f32>, sky_hdr: vec3<f32>) -> vec3<f32> {
     if sky_dir.y <= 0.015 {
         return sky_hdr;
     }
@@ -316,34 +417,56 @@ fn eval_volumetric_clouds(sky_dir: vec3<f32>, sun_d: vec3<f32>, sky_hdr: vec3<f3
     let steps = clamp(i32(post.cloud_wind.w), 8, 32);
     let dt = (t_end - t_start) / f32(steps);
     let cos_s = dot(sky_dir, sun_d);
-    // Dual-lobe Henyey-Greenstein phase (forward silver lining + back scatter).
-    let g1 = 0.72;
-    let g2 = -0.25;
-    let hg1 = (1.0 - g1 * g1) / (4.0 * 3.14159265 * pow(max(1.0 + g1 * g1 - 2.0 * g1 * cos_s, 0.06), 1.5));
+    // Dual-lobe Henyey-Greenstein phase (strong forward silver lining + back scatter).
+    let g1 = 0.78;
+    let g2 = -0.22;
+    let hg1 = (1.0 - g1 * g1) / (4.0 * 3.14159265 * pow(max(1.0 + g1 * g1 - 2.0 * g1 * cos_s, 0.04), 1.5));
     let hg2 = (1.0 - g2 * g2) / (4.0 * 3.14159265 * pow(max(1.0 + g2 * g2 - 2.0 * g2 * cos_s, 0.06), 1.5));
-    let phase = mix(hg2, hg1, 0.72) * (0.65 + post.cloud_wind.z * 0.9);
-    let sun_col = vec3<f32>(1.15, 1.02, 0.86) * max(post.sun_dir.w, 0.6);
-    let ambient_col = mix(vec3<f32>(0.24, 0.30, 0.42), vec3<f32>(0.55, 0.66, 0.84), clamp(sun_d.y * 2.0, 0.0, 1.0));
+    let phase = mix(hg2, hg1, 0.76) * (0.65 + post.cloud_wind.z * 0.95);
+
+    let phys_on = atmos.flags_and_fx.x > 0.5;
+    let r_cloud = atmos.radii_rayleigh_h.x + (alt_base + 0.5 * thickness) * 0.001;
+    let sun_tr = select(vec3<f32>(1.0), sample_transmittance_lut(r_cloud, sun_d.y), phys_on);
+    let sun_col = select(
+        vec3<f32>(1.15, 1.02, 0.86) * max(post.sun_dir.w, 0.6),
+        atmos.sun_color_radius.xyz * sun_tr * max(atmos.sun_dir_intensity.w, 0.0) * 1.45 * atmos.camera_pos_exposure.w,
+        phys_on,
+    );
+    let sky_amb = select(
+        mix(vec3<f32>(0.24, 0.30, 0.42), vec3<f32>(0.55, 0.66, 0.84), clamp(sun_d.y * 2.0, 0.0, 1.0)),
+        sample_sky_view_lut(vec3<f32>(0.0, 0.45, 0.0)) * atmos.camera_pos_exposure.w * 0.75 + vec3<f32>(0.03, 0.04, 0.06),
+        phys_on,
+    );
+
+    let ign = fract(52.9829189 * fract(dot(frag_xy + vec2<f32>(atmos.flags_and_fx.w * 5.588238, atmos.flags_and_fx.w * 7.12345), vec2<f32>(0.06711056, 0.00583715))));
+    let tap_dists = array<f32, 4>(0.04, 0.12, 0.28, 0.60);
 
     var transmittance = 1.0;
     var light_accum = vec3<f32>(0.0);
+    var weighted_t = 0.0;
+    var weight_sum = 0.0;
     for (var i = 0; i < steps; i += 1) {
-        let t = t_start + (f32(i) + 0.5) * dt;
+        let t = t_start + (f32(i) + ign) * dt;
         let p = post.camera_pos.xyz + sky_dir * t;
         let d = cloud_density(p, alt_base, thickness, coverage) * density_mul;
         if d > 0.002 {
-            // 2-tap sun self-shadow optical depth.
-            let d_sun1 = cloud_density(p + sun_d * (thickness * 0.16), alt_base, thickness, coverage);
-            let d_sun2 = cloud_density(p + sun_d * (thickness * 0.42), alt_base, thickness, coverage);
-            let sun_od = (d_sun1 * 0.45 + d_sun2 * 0.85) * density_mul * 2.4;
-            // Beer-Powder multiple scattering approximation (dark edges, bright silver crests).
-            let beer = exp(-sun_od);
-            let powder = 1.0 - exp(-sun_od * 2.0);
-            let sun_scatter = sun_col * (beer * (0.4 + 0.8 * powder) * phase);
+            var sun_od = 0.0;
+            for (var st = 0; st < 4; st += 1) {
+                let d_tap = cloud_density(p + sun_d * (thickness * tap_dists[st]), alt_base, thickness, coverage);
+                sun_od += d_tap * (0.28 + 0.32 * f32(st));
+            }
+            sun_od *= density_mul * 1.45;
+            // Multi-octave Beer-Powder dual-scattering approximation.
+            let beer = 0.65 * exp(-sun_od) + 0.35 * exp(-sun_od * 0.25);
+            let powder = 1.0 - exp(-sun_od * 2.0) * 0.6;
+            let sun_scatter = sun_col * (beer * powder * phase);
             let h_norm = clamp((p.y - alt_base) / thickness, 0.0, 1.0);
-            let step_rad = sun_scatter + ambient_col * mix(0.55, 1.25, h_norm);
-            let step_trans = exp(-d * dt * 0.0022);
-            light_accum += transmittance * (1.0 - step_trans) * step_rad;
+            let step_rad = sun_scatter + sky_amb * mix(0.55, 1.25, h_norm);
+            let step_trans = exp(-d * dt * 0.0024);
+            let step_w = transmittance * (1.0 - step_trans);
+            light_accum += step_w * step_rad;
+            weighted_t += t * step_w;
+            weight_sum += step_w;
             transmittance *= step_trans;
             if transmittance < 0.02 {
                 break;
@@ -351,7 +474,12 @@ fn eval_volumetric_clouds(sky_dir: vec3<f32>, sun_d: vec3<f32>, sky_hdr: vec3<f3
         }
     }
     let horizon_fade = smoothstep(0.015, 0.22, sky_dir.y);
-    let cloud_final = sky_hdr * transmittance + light_accum;
+    var cloud_final = sky_hdr * transmittance + light_accum;
+    if weight_sum > 1.0e-4 {
+        let t_mean_km = (weighted_t / weight_sum) * 0.001;
+        let aerial_fade = exp(-t_mean_km * 0.014);
+        cloud_final = mix(sky_hdr, cloud_final, aerial_fade);
+    }
     return mix(sky_hdr, cloud_final, horizon_fade);
 }
 
@@ -365,21 +493,26 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let depth = textureLoad(scene_depth, vec2<i32>(clamp(uv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
 
     if (depth >= 0.9999) {
+        let phys_on = atmos.flags_and_fx.x > 0.5;
         let clouds_on = post.cloud_params.x > 0.001;
-        if ((post.atmosphere.x > 0.0001 && post.sun_dir.w > 0.0) || clouds_on) {
+        if (phys_on || (post.atmosphere.x > 0.0001 && post.sun_dir.w > 0.0) || clouds_on) {
             let sky_world = world_from_uv_depth_exact(uv, 0.999);
             let sky_dir = normalize(sky_world - post.camera_pos.xyz);
             let sun_d = normalize(select(vec3<f32>(0.4, 0.85, 0.35), post.sun_dir.xyz, dot(post.sun_dir.xyz, post.sun_dir.xyz) > 0.01));
-            let elev = clamp(sky_dir.y, 0.0, 1.0);
-            let rayleigh = mix(vec3<f32>(0.58, 0.72, 0.92), vec3<f32>(0.14, 0.34, 0.76), pow(elev, 0.55));
-            let cos_s = max(dot(sky_dir, sun_d), 0.0);
-            let mie = vec3<f32>(1.0, 0.86, 0.62) * (pow(cos_s, 12.0) * 0.45 + pow(cos_s, 180.0) * 1.8);
-            var sky_hdr = rayleigh * 1.15 + mie;
-            if clouds_on {
-                sky_hdr = eval_volumetric_clouds(sky_dir, sun_d, sky_hdr);
+            var sky_hdr: vec3<f32>;
+            if phys_on {
+                sky_hdr = eval_physical_sky(sky_dir, sun_d);
+            } else {
+                let elev = clamp(sky_dir.y, 0.0, 1.0);
+                let rayleigh = mix(vec3<f32>(0.58, 0.72, 0.92), vec3<f32>(0.14, 0.34, 0.76), pow(elev, 0.55));
+                let cos_s = max(dot(sky_dir, sun_d), 0.0);
+                let mie = vec3<f32>(1.0, 0.86, 0.62) * (pow(cos_s, 12.0) * 0.45 + pow(cos_s, 180.0) * 1.8);
+                sky_hdr = rayleigh * 1.15 + mie;
             }
-            let sky_aces = clamp((sky_hdr * (2.51 * sky_hdr + 0.03)) / (sky_hdr * (2.43 * sky_hdr + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-            return vec4<f32>(sky_aces, 1.0);
+            if clouds_on {
+                sky_hdr = eval_volumetric_clouds(in.clip.xy, sky_dir, sun_d, sky_hdr);
+            }
+            return vec4<f32>(aces_tonemap(sky_hdr), 1.0);
         }
         return base;
     }
@@ -521,18 +654,32 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color *= shade;
     }
 
-    // Volumetric exponential height fog + Henyey-Greenstein sun forward scattering (god-rays)
-    // + Local 3D Volumetric Fog Volumes (completely skipped when both are disabled).
+    // Volumetric Cloud Shadow Projection + 3D Aerial Perspective + Exponential Height Fog + God-Rays.
+    let world_exact_atmos = world_from_uv_depth_exact(uv, depth);
+    let c_shad = sample_cloud_shadow(world_exact_atmos.xz);
+    if atmos.cloud_shadow_bounds.w > 0.5 && c_shad < 0.999 {
+        color *= mix(1.0, c_shad, 0.72);
+    }
+    if atmos.flags_and_fx.x > 0.5 && atmos.ground_albedo_aerial_str.w > 0.001 {
+        let ap_dist_km = length(world_exact_atmos - post.camera_pos.xyz) * 0.001;
+        let ap_max_km = max(atmos.ozone_abs_aerial_km.w, 0.05);
+        let ap_slice = sqrt(clamp(ap_dist_km / ap_max_km, 0.0, 1.0));
+        let ap_val = textureSampleLevel(aerial_lut, atmos_samp, vec3<f32>(uv, clamp(ap_slice, 0.0, 1.0)), 0.0);
+        let ap_w = smoothstep(0.0, 0.025, ap_slice) * clamp(atmos.ground_albedo_aerial_str.w, 0.0, 8.0);
+        let ap_tr = mix(1.0, clamp(ap_val.a, 0.0, 1.0), clamp(ap_w, 0.0, 1.0));
+        let ap_in_mapped = aces_tonemap(ap_val.rgb * atmos.camera_pos_exposure.w);
+        color = color * ap_tr + ap_in_mapped * clamp(ap_w, 0.0, 1.0);
+    }
+
     let fog_density = post.atmosphere.x;
     let fog_vol_count = min(post.volume_counts.x, 8u);
     if (fog_density > 0.0001 || fog_vol_count > 0u) {
-        let world_exact = world_from_uv_depth_exact(uv, depth);
-        let to_world = world_exact - post.camera_pos.xyz;
+        let to_world = world_exact_atmos - post.camera_pos.xyz;
         let dist = length(to_world);
         let ray_dir = to_world / max(dist, 1.0e-4);
         if (fog_density > 0.0001) {
             let height_falloff = max(post.atmosphere.y, 0.01);
-            let avg_h = 0.5 * (post.camera_pos.y + world_exact.y);
+            let avg_h = 0.5 * (post.camera_pos.y + world_exact_atmos.y);
             let height_factor = exp(-max(avg_h, 0.0) * height_falloff);
             let fog_dist = max(dist - 3.5, 0.0);
             let fog_amount = clamp(1.0 - exp(-fog_dist * fog_density * height_factor), 0.0, 0.92);
@@ -542,7 +689,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                 let g = clamp(post.fog_color.w, 0.0, 0.92);
                 let cos_theta = dot(ray_dir, normalize(post.sun_dir.xyz));
                 let phase = (1.0 - g * g) / (4.0 * 3.14159265 * pow(max(1.0 + g * g - 2.0 * g * cos_theta, 0.05), 1.5));
-                inscatter += vec3<f32>(1.0, 0.88, 0.68) * phase * godray * 0.45;
+                inscatter += vec3<f32>(1.0, 0.88, 0.68) * phase * godray * c_shad * 0.45;
             }
             color = mix(color, inscatter, fog_amount);
         }
@@ -762,6 +909,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 /// Low-VGPR fast-path post compositor (100% SM warp occupancy at 4K when clouds, local fog volumes,
 /// decals, DoF, and motion blur are inactive). Shares the exact same `PostUniformsV2` bind group.
 pub const POST_WGSL_LEAN: &str = r#"
+struct AtmosphereUniforms {
+    inv_view_proj: mat4x4<f32>,
+    camera_pos_exposure: vec4<f32>,
+    sun_dir_intensity: vec4<f32>,
+    sun_color_radius: vec4<f32>,
+    radii_rayleigh_h: vec4<f32>,
+    rayleigh_scat_mie_g: vec4<f32>,
+    mie_ext_ozone: vec4<f32>,
+    ozone_abs_aerial_km: vec4<f32>,
+    ground_albedo_aerial_str: vec4<f32>,
+    flags_and_fx: vec4<f32>,
+    cloud_shadow_bounds: vec4<f32>,
+    cloud_params_extra: vec4<f32>,
+    cloud_wind_extra: vec4<f32>,
+};
+
 struct PostUniforms {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
@@ -785,6 +948,14 @@ struct PostUniforms {
 @group(0) @binding(2) var scene_aux: texture_2d<f32>;
 @group(0) @binding(3) var scene_depth: texture_depth_2d;
 @group(0) @binding(4) var samp: sampler;
+
+@group(1) @binding(0) var<uniform> atmos: AtmosphereUniforms;
+@group(1) @binding(1) var transmittance_lut: texture_2d<f32>;
+@group(1) @binding(2) var sky_view_lut: texture_2d<f32>;
+@group(1) @binding(3) var aerial_lut: texture_3d<f32>;
+@group(1) @binding(4) var atmos_samp: sampler;
+@group(1) @binding(5) var sky_view_samp: sampler;
+@group(1) @binding(9) var cloud_shadow_map: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
@@ -810,6 +981,81 @@ fn world_from_uv_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     return wpos.xyz / max(wpos.w, 1e-6);
 }
 
+fn world_from_uv_depth_exact(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, depth, 1.0);
+    let wpos = post.inv_view_proj * ndc;
+    return wpos.xyz / max(wpos.w, 1e-6);
+}
+
+fn aces_tonemap(hdr: vec3<f32>) -> vec3<f32> {
+    let c = max(hdr, vec3<f32>(0.0));
+    return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn sample_transmittance_lut(r_km: f32, mu: f32) -> vec3<f32> {
+    let r_bot = atmos.radii_rayleigh_h.x;
+    let r_top = atmos.radii_rayleigh_h.y;
+    let h = sqrt(max(r_top * r_top - r_bot * r_bot, 1.0e-4));
+    let rho = sqrt(max(r_km * r_km - r_bot * r_bot, 0.0));
+    let disc = max(r_km * r_km * (mu * mu - 1.0) + r_top * r_top, 0.0);
+    let d = max(-r_km * mu + sqrt(disc), 0.0);
+    let d_min = r_top - r_km;
+    let d_max = rho + h;
+    let u = clamp((d - d_min) / max(d_max - d_min, 1.0e-5), 0.0, 1.0);
+    let v = clamp(rho / h, 0.0, 1.0);
+    return textureSampleLevel(transmittance_lut, atmos_samp, vec2<f32>(u, v), 0.0).rgb;
+}
+
+fn sample_sky_view_lut(dir: vec3<f32>) -> vec3<f32> {
+    let phi = atan2(dir.z, dir.x);
+    let u = phi / 6.28318530718 + 0.5;
+    let l_ang = asin(clamp(dir.y, -1.0, 1.0));
+    let abs_n = sqrt(clamp(abs(l_ang) / 1.57079632679, 0.0, 1.0));
+    let v = 0.5 + select(-0.5, 0.5, l_ang >= 0.0) * abs_n;
+    return textureSampleLevel(sky_view_lut, sky_view_samp, vec2<f32>(u, clamp(v, 0.001, 0.999)), 0.0).rgb;
+}
+
+fn eval_physical_sky(sky_dir: vec3<f32>, sun_d: vec3<f32>) -> vec3<f32> {
+    var sky_rad = sample_sky_view_lut(sky_dir);
+    let r_cam = atmos.radii_rayleigh_h.x + max(atmos.camera_pos_exposure.y * 0.001, 0.002);
+    let sun_cos = dot(sky_dir, sun_d);
+    let sun_r = max(atmos.sun_color_radius.w, 0.0015);
+    let cos_edge = cos(sun_r);
+    let cos_outer = cos(sun_r * 2.2);
+    let disk = smoothstep(cos_outer, cos_edge, sun_cos);
+    let not_occluded = select(0.0, 1.0, sky_dir.y > -0.02 && sun_d.y > -0.02);
+    let sun_tr = sample_transmittance_lut(r_cam, sun_d.y);
+    sky_rad += atmos.sun_color_radius.xyz * sun_tr * (atmos.sun_dir_intensity.w * 18.0 * disk * not_occluded);
+
+    let night_w = smoothstep(0.04, -0.14, sun_d.y) * max(atmos.flags_and_fx.y, 0.0);
+    if night_w > 0.001 && sky_dir.y > -0.05 {
+        let airglow = vec3<f32>(0.006, 0.011, 0.026) * (0.65 + 0.35 * clamp(sky_dir.y, 0.0, 1.0));
+        let star_cell = floor(sky_dir * 260.0);
+        let sh = fract(sin(dot(star_cell, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+        let star_p = fract(sky_dir * 260.0) - vec3<f32>(0.5);
+        let star_d = length(star_p);
+        let star = select(0.0, smoothstep(0.32, 0.04, star_d) * pow(sh, 18.0) * 1.8, sh > 0.962);
+        let horiz_fade = smoothstep(-0.02, 0.18, sky_dir.y);
+        sky_rad += (airglow + vec3<f32>(0.85, 0.90, 1.0) * star * horiz_fade) * night_w;
+    }
+    return sky_rad * atmos.camera_pos_exposure.w;
+}
+
+fn sample_cloud_shadow(world_xz: vec2<f32>) -> f32 {
+    if atmos.cloud_shadow_bounds.w <= 0.5 || atmos.flags_and_fx.z <= 0.001 {
+        return 1.0;
+    }
+    let rel = (world_xz - atmos.cloud_shadow_bounds.xy) / max(atmos.cloud_shadow_bounds.z, 100.0);
+    let suv = rel * 0.5 + 0.5;
+    if suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0 {
+        return 1.0;
+    }
+    let edge = smoothstep(0.0, 0.08, suv.x) * smoothstep(1.0, 0.92, suv.x)
+             * smoothstep(0.0, 0.08, suv.y) * smoothstep(1.0, 0.92, suv.y);
+    let tr = textureSampleLevel(cloud_shadow_map, atmos_samp, suv, 0.0).r;
+    return mix(1.0, tr, edge * atmos.flags_and_fx.z);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(post.params.xy);
@@ -820,17 +1066,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let depth = textureLoad(scene_depth, vec2<i32>(clamp(uv * depth_dims, vec2<f32>(0.0), depth_dims - 1.0)), 0);
 
     if (depth >= 0.9999) {
-        if (post.atmosphere.x > 0.0001 && post.sun_dir.w > 0.0) {
-            let sky_world = world_from_uv_depth(uv, 0.999);
+        let phys_on = atmos.flags_and_fx.x > 0.5;
+        if (phys_on || (post.atmosphere.x > 0.0001 && post.sun_dir.w > 0.0)) {
+            let sky_world = world_from_uv_depth_exact(uv, 0.999);
             let sky_dir = normalize(sky_world - post.camera_pos.xyz);
-            let sun_d = normalize(post.sun_dir.xyz);
-            let elev = clamp(sky_dir.y, 0.0, 1.0);
-            let rayleigh = mix(vec3<f32>(0.58, 0.72, 0.92), vec3<f32>(0.14, 0.34, 0.76), pow(elev, 0.55));
-            let cos_s = max(dot(sky_dir, sun_d), 0.0);
-            let mie = vec3<f32>(1.0, 0.86, 0.62) * (pow(cos_s, 12.0) * 0.45 + pow(cos_s, 180.0) * 1.8);
-            let sky_hdr = rayleigh * 1.15 + mie;
-            let sky_aces = clamp((sky_hdr * (2.51 * sky_hdr + 0.03)) / (sky_hdr * (2.43 * sky_hdr + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-            return vec4<f32>(sky_aces, 1.0);
+            let sun_d = normalize(select(vec3<f32>(0.4, 0.85, 0.35), post.sun_dir.xyz, dot(post.sun_dir.xyz, post.sun_dir.xyz) > 0.01));
+            var sky_hdr: vec3<f32>;
+            if phys_on {
+                sky_hdr = eval_physical_sky(sky_dir, sun_d);
+            } else {
+                let elev = clamp(sky_dir.y, 0.0, 1.0);
+                let rayleigh = mix(vec3<f32>(0.58, 0.72, 0.92), vec3<f32>(0.14, 0.34, 0.76), pow(elev, 0.55));
+                let cos_s = max(dot(sky_dir, sun_d), 0.0);
+                let mie = vec3<f32>(1.0, 0.86, 0.62) * (pow(cos_s, 12.0) * 0.45 + pow(cos_s, 180.0) * 1.8);
+                sky_hdr = rayleigh * 1.15 + mie;
+            }
+            return vec4<f32>(aces_tonemap(sky_hdr), 1.0);
         }
         return base;
     }
@@ -942,12 +1193,28 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         color *= shade;
     }
 
+    let world_exact_atmos = world_from_uv_depth_exact(uv, depth);
+    let c_shad = sample_cloud_shadow(world_exact_atmos.xz);
+    if atmos.cloud_shadow_bounds.w > 0.5 && c_shad < 0.999 {
+        color *= mix(1.0, c_shad, 0.72);
+    }
+    if atmos.flags_and_fx.x > 0.5 && atmos.ground_albedo_aerial_str.w > 0.001 {
+        let ap_dist_km = length(world_exact_atmos - post.camera_pos.xyz) * 0.001;
+        let ap_max_km = max(atmos.ozone_abs_aerial_km.w, 0.05);
+        let ap_slice = sqrt(clamp(ap_dist_km / ap_max_km, 0.0, 1.0));
+        let ap_val = textureSampleLevel(aerial_lut, atmos_samp, vec3<f32>(uv, clamp(ap_slice, 0.0, 1.0)), 0.0);
+        let ap_w = smoothstep(0.0, 0.025, ap_slice) * clamp(atmos.ground_albedo_aerial_str.w, 0.0, 8.0);
+        let ap_tr = mix(1.0, clamp(ap_val.a, 0.0, 1.0), clamp(ap_w, 0.0, 1.0));
+        let ap_in_mapped = aces_tonemap(ap_val.rgb * atmos.camera_pos_exposure.w);
+        color = color * ap_tr + ap_in_mapped * clamp(ap_w, 0.0, 1.0);
+    }
+
     let fog_density = post.atmosphere.x;
     if (fog_density > 0.0001) {
-        let to_world = world - post.camera_pos.xyz;
+        let to_world = world_exact_atmos - post.camera_pos.xyz;
         let dist = length(to_world);
         let height_falloff = max(post.atmosphere.y, 0.01);
-        let avg_h = 0.5 * (post.camera_pos.y + world.y);
+        let avg_h = 0.5 * (post.camera_pos.y + world_exact_atmos.y);
         let height_factor = exp(-max(avg_h, 0.0) * height_falloff);
         let fog_dist = max(dist - 3.5, 0.0);
         let fog_amount = clamp(1.0 - exp(-fog_dist * fog_density * height_factor), 0.0, 0.92);
@@ -958,7 +1225,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let g = clamp(post.fog_color.w, 0.0, 0.92);
             let cos_theta = dot(ray_dir, normalize(post.sun_dir.xyz));
             let phase = (1.0 - g * g) / (4.0 * 3.14159265 * pow(max(1.0 + g * g - 2.0 * g * cos_theta, 0.05), 1.5));
-            inscatter += vec3<f32>(1.0, 0.88, 0.68) * phase * godray * 0.45;
+            inscatter += vec3<f32>(1.0, 0.88, 0.68) * phase * godray * c_shad * 0.45;
         }
         color = mix(color, inscatter, fog_amount);
     }

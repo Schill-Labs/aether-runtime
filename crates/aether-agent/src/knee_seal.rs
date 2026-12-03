@@ -10,7 +10,7 @@ pub const HEIGHT: u32 = 720;
 pub const PENDING_CEILING_MS: f64 = 4.10;
 
 pub fn schema_tokens() -> u32 {
-    (SCHEMA.chars().count() as u32 + 3) / 4
+    (SCHEMA.chars().count() as u32).div_ceil(4)
 }
 
 #[derive(Debug, Default)]

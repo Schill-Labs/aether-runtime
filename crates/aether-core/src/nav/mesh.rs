@@ -1,6 +1,8 @@
 //! Polygonal navmesh with portal funnel — TS `NavMesh` port (demo arena bake).
 
 use super::grid::NavPoint;
+use super::recast3d::{NavMesh3D, RecastConfig};
+use glam::Vec3;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
@@ -128,8 +130,8 @@ impl NavMesh {
         self.clear();
         let step = (radius * 2.0) / cells as f32;
         let mut ids = vec![vec![0i32; cells]; cells];
-        for z in 0..cells {
-            for x in 0..cells {
+        for (z, row) in ids.iter_mut().enumerate() {
+            for (x, cell_id) in row.iter_mut().enumerate() {
                 let x0 = -radius + x as f32 * step;
                 let z0 = -radius + z as f32 * step;
                 let id = self.add_convex(
@@ -141,7 +143,7 @@ impl NavMesh {
                     ],
                     Vec::new(),
                 );
-                ids[z][x] = id;
+                *cell_id = id;
             }
         }
         for z in 0..cells {
@@ -216,6 +218,47 @@ impl NavMesh {
         }
         path.push(to);
         path
+    }
+
+    /// Lift this 2D polygon navmesh into a 3D `NavMesh3D` at elevation `y`.
+    pub fn to_navmesh_3d(&self, y: f32) -> NavMesh3D {
+        let mut tris = Vec::new();
+        let mut min_x = f32::INFINITY;
+        let mut min_z = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
+        for p in &self.polys {
+            if p.verts.len() < 3 {
+                continue;
+            }
+            for v in &p.verts {
+                min_x = min_x.min(v.x);
+                min_z = min_z.min(v.z);
+                max_x = max_x.max(v.x);
+                max_z = max_z.max(v.z);
+            }
+            let v0 = Vec3::new(p.verts[0].x, y, p.verts[0].z);
+            for i in 1..(p.verts.len() - 1) {
+                let v1 = Vec3::new(p.verts[i].x, y, p.verts[i].z);
+                let v2 = Vec3::new(p.verts[i + 1].x, y, p.verts[i + 1].z);
+                // Ensure +Y upward winding
+                if (v1 - v0).cross(v2 - v0).y >= 0.0 {
+                    tris.push([v0, v1, v2]);
+                } else {
+                    tris.push([v0, v2, v1]);
+                }
+            }
+        }
+        let cfg = if min_x.is_finite() {
+            RecastConfig {
+                bounds_min: Vec3::new(min_x - 2.0, y - 2.0, min_z - 2.0),
+                bounds_max: Vec3::new(max_x + 2.0, y + 4.0, max_z + 2.0),
+                ..RecastConfig::default()
+            }
+        } else {
+            RecastConfig::default()
+        };
+        NavMesh3D::build(cfg, &tris)
     }
 }
 

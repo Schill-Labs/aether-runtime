@@ -1,6 +1,14 @@
-use crate::{pbr::DrawVertex, rt::instance_affine, IndexedGeometry, MeshInstance, MAX_INSTANCES};
+use crate::{
+    bindless::{RenderMaterialDesc, RenderSceneSnapshot},
+    pbr::DrawVertex,
+    rt::instance_affine,
+    skinning_rt::SkinnedMeshGpu,
+    IndexedGeometry, MeshInstance, MAX_INSTANCES,
+};
 use bytemuck::{Pod, Zeroable};
-use std::collections::HashMap;
+use std::collections::{hash_map::DefaultHasher, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use wgpu::util::DeviceExt;
 
 /// Standard octahedral unit-vector encoding to `[-1, 1]^2`.
 pub fn oct_encode_normal(n: [f32; 3]) -> [f32; 2] {
@@ -953,11 +961,69 @@ pub(crate) fn traced_sun_visibility_source(include_skylight_gi: bool) -> String 
     }
 }
 
+pub(crate) struct BlasEntry {
+    pub blas: wgpu::Blas,
+    pub size_desc: wgpu::BlasTriangleGeometrySizeDescriptor,
+    pub first_vertex: u32,
+    pub vertex_stride: u64,
+    pub first_index: u32,
+    pub is_dynamic: bool,
+    pub dirty_refit: bool,
+    pub update_scratch_size: u64,
+    pub build_scratch_size: u64,
+}
+
+struct SnapshotStaticMesh {
+    generation: u64,
+    _vertex_buf: wgpu::Buffer,
+    _index_buf: wgpu::Buffer,
+    blas_entry: BlasEntry,
+    tri_range: (u32, u32),
+    vram_bytes: u64,
+}
+
+#[derive(Clone)]
+struct SnapshotEntityMeta {
+    entity_id: u64,
+    mesh_handle: u32,
+    transform: [f32; 12],
+    albedo: [f32; 3],
+    metallic: f32,
+    roughness: f32,
+    emission: [f32; 3],
+    alpha_cutoff: f32,
+    atlas_rect: [f32; 4],
+    mr_atlas_rect: [f32; 4],
+    tri_range: (u32, u32),
+    visible: bool,
+    cast_shadows: bool,
+}
+
+struct SkinnedBlasEntry {
+    blas_entry: BlasEntry,
+    vertex_count: u32,
+    index_count: u32,
+}
+
+pub(crate) struct RayShadowReplaceDesc<'a> {
+    pub geometry: Option<&'a IndexedGeometry>,
+    pub albedos: Vec<[f32; 3]>,
+    pub emissions: Vec<[f32; 3]>,
+    pub triangles: Vec<BounceTriangle>,
+    pub tri_ranges: Vec<(u32, u32)>,
+    pub base_color_textures: &'a [Option<(&'a [u8], u32, u32)>],
+    pub mr_textures: &'a [Option<(&'a [u8], u32, u32)>],
+    pub alpha_cutoffs: &'a [f32],
+    pub dynamic_draw_indices: &'a [usize],
+}
+
 pub(crate) struct RayShadows {
     pub layout: wgpu::BindGroupLayout,
     pub bind_group: wgpu::BindGroup,
     tlas: wgpu::Tlas,
+    tlas_capacity: u32,
     tlas_gen: u64,
+    tlas_dirty: bool,
     materials_buf: wgpu::Buffer,
     triangles_buf: wgpu::Buffer,
     _atlas_texture: wgpu::Texture,
@@ -965,7 +1031,7 @@ pub(crate) struct RayShadows {
     atlas_sampler: wgpu::Sampler,
     _mr_atlas_texture: wgpu::Texture,
     mr_atlas_view: wgpu::TextureView,
-    meshes: Vec<wgpu::Blas>,
+    meshes: Vec<BlasEntry>,
     mesh_albedos: Vec<[f32; 3]>,
     mesh_emissions: Vec<[f32; 3]>,
     mesh_tri_ranges: Vec<(u32, u32)>,
@@ -974,6 +1040,17 @@ pub(crate) struct RayShadows {
     mesh_alpha_cutoffs: Vec<f32>,
     has_alpha_masked: bool,
     transforms: Vec<[f32; 12]>,
+    snapshot_mode: bool,
+    snapshot_mesh_cache: HashMap<u32, SnapshotStaticMesh>,
+    snapshot_entities: Vec<SnapshotEntityMeta>,
+    snapshot_tex_hash: u64,
+    snapshot_tri_hash: u64,
+    skinned_blases: HashMap<u64, SkinnedBlasEntry>,
+    scratch_buf: Option<wgpu::Buffer>,
+    scratch_size: u64,
+    blas_refit_count: u64,
+    last_refit_ms: f64,
+    atlas_vram_bytes: u64,
 }
 
 impl RayShadows {
@@ -1046,8 +1123,8 @@ impl RayShadows {
         let default_mat = BounceMaterial::default();
         queue.write_buffer(&materials_buf, 0, bytemuck::bytes_of(&default_mat));
         let triangles_buf = create_triangles_buf(device, &[BounceTriangle::default()]);
-        let (atlas_texture, atlas_view, _) = build_bounce_atlas(device, queue, &[]);
-        let (mr_atlas_texture, mr_atlas_view, _) = build_mr_atlas(device, queue, &[]);
+        let (atlas_texture, atlas_view, _, atlas_bytes) = build_bounce_atlas(device, queue, &[]);
+        let (mr_atlas_texture, mr_atlas_view, _, mr_bytes) = build_mr_atlas(device, queue, &[]);
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("aether-ray-bounce-atlas-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -1059,16 +1136,16 @@ impl RayShadows {
             ..Default::default()
         });
         let tlas = create_tlas(device, 1);
-        let bind_group = bind_tlas(
+        let bind_group = bind_tlas(RayShadowBindArgs {
             device,
-            &layout,
-            &tlas,
-            &materials_buf,
-            &triangles_buf,
-            &atlas_view,
-            &atlas_sampler,
-            &mr_atlas_view,
-        );
+            layout: &layout,
+            tlas: &tlas,
+            materials_buf: &materials_buf,
+            triangles_buf: &triangles_buf,
+            atlas_view: &atlas_view,
+            atlas_sampler: &atlas_sampler,
+            mr_atlas_view: &mr_atlas_view,
+        });
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.build_acceleration_structures([], [&tlas]);
         queue.submit([encoder.finish()]);
@@ -1076,7 +1153,9 @@ impl RayShadows {
             layout,
             bind_group,
             tlas,
+            tlas_capacity: 1,
             tlas_gen: 1,
+            tlas_dirty: false,
             materials_buf,
             triangles_buf,
             _atlas_texture: atlas_texture,
@@ -1093,6 +1172,17 @@ impl RayShadows {
             mesh_alpha_cutoffs: Vec::new(),
             has_alpha_masked: false,
             transforms: Vec::new(),
+            snapshot_mode: false,
+            snapshot_mesh_cache: HashMap::new(),
+            snapshot_entities: Vec::new(),
+            snapshot_tex_hash: 0,
+            snapshot_tri_hash: 0,
+            skinned_blases: HashMap::new(),
+            scratch_buf: None,
+            scratch_size: 0,
+            blas_refit_count: 0,
+            last_refit_ms: 0.0,
+            atlas_vram_bytes: atlas_bytes + mr_bytes,
         }
     }
 
@@ -1104,80 +1194,137 @@ impl RayShadows {
         self.tlas_gen
     }
 
-    #[allow(clippy::too_many_arguments)]
+    pub fn tracked_vram_bytes(&self) -> u64 {
+        let mesh_cache_bytes: u64 = self
+            .snapshot_mesh_cache
+            .values()
+            .map(|m| m.vram_bytes)
+            .sum();
+        self.materials_buf.size()
+            + self.triangles_buf.size()
+            + self.scratch_size
+            + self.atlas_vram_bytes
+            + mesh_cache_bytes
+    }
+
+    #[cfg(test)]
+    pub fn blas_handle_for_entity(&self, entity_id: u64) -> Option<u64> {
+        self.skinned_blases
+            .get(&entity_id)
+            .and_then(|s| s.blas_entry.blas.handle())
+    }
+
+    #[cfg(test)]
+    pub fn blas_handle_for_indexed_draw(&self, draw_index: usize) -> Option<u64> {
+        self.meshes
+            .get(draw_index)
+            .and_then(|m| m.blas.handle())
+    }
+
     pub fn replace(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        geometry: Option<&IndexedGeometry>,
-        albedos: Vec<[f32; 3]>,
-        emissions: Vec<[f32; 3]>,
-        triangles: Vec<BounceTriangle>,
-        tri_ranges: Vec<(u32, u32)>,
-        base_color_textures: &[Option<(&[u8], u32, u32)>],
-        mr_textures: &[Option<(&[u8], u32, u32)>],
-        alpha_cutoffs: &[f32],
+        desc: RayShadowReplaceDesc<'_>,
     ) {
+        self.snapshot_mode = false;
+        self.snapshot_entities.clear();
+        let dynamic_set: HashSet<usize> = desc.dynamic_draw_indices.iter().copied().collect();
         let mut encoder = device.create_command_encoder(&Default::default());
         self.meshes.clear();
-        let count = geometry.map_or(0, |geometry| geometry.draws.len() as u32);
-        self.tlas = create_tlas(device, count.max(1));
-        self.triangles_buf = if triangles.is_empty() {
+        let count = desc.geometry.map_or(0, |g| g.draws.len() as u32);
+        let tlas_cap = count.max(1);
+        self.tlas = create_tlas(device, tlas_cap);
+        self.tlas_capacity = tlas_cap;
+        self.tlas_dirty = false;
+        self.triangles_buf = if desc.triangles.is_empty() {
             create_triangles_buf(device, &[BounceTriangle::default()])
         } else {
-            create_triangles_buf(device, &triangles)
+            create_triangles_buf(device, &desc.triangles)
         };
-        let (atlas_texture, atlas_view, atlas_rects) =
-            build_bounce_atlas(device, queue, base_color_textures);
+        let (atlas_texture, atlas_view, atlas_rects, atlas_bytes) =
+            build_bounce_atlas(device, queue, desc.base_color_textures);
         self._atlas_texture = atlas_texture;
         self.atlas_view = atlas_view;
         self.mesh_atlas_rects = atlas_rects;
-        let (mr_atlas_texture, mr_atlas_view, mr_rects) =
-            build_mr_atlas(device, queue, mr_textures);
+        let (mr_atlas_texture, mr_atlas_view, mr_rects, mr_bytes) =
+            build_mr_atlas(device, queue, desc.mr_textures);
         self._mr_atlas_texture = mr_atlas_texture;
         self.mr_atlas_view = mr_atlas_view;
         self.mesh_mr_atlas_rects = mr_rects;
-        self.mesh_alpha_cutoffs = alpha_cutoffs.to_vec();
-        self.has_alpha_masked = alpha_cutoffs.iter().any(|&c| c > 0.0);
-        self.bind_group = bind_tlas(
+        self.atlas_vram_bytes = atlas_bytes + mr_bytes;
+        self.mesh_alpha_cutoffs = desc.alpha_cutoffs.to_vec();
+        self.has_alpha_masked = desc.alpha_cutoffs.iter().any(|&c| c > 0.0);
+        self.bind_group = bind_tlas(RayShadowBindArgs {
             device,
-            &self.layout,
-            &self.tlas,
-            &self.materials_buf,
-            &self.triangles_buf,
-            &self.atlas_view,
-            &self.atlas_sampler,
-            &self.mr_atlas_view,
-        );
+            layout: &self.layout,
+            tlas: &self.tlas,
+            materials_buf: &self.materials_buf,
+            triangles_buf: &self.triangles_buf,
+            atlas_view: &self.atlas_view,
+            atlas_sampler: &self.atlas_sampler,
+            mr_atlas_view: &self.mr_atlas_view,
+        });
         self.tlas_gen = self.tlas_gen.wrapping_add(1);
         self.transforms.clear();
-        self.mesh_albedos = albedos;
-        self.mesh_emissions = emissions;
-        self.mesh_tri_ranges = tri_ranges;
+        self.mesh_albedos = desc.albedos;
+        self.mesh_emissions = desc.emissions;
+        self.mesh_tri_ranges = desc.tri_ranges;
 
-        if let Some(geometry) = geometry {
+        if let Some(geometry) = desc.geometry {
             for (draw_idx, draw) in geometry.draws.iter().enumerate() {
-                let is_masked = alpha_cutoffs.get(draw_idx).copied().unwrap_or(0.0) > 0.0;
-                let flags = if is_masked {
+                let is_masked = desc.alpha_cutoffs.get(draw_idx).copied().unwrap_or(0.0) > 0.0;
+                let geom_flags = if is_masked {
                     wgpu::AccelerationStructureGeometryFlags::empty()
                 } else {
                     wgpu::AccelerationStructureGeometryFlags::OPAQUE
                 };
-                let size = wgpu::BlasTriangleGeometrySizeDescriptor {
+                let size_desc = wgpu::BlasTriangleGeometrySizeDescriptor {
                     vertex_format: wgpu::VertexFormat::Float32x3,
                     vertex_count: draw.vertices.len() as u32,
                     index_format: Some(wgpu::IndexFormat::Uint32),
                     index_count: Some(draw.indices.len() as u32),
-                    flags,
+                    flags: geom_flags,
+                };
+                let is_dynamic = dynamic_set.contains(&draw_idx);
+                let (blas_flags, update_mode) = if is_dynamic {
+                    (
+                        wgpu::AccelerationStructureFlags::ALLOW_UPDATE
+                            | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD,
+                        wgpu::AccelerationStructureUpdateMode::PreferUpdate,
+                    )
+                } else {
+                    (
+                        wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                        wgpu::AccelerationStructureUpdateMode::Build,
+                    )
+                };
+                let (build_scratch_size, update_scratch_size) = if is_dynamic {
+                    query_blas_build_sizes(&BlasSizeQueryArgs {
+                        device,
+                        vertex_buf: &geometry.vertices,
+                        index_buf: &geometry.indices,
+                        size_desc: &size_desc,
+                        first_vertex: draw.vertices.start,
+                        vertex_stride: std::mem::size_of::<DrawVertex>() as u64,
+                        first_index: draw.indices.start,
+                        flags: blas_flags,
+                    })
+                } else {
+                    (0, 0)
                 };
                 let blas = device.create_blas(
                     &wgpu::CreateBlasDescriptor {
-                        label: Some("aether-ray-shadow-mesh"),
-                        flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
-                        update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                        label: Some(if is_dynamic {
+                            "aether-ray-shadow-mesh-dynamic"
+                        } else {
+                            "aether-ray-shadow-mesh"
+                        }),
+                        flags: blas_flags,
+                        update_mode,
                     },
                     wgpu::BlasGeometrySizeDescriptors::Triangles {
-                        descriptors: vec![size.clone()],
+                        descriptors: vec![size_desc.clone()],
                     },
                 );
                 encoder.build_acceleration_structures(
@@ -1185,7 +1332,7 @@ impl RayShadows {
                         blas: &blas,
                         geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
                             wgpu::BlasTriangleGeometry {
-                                size: &size,
+                                size: &size_desc,
                                 vertex_buffer: &geometry.vertices,
                                 first_vertex: draw.vertices.start,
                                 vertex_stride: std::mem::size_of::<DrawVertex>() as u64,
@@ -1198,15 +1345,683 @@ impl RayShadows {
                     }],
                     [],
                 );
-                self.meshes.push(blas);
+                self.meshes.push(BlasEntry {
+                    blas,
+                    size_desc,
+                    first_vertex: draw.vertices.start,
+                    vertex_stride: std::mem::size_of::<DrawVertex>() as u64,
+                    first_index: draw.indices.start,
+                    is_dynamic,
+                    dirty_refit: false,
+                    update_scratch_size,
+                    build_scratch_size,
+                });
             }
         }
         if let Some(first_blas) = self.meshes.first() {
             let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-            self.tlas[0] = Some(wgpu::TlasInstance::new(first_blas, identity, 0, 0x00));
+            self.tlas[0] = Some(wgpu::TlasInstance::new(&first_blas.blas, identity, 0, 0x00));
         }
         encoder.build_acceleration_structures([], [&self.tlas]);
         queue.submit([encoder.finish()]);
+    }
+
+    /// Upgrade an indexed draw BLAS slot to `ALLOW_UPDATE | PREFER_FAST_BUILD` (once) or mark it
+    /// dirty for in-place refit without recreating `wgpu::Blas`.
+    pub fn mark_indexed_draw_dynamic_and_dirty(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        geometry: &IndexedGeometry,
+        draw_index: usize,
+        updated_normals: Option<&[crate::pbr::Vertex]>,
+    ) {
+        if let (Some(verts), Some(&(tri_start, tri_cnt))) =
+            (updated_normals, self.mesh_tri_ranges.get(draw_index))
+        {
+            if tri_cnt > 0 {
+                if let Some(draw) = geometry.draws.get(draw_index) {
+                    let v0_base = draw.vertices.start as usize;
+                    let idx_slice = &geometry.cpu_indices
+                        [draw.indices.start as usize..draw.indices.end as usize];
+                    let mut updated_tris: Vec<BounceTriangle> = Vec::with_capacity(tri_cnt as usize);
+                    let albedo = self.mesh_albedos.get(draw_index).copied().unwrap_or([1.0; 3]);
+                    let em = self.mesh_emissions.get(draw_index).copied().unwrap_or([0.0; 3]);
+                    for (t_idx, tri) in idx_slice.chunks_exact(3).enumerate() {
+                        if t_idx >= tri_cnt as usize {
+                            break;
+                        }
+                        let i0 = (tri[0] as usize).saturating_sub(v0_base);
+                        let i1 = (tri[1] as usize).saturating_sub(v0_base);
+                        let i2 = (tri[2] as usize).saturating_sub(v0_base);
+                        let n0 = oct_encode_normal(verts.get(i0).map_or([0.0, 1.0, 0.0], |v| v.normal));
+                        let n1 = oct_encode_normal(verts.get(i1).map_or([0.0, 1.0, 0.0], |v| v.normal));
+                        let n2 = oct_encode_normal(verts.get(i2).map_or([0.0, 1.0, 0.0], |v| v.normal));
+                        let uv0 = geometry.cpu_vertices.get(tri[0] as usize).map_or([0.0; 2], |v| v.uv);
+                        let uv1 = geometry.cpu_vertices.get(tri[1] as usize).map_or([0.0; 2], |v| v.uv);
+                        let uv2 = geometry.cpu_vertices.get(tri[2] as usize).map_or([0.0; 2], |v| v.uv);
+                        updated_tris.push(BounceTriangle {
+                            albedo_metallic: [albedo[0], albedo[1], albedo[2], 0.0],
+                            emissive_roughness: [em[0], em[1], em[2], 0.5],
+                            uv0_uv1: [uv0[0], uv0[1], uv1[0], uv1[1]],
+                            uv2_n0xy: [uv2[0], uv2[1], n0[0], n0[1]],
+                            n1xy_n2xy: [n1[0], n1[1], n2[0], n2[1]],
+                        });
+                    }
+                    let byte_off = u64::from(tri_start) * size_of::<BounceTriangle>() as u64;
+                    let bytes = bytemuck::cast_slice(&updated_tris);
+                    if byte_off + bytes.len() as u64 <= self.triangles_buf.size() {
+                        queue.write_buffer(&self.triangles_buf, byte_off, bytes);
+                    }
+                }
+            }
+        }
+
+        let Some(entry) = self.meshes.get_mut(draw_index) else {
+            return;
+        };
+        if !entry.is_dynamic {
+            let blas_flags = wgpu::AccelerationStructureFlags::ALLOW_UPDATE
+                | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD;
+            let (build_scratch_size, update_scratch_size) = query_blas_build_sizes(&BlasSizeQueryArgs {
+                device,
+                vertex_buf: &geometry.vertices,
+                index_buf: &geometry.indices,
+                size_desc: &entry.size_desc,
+                first_vertex: entry.first_vertex,
+                vertex_stride: entry.vertex_stride,
+                first_index: entry.first_index,
+                flags: blas_flags,
+            });
+            let blas = device.create_blas(
+                &wgpu::CreateBlasDescriptor {
+                    label: Some("aether-ray-shadow-mesh-dynamic"),
+                    flags: blas_flags,
+                    update_mode: wgpu::AccelerationStructureUpdateMode::PreferUpdate,
+                },
+                wgpu::BlasGeometrySizeDescriptors::Triangles {
+                    descriptors: vec![entry.size_desc.clone()],
+                },
+            );
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-blas-upgrade-dynamic"),
+            });
+            enc.build_acceleration_structures(
+                [&wgpu::BlasBuildEntry {
+                    blas: &blas,
+                    geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
+                        wgpu::BlasTriangleGeometry {
+                            size: &entry.size_desc,
+                            vertex_buffer: &geometry.vertices,
+                            first_vertex: entry.first_vertex,
+                            vertex_stride: entry.vertex_stride,
+                            index_buffer: Some(&geometry.indices),
+                            first_index: Some(entry.first_index),
+                            transform_buffer: None,
+                            transform_buffer_offset: None,
+                        },
+                    ]),
+                }],
+                [],
+            );
+            entry.blas = blas;
+            entry.is_dynamic = true;
+            entry.dirty_refit = false;
+            entry.build_scratch_size = build_scratch_size;
+            entry.update_scratch_size = update_scratch_size;
+            if let Some(transform) = self.transforms.get(draw_index).copied() {
+                if let Some(slot) = self.tlas.get_mut_single(draw_index) {
+                    *slot = Some(wgpu::TlasInstance::new(
+                        &entry.blas,
+                        transform,
+                        draw_index as u32,
+                        0xff,
+                    ));
+                }
+            }
+            enc.build_acceleration_structures([], [&self.tlas]);
+            queue.submit([enc.finish()]);
+            self.tlas_dirty = false;
+        } else {
+            entry.dirty_refit = true;
+            self.tlas_dirty = true;
+        }
+    }
+
+    /// Ensure an indexed draw BLAS is dynamic (`ALLOW_UPDATE | PREFER_FAST_BUILD`) and built.
+    pub fn ensure_indexed_draw_dynamic(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        geometry: &IndexedGeometry,
+        draw_index: usize,
+    ) {
+        if self.meshes.get(draw_index).is_some_and(|e| !e.is_dynamic) {
+            self.mark_indexed_draw_dynamic_and_dirty(device, queue, geometry, draw_index, None);
+        }
+    }
+
+    /// Register or refresh a skinned entity's persistent `ALLOW_UPDATE | PREFER_FAST_BUILD` BLAS.
+    pub fn register_skinned_entity(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        skin: &SkinnedMeshGpu,
+    ) {
+        let size_desc = wgpu::BlasTriangleGeometrySizeDescriptor {
+            vertex_format: wgpu::VertexFormat::Float32x3,
+            vertex_count: skin.vertex_count,
+            index_format: Some(wgpu::IndexFormat::Uint32),
+            index_count: Some(skin.index_count),
+            flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+        };
+        let blas_flags = wgpu::AccelerationStructureFlags::ALLOW_UPDATE
+            | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD;
+        let (build_scratch_size, update_scratch_size) = query_blas_build_sizes(&BlasSizeQueryArgs {
+            device,
+            vertex_buf: &skin.deformed_vertex_buf,
+            index_buf: &skin.index_buf,
+            size_desc: &size_desc,
+            first_vertex: 0,
+            vertex_stride: size_of::<DrawVertex>() as u64,
+            first_index: 0,
+            flags: blas_flags,
+        });
+        let blas = device.create_blas(
+            &wgpu::CreateBlasDescriptor {
+                label: Some("aether-ray-skinned-blas"),
+                flags: blas_flags,
+                update_mode: wgpu::AccelerationStructureUpdateMode::PreferUpdate,
+            },
+            wgpu::BlasGeometrySizeDescriptors::Triangles {
+                descriptors: vec![size_desc.clone()],
+            },
+        );
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("aether-skinned-blas-init"),
+        });
+        enc.build_acceleration_structures(
+            [&wgpu::BlasBuildEntry {
+                blas: &blas,
+                geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
+                    wgpu::BlasTriangleGeometry {
+                        size: &size_desc,
+                        vertex_buffer: &skin.deformed_vertex_buf,
+                        first_vertex: 0,
+                        vertex_stride: size_of::<DrawVertex>() as u64,
+                        index_buffer: Some(&skin.index_buf),
+                        first_index: Some(0),
+                        transform_buffer: None,
+                        transform_buffer_offset: None,
+                    },
+                ]),
+            }],
+            [],
+        );
+        queue.submit([enc.finish()]);
+        self.skinned_blases.insert(
+            skin.entity_id,
+            SkinnedBlasEntry {
+                blas_entry: BlasEntry {
+                    blas,
+                    size_desc,
+                    first_vertex: 0,
+                    vertex_stride: size_of::<DrawVertex>() as u64,
+                    first_index: 0,
+                    is_dynamic: true,
+                    dirty_refit: false,
+                    update_scratch_size,
+                    build_scratch_size,
+                },
+                vertex_count: skin.vertex_count,
+                index_count: skin.index_count,
+            },
+        );
+        if self.snapshot_mode {
+            self.rebuild_snapshot_tlas(device, queue);
+        }
+    }
+
+    pub fn unregister_skinned_entity(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        entity_id: u64,
+    ) {
+        if self.skinned_blases.remove(&entity_id).is_some() && self.snapshot_mode {
+            self.rebuild_snapshot_tlas(device, queue);
+        }
+    }
+
+    pub fn mark_skinned_dirty(&mut self, entity_id: u64, indexed_draw_index: Option<usize>) {
+        if let Some(entry) = self.skinned_blases.get_mut(&entity_id) {
+            entry.blas_entry.dirty_refit = true;
+            self.tlas_dirty = true;
+        }
+        if let Some(draw_idx) = indexed_draw_index {
+            if let Some(entry) = self.meshes.get_mut(draw_idx) {
+                if entry.is_dynamic {
+                    entry.dirty_refit = true;
+                    self.tlas_dirty = true;
+                }
+            }
+        }
+    }
+
+    /// Incrementally synchronize static + skinned BLAS/TLAS state from `RenderSceneSnapshot`.
+    pub fn sync_snapshot(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        snapshot: &RenderSceneSnapshot,
+        skinning: Option<&crate::skinning_rt::SkinningRtGpu>,
+    ) {
+        self.snapshot_mode = true;
+        self.meshes.clear();
+        self.transforms.clear();
+
+        let active_mesh_ids: HashSet<u32> = snapshot.meshes.iter().map(|m| m.handle.0).collect();
+        self.snapshot_mesh_cache
+            .retain(|k, _| active_mesh_ids.contains(k));
+
+        let mut build_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("aether-snapshot-blas-sync"),
+        });
+        let mut any_blas_built = false;
+
+        for mesh in &snapshot.meshes {
+            let needs_rebuild = self
+                .snapshot_mesh_cache
+                .get(&mesh.handle.0)
+                .is_none_or(|c| c.generation != mesh.generation);
+            if !needs_rebuild || mesh.vertices.is_empty() || mesh.indices.is_empty() {
+                continue;
+            }
+            let draw_verts: Vec<DrawVertex> = mesh
+                .vertices
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| DrawVertex {
+                    vertex: v,
+                    uv: mesh.texcoords.get(i).copied().unwrap_or([0.0; 2]),
+                    tangent: mesh.tangents.get(i).copied().unwrap_or([0.0; 4]),
+                })
+                .collect();
+            let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("aether-snap-rt-vb"),
+                contents: bytemuck::cast_slice(&draw_verts),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::BLAS_INPUT,
+            });
+            let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("aether-snap-rt-ib"),
+                contents: bytemuck::cast_slice(&mesh.indices),
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::BLAS_INPUT,
+            });
+            let size_desc = wgpu::BlasTriangleGeometrySizeDescriptor {
+                vertex_format: wgpu::VertexFormat::Float32x3,
+                vertex_count: draw_verts.len() as u32,
+                index_format: Some(wgpu::IndexFormat::Uint32),
+                index_count: Some(mesh.indices.len() as u32),
+                flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+            };
+            let blas = device.create_blas(
+                &wgpu::CreateBlasDescriptor {
+                    label: Some("aether-snap-static-blas"),
+                    flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
+                    update_mode: wgpu::AccelerationStructureUpdateMode::Build,
+                },
+                wgpu::BlasGeometrySizeDescriptors::Triangles {
+                    descriptors: vec![size_desc.clone()],
+                },
+            );
+            build_enc.build_acceleration_structures(
+                [&wgpu::BlasBuildEntry {
+                    blas: &blas,
+                    geometry: wgpu::BlasGeometries::TriangleGeometries(vec![
+                        wgpu::BlasTriangleGeometry {
+                            size: &size_desc,
+                            vertex_buffer: &vertex_buf,
+                            first_vertex: 0,
+                            vertex_stride: size_of::<DrawVertex>() as u64,
+                            index_buffer: Some(&index_buf),
+                            first_index: Some(0),
+                            transform_buffer: None,
+                            transform_buffer_offset: None,
+                        },
+                    ]),
+                }],
+                [],
+            );
+            any_blas_built = true;
+            let vram_bytes = vertex_buf.size() + index_buf.size();
+            self.snapshot_mesh_cache.insert(
+                mesh.handle.0,
+                SnapshotStaticMesh {
+                    generation: mesh.generation,
+                    _vertex_buf: vertex_buf,
+                    _index_buf: index_buf,
+                    blas_entry: BlasEntry {
+                        blas,
+                        size_desc,
+                        first_vertex: 0,
+                        vertex_stride: size_of::<DrawVertex>() as u64,
+                        first_index: 0,
+                        is_dynamic: false,
+                        dirty_refit: false,
+                        update_scratch_size: 0,
+                        build_scratch_size: 0,
+                    },
+                    tri_range: (0, 0),
+                    vram_bytes,
+                },
+            );
+        }
+
+        if any_blas_built {
+            queue.submit([build_enc.finish()]);
+        }
+
+        // Update BounceTriangles if snapshot meshes or materials changed.
+        let mut tri_hasher = DefaultHasher::new();
+        for m in &snapshot.meshes {
+            m.handle.0.hash(&mut tri_hasher);
+            m.generation.hash(&mut tri_hasher);
+        }
+        let tri_hash = tri_hasher.finish();
+        let mut bg_dirty = false;
+        if tri_hash != self.snapshot_tri_hash {
+            self.snapshot_tri_hash = tri_hash;
+            let mut all_tris: Vec<BounceTriangle> = Vec::new();
+            for m in &snapshot.meshes {
+                let start = all_tris.len() as u32;
+                for tri in m.indices.chunks_exact(3) {
+                    let i0 = tri[0] as usize;
+                    let i1 = tri[1] as usize;
+                    let i2 = tri[2] as usize;
+                    let uv0 = m.texcoords.get(i0).copied().unwrap_or([0.0; 2]);
+                    let uv1 = m.texcoords.get(i1).copied().unwrap_or([0.0; 2]);
+                    let uv2 = m.texcoords.get(i2).copied().unwrap_or([0.0; 2]);
+                    let n0 = oct_encode_normal(m.vertices.get(i0).map_or([0.0, 1.0, 0.0], |v| v.normal));
+                    let n1 = oct_encode_normal(m.vertices.get(i1).map_or([0.0, 1.0, 0.0], |v| v.normal));
+                    let n2 = oct_encode_normal(m.vertices.get(i2).map_or([0.0, 1.0, 0.0], |v| v.normal));
+                    all_tris.push(BounceTriangle {
+                        albedo_metallic: [1.0, 1.0, 1.0, 0.0],
+                        emissive_roughness: [m.emission[0], m.emission[1], m.emission[2], 0.5],
+                        uv0_uv1: [uv0[0], uv0[1], uv1[0], uv1[1]],
+                        uv2_n0xy: [uv2[0], uv2[1], n0[0], n0[1]],
+                        n1xy_n2xy: [n1[0], n1[1], n2[0], n2[1]],
+                    });
+                }
+                let cnt = (all_tris.len() as u32).saturating_sub(start);
+                if let Some(cached) = self.snapshot_mesh_cache.get_mut(&m.handle.0) {
+                    cached.tri_range = (start, cnt);
+                }
+            }
+            self.triangles_buf = if all_tris.is_empty() {
+                create_triangles_buf(device, &[BounceTriangle::default()])
+            } else {
+                create_triangles_buf(device, &all_tris)
+            };
+            bg_dirty = true;
+        }
+
+        // Hash textures to rebuild bounce atlas only when textures change.
+        let mut tex_hasher = DefaultHasher::new();
+        for t in &snapshot.textures {
+            t.handle.0.hash(&mut tex_hasher);
+            t.generation.hash(&mut tex_hasher);
+        }
+        let tex_hash = tex_hasher.finish();
+        let tex_map: HashMap<u32, (&[u8], u32, u32)> = snapshot
+            .textures
+            .iter()
+            .map(|t| (t.handle.0, (t.rgba.as_slice(), t.width, t.height)))
+            .collect();
+        let mat_map: HashMap<u32, &RenderMaterialDesc> = snapshot
+            .materials
+            .iter()
+            .map(|m| (m.handle.0, m))
+            .collect();
+
+        if tex_hash != self.snapshot_tex_hash {
+            self.snapshot_tex_hash = tex_hash;
+            let base_inputs: Vec<Option<(&[u8], u32, u32)>> = snapshot
+                .entities
+                .iter()
+                .map(|e| {
+                    mat_map
+                        .get(&e.material.0)
+                        .and_then(|m| m.base_color_tex)
+                        .and_then(|th| tex_map.get(&th.0).copied())
+                })
+                .collect();
+            let mr_inputs: Vec<Option<(&[u8], u32, u32)>> = snapshot
+                .entities
+                .iter()
+                .map(|e| {
+                    mat_map
+                        .get(&e.material.0)
+                        .and_then(|m| m.metallic_roughness_tex)
+                        .and_then(|th| tex_map.get(&th.0).copied())
+                })
+                .collect();
+            let (atlas_texture, atlas_view, atlas_rects, atlas_bytes) =
+                build_bounce_atlas(device, queue, &base_inputs);
+            self._atlas_texture = atlas_texture;
+            self.atlas_view = atlas_view;
+            self.mesh_atlas_rects = atlas_rects;
+            let (mr_atlas_texture, mr_atlas_view, mr_rects, mr_bytes) =
+                build_mr_atlas(device, queue, &mr_inputs);
+            self._mr_atlas_texture = mr_atlas_texture;
+            self.mr_atlas_view = mr_atlas_view;
+            self.mesh_mr_atlas_rects = mr_rects;
+            self.atlas_vram_bytes = atlas_bytes + mr_bytes;
+            bg_dirty = true;
+        }
+
+        self.has_alpha_masked = snapshot.materials.iter().any(|m| m.alpha_cutoff > 0.0);
+
+        let mesh_emission_map: HashMap<u32, [f32; 3]> = snapshot
+            .meshes
+            .iter()
+            .map(|m| (m.handle.0, m.emission))
+            .collect();
+
+        self.snapshot_entities.clear();
+        for (i, e) in snapshot.entities.iter().enumerate() {
+            let mat = mat_map.get(&e.material.0).copied();
+            let albedo = mat.map_or([1.0, 1.0, 1.0], |m| {
+                [
+                    m.base_color_factor[0],
+                    m.base_color_factor[1],
+                    m.base_color_factor[2],
+                ]
+            });
+            let metallic = mat.map_or(0.0, |m| m.metallic);
+            let roughness = mat.map_or(0.5, |m| m.roughness);
+            let emission = mat.map_or_else(
+                || mesh_emission_map.get(&e.mesh.0).copied().unwrap_or([0.0; 3]),
+                |m| m.emissive_factor,
+            );
+            let alpha_cutoff = mat.map_or(0.0, |m| m.alpha_cutoff);
+            let tri_range = self
+                .snapshot_mesh_cache
+                .get(&e.mesh.0)
+                .map_or((0, 0), |c| c.tri_range);
+            let atlas_rect = self.mesh_atlas_rects.get(i).copied().unwrap_or([0.0; 4]);
+            let mr_atlas_rect = self.mesh_mr_atlas_rects.get(i).copied().unwrap_or([0.0; 4]);
+            self.snapshot_entities.push(SnapshotEntityMeta {
+                entity_id: e.id,
+                mesh_handle: e.mesh.0,
+                transform: mat4_cols_to_tlas_affine(e.transform),
+                albedo,
+                metallic,
+                roughness,
+                emission,
+                alpha_cutoff,
+                atlas_rect,
+                mr_atlas_rect,
+                tri_range,
+                visible: e.visible,
+                cast_shadows: e.cast_shadows,
+            });
+        }
+
+        // Ensure any registered skinned meshes have BLASes registered in RayShadows.
+        if let Some(skin_rt) = skinning {
+            let missing: Vec<u64> = skin_rt
+                .entries()
+                .keys()
+                .copied()
+                .filter(|id| !self.skinned_blases.contains_key(id))
+                .collect();
+            for id in missing {
+                if let Some(skin_entry) = skin_rt.get(id) {
+                    self.register_skinned_entity(device, queue, skin_entry);
+                }
+            }
+        }
+
+        if bg_dirty {
+            self.bind_group = bind_tlas(RayShadowBindArgs {
+                device,
+                layout: &self.layout,
+                tlas: &self.tlas,
+                materials_buf: &self.materials_buf,
+                triangles_buf: &self.triangles_buf,
+                atlas_view: &self.atlas_view,
+                atlas_sampler: &self.atlas_sampler,
+                mr_atlas_view: &self.mr_atlas_view,
+            });
+            self.tlas_gen = self.tlas_gen.wrapping_add(1);
+        }
+        self.rebuild_snapshot_tlas(device, queue);
+    }
+
+    fn rebuild_snapshot_tlas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let mut active_count = 0usize;
+        let mut bounce_mats: Vec<BounceMaterial> = Vec::new();
+
+        for ent in &self.snapshot_entities {
+            if !ent.visible || !ent.cast_shadows {
+                continue;
+            }
+            if active_count >= MAX_INSTANCES as usize {
+                break;
+            }
+            let has_blas = self.skinned_blases.contains_key(&ent.entity_id)
+                || self.snapshot_mesh_cache.contains_key(&ent.mesh_handle);
+            if !has_blas {
+                continue;
+            }
+            let cutoff_bits = if ent.alpha_cutoff > 0.0 {
+                ent.alpha_cutoff.to_bits()
+            } else {
+                0
+            };
+            let scene_flags = u32::from(self.has_alpha_masked);
+            bounce_mats.push(BounceMaterial {
+                albedo_metallic: [ent.albedo[0], ent.albedo[1], ent.albedo[2], ent.metallic],
+                emissive_roughness: [
+                    ent.emission[0],
+                    ent.emission[1],
+                    ent.emission[2],
+                    ent.roughness,
+                ],
+                meta: [ent.tri_range.0, ent.tri_range.1, cutoff_bits, scene_flags],
+                atlas_rect: ent.atlas_rect,
+                mr_atlas_rect: ent.mr_atlas_rect,
+            });
+            active_count += 1;
+        }
+
+        let standalone_skinned =
+            self.snapshot_entities.is_empty() && !self.skinned_blases.is_empty();
+        if standalone_skinned {
+            for _ in self.skinned_blases.keys().take(MAX_INSTANCES as usize) {
+                bounce_mats.push(BounceMaterial::default());
+                active_count += 1;
+            }
+        }
+
+        if !bounce_mats.is_empty() {
+            queue.write_buffer(&self.materials_buf, 0, bytemuck::cast_slice(&bounce_mats));
+        }
+
+        let needed = (active_count as u32).max(1);
+        if needed > self.tlas_capacity {
+            let new_cap = needed.next_power_of_two().min(MAX_INSTANCES).max(needed);
+            self.tlas = create_tlas(device, new_cap);
+            self.tlas_capacity = new_cap;
+            self.bind_group = bind_tlas(RayShadowBindArgs {
+                device,
+                layout: &self.layout,
+                tlas: &self.tlas,
+                materials_buf: &self.materials_buf,
+                triangles_buf: &self.triangles_buf,
+                atlas_view: &self.atlas_view,
+                atlas_sampler: &self.atlas_sampler,
+                mr_atlas_view: &self.mr_atlas_view,
+            });
+            self.tlas_gen = self.tlas_gen.wrapping_add(1);
+        }
+
+        let cap = self.tlas.get().len();
+        if let Some(slots) = self.tlas.get_mut_slice(0..cap) {
+            for slot in slots.iter_mut() {
+                *slot = None;
+            }
+            let mut idx = 0usize;
+            if standalone_skinned {
+                let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+                for skinned in self.skinned_blases.values() {
+                    if idx >= cap {
+                        break;
+                    }
+                    slots[idx] = Some(wgpu::TlasInstance::new(
+                        &skinned.blas_entry.blas,
+                        identity,
+                        idx as u32,
+                        0xff,
+                    ));
+                    idx += 1;
+                }
+            } else {
+                for ent in &self.snapshot_entities {
+                    if !ent.visible || !ent.cast_shadows {
+                        continue;
+                    }
+                    if idx >= cap {
+                        break;
+                    }
+                    let blas_ref = self
+                        .skinned_blases
+                        .get(&ent.entity_id)
+                        .map(|s| &s.blas_entry.blas)
+                        .or_else(|| {
+                            self.snapshot_mesh_cache
+                                .get(&ent.mesh_handle)
+                                .map(|m| &m.blas_entry.blas)
+                        });
+                    if let Some(blas) = blas_ref {
+                        slots[idx] = Some(wgpu::TlasInstance::new(
+                            blas,
+                            ent.transform,
+                            idx as u32,
+                            0xff,
+                        ));
+                        idx += 1;
+                    }
+                }
+            }
+        }
+
+        let mut tlas_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("aether-snapshot-tlas-build"),
+        });
+        tlas_enc.build_acceleration_structures([], [&self.tlas]);
+        queue.submit([tlas_enc.finish()]);
+        self.tlas_dirty = false;
     }
 
     pub fn prepare(
@@ -1215,6 +2030,9 @@ impl RayShadows {
         queue: &wgpu::Queue,
         instances: &[MeshInstance],
     ) {
+        if self.snapshot_mode {
+            return;
+        }
         let count = instances.len().min(self.meshes.len());
         if count > 0 {
             let bounce: Vec<BounceMaterial> = instances[..count]
@@ -1250,23 +2068,488 @@ impl RayShadows {
             .iter()
             .take(self.meshes.len())
             .map(instance_affine);
-        if transforms.clone().eq(self.transforms.iter().copied()) {
+        if transforms.clone().eq(self.transforms.iter().copied()) && !self.tlas_dirty {
             return;
         }
         self.transforms.clear();
         self.transforms.extend(transforms);
-        for (index, blas) in self.meshes.iter().enumerate() {
+        for (index, entry) in self.meshes.iter().enumerate() {
             self.tlas[index] = self
                 .transforms
                 .get(index)
-                .map(|&transform| wgpu::TlasInstance::new(blas, transform, index as u32, 0xff));
+                .map(|&transform| wgpu::TlasInstance::new(&entry.blas, transform, index as u32, 0xff));
         }
         let mut tlas_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("aether-tlas-build"),
         });
         tlas_encoder.build_acceleration_structures([], [&self.tlas]);
         queue.submit([tlas_encoder.finish()]);
+        self.tlas_dirty = false;
     }
+
+    /// Execute in-place HAL `AccelerationStructureBuildMode::Update` refits for any dirty
+    /// dynamic BLASes (skinned meshes and `update_indexed_mesh_vertices` targets), followed by
+    /// TLAS update so `tlas_build_index >= blas_build_index`. Submits `pre_cmds` ahead of the
+    /// refit in a single `queue.submit(...)`. Returns `(refit_count, refit_ms)`.
+    pub fn flush_refits_with_cmds(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut pre_cmds: Vec<wgpu::CommandBuffer>,
+        geometry: Option<&IndexedGeometry>,
+        skinning: Option<&crate::skinning_rt::SkinningRtGpu>,
+    ) -> (u64, f64) {
+        let mut targets: Vec<RefitTarget<'_>> = Vec::new();
+        if let Some(geom) = geometry {
+            for entry in &mut self.meshes {
+                if entry.is_dynamic && entry.dirty_refit {
+                    targets.push(RefitTarget {
+                        entry,
+                        vertex_buf: &geom.vertices,
+                        index_buf: &geom.indices,
+                    });
+                }
+            }
+        }
+        if let Some(skin_rt) = skinning {
+            for (entity_id, skinned) in &mut self.skinned_blases {
+                if skinned.blas_entry.dirty_refit {
+                    if let Some(skin_gpu) = skin_rt.get(*entity_id) {
+                        if skin_gpu.vertex_count == skinned.vertex_count
+                            && skin_gpu.index_count == skinned.index_count
+                        {
+                            targets.push(RefitTarget {
+                                entry: &mut skinned.blas_entry,
+                                vertex_buf: &skin_gpu.deformed_vertex_buf,
+                                index_buf: &skin_gpu.index_buf,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        if targets.is_empty() {
+            if self.tlas_dirty {
+                let mut tlas_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("aether-tlas-refresh"),
+                });
+                tlas_enc.build_acceleration_structures([], [&self.tlas]);
+                pre_cmds.push(tlas_enc.finish());
+                self.tlas_dirty = false;
+            }
+            if !pre_cmds.is_empty() {
+                queue.submit(pre_cmds);
+            }
+            return (0, 0.0);
+        }
+
+        let t0 = std::time::Instant::now();
+        let refit_count = targets.len() as u64;
+
+        let mut offsets = Vec::with_capacity(targets.len());
+        let mut total_scratch = 0u64;
+        for t in &targets {
+            let align = 256u64;
+            let aligned_off = total_scratch.next_multiple_of(align);
+            offsets.push(aligned_off);
+            let sz = t.entry.update_scratch_size.max(4096);
+            total_scratch = aligned_off + sz;
+        }
+        ensure_scratch_buf(
+            device,
+            &mut self.scratch_buf,
+            &mut self.scratch_size,
+            total_scratch,
+        );
+
+        let mut pre_barrier_enc =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-blas-refit-pre-barrier"),
+            });
+        {
+            let mut seen = HashSet::new();
+            let mut transitions: Vec<wgpu::BufferTransition<&wgpu::Buffer>> = Vec::new();
+            for t in &targets {
+                let vp = t.vertex_buf as *const wgpu::Buffer as usize;
+                if seen.insert(vp) {
+                    transitions.push(wgpu::BufferTransition {
+                        buffer: t.vertex_buf,
+                        state: wgpu::BufferUses::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT,
+                    });
+                }
+                let ip = t.index_buf as *const wgpu::Buffer as usize;
+                if seen.insert(ip) {
+                    transitions.push(wgpu::BufferTransition {
+                        buffer: t.index_buf,
+                        state: wgpu::BufferUses::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT,
+                    });
+                }
+            }
+            if let Some(scratch) = self.scratch_buf.as_ref() {
+                transitions.push(wgpu::BufferTransition {
+                    buffer: scratch,
+                    state: wgpu::BufferUses::STORAGE_READ_WRITE,
+                });
+            }
+            pre_barrier_enc.transition_resources(transitions.into_iter(), std::iter::empty());
+        }
+
+        let mut refit_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("aether-blas-hal-refit"),
+        });
+        let used_hal = if let Some(scratch) = self.scratch_buf.as_ref() {
+            encode_hal_blas_refit(&mut refit_enc, scratch, &mut targets, &offsets)
+        } else {
+            false
+        };
+
+        if used_hal {
+            let mut tlas_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-blas-refit-tlas"),
+            });
+            tlas_enc.build_acceleration_structures([], [&self.tlas]);
+            pre_cmds.push(pre_barrier_enc.finish());
+            pre_cmds.push(refit_enc.finish());
+            pre_cmds.push(tlas_enc.finish());
+            queue.submit(pre_cmds);
+        } else {
+            // Safe wgpu fallback if backend does not expose Dx12/Vulkan HAL.
+            let mut fallback_enc =
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("aether-blas-fallback-rebuild"),
+                });
+            let geom_storages: Vec<(
+                wgpu::BlasTriangleGeometrySizeDescriptor,
+                wgpu::BlasGeometries<'_>,
+            )> = targets
+                .iter()
+                .map(|t| {
+                    let sz = t.entry.size_desc.clone();
+                    let tri = wgpu::BlasTriangleGeometry {
+                        size: &t.entry.size_desc,
+                        vertex_buffer: t.vertex_buf,
+                        first_vertex: t.entry.first_vertex,
+                        vertex_stride: t.entry.vertex_stride,
+                        index_buffer: Some(t.index_buf),
+                        first_index: Some(t.entry.first_index),
+                        transform_buffer: None,
+                        transform_buffer_offset: None,
+                    };
+                    (sz, wgpu::BlasGeometries::TriangleGeometries(vec![tri]))
+                })
+                .collect();
+            let entries: Vec<wgpu::BlasBuildEntry<'_>> = targets
+                .iter()
+                .zip(geom_storages.iter())
+                .map(|(t, (_, g))| wgpu::BlasBuildEntry {
+                    blas: &t.entry.blas,
+                    geometry: match g {
+                        wgpu::BlasGeometries::TriangleGeometries(vec) => {
+                            wgpu::BlasGeometries::TriangleGeometries(vec![
+                                wgpu::BlasTriangleGeometry {
+                                    size: &t.entry.size_desc,
+                                    vertex_buffer: vec[0].vertex_buffer,
+                                    first_vertex: vec[0].first_vertex,
+                                    vertex_stride: vec[0].vertex_stride,
+                                    index_buffer: vec[0].index_buffer,
+                                    first_index: vec[0].first_index,
+                                    transform_buffer: None,
+                                    transform_buffer_offset: None,
+                                },
+                            ])
+                        }
+                        _ => unreachable!(),
+                    },
+                })
+                .collect();
+            let refs: Vec<&wgpu::BlasBuildEntry<'_>> = entries.iter().collect();
+            fallback_enc.build_acceleration_structures(refs, [&self.tlas]);
+            pre_cmds.push(fallback_enc.finish());
+            queue.submit(pre_cmds);
+        }
+
+        for t in &mut targets {
+            t.entry.dirty_refit = false;
+        }
+        self.tlas_dirty = false;
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.blas_refit_count += refit_count;
+        self.last_refit_ms = elapsed_ms;
+        (refit_count, elapsed_ms)
+    }
+}
+
+struct RefitTarget<'a> {
+    entry: &'a mut BlasEntry,
+    vertex_buf: &'a wgpu::Buffer,
+    index_buf: &'a wgpu::Buffer,
+}
+
+#[derive(Clone)]
+struct BlasRefitMeta {
+    size_desc: wgpu::BlasTriangleGeometrySizeDescriptor,
+    first_vertex: u32,
+    vertex_stride: u64,
+    first_index: u32,
+}
+
+fn mat4_cols_to_tlas_affine(m: [[f32; 4]; 4]) -> [f32; 12] {
+    [
+        m[0][0], m[1][0], m[2][0], m[3][0], m[0][1], m[1][1], m[2][1], m[3][1], m[0][2], m[1][2],
+        m[2][2], m[3][2],
+    ]
+}
+
+fn ensure_scratch_buf(
+    device: &wgpu::Device,
+    scratch_buf: &mut Option<wgpu::Buffer>,
+    scratch_size: &mut u64,
+    required: u64,
+) {
+    let min_size = required.max(65536);
+    if *scratch_size >= min_size && scratch_buf.is_some() {
+        return;
+    }
+    let alloc_size = min_size.next_power_of_two();
+    *scratch_buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("aether-blas-refit-scratch"),
+        size: alloc_size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::BLAS_INPUT,
+        mapped_at_creation: false,
+    }));
+    *scratch_size = alloc_size;
+}
+
+struct BlasSizeQueryArgs<'a> {
+    device: &'a wgpu::Device,
+    vertex_buf: &'a wgpu::Buffer,
+    index_buf: &'a wgpu::Buffer,
+    size_desc: &'a wgpu::BlasTriangleGeometrySizeDescriptor,
+    first_vertex: u32,
+    vertex_stride: u64,
+    first_index: u32,
+    flags: wgpu::AccelerationStructureFlags,
+}
+
+fn query_blas_build_sizes(args: &BlasSizeQueryArgs<'_>) -> (u64, u64) {
+    #[cfg(target_os = "windows")]
+    if let Some(sizes) = query_blas_sizes_hal::<wgpu::hal::api::Dx12>(args) {
+        return sizes;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(sizes) = query_blas_sizes_hal::<wgpu::hal::api::Vulkan>(args) {
+        return sizes;
+    }
+    let fallback = (u64::from(args.size_desc.vertex_count) * 256).max(65536);
+    (fallback, fallback)
+}
+
+fn query_blas_sizes_hal<A: wgpu::hal::Api>(args: &BlasSizeQueryArgs<'_>) -> Option<(u64, u64)> {
+    use wgpu::hal::Device as _;
+    unsafe {
+        let hal_dev = args.device.as_hal::<A>()?;
+        let v_raw = args.vertex_buf.as_hal::<A>()?;
+        let i_raw = args.index_buf.as_hal::<A>()?;
+        let tris = wgpu::hal::AccelerationStructureTriangles::<A::Buffer> {
+            vertex_buffer: Some(&*v_raw),
+            vertex_format: args.size_desc.vertex_format,
+            first_vertex: args.first_vertex,
+            vertex_count: args.size_desc.vertex_count,
+            vertex_stride: args.vertex_stride,
+            indices: Some(wgpu::hal::AccelerationStructureTriangleIndices {
+                format: args.size_desc.index_format.unwrap_or(wgpu::IndexFormat::Uint32),
+                buffer: Some(&*i_raw),
+                offset: args.first_index * 4,
+                count: args.size_desc.index_count.unwrap_or(0),
+            }),
+            transform: None,
+            flags: args.size_desc.flags,
+        };
+        let entries = wgpu::hal::AccelerationStructureEntries::Triangles(vec![tris]);
+        let sizes = hal_dev.get_acceleration_structure_build_sizes(
+            &wgpu::hal::GetAccelerationStructureBuildSizesDescriptor {
+                entries: &entries,
+                flags: args.flags,
+            },
+        );
+        Some((
+            sizes.build_scratch_size.max(4096),
+            sizes.update_scratch_size.max(4096),
+        ))
+    }
+}
+
+fn encode_hal_blas_refit(
+    refit_enc: &mut wgpu::CommandEncoder,
+    scratch_buf: &wgpu::Buffer,
+    targets: &mut [RefitTarget<'_>],
+    offsets: &[u64],
+) -> bool {
+    #[cfg(target_os = "windows")]
+    if try_encode_hal_refit::<wgpu::hal::api::Dx12>(refit_enc, scratch_buf, targets, offsets, false)
+    {
+        return true;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if try_encode_hal_refit::<wgpu::hal::api::Vulkan>(
+        refit_enc,
+        scratch_buf,
+        targets,
+        offsets,
+        true,
+    ) {
+        return true;
+    }
+    false
+}
+
+fn try_encode_hal_refit<A: wgpu::hal::Api>(
+    refit_enc: &mut wgpu::CommandEncoder,
+    scratch_buf: &wgpu::Buffer,
+    targets: &mut [RefitTarget<'_>],
+    offsets: &[u64],
+    is_vulkan: bool,
+) -> bool {
+    use wgpu::hal::CommandEncoder as _;
+    let metas: Vec<BlasRefitMeta> = targets
+        .iter()
+        .map(|t| BlasRefitMeta {
+            size_desc: t.entry.size_desc.clone(),
+            first_vertex: t.entry.first_vertex,
+            vertex_stride: t.entry.vertex_stride,
+            first_index: t.entry.first_index,
+        })
+        .collect();
+
+    let encoded = unsafe {
+        let Some(scratch_raw) = scratch_buf.as_hal::<A>() else {
+            return false;
+        };
+        let mut v_guards = Vec::with_capacity(targets.len());
+        let mut i_guards = Vec::with_capacity(targets.len());
+        for t in targets.iter() {
+            let Some(vg) = t.vertex_buf.as_hal::<A>() else {
+                return false;
+            };
+            let Some(ig) = t.index_buf.as_hal::<A>() else {
+                return false;
+            };
+            v_guards.push(vg);
+            i_guards.push(ig);
+        }
+        let mut blas_guards = Vec::with_capacity(targets.len());
+        for t in targets.iter_mut() {
+            let Some(bg) = t.entry.blas.as_hal::<A>() else {
+                return false;
+            };
+            blas_guards.push(bg);
+        }
+
+        let ok = refit_enc.as_hal_mut::<A, _, _>(|opt_raw| {
+            let Some(raw_enc) = opt_raw else {
+                return false;
+            };
+            let entries_storage: Vec<wgpu::hal::AccelerationStructureEntries<'_, A::Buffer>> = metas
+                .iter()
+                .enumerate()
+                .map(|(idx, meta)| {
+                    let tris = wgpu::hal::AccelerationStructureTriangles::<A::Buffer> {
+                        vertex_buffer: Some(&*v_guards[idx]),
+                        vertex_format: meta.size_desc.vertex_format,
+                        first_vertex: meta.first_vertex,
+                        vertex_count: meta.size_desc.vertex_count,
+                        vertex_stride: meta.vertex_stride,
+                        indices: Some(wgpu::hal::AccelerationStructureTriangleIndices {
+                            format: meta
+                                .size_desc
+                                .index_format
+                                .unwrap_or(wgpu::IndexFormat::Uint32),
+                            buffer: Some(&*i_guards[idx]),
+                            offset: meta.first_index * 4,
+                            count: meta.size_desc.index_count.unwrap_or(0),
+                        }),
+                        transform: None,
+                        flags: meta.size_desc.flags,
+                    };
+                    wgpu::hal::AccelerationStructureEntries::Triangles(vec![tris])
+                })
+                .collect();
+
+            let descriptors: Vec<
+                wgpu::hal::BuildAccelerationStructureDescriptor<
+                    '_,
+                    A::Buffer,
+                    A::AccelerationStructure,
+                >,
+            > = entries_storage
+                .iter()
+                .enumerate()
+                .map(|(idx, entries)| wgpu::hal::BuildAccelerationStructureDescriptor {
+                    entries,
+                    mode: wgpu::hal::AccelerationStructureBuildMode::Update,
+                    flags: wgpu::AccelerationStructureFlags::ALLOW_UPDATE
+                        | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD,
+                    source_acceleration_structure: Some(&*blas_guards[idx]),
+                    destination_acceleration_structure: &*blas_guards[idx],
+                    scratch_buffer: &*scratch_raw,
+                    scratch_buffer_offset: offsets[idx],
+                })
+                .collect();
+
+            if is_vulkan {
+                raw_enc.transition_buffers(std::iter::once(wgpu::hal::BufferBarrier {
+                    buffer: &*scratch_raw,
+                    usage: wgpu::hal::StateTransition {
+                        from: wgpu::BufferUses::STORAGE_READ_WRITE,
+                        to: wgpu::BufferUses::ACCELERATION_STRUCTURE_SCRATCH,
+                    },
+                }));
+            }
+            raw_enc.place_acceleration_structure_barrier(
+                wgpu::hal::AccelerationStructureBarrier {
+                    usage: wgpu::hal::StateTransition {
+                        from: wgpu::hal::AccelerationStructureUses::BUILD_INPUT,
+                        to: wgpu::hal::AccelerationStructureUses::BUILD_OUTPUT,
+                    },
+                },
+            );
+            raw_enc.build_acceleration_structures(descriptors.len() as u32, descriptors);
+            raw_enc.place_acceleration_structure_barrier(
+                wgpu::hal::AccelerationStructureBarrier {
+                    usage: wgpu::hal::StateTransition {
+                        from: wgpu::hal::AccelerationStructureUses::BUILD_OUTPUT,
+                        to: wgpu::hal::AccelerationStructureUses::BUILD_INPUT,
+                    },
+                },
+            );
+            if is_vulkan {
+                raw_enc.transition_buffers(std::iter::once(wgpu::hal::BufferBarrier {
+                    buffer: &*scratch_raw,
+                    usage: wgpu::hal::StateTransition {
+                        from: wgpu::BufferUses::ACCELERATION_STRUCTURE_SCRATCH,
+                        to: wgpu::BufferUses::STORAGE_READ_WRITE,
+                    },
+                }));
+            }
+            true
+        });
+        drop(blas_guards);
+        drop(v_guards);
+        drop(i_guards);
+        drop(scratch_raw);
+        ok
+    };
+
+    if encoded {
+        unsafe {
+            refit_enc.mark_acceleration_structures_built(
+                targets.iter().map(|t| &t.entry.blas),
+                std::iter::empty(),
+            );
+        }
+    }
+    encoded
 }
 
 /// Pack unique mesh base-color RGBA8 textures into a single `<= 2048x2048` `Rgba8UnormSrgb` 2D atlas
@@ -1275,7 +2558,7 @@ fn build_bounce_atlas(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     textures: &[Option<(&[u8], u32, u32)>],
-) -> (wgpu::Texture, wgpu::TextureView, Vec<[f32; 4]>) {
+) -> (wgpu::Texture, wgpu::TextureView, Vec<[f32; 4]>, u64) {
     let mut unique_index: HashMap<(usize, usize, u32, u32), usize> = HashMap::new();
     let mut unique_textures: Vec<(&[u8], u32, u32)> = Vec::new();
     let mut mesh_to_tile: Vec<Option<usize>> = Vec::with_capacity(textures.len());
@@ -1324,7 +2607,7 @@ fn build_bounce_atlas(
             size,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        return (texture, view, vec![[0.0; 4]; textures.len()]);
+        return (texture, view, vec![[0.0; 4]; textures.len()], 4);
     }
 
     let unique_count = unique_textures.len() as u32;
@@ -1442,7 +2725,12 @@ fn build_bounce_atlas(
         .into_iter()
         .map(|opt| opt.map_or([0.0; 4], |idx| tile_rects[idx]))
         .collect();
-    (texture, view, rects)
+    (
+        texture,
+        view,
+        rects,
+        u64::from(atlas_w) * u64::from(atlas_h) * 4,
+    )
 }
 
 fn sample_bilinear_rgba8(src: &[u8], w: u32, h: u32, u: f32, v: f32) -> [u8; 4] {
@@ -1510,11 +2798,10 @@ fn sample_box_rgba8(src: &[u8], w: u32, h: u32, u0: f32, v0: f32, u1: f32, v1: f
 }
 
 fn create_triangles_buf(device: &wgpu::Device, triangles: &[BounceTriangle]) -> wgpu::Buffer {
-    use wgpu::util::DeviceExt;
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("aether-ray-bounce-triangles"),
         contents: bytemuck::cast_slice(triangles),
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     })
 }
 
@@ -1534,7 +2821,7 @@ fn build_mr_atlas(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     textures: &[Option<(&[u8], u32, u32)>],
-) -> (wgpu::Texture, wgpu::TextureView, Vec<[f32; 4]>) {
+) -> (wgpu::Texture, wgpu::TextureView, Vec<[f32; 4]>, u64) {
     let mut unique_index: HashMap<(usize, usize, u32, u32), usize> = HashMap::new();
     let mut unique_textures: Vec<(&[u8], u32, u32)> = Vec::new();
     let mut mesh_to_tile: Vec<Option<usize>> = Vec::with_capacity(textures.len());
@@ -1583,7 +2870,7 @@ fn build_mr_atlas(
             size,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        return (texture, view, vec![[0.0; 4]; textures.len()]);
+        return (texture, view, vec![[0.0; 4]; textures.len()], 2);
     }
 
     let unique_count = unique_textures.len() as u32;
@@ -1698,46 +2985,53 @@ fn build_mr_atlas(
         .into_iter()
         .map(|opt| opt.map_or([0.0; 4], |idx| tile_rects[idx]))
         .collect();
-    (texture, view, rects)
+    (
+        texture,
+        view,
+        rects,
+        u64::from(atlas_w) * u64::from(atlas_h) * 2,
+    )
 }
 
-fn bind_tlas(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    tlas: &wgpu::Tlas,
-    materials_buf: &wgpu::Buffer,
-    triangles_buf: &wgpu::Buffer,
-    atlas_view: &wgpu::TextureView,
-    atlas_sampler: &wgpu::Sampler,
-    mr_atlas_view: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+struct RayShadowBindArgs<'a> {
+    device: &'a wgpu::Device,
+    layout: &'a wgpu::BindGroupLayout,
+    tlas: &'a wgpu::Tlas,
+    materials_buf: &'a wgpu::Buffer,
+    triangles_buf: &'a wgpu::Buffer,
+    atlas_view: &'a wgpu::TextureView,
+    atlas_sampler: &'a wgpu::Sampler,
+    mr_atlas_view: &'a wgpu::TextureView,
+}
+
+fn bind_tlas(args: RayShadowBindArgs<'_>) -> wgpu::BindGroup {
+    args.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("aether-ray-shadow-bg"),
-        layout,
+        layout: args.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: tlas.as_binding(),
+                resource: args.tlas.as_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: materials_buf.as_entire_binding(),
+                resource: args.materials_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: triangles_buf.as_entire_binding(),
+                resource: args.triangles_buf.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::TextureView(atlas_view),
+                resource: wgpu::BindingResource::TextureView(args.atlas_view),
             },
             wgpu::BindGroupEntry {
                 binding: 4,
-                resource: wgpu::BindingResource::Sampler(atlas_sampler),
+                resource: wgpu::BindingResource::Sampler(args.atlas_sampler),
             },
             wgpu::BindGroupEntry {
                 binding: 5,
-                resource: wgpu::BindingResource::TextureView(mr_atlas_view),
+                resource: wgpu::BindingResource::TextureView(args.mr_atlas_view),
             },
         ],
     })

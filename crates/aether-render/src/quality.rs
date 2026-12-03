@@ -155,8 +155,7 @@ pub fn measure_capture_quality(rgba: &[u8], width: u32, height: u32) -> CaptureQ
     // Gates tuned for reflection scene @ ≥128² on lavapipe/GPU (reject flat clear).
     // Measured lavapipe (256²): unique≈19 mean≈79 var≈338 hot≈0.0025 edge≈0.43
     let gates_pass = unique >= 12
-        && mean >= 8.0
-        && mean <= 220.0
+        && (8.0..=220.0).contains(&mean)
         && var >= 40.0
         && hotspot_ratio >= 0.0015
         && edge >= 0.25;

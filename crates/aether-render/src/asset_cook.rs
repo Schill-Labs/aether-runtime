@@ -1,13 +1,29 @@
-//! Pure-Rust BC1/BC4/BC7 GPU Texture Compression, `.apak` Streaming Asset Bundles,
-//! and Persistent On-Disk `wgpu::PipelineCache` (PSO Disk Cache).
+//! Pure-Rust BC1/BC4/BC6H/BC7 GPU Texture Compression, UDIM Virtual Texture Cooking,
+//! `.apak` Streaming Asset Bundles, and Persistent On-Disk `wgpu::PipelineCache` (PSO Disk Cache).
 
-use std::collections::HashMap;
+use chacha20poly1305::aead::{Aead, Generate, KeyInit, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+use half::f16;
+use rayon::prelude::*;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 /// Magic bytes for Aether `.apak` binary asset bundles.
 pub const APAK_MAGIC: &[u8; 4] = b"APAK";
-/// Current `.apak` binary format version.
+/// Current unencrypted `.apak` binary format version.
 pub const APAK_VERSION: u32 = 1;
+/// ChaCha20-Poly1305 authenticated-encrypted `.apak` binary format version.
+pub const APAK_ENCRYPTED_VERSION: u32 = 2;
+const APAK_FLAG_ENCRYPTED: u32 = 1 << 0;
+const APAK_V2_HEADER_LEN: usize = 32;
+const APAK_V2_INNER_HEADER_LEN: u64 = 12;
+
+/// Magic bytes for Aether precompiled shader bytecode bundles (`SHDR` v1).
+pub const SHDR_MAGIC: &[u8; 4] = b"SHDR";
+pub const SHDR_VERSION: u32 = 1;
+pub const DEFAULT_SHADER_BUNDLE_ENTRY: &str = "shaders/precompiled.bundle";
 
 // ---- FNV-1a 64-bit Checksum ----
 
@@ -587,6 +603,1633 @@ pub fn upload_bc7_texture_or_fallback(
     }
 }
 
+// ---- BC6H UF16 (`TextureFormat::Bc6hRgbUfloat`) Multi-Mode HDR Encoder & Decoder ----
+
+#[inline]
+fn bc6h_sanitize_f32_to_f16_bits(v: f32) -> u16 {
+    if !v.is_finite() {
+        return if v.is_sign_positive() && v.is_infinite() {
+            f16::MAX.to_bits()
+        } else {
+            0
+        };
+    }
+    let clamped = v.clamp(0.0, f16::MAX.to_f32());
+    f16::from_f32(clamped).to_bits().min(0x7BFF)
+}
+
+#[inline]
+fn bc6h_unquantize_ufloat(comp: u32, prec: u32) -> u32 {
+    if prec >= 15 {
+        comp
+    } else if comp == 0 {
+        0
+    } else if comp == ((1u32 << prec) - 1) {
+        0xFFFF
+    } else {
+        ((comp << 16) + 0x8000) >> prec
+    }
+}
+
+#[inline]
+fn bc6h_finish_unquantize_ufloat(q: u32) -> u16 {
+    ((q * 31) >> 6).min(0x7BFF) as u16
+}
+
+#[inline]
+fn bc6h_interp4_ufloat(u0: u32, u1: u32, idx: usize) -> u32 {
+    let w = BC7_WEIGHTS4[idx] as u32;
+    ((64 - w) * u0 + w * u1 + 32) >> 6
+}
+
+#[inline]
+fn bc6h_f16_to_pre_unq(h: u16) -> u32 {
+    (u32::from(h.min(0x7BFF)) << 6).div_ceil(31)
+}
+
+fn bc6h_quantize_prec(pre_unq: u32, orig_h: u16, prec: u32) -> u32 {
+    let max_q = (1u32 << prec) - 1;
+    if prec >= 16 {
+        return pre_unq.min(max_q);
+    }
+    let orig_f = f16::from_bits(orig_h.min(0x7BFF)).to_f32();
+    let est = ((pre_unq << prec) >> 16).min(max_q);
+    let mut best = est;
+    let mut best_err = f32::INFINITY;
+    for cand in [est.saturating_sub(1), est, (est + 1).min(max_q)] {
+        let dec_h = bc6h_finish_unquantize_ufloat(bc6h_unquantize_ufloat(cand, prec));
+        let dec_f = f16::from_bits(dec_h).to_f32();
+        let err = ((orig_f + 1e-3).ln() - (dec_f + 1e-3).ln()).abs();
+        if err < best_err {
+            best_err = err;
+            best = cand;
+        }
+    }
+    best
+}
+
+fn sample_block_rgb_f32(w: u32, h: u32, rgb: &[f32], bx: u32, by: u32) -> [[u16; 3]; 16] {
+    let mut block = [[0u16; 3]; 16];
+    let w_max = w.saturating_sub(1);
+    let h_max = h.saturating_sub(1);
+    for py in 0..4u32 {
+        let y = (by * 4 + py).min(h_max);
+        for px in 0..4u32 {
+            let x = (bx * 4 + px).min(w_max);
+            let idx = ((y * w + x) as usize) * 3;
+            if idx + 2 < rgb.len() {
+                block[(py * 4 + px) as usize] = [
+                    bc6h_sanitize_f32_to_f16_bits(rgb[idx]),
+                    bc6h_sanitize_f32_to_f16_bits(rgb[idx + 1]),
+                    bc6h_sanitize_f32_to_f16_bits(rgb[idx + 2]),
+                ];
+            }
+        }
+    }
+    block
+}
+
+#[inline]
+fn sign_extend(val: u32, bits: u32) -> i32 {
+    let sign_bit = 1u32 << (bits - 1);
+    if (val & sign_bit) != 0 {
+        val as i32 - (1i32 << bits)
+    } else {
+        val as i32
+    }
+}
+
+#[inline]
+fn bc6h_reverse_bits_n(val: u32, bits: u32) -> u32 {
+    if bits <= 1 {
+        val & ((1u32 << bits) - 1)
+    } else {
+        val.reverse_bits() >> (32 - bits)
+    }
+}
+
+fn bc6h_eval_palette_and_indices(
+    orig_f: &[[f32; 3]; 16],
+    e0: [u32; 3],
+    e1: [u32; 3],
+    prec: u32,
+) -> (f64, [usize; 16]) {
+    let u0 = [
+        bc6h_unquantize_ufloat(e0[0], prec),
+        bc6h_unquantize_ufloat(e0[1], prec),
+        bc6h_unquantize_ufloat(e0[2], prec),
+    ];
+    let u1 = [
+        bc6h_unquantize_ufloat(e1[0], prec),
+        bc6h_unquantize_ufloat(e1[1], prec),
+        bc6h_unquantize_ufloat(e1[2], prec),
+    ];
+    let mut palette = [[0.0f32; 3]; 16];
+    for (k, slot) in palette.iter_mut().enumerate() {
+        for c in 0..3 {
+            let h = bc6h_finish_unquantize_ufloat(bc6h_interp4_ufloat(u0[c], u1[c], k));
+            slot[c] = f16::from_bits(h).to_f32();
+        }
+    }
+    let mut idxs = [0usize; 16];
+    let mut total_err = 0.0f64;
+    for (i, p) in orig_f.iter().enumerate() {
+        let lr0 = f64::from((p[0] + 1e-3).ln());
+        let lg0 = f64::from((p[1] + 1e-3).ln());
+        let lb0 = f64::from((p[2] + 1e-3).ln());
+        let mut best_k = 0usize;
+        let mut best_e = f64::INFINITY;
+        for (k, pal) in palette.iter().enumerate() {
+            let dr = lr0 - f64::from((pal[0] + 1e-3).ln());
+            let dg = lg0 - f64::from((pal[1] + 1e-3).ln());
+            let db = lb0 - f64::from((pal[2] + 1e-3).ln());
+            let e = dr * dr + dg * dg + db * db;
+            if e < best_e {
+                best_e = e;
+                best_k = k;
+            }
+        }
+        idxs[i] = best_k;
+        total_err += best_e;
+    }
+    (total_err, idxs)
+}
+
+fn encode_bc6h_ufloat_block(block: &[[u16; 3]; 16]) -> [u8; 16] {
+    let mut orig_f = [[0.0f32; 3]; 16];
+    let mut pre_unq = [[0.0f32; 3]; 16];
+    let mut min_u = [65535.0f32; 3];
+    let mut max_u = [0.0f32; 3];
+
+    for (i, px) in block.iter().enumerate() {
+        for c in 0..3 {
+            orig_f[i][c] = f16::from_bits(px[c]).to_f32();
+            let pu = bc6h_f16_to_pre_unq(px[c]) as f32;
+            pre_unq[i][c] = pu;
+            min_u[c] = min_u[c].min(pu);
+            max_u[c] = max_u[c].max(pu);
+        }
+    }
+
+    // Refine initial endpoints along the principal diagonal in pre_unq space.
+    let axis = [max_u[0] - min_u[0], max_u[1] - min_u[1], max_u[2] - min_u[2]];
+    let axis_len2 = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+    let mut e0_f = min_u;
+    let mut e1_f = max_u;
+    if axis_len2 > 1.0 {
+        let mut lo_proj = f32::INFINITY;
+        let mut hi_proj = f32::NEG_INFINITY;
+        let mut lo_i = 0usize;
+        let mut hi_i = 0usize;
+        for (i, pu) in pre_unq.iter().enumerate() {
+            let proj = (pu[0] - min_u[0]) * axis[0]
+                + (pu[1] - min_u[1]) * axis[1]
+                + (pu[2] - min_u[2]) * axis[2];
+            if proj < lo_proj {
+                lo_proj = proj;
+                lo_i = i;
+            }
+            if proj > hi_proj {
+                hi_proj = proj;
+                hi_i = i;
+            }
+        }
+        e0_f = pre_unq[lo_i];
+        e1_f = pre_unq[hi_i];
+    }
+
+    // 2 iterations of least-squares endpoint refinement in pre_unq UF16 integer space.
+    for _ in 0..2 {
+        let dir = [e1_f[0] - e0_f[0], e1_f[1] - e0_f[1], e1_f[2] - e0_f[2]];
+        let denom = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+        if denom < 1e-4 {
+            break;
+        }
+        let inv_denom = 1.0 / denom;
+        let mut a00 = 0.0f32;
+        let mut a01 = 0.0f32;
+        let mut a11 = 0.0f32;
+        let mut b0 = [0.0f32; 3];
+        let mut b1 = [0.0f32; 3];
+        for pu in &pre_unq {
+            let proj = ((pu[0] - e0_f[0]) * dir[0]
+                + (pu[1] - e0_f[1]) * dir[1]
+                + (pu[2] - e0_f[2]) * dir[2])
+                * inv_denom;
+            let t = proj.clamp(0.0, 1.0);
+            let idx = ((t * 15.0 + 0.5) as usize).min(15);
+            let w1 = BC7_WEIGHTS4[idx] as f32 * (1.0 / 64.0);
+            let w0 = 1.0 - w1;
+            a00 += w0 * w0;
+            a01 += w0 * w1;
+            a11 += w1 * w1;
+            for c in 0..3 {
+                b0[c] += w0 * pu[c];
+                b1[c] += w1 * pu[c];
+            }
+        }
+        let det = a00 * a11 - a01 * a01;
+        if det.abs() > 1e-4 {
+            let inv_det = 1.0 / det;
+            for c in 0..3 {
+                e0_f[c] = ((a11 * b0[c] - a01 * b1[c]) * inv_det).clamp(0.0, 65535.0);
+                e1_f[c] = ((a00 * b1[c] - a01 * b0[c]) * inv_det).clamp(0.0, 65535.0);
+            }
+        }
+    }
+
+    let quant_vec = |ef: [f32; 3], prec: u32| -> [u32; 3] {
+        let mut out = [0u32; 3];
+        for c in 0..3 {
+            let pu = ef[c].round().clamp(0.0, 65535.0) as u32;
+            let h = bc6h_finish_unquantize_ufloat(pu);
+            out[c] = bc6h_quantize_prec(pu, h, prec);
+        }
+        out
+    };
+
+    // Mode 11: 5b(0b00011), ep=10, explicit (always available fallback)
+    let mut m11_e0 = quant_vec(e0_f, 10);
+    let mut m11_e1 = quant_vec(e1_f, 10);
+    let (m11_err, mut m11_idxs) = bc6h_eval_palette_and_indices(&orig_f, m11_e0, m11_e1, 10);
+    if m11_idxs[0] >= 8 {
+        std::mem::swap(&mut m11_e0, &mut m11_e1);
+        for idx in &mut m11_idxs {
+            *idx = 15 - *idx;
+        }
+    }
+    let mut best_err = m11_err;
+    let mut best_bytes = {
+        let mut bw = BitWriter::new();
+        bw.write(0b00011, 5);
+        bw.write(m11_e0[0], 10);
+        bw.write(m11_e0[1], 10);
+        bw.write(m11_e0[2], 10);
+        bw.write(m11_e1[0], 10);
+        bw.write(m11_e1[1], 10);
+        bw.write(m11_e1[2], 10);
+        bw.write(m11_idxs[0] as u32, 3);
+        for &idx in &m11_idxs[1..] {
+            bw.write(idx as u32, 4);
+        }
+        debug_assert_eq!(bw.pos, 128);
+        bw.to_bytes()
+    };
+
+    // Evaluate signed delta Modes 12 (ep=11, d=9), 13 (ep=12, d=8), 14 (ep=16, d=4)
+    for &(mode_id, prec, dbits) in &[(0b00111u32, 11u32, 9u32), (0b01011, 12, 8), (0b01111, 16, 4)] {
+        let mut e0 = quant_vec(e0_f, prec);
+        let mut e1 = quant_vec(e1_f, prec);
+        let mask = (1u32 << prec) - 1;
+        let half_wrap = 1i32 << (prec - 1);
+        let full_wrap = 1i32 << prec;
+        let max_sym_delta = (1i32 << (dbits - 1)) - 1;
+
+        let compute_delta = |a: u32, b: u32| -> Option<i32> {
+            let mut d = b as i32 - a as i32;
+            if d >= half_wrap {
+                d -= full_wrap;
+            } else if d < -half_wrap {
+                d += full_wrap;
+            }
+            if d.abs() <= max_sym_delta {
+                Some(d)
+            } else {
+                None
+            }
+        };
+
+        let Some(d0) = compute_delta(e0[0], e1[0]) else { continue; };
+        let Some(d1) = compute_delta(e0[1], e1[1]) else { continue; };
+        let Some(d2) = compute_delta(e0[2], e1[2]) else { continue; };
+        let (err, mut idxs) = bc6h_eval_palette_and_indices(&orig_f, e0, e1, prec);
+        if err >= best_err {
+            continue;
+        }
+        let mut deltas = [d0, d1, d2];
+        if idxs[0] >= 8 {
+            std::mem::swap(&mut e0, &mut e1);
+            for d in &mut deltas {
+                *d = -*d;
+            }
+            for idx in &mut idxs {
+                *idx = 15 - *idx;
+            }
+        }
+        let dmask = (1u32 << dbits) - 1;
+        let dx = (deltas[0] as u32) & dmask;
+        let dy = (deltas[1] as u32) & dmask;
+        let dz = (deltas[2] as u32) & dmask;
+        let mut bw = BitWriter::new();
+        bw.write(mode_id, 5);
+        bw.write(e0[0] & 0x3FF, 10);
+        bw.write(e0[1] & 0x3FF, 10);
+        bw.write(e0[2] & 0x3FF, 10);
+        let hi_bits = prec - 10;
+        bw.write(dx, dbits);
+        bw.write(bc6h_reverse_bits_n((e0[0] & mask) >> 10, hi_bits), hi_bits);
+        bw.write(dy, dbits);
+        bw.write(bc6h_reverse_bits_n((e0[1] & mask) >> 10, hi_bits), hi_bits);
+        bw.write(dz, dbits);
+        bw.write(bc6h_reverse_bits_n((e0[2] & mask) >> 10, hi_bits), hi_bits);
+        bw.write(idxs[0] as u32, 3);
+        for &idx in &idxs[1..] {
+            bw.write(idx as u32, 4);
+        }
+        debug_assert_eq!(bw.pos, 128);
+        best_err = err;
+        best_bytes = bw.to_bytes();
+    }
+
+    best_bytes
+}
+
+/// Compress a linear HDR `RGB f32` image (`w * h * 3` floats) into `Bc6hRgbUfloat` (16 bytes per 4x4 block, 8x VRAM reduction vs `RGBA16F`).
+pub fn compress_rgb_f32_to_bc6h_ufloat(w: u32, h: u32, rgb: &[f32]) -> Vec<u8> {
+    let bw = w.max(1).div_ceil(4);
+    let bh = h.max(1).div_ceil(4);
+    let mut out = Vec::with_capacity((bw * bh * 16) as usize);
+    for by in 0..bh {
+        for bx in 0..bw {
+            let block = sample_block_rgb_f32(w, h, rgb, bx, by);
+            let encoded = encode_bc6h_ufloat_block(&block);
+            out.extend_from_slice(&encoded);
+        }
+    }
+    out
+}
+
+/// Compress a linear HDR `RGBA f16` image (`w * h * 4` `u16` bits) into `Bc6hRgbUfloat`.
+pub fn compress_rgba_f16_to_bc6h_ufloat(w: u32, h: u32, rgba16: &[u16]) -> Vec<u8> {
+    let px_count = (w as usize) * (h as usize);
+    let mut rgb = vec![0.0f32; px_count * 3];
+    for i in 0..px_count {
+        let s = i * 4;
+        if s + 2 < rgba16.len() {
+            rgb[i * 3] = f16::from_bits(rgba16[s]).to_f32();
+            rgb[i * 3 + 1] = f16::from_bits(rgba16[s + 1]).to_f32();
+            rgb[i * 3 + 2] = f16::from_bits(rgba16[s + 2]).to_f32();
+        }
+    }
+    compress_rgb_f32_to_bc6h_ufloat(w, h, &rgb)
+}
+
+/// Decode a `Bc6hRgbUfloat` compressed buffer (Modes 11-14) back into linear HDR `RGB f32` (`w * h * 3` floats).
+pub fn decode_bc6h_ufloat(w: u32, h: u32, bc6h: &[u8]) -> Vec<f32> {
+    let bw = w.max(1).div_ceil(4);
+    let bh = h.max(1).div_ceil(4);
+    let mut out = vec![0.0f32; (w as usize) * (h as usize) * 3];
+
+    for by in 0..bh {
+        for bx in 0..bw {
+            let b_off = ((by * bw + bx) as usize) * 16;
+            if b_off + 16 > bc6h.len() {
+                continue;
+            }
+            let mut raw = [0u8; 16];
+            raw.copy_from_slice(&bc6h[b_off..b_off + 16]);
+            let mut br = BitReader::from_bytes(&raw);
+            let mode = br.read(5);
+            let (e0, e1, prec) = match mode {
+                0b00011 => {
+                    let e0 = [br.read(10), br.read(10), br.read(10)];
+                    let e1 = [br.read(10), br.read(10), br.read(10)];
+                    (e0, e1, 10u32)
+                }
+                0b00111 | 0b01011 | 0b01111 => {
+                    let (p, dbits) = match mode {
+                        0b00111 => (11u32, 9u32),
+                        0b01011 => (12u32, 8u32),
+                        _ => (16u32, 4u32),
+                    };
+                    let r0_lo = br.read(10);
+                    let g0_lo = br.read(10);
+                    let b0_lo = br.read(10);
+                    let hi_bits = p - 10;
+                    let rx = br.read(dbits);
+                    let r0_hi = bc6h_reverse_bits_n(br.read(hi_bits), hi_bits);
+                    let gx = br.read(dbits);
+                    let g0_hi = bc6h_reverse_bits_n(br.read(hi_bits), hi_bits);
+                    let bx_d = br.read(dbits);
+                    let b0_hi = bc6h_reverse_bits_n(br.read(hi_bits), hi_bits);
+
+                    let mask = (1u32 << p) - 1;
+                    let e0 = [
+                        r0_lo | (r0_hi << 10),
+                        g0_lo | (g0_hi << 10),
+                        b0_lo | (b0_hi << 10),
+                    ];
+                    let e1 = [
+                        ((e0[0] as i32 + sign_extend(rx, dbits)) as u32) & mask,
+                        ((e0[1] as i32 + sign_extend(gx, dbits)) as u32) & mask,
+                        ((e0[2] as i32 + sign_extend(bx_d, dbits)) as u32) & mask,
+                    ];
+                    (e0, e1, p)
+                }
+                _ => continue,
+            };
+
+            let u0 = [
+                bc6h_unquantize_ufloat(e0[0], prec),
+                bc6h_unquantize_ufloat(e0[1], prec),
+                bc6h_unquantize_ufloat(e0[2], prec),
+            ];
+            let u1 = [
+                bc6h_unquantize_ufloat(e1[0], prec),
+                bc6h_unquantize_ufloat(e1[1], prec),
+                bc6h_unquantize_ufloat(e1[2], prec),
+            ];
+
+            let mut idxs = [0usize; 16];
+            idxs[0] = br.read(3) as usize;
+            for idx in &mut idxs[1..] {
+                *idx = br.read(4) as usize;
+            }
+
+            for py in 0..4u32 {
+                let y = by * 4 + py;
+                if y >= h {
+                    continue;
+                }
+                for px in 0..4u32 {
+                    let x = bx * 4 + px;
+                    if x >= w {
+                        continue;
+                    }
+                    let k = idxs[(py * 4 + px) as usize];
+                    let dst = ((y * w + x) as usize) * 3;
+                    for c in 0..3 {
+                        let bits = bc6h_finish_unquantize_ufloat(bc6h_interp4_ufloat(u0[c], u1[c], k));
+                        out[dst + c] = f16::from_bits(bits).to_f32();
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Upload a linear HDR `RGB f32` image as hardware `TextureFormat::Bc6hRgbUfloat` when
+/// `wgpu::Features::TEXTURE_COMPRESSION_BC` is enabled, or fall back to `Rgba16Float`.
+pub fn upload_bc6h_texture_or_fallback(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    w: u32,
+    h: u32,
+    rgb_f32: &[f32],
+) -> (wgpu::Texture, wgpu::TextureFormat) {
+    let w = w.max(1);
+    let h = h.max(1);
+    if device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+        let bw = w.div_ceil(4);
+        let bh = h.div_ceil(4);
+        let aligned_w = bw * 4;
+        let aligned_h = bh * 4;
+        let bc6h = compress_rgb_f32_to_bc6h_ufloat(w, h, rgb_f32);
+        let format = wgpu::TextureFormat::Bc6hRgbUfloat;
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-bc6h-texture"),
+            size: wgpu::Extent3d {
+                width: aligned_w,
+                height: aligned_h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bc6h,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bw * 16),
+                rows_per_image: Some(bh),
+            },
+            wgpu::Extent3d {
+                width: aligned_w,
+                height: aligned_h,
+                depth_or_array_layers: 1,
+            },
+        );
+        (tex, format)
+    } else {
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let px_count = (w as usize) * (h as usize);
+        let mut rgba16 = Vec::with_capacity(px_count * 4);
+        let one_f16 = f16::from_f32(1.0).to_bits();
+        for i in 0..px_count {
+            let s = i * 3;
+            let (r, g, b) = if s + 2 < rgb_f32.len() {
+                (
+                    bc6h_sanitize_f32_to_f16_bits(rgb_f32[s]),
+                    bc6h_sanitize_f32_to_f16_bits(rgb_f32[s + 1]),
+                    bc6h_sanitize_f32_to_f16_bits(rgb_f32[s + 2]),
+                )
+            } else {
+                (0, 0, 0)
+            };
+            rgba16.extend_from_slice(&[r, g, b, one_f16]);
+        }
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aether-rgba16f-fallback-texture"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(&rgba16),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 8),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        (tex, format)
+    }
+}
+
+// ---- UDIM Multi-Tile Virtual Texture Layout & Rayon Cooker ----
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UdimTileCoord {
+    pub u_tile: u16,
+    pub v_tile: u16,
+}
+
+impl UdimTileCoord {
+    pub fn to_udim_id(self) -> u16 {
+        1001 + self.u_tile + self.v_tile * 10
+    }
+
+    pub fn from_udim_id(udim: u16) -> Result<Self, String> {
+        if !(1001..=1099).contains(&udim) {
+            return Err(format!("UDIM id {udim} outside supported 1001..=1099 range"));
+        }
+        let off = udim - 1001;
+        Ok(Self {
+            u_tile: off % 10,
+            v_tile: off / 10,
+        })
+    }
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VTexCookFormat {
+    Bc7RgbaUnormSrgb = 0,
+    Bc7RgbaUnorm = 1,
+    Bc6hRgbUfloat = 2,
+    Rgba8UnormSrgb = 3,
+    Rgba8Unorm = 4,
+    Rgba16Float = 5,
+}
+
+impl VTexCookFormat {
+    pub fn from_u8(v: u8) -> Result<Self, String> {
+        match v {
+            0 => Ok(Self::Bc7RgbaUnormSrgb),
+            1 => Ok(Self::Bc7RgbaUnorm),
+            2 => Ok(Self::Bc6hRgbUfloat),
+            3 => Ok(Self::Rgba8UnormSrgb),
+            4 => Ok(Self::Rgba8Unorm),
+            5 => Ok(Self::Rgba16Float),
+            _ => Err(format!("Unsupported VTexCookFormat discriminant {v}")),
+        }
+    }
+
+    pub fn is_bc(self) -> bool {
+        matches!(self, Self::Bc7RgbaUnormSrgb | Self::Bc7RgbaUnorm | Self::Bc6hRgbUfloat)
+    }
+
+    pub fn is_hdr(self) -> bool {
+        matches!(self, Self::Bc6hRgbUfloat | Self::Rgba16Float)
+    }
+
+    pub fn is_srgb(self) -> bool {
+        matches!(self, Self::Bc7RgbaUnormSrgb | Self::Rgba8UnormSrgb)
+    }
+
+    pub fn to_wgpu(self, has_bc: bool) -> wgpu::TextureFormat {
+        match (self, has_bc) {
+            (Self::Bc7RgbaUnormSrgb, true) => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
+            (Self::Bc7RgbaUnorm, true) => wgpu::TextureFormat::Bc7RgbaUnorm,
+            (Self::Bc6hRgbUfloat, true) => wgpu::TextureFormat::Bc6hRgbUfloat,
+            (Self::Bc7RgbaUnormSrgb, false) | (Self::Rgba8UnormSrgb, _) => {
+                wgpu::TextureFormat::Rgba8UnormSrgb
+            }
+            (Self::Bc7RgbaUnorm, false) | (Self::Rgba8Unorm, _) => {
+                wgpu::TextureFormat::Rgba8Unorm
+            }
+            (Self::Bc6hRgbUfloat, false) | (Self::Rgba16Float, _) => {
+                wgpu::TextureFormat::Rgba16Float
+            }
+        }
+    }
+
+    pub fn bytes_per_tile(self, padded_tile: u32, has_bc: bool) -> u64 {
+        let fmt = self.to_wgpu(has_bc);
+        match fmt {
+            wgpu::TextureFormat::Bc7RgbaUnormSrgb
+            | wgpu::TextureFormat::Bc7RgbaUnorm
+            | wgpu::TextureFormat::Bc6hRgbUfloat => {
+                let bw = u64::from(padded_tile.div_ceil(4));
+                bw * bw * 16
+            }
+            wgpu::TextureFormat::Rgba16Float => u64::from(padded_tile) * u64::from(padded_tile) * 8,
+            _ => u64::from(padded_tile) * u64::from(padded_tile) * 4,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VTexTileConfig {
+    pub page_size: u32,
+    pub border_px: u32,
+}
+
+impl Default for VTexTileConfig {
+    fn default() -> Self {
+        Self {
+            page_size: 128,
+            border_px: 4,
+        }
+    }
+}
+
+impl VTexTileConfig {
+    pub fn validate(self) -> Result<(), String> {
+        if self.page_size < 16 || !self.page_size.is_multiple_of(4) {
+            return Err(format!(
+                "VTexTileConfig.page_size ({}) must be >= 16 and a multiple of 4",
+                self.page_size
+            ));
+        }
+        if !self.border_px.is_multiple_of(4) {
+            return Err(format!(
+                "VTexTileConfig.border_px ({}) must be a multiple of 4",
+                self.border_px
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn padded_page_size(self) -> u32 {
+        self.page_size + self.border_px * 2
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VTexPageEntry {
+    pub udim: u16,
+    pub mip: u8,
+    pub page_x: u16,
+    pub page_y: u16,
+    pub pixel_w: u32,
+    pub pixel_h: u32,
+    pub data_offset: u64,
+    pub data_size: u64,
+    pub checksum: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UdimVirtualTextureDesc {
+    pub name: String,
+    pub format: VTexCookFormat,
+    pub tile_width: u32,
+    pub tile_height: u32,
+    pub mip_levels: u32,
+    pub page_size: u32,
+    pub border_px: u32,
+    pub udims: Vec<u16>,
+    pub pages: Vec<VTexPageEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CookedUdimVirtualTexture {
+    pub desc: UdimVirtualTextureDesc,
+    pub payload: Vec<u8>,
+}
+
+fn srgb_u8_to_linear(c: u8) -> f32 {
+    let s = f32::from(c) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb_u8(l: f32) -> u8 {
+    let l = l.clamp(0.0, 1.0);
+    let s = if l <= 0.0031308 {
+        l * 12.92
+    } else {
+        1.055 * l.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn downsample_rgba8_mip(w: u32, h: u32, src: &[u8], srgb: bool) -> (u32, u32, Vec<u8>) {
+    let nw = (w / 2).max(1);
+    let nh = (h / 2).max(1);
+    let mut dst = Vec::with_capacity((nw * nh * 4) as usize);
+    for y in 0..nh {
+        let sy0 = (y * 2).min(h - 1);
+        let sy1 = (y * 2 + 1).min(h - 1);
+        for x in 0..nw {
+            let sx0 = (x * 2).min(w - 1);
+            let sx1 = (x * 2 + 1).min(w - 1);
+            let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+            let mut acc = [0.0f32; 4];
+            for &(cx, cy) in &coords {
+                let i = ((cy * w + cx) as usize) * 4;
+                if srgb {
+                    acc[0] += srgb_u8_to_linear(src[i]);
+                    acc[1] += srgb_u8_to_linear(src[i + 1]);
+                    acc[2] += srgb_u8_to_linear(src[i + 2]);
+                } else {
+                    acc[0] += f32::from(src[i]);
+                    acc[1] += f32::from(src[i + 1]);
+                    acc[2] += f32::from(src[i + 2]);
+                }
+                acc[3] += f32::from(src[i + 3]);
+            }
+            if srgb {
+                dst.push(linear_to_srgb_u8(acc[0] * 0.25));
+                dst.push(linear_to_srgb_u8(acc[1] * 0.25));
+                dst.push(linear_to_srgb_u8(acc[2] * 0.25));
+            } else {
+                dst.push((acc[0] * 0.25 + 0.5).clamp(0.0, 255.0) as u8);
+                dst.push((acc[1] * 0.25 + 0.5).clamp(0.0, 255.0) as u8);
+                dst.push((acc[2] * 0.25 + 0.5).clamp(0.0, 255.0) as u8);
+            }
+            dst.push((acc[3] * 0.25 + 0.5).clamp(0.0, 255.0) as u8);
+        }
+    }
+    (nw, nh, dst)
+}
+
+fn downsample_rgb_f32_mip(w: u32, h: u32, src: &[f32]) -> (u32, u32, Vec<f32>) {
+    let nw = (w / 2).max(1);
+    let nh = (h / 2).max(1);
+    let mut dst = Vec::with_capacity((nw * nh * 3) as usize);
+    for y in 0..nh {
+        let sy0 = (y * 2).min(h - 1);
+        let sy1 = (y * 2 + 1).min(h - 1);
+        for x in 0..nw {
+            let sx0 = (x * 2).min(w - 1);
+            let sx1 = (x * 2 + 1).min(w - 1);
+            let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+            let mut acc = [0.0f32; 3];
+            for &(cx, cy) in &coords {
+                let i = ((cy * w + cx) as usize) * 3;
+                acc[0] += src[i].max(0.0);
+                acc[1] += src[i + 1].max(0.0);
+                acc[2] += src[i + 2].max(0.0);
+            }
+            dst.push(acc[0] * 0.25);
+            dst.push(acc[1] * 0.25);
+            dst.push(acc[2] * 0.25);
+        }
+    }
+    (nw, nh, dst)
+}
+
+struct PendingPageCook<T> {
+    udim: u16,
+    mip: u8,
+    page_x: u16,
+    page_y: u16,
+    pixel_w: u32,
+    pixel_h: u32,
+    upload_w: u32,
+    upload_h: u32,
+    pixels: T,
+}
+
+/// Cook multiple UDIM tiles (`RGBA8`) into a mip-mapped, border-padded virtual texture payload in parallel via `rayon`.
+pub fn cook_udim_tiles_rgba8(
+    name: &str,
+    tiles: &[(u16, u32, u32, &[u8])],
+    format: VTexCookFormat,
+    tile_cfg: VTexTileConfig,
+    max_mip_levels: u32,
+) -> Result<CookedUdimVirtualTexture, String> {
+    tile_cfg.validate()?;
+    if format.is_hdr() {
+        return Err("cook_udim_tiles_rgba8 requires an LDR RGBA8/BC7 VTexCookFormat".to_string());
+    }
+    if tiles.is_empty() {
+        return Err("cook_udim_tiles_rgba8 requires at least one UDIM tile".to_string());
+    }
+    let tile_w = tiles[0].1.max(1);
+    let tile_h = tiles[0].2.max(1);
+    let mut seen = HashSet::new();
+    let mut udims = Vec::with_capacity(tiles.len());
+    for &(udim, w, h, rgba) in tiles {
+        let _ = UdimTileCoord::from_udim_id(udim)?;
+        if !seen.insert(udim) {
+            return Err(format!("Duplicate UDIM tile {udim}"));
+        }
+        if w != tile_w || h != tile_h {
+            return Err(format!(
+                "All UDIM tiles must share dimensions ({tile_w}x{tile_h}), got {w}x{h} for UDIM {udim}"
+            ));
+        }
+        if rgba.len() != (w as usize) * (h as usize) * 4 {
+            return Err(format!("Invalid RGBA8 buffer length for UDIM {udim}"));
+        }
+        udims.push(udim);
+    }
+
+    let max_dim = tile_w.max(tile_h);
+    let full_mips = 32 - max_dim.leading_zeros();
+    let mip_levels = full_mips.min(max_mip_levels.max(1)).clamp(1, 12);
+    let srgb = format.is_srgb();
+
+    let mut jobs: Vec<PendingPageCook<Vec<u8>>> = Vec::new();
+    for &(udim, _, _, rgba) in tiles {
+        let mut cur_w = tile_w;
+        let mut cur_h = tile_h;
+        let mut cur_data = rgba.to_vec();
+        for mip in 0..mip_levels {
+            let pages_x = cur_w.div_ceil(tile_cfg.page_size);
+            let pages_y = cur_h.div_ceil(tile_cfg.page_size);
+            for py in 0..pages_y {
+                for px in 0..pages_x {
+                    let x0 = px * tile_cfg.page_size;
+                    let y0 = py * tile_cfg.page_size;
+                    let eff_w = tile_cfg.page_size.min(cur_w - x0);
+                    let eff_h = tile_cfg.page_size.min(cur_h - y0);
+                    let raw_w = eff_w + tile_cfg.border_px * 2;
+                    let raw_h = eff_h + tile_cfg.border_px * 2;
+                    let upload_w = if format.is_bc() { raw_w.div_ceil(4) * 4 } else { raw_w };
+                    let upload_h = if format.is_bc() { raw_h.div_ceil(4) * 4 } else { raw_h };
+                    let mut page_rgba = Vec::with_capacity((upload_w * upload_h * 4) as usize);
+                    for ly in 0..upload_h {
+                        let sy = (y0 as i64 + ly as i64 - tile_cfg.border_px as i64)
+                            .clamp(0, (cur_h - 1) as i64) as u32;
+                        for lx in 0..upload_w {
+                            let sx = (x0 as i64 + lx as i64 - tile_cfg.border_px as i64)
+                                .clamp(0, (cur_w - 1) as i64) as u32;
+                            let idx = ((sy * cur_w + sx) as usize) * 4;
+                            page_rgba.extend_from_slice(&cur_data[idx..idx + 4]);
+                        }
+                    }
+                    jobs.push(PendingPageCook {
+                        udim,
+                        mip: mip as u8,
+                        page_x: px as u16,
+                        page_y: py as u16,
+                        pixel_w: upload_w,
+                        pixel_h: upload_h,
+                        upload_w,
+                        upload_h,
+                        pixels: page_rgba,
+                    });
+                }
+            }
+            if mip + 1 < mip_levels {
+                let (nw, nh, next) = downsample_rgba8_mip(cur_w, cur_h, &cur_data, srgb);
+                cur_w = nw;
+                cur_h = nh;
+                cur_data = next;
+            }
+        }
+    }
+
+    let cooked_chunks: Vec<(VTexPageEntry, Vec<u8>)> = jobs
+        .into_par_iter()
+        .map(|job| {
+            let encoded = match format {
+                VTexCookFormat::Bc7RgbaUnormSrgb | VTexCookFormat::Bc7RgbaUnorm => {
+                    compress_rgba_to_bc7_mode6(job.upload_w, job.upload_h, &job.pixels)
+                }
+                _ => job.pixels,
+            };
+            let checksum = fnv1a_64(&encoded);
+            let entry = VTexPageEntry {
+                udim: job.udim,
+                mip: job.mip,
+                page_x: job.page_x,
+                page_y: job.page_y,
+                pixel_w: job.pixel_w,
+                pixel_h: job.pixel_h,
+                data_offset: 0,
+                data_size: encoded.len() as u64,
+                checksum,
+            };
+            (entry, encoded)
+        })
+        .collect();
+
+    let mut payload = Vec::new();
+    let mut pages = Vec::with_capacity(cooked_chunks.len());
+    for (mut entry, bytes) in cooked_chunks {
+        entry.data_offset = payload.len() as u64;
+        payload.extend_from_slice(&bytes);
+        pages.push(entry);
+    }
+
+    Ok(CookedUdimVirtualTexture {
+        desc: UdimVirtualTextureDesc {
+            name: name.to_string(),
+            format,
+            tile_width: tile_w,
+            tile_height: tile_h,
+            mip_levels,
+            page_size: tile_cfg.page_size,
+            border_px: tile_cfg.border_px,
+            udims,
+            pages,
+        },
+        payload,
+    })
+}
+
+/// Cook multiple HDR UDIM tiles (`RGB f32`) into a mip-mapped, border-padded BC6H/RGBA16F virtual texture payload in parallel via `rayon`.
+pub fn cook_udim_tiles_hdr_f32(
+    name: &str,
+    tiles: &[(u16, u32, u32, &[f32])],
+    format: VTexCookFormat,
+    tile_cfg: VTexTileConfig,
+    max_mip_levels: u32,
+) -> Result<CookedUdimVirtualTexture, String> {
+    tile_cfg.validate()?;
+    if !format.is_hdr() {
+        return Err("cook_udim_tiles_hdr_f32 requires Bc6hRgbUfloat or Rgba16Float".to_string());
+    }
+    if tiles.is_empty() {
+        return Err("cook_udim_tiles_hdr_f32 requires at least one UDIM tile".to_string());
+    }
+    let tile_w = tiles[0].1.max(1);
+    let tile_h = tiles[0].2.max(1);
+    let mut seen = HashSet::new();
+    let mut udims = Vec::with_capacity(tiles.len());
+    for &(udim, w, h, rgb) in tiles {
+        let _ = UdimTileCoord::from_udim_id(udim)?;
+        if !seen.insert(udim) {
+            return Err(format!("Duplicate UDIM tile {udim}"));
+        }
+        if w != tile_w || h != tile_h {
+            return Err(format!(
+                "All UDIM tiles must share dimensions ({tile_w}x{tile_h}), got {w}x{h} for UDIM {udim}"
+            ));
+        }
+        if rgb.len() != (w as usize) * (h as usize) * 3 {
+            return Err(format!("Invalid RGB f32 buffer length for UDIM {udim}"));
+        }
+        udims.push(udim);
+    }
+
+    let max_dim = tile_w.max(tile_h);
+    let full_mips = 32 - max_dim.leading_zeros();
+    let mip_levels = full_mips.min(max_mip_levels.max(1)).clamp(1, 12);
+
+    let mut jobs: Vec<PendingPageCook<Vec<f32>>> = Vec::new();
+    for &(udim, _, _, rgb) in tiles {
+        let mut cur_w = tile_w;
+        let mut cur_h = tile_h;
+        let mut cur_data = rgb.to_vec();
+        for mip in 0..mip_levels {
+            let pages_x = cur_w.div_ceil(tile_cfg.page_size);
+            let pages_y = cur_h.div_ceil(tile_cfg.page_size);
+            for py in 0..pages_y {
+                for px in 0..pages_x {
+                    let x0 = px * tile_cfg.page_size;
+                    let y0 = py * tile_cfg.page_size;
+                    let eff_w = tile_cfg.page_size.min(cur_w - x0);
+                    let eff_h = tile_cfg.page_size.min(cur_h - y0);
+                    let raw_w = eff_w + tile_cfg.border_px * 2;
+                    let raw_h = eff_h + tile_cfg.border_px * 2;
+                    let upload_w = if format.is_bc() { raw_w.div_ceil(4) * 4 } else { raw_w };
+                    let upload_h = if format.is_bc() { raw_h.div_ceil(4) * 4 } else { raw_h };
+                    let mut page_rgb = Vec::with_capacity((upload_w * upload_h * 3) as usize);
+                    for ly in 0..upload_h {
+                        let sy = (y0 as i64 + ly as i64 - tile_cfg.border_px as i64)
+                            .clamp(0, (cur_h - 1) as i64) as u32;
+                        for lx in 0..upload_w {
+                            let sx = (x0 as i64 + lx as i64 - tile_cfg.border_px as i64)
+                                .clamp(0, (cur_w - 1) as i64) as u32;
+                            let idx = ((sy * cur_w + sx) as usize) * 3;
+                            page_rgb.extend_from_slice(&cur_data[idx..idx + 3]);
+                        }
+                    }
+                    jobs.push(PendingPageCook {
+                        udim,
+                        mip: mip as u8,
+                        page_x: px as u16,
+                        page_y: py as u16,
+                        pixel_w: upload_w,
+                        pixel_h: upload_h,
+                        upload_w,
+                        upload_h,
+                        pixels: page_rgb,
+                    });
+                }
+            }
+            if mip + 1 < mip_levels {
+                let (nw, nh, next) = downsample_rgb_f32_mip(cur_w, cur_h, &cur_data);
+                cur_w = nw;
+                cur_h = nh;
+                cur_data = next;
+            }
+        }
+    }
+
+    let cooked_chunks: Vec<(VTexPageEntry, Vec<u8>)> = jobs
+        .into_par_iter()
+        .map(|job| {
+            let encoded = match format {
+                VTexCookFormat::Bc6hRgbUfloat => {
+                    compress_rgb_f32_to_bc6h_ufloat(job.upload_w, job.upload_h, &job.pixels)
+                }
+                _ => {
+                    let px_count = (job.upload_w as usize) * (job.upload_h as usize);
+                    let mut rgba16 = Vec::with_capacity(px_count * 4);
+                    let one = f16::from_f32(1.0).to_bits();
+                    for i in 0..px_count {
+                        let s = i * 3;
+                        rgba16.push(bc6h_sanitize_f32_to_f16_bits(job.pixels[s]));
+                        rgba16.push(bc6h_sanitize_f32_to_f16_bits(job.pixels[s + 1]));
+                        rgba16.push(bc6h_sanitize_f32_to_f16_bits(job.pixels[s + 2]));
+                        rgba16.push(one);
+                    }
+                    bytemuck::cast_slice(&rgba16).to_vec()
+                }
+            };
+            let checksum = fnv1a_64(&encoded);
+            let entry = VTexPageEntry {
+                udim: job.udim,
+                mip: job.mip,
+                page_x: job.page_x,
+                page_y: job.page_y,
+                pixel_w: job.pixel_w,
+                pixel_h: job.pixel_h,
+                data_offset: 0,
+                data_size: encoded.len() as u64,
+                checksum,
+            };
+            (entry, encoded)
+        })
+        .collect();
+
+    let mut payload = Vec::new();
+    let mut pages = Vec::with_capacity(cooked_chunks.len());
+    for (mut entry, bytes) in cooked_chunks {
+        entry.data_offset = payload.len() as u64;
+        payload.extend_from_slice(&bytes);
+        pages.push(entry);
+    }
+
+    Ok(CookedUdimVirtualTexture {
+        desc: UdimVirtualTextureDesc {
+            name: name.to_string(),
+            format,
+            tile_width: tile_w,
+            tile_height: tile_h,
+            mip_levels,
+            page_size: tile_cfg.page_size,
+            border_px: tile_cfg.border_px,
+            udims,
+            pages,
+        },
+        payload,
+    })
+}
+
+const VTEX_MANIFEST_MAGIC: &[u8; 4] = b"VTEX";
+const VTEX_MANIFEST_VERSION: u32 = 1;
+
+impl CookedUdimVirtualTexture {
+    pub fn page_bytes(&self, entry: &VTexPageEntry) -> Option<&[u8]> {
+        let start = entry.data_offset as usize;
+        let end = start.checked_add(entry.data_size as usize)?;
+        self.payload.get(start..end)
+    }
+
+    /// Pack this cooked UDIM virtual texture into an existing `.apak` v1 writer under `prefix`.
+    pub fn pack_into_apak(&self, writer: &mut ApakWriter, prefix: &str) {
+        let mut manifest = Vec::with_capacity(64 + self.desc.pages.len() * 40);
+        manifest.extend_from_slice(VTEX_MANIFEST_MAGIC);
+        manifest.extend_from_slice(&VTEX_MANIFEST_VERSION.to_le_bytes());
+        let name_b = self.desc.name.as_bytes();
+        manifest.extend_from_slice(&(name_b.len() as u32).to_le_bytes());
+        manifest.extend_from_slice(name_b);
+        manifest.push(self.desc.format as u8);
+        manifest.extend_from_slice(&self.desc.tile_width.to_le_bytes());
+        manifest.extend_from_slice(&self.desc.tile_height.to_le_bytes());
+        manifest.extend_from_slice(&self.desc.mip_levels.to_le_bytes());
+        manifest.extend_from_slice(&self.desc.page_size.to_le_bytes());
+        manifest.extend_from_slice(&self.desc.border_px.to_le_bytes());
+        manifest.extend_from_slice(&(self.desc.udims.len() as u32).to_le_bytes());
+        for &u in &self.desc.udims {
+            manifest.extend_from_slice(&u.to_le_bytes());
+        }
+        manifest.extend_from_slice(&(self.desc.pages.len() as u32).to_le_bytes());
+        for p in &self.desc.pages {
+            manifest.extend_from_slice(&p.udim.to_le_bytes());
+            manifest.push(p.mip);
+            manifest.push(0);
+            manifest.extend_from_slice(&p.page_x.to_le_bytes());
+            manifest.extend_from_slice(&p.page_y.to_le_bytes());
+            manifest.extend_from_slice(&p.pixel_w.to_le_bytes());
+            manifest.extend_from_slice(&p.pixel_h.to_le_bytes());
+            manifest.extend_from_slice(&p.data_offset.to_le_bytes());
+            manifest.extend_from_slice(&p.data_size.to_le_bytes());
+            manifest.extend_from_slice(&p.checksum.to_le_bytes());
+        }
+        writer.add_entry(&format!("{prefix}.vtex.manifest"), &manifest);
+        writer.add_entry(&format!("{prefix}.vtex.pages"), &self.payload);
+    }
+
+    /// Load and integrity-verify a cooked UDIM virtual texture from an `.apak` v1 reader.
+    pub fn load_from_apak(reader: &ApakReader<'_>, prefix: &str) -> Result<Self, String> {
+        let manifest = reader
+            .get(&format!("{prefix}.vtex.manifest"))?
+            .ok_or_else(|| format!("Missing VTEX manifest '{prefix}.vtex.manifest' in APAK"))?;
+        let payload = reader
+            .get(&format!("{prefix}.vtex.pages"))?
+            .ok_or_else(|| format!("Missing VTEX pages '{prefix}.vtex.pages' in APAK"))?
+            .to_vec();
+
+        let mut c = 0usize;
+        let read_u32 = |buf: &[u8], cur: &mut usize| -> Result<u32, String> {
+            if *cur + 4 > buf.len() {
+                return Err("Truncated VTEX manifest".to_string());
+            }
+            let v = u32::from_le_bytes(buf[*cur..*cur + 4].try_into().unwrap());
+            *cur += 4;
+            Ok(v)
+        };
+        let read_u16 = |buf: &[u8], cur: &mut usize| -> Result<u16, String> {
+            if *cur + 2 > buf.len() {
+                return Err("Truncated VTEX manifest".to_string());
+            }
+            let v = u16::from_le_bytes(buf[*cur..*cur + 2].try_into().unwrap());
+            *cur += 2;
+            Ok(v)
+        };
+        let read_u64 = |buf: &[u8], cur: &mut usize| -> Result<u64, String> {
+            if *cur + 8 > buf.len() {
+                return Err("Truncated VTEX manifest".to_string());
+            }
+            let v = u64::from_le_bytes(buf[*cur..*cur + 8].try_into().unwrap());
+            *cur += 8;
+            Ok(v)
+        };
+
+        if manifest.len() < 12 || &manifest[0..4] != VTEX_MANIFEST_MAGIC {
+            return Err("Invalid VTEX manifest magic".to_string());
+        }
+        c += 4;
+        let version = read_u32(manifest, &mut c)?;
+        if version != VTEX_MANIFEST_VERSION {
+            return Err(format!("Unsupported VTEX manifest version {version}"));
+        }
+        let name_len = read_u32(manifest, &mut c)? as usize;
+        if c + name_len + 1 > manifest.len() {
+            return Err("Truncated VTEX name".to_string());
+        }
+        let name = std::str::from_utf8(&manifest[c..c + name_len])
+            .map_err(|e| format!("Invalid UTF-8 VTEX name: {e}"))?
+            .to_string();
+        c += name_len;
+        let format = VTexCookFormat::from_u8(manifest[c])?;
+        c += 1;
+        let tile_width = read_u32(manifest, &mut c)?;
+        let tile_height = read_u32(manifest, &mut c)?;
+        let mip_levels = read_u32(manifest, &mut c)?;
+        let page_size = read_u32(manifest, &mut c)?;
+        let border_px = read_u32(manifest, &mut c)?;
+        let udim_count = read_u32(manifest, &mut c)? as usize;
+        let mut udims = Vec::with_capacity(udim_count);
+        for _ in 0..udim_count {
+            udims.push(read_u16(manifest, &mut c)?);
+        }
+        let page_count = read_u32(manifest, &mut c)? as usize;
+        let mut pages = Vec::with_capacity(page_count);
+        for _ in 0..page_count {
+            let udim = read_u16(manifest, &mut c)?;
+            if c + 2 > manifest.len() {
+                return Err("Truncated VTEX page entry".to_string());
+            }
+            let mip = manifest[c];
+            c += 2;
+            let page_x = read_u16(manifest, &mut c)?;
+            let page_y = read_u16(manifest, &mut c)?;
+            let pixel_w = read_u32(manifest, &mut c)?;
+            let pixel_h = read_u32(manifest, &mut c)?;
+            let data_offset = read_u64(manifest, &mut c)?;
+            let data_size = read_u64(manifest, &mut c)?;
+            let checksum = read_u64(manifest, &mut c)?;
+            let end = data_offset
+                .checked_add(data_size)
+                .ok_or_else(|| "VTEX page offset overflow".to_string())?;
+            if end > payload.len() as u64 {
+                return Err("VTEX page exceeds payload length".to_string());
+            }
+            let slice = &payload[data_offset as usize..end as usize];
+            if fnv1a_64(slice) != checksum {
+                return Err(format!("VTEX page checksum mismatch for UDIM {udim} mip {mip}"));
+            }
+            pages.push(VTexPageEntry {
+                udim,
+                mip,
+                page_x,
+                page_y,
+                pixel_w,
+                pixel_h,
+                data_offset,
+                data_size,
+                checksum,
+            });
+        }
+
+        Ok(Self {
+            desc: UdimVirtualTextureDesc {
+                name,
+                format,
+                tile_width,
+                tile_height,
+                mip_levels,
+                page_size,
+                border_px,
+                udims,
+                pages,
+            },
+            payload,
+        })
+    }
+}
+
+// ---- `.apak` ChaCha20-Poly1305 Authenticated Encryption & Precompiled Shader Cache ----
+
+/// Authenticated ChaCha20-Poly1305 AEAD wrapper for per-title `.apak` v2 encryption.
+///
+/// Key material is held in `Zeroizing<[u8; 32]>` and wiped on drop; `Debug` is redacted.
+#[derive(Clone)]
+pub struct ApakCrypto {
+    key: Zeroizing<[u8; 32]>,
+}
+
+impl std::fmt::Debug for ApakCrypto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ApakCrypto").field(&"[REDACTED]").finish()
+    }
+}
+
+impl ApakCrypto {
+    pub fn new(title_key: &[u8; 32]) -> Self {
+        Self {
+            key: Zeroizing::new(*title_key),
+        }
+    }
+
+    /// Generate a fresh 96-bit nonce from the OS CSPRNG (`getrandom`).
+    pub fn generate_nonce() -> [u8; 12] {
+        let nonce = Nonce::generate();
+        let mut out = [0u8; 12];
+        out.copy_from_slice(nonce.as_slice());
+        out
+    }
+
+    /// Encrypt and authenticate `plaintext` with associated `aad` using a fresh OS-CSPRNG nonce.
+    pub fn seal(&self, aad: &[u8], plaintext: &[u8]) -> Result<([u8; 12], Vec<u8>), String> {
+        let nonce = Self::generate_nonce();
+        let ct = self.seal_with_nonce(&nonce, aad, plaintext)?;
+        Ok((nonce, ct))
+    }
+
+    /// Encrypt and authenticate `plaintext` with caller-supplied 96-bit `nonce` and `aad`.
+    pub fn seal_with_nonce(
+        &self,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        let key = Key::from(*self.key);
+        let cipher = ChaCha20Poly1305::new(&key);
+        let nonce_val = Nonce::from(*nonce);
+        cipher
+            .encrypt(
+                &nonce_val,
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
+            .map_err(|_| "APAK AEAD encryption failed".to_string())
+    }
+
+    /// Decrypt and verify Poly1305 tag against `aad` and `nonce`.
+    pub fn open(
+        &self,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, String> {
+        let key = Key::from(*self.key);
+        let cipher = ChaCha20Poly1305::new(&key);
+        let nonce_val = Nonce::from(*nonce);
+        let plain = cipher
+            .decrypt(
+                &nonce_val,
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
+            )
+            .map_err(|_| {
+                "APAK AEAD authentication failed (wrong title key or tampered archive)".to_string()
+            })?;
+        Ok(Zeroizing::new(plain))
+    }
+}
+
+/// Target shader bytecode format stored inside a [`PrecompiledShaderBundle`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShaderBytecodeKind {
+    Wgsl = 0,
+    SpirV = 1,
+    Dxil = 2,
+}
+
+impl ShaderBytecodeKind {
+    pub fn from_u8(v: u8) -> Result<Self, String> {
+        match v {
+            0 => Ok(Self::Wgsl),
+            1 => Ok(Self::SpirV),
+            2 => Ok(Self::Dxil),
+            _ => Err(format!("Unsupported ShaderBytecodeKind {v}")),
+        }
+    }
+}
+
+/// Single precompiled shader artifact stored inside a [`PrecompiledShaderBundle`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrecompiledShaderEntry {
+    pub name: String,
+    pub kind: ShaderBytecodeKind,
+    pub entry_point: String,
+    pub target_profile: String,
+    pub source_hash: u64,
+    pub bytecode: Vec<u8>,
+}
+
+/// Deterministic `SHDR` v1 binary collection of precompiled WGSL / SPIR-V / DXIL shaders.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrecompiledShaderBundle {
+    pub entries: Vec<PrecompiledShaderEntry>,
+}
+
+impl PrecompiledShaderBundle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_wgsl(&mut self, name: &str, entry_point: &str, wgsl: &str) {
+        let bytes = wgsl.as_bytes().to_vec();
+        let source_hash = fnv1a_64(&bytes);
+        self.entries.push(PrecompiledShaderEntry {
+            name: name.to_string(),
+            kind: ShaderBytecodeKind::Wgsl,
+            entry_point: entry_point.to_string(),
+            target_profile: "wgsl".to_string(),
+            source_hash,
+            bytecode: bytes,
+        });
+    }
+
+    pub fn add_spirv(&mut self, name: &str, entry_point: &str, words: &[u32]) -> Result<(), String> {
+        if words.first().copied() != Some(0x0723_0203) {
+            return Err(format!(
+                "Invalid SPIR-V magic word for shader '{name}' (expected 0x07230203)"
+            ));
+        }
+        let mut bytes = Vec::with_capacity(words.len() * 4);
+        for &w in words {
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        let source_hash = fnv1a_64(&bytes);
+        self.entries.push(PrecompiledShaderEntry {
+            name: name.to_string(),
+            kind: ShaderBytecodeKind::SpirV,
+            entry_point: entry_point.to_string(),
+            target_profile: "spirv1.3".to_string(),
+            source_hash,
+            bytecode: bytes,
+        });
+        Ok(())
+    }
+
+    pub fn add_dxil(
+        &mut self,
+        name: &str,
+        entry_point: &str,
+        profile: &str,
+        dxil: &[u8],
+    ) -> Result<(), String> {
+        if dxil.len() < 8 || &dxil[0..4] != b"DXBC" {
+            return Err(format!(
+                "Invalid DXIL container for shader '{name}' (missing DXBC header)"
+            ));
+        }
+        let source_hash = fnv1a_64(dxil);
+        self.entries.push(PrecompiledShaderEntry {
+            name: name.to_string(),
+            kind: ShaderBytecodeKind::Dxil,
+            entry_point: entry_point.to_string(),
+            target_profile: profile.to_string(),
+            source_hash,
+            bytecode: dxil.to_vec(),
+        });
+        Ok(())
+    }
+
+    /// Pack all compiled shader targets (`wgsl`, `spirv`, `dxil`) from a [`crate::mat_graph::CompiledMaterial`].
+    pub fn add_compiled_material(
+        &mut self,
+        mat: &crate::mat_graph::CompiledMaterial,
+    ) -> Result<(), String> {
+        self.add_wgsl(&mat.name, "fs_main", &mat.wgsl);
+        if let Some(words) = &mat.spirv {
+            self.add_spirv(&mat.name, "fs_main", words)?;
+        }
+        if let Some(dxil) = &mat.dxil {
+            self.add_dxil(&mat.name, "fs_main", "ps_6_0", dxil)?;
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str, kind: ShaderBytecodeKind) -> Option<&PrecompiledShaderEntry> {
+        self.entries
+            .iter()
+            .find(|e| e.name == name && e.kind == kind)
+    }
+
+    pub fn spirv_words(entry: &PrecompiledShaderEntry) -> Result<Vec<u32>, String> {
+        if entry.kind != ShaderBytecodeKind::SpirV {
+            return Err("Shader entry is not SPIR-V".to_string());
+        }
+        if entry.bytecode.len() % 4 != 0 || entry.bytecode.len() < 4 {
+            return Err("Invalid SPIR-V byte length".to_string());
+        }
+        let words: Vec<u32> = entry
+            .bytecode
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        if words.first().copied() != Some(0x0723_0203) {
+            return Err("Corrupted SPIR-V magic word".to_string());
+        }
+        Ok(words)
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(64 + self.entries.len() * 128);
+        out.extend_from_slice(SHDR_MAGIC);
+        out.extend_from_slice(&SHDR_VERSION.to_le_bytes());
+        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        for e in &self.entries {
+            let name_b = e.name.as_bytes();
+            let ep_b = e.entry_point.as_bytes();
+            let prof_b = e.target_profile.as_bytes();
+            out.extend_from_slice(&(name_b.len() as u32).to_le_bytes());
+            out.extend_from_slice(name_b);
+            out.push(e.kind as u8);
+            out.extend_from_slice(&(ep_b.len() as u32).to_le_bytes());
+            out.extend_from_slice(ep_b);
+            out.extend_from_slice(&(prof_b.len() as u32).to_le_bytes());
+            out.extend_from_slice(prof_b);
+            out.extend_from_slice(&e.source_hash.to_le_bytes());
+            out.extend_from_slice(&(e.bytecode.len() as u32).to_le_bytes());
+            out.extend_from_slice(&e.bytecode);
+            let entry_checksum = fnv1a_64(&e.bytecode);
+            out.extend_from_slice(&entry_checksum.to_le_bytes());
+        }
+        let bundle_checksum = fnv1a_64(&out);
+        out.extend_from_slice(&bundle_checksum.to_le_bytes());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() < 20 {
+            return Err("SHDR shader bundle truncated".to_string());
+        }
+        if &bytes[0..4] != SHDR_MAGIC {
+            return Err("Invalid SHDR magic".to_string());
+        }
+        let expected_bundle_checksum = u64::from_le_bytes(
+            bytes[bytes.len() - 8..]
+                .try_into()
+                .map_err(|_| "SHDR bundle checksum slice".to_string())?,
+        );
+        let body = &bytes[..bytes.len() - 8];
+        if fnv1a_64(body) != expected_bundle_checksum {
+            return Err("SHDR bundle checksum mismatch".to_string());
+        }
+
+        let read_u32 = |buf: &[u8], cur: &mut usize| -> Result<u32, String> {
+            if *cur + 4 > buf.len() {
+                return Err("Truncated SHDR u32 field".to_string());
+            }
+            let v = u32::from_le_bytes(buf[*cur..*cur + 4].try_into().unwrap());
+            *cur += 4;
+            Ok(v)
+        };
+        let read_u64 = |buf: &[u8], cur: &mut usize| -> Result<u64, String> {
+            if *cur + 8 > buf.len() {
+                return Err("Truncated SHDR u64 field".to_string());
+            }
+            let v = u64::from_le_bytes(buf[*cur..*cur + 8].try_into().unwrap());
+            *cur += 8;
+            Ok(v)
+        };
+        let read_str = |buf: &[u8], cur: &mut usize| -> Result<String, String> {
+            let len = read_u32(buf, cur)? as usize;
+            if *cur + len > buf.len() {
+                return Err("Truncated SHDR string".to_string());
+            }
+            let s = std::str::from_utf8(&buf[*cur..*cur + len])
+                .map_err(|e| format!("Invalid UTF-8 in SHDR bundle: {e}"))?
+                .to_string();
+            *cur += len;
+            Ok(s)
+        };
+
+        let mut c = 4usize;
+        let version = read_u32(body, &mut c)?;
+        if version != SHDR_VERSION {
+            return Err(format!("Unsupported SHDR version {version}"));
+        }
+        let count = read_u32(body, &mut c)? as usize;
+        let mut entries = Vec::with_capacity(count.min(4096));
+        for _ in 0..count {
+            let name = read_str(body, &mut c)?;
+            if c >= body.len() {
+                return Err("Truncated SHDR entry kind".to_string());
+            }
+            let kind = ShaderBytecodeKind::from_u8(body[c])?;
+            c += 1;
+            let entry_point = read_str(body, &mut c)?;
+            let target_profile = read_str(body, &mut c)?;
+            let source_hash = read_u64(body, &mut c)?;
+            let bytecode_len = read_u32(body, &mut c)? as usize;
+            if c + bytecode_len + 8 > body.len() {
+                return Err("Truncated SHDR bytecode payload".to_string());
+            }
+            let bytecode = body[c..c + bytecode_len].to_vec();
+            c += bytecode_len;
+            let entry_checksum = read_u64(body, &mut c)?;
+            if fnv1a_64(&bytecode) != entry_checksum {
+                return Err(format!("SHDR entry '{name}' checksum mismatch"));
+            }
+            entries.push(PrecompiledShaderEntry {
+                name,
+                kind,
+                entry_point,
+                target_profile,
+                source_hash,
+                bytecode,
+            });
+        }
+        if c != body.len() {
+            return Err("Trailing bytes inside SHDR bundle".to_string());
+        }
+        Ok(Self { entries })
+    }
+}
+
 // ---- `.apak` Binary Asset Bundle Cooker & Zero-Copy Reader ----
 
 struct ApakPendingEntry {
@@ -596,7 +2239,7 @@ struct ApakPendingEntry {
     checksum: u64,
 }
 
-/// Builder for `.apak` binary asset bundles (`APAK` magic + FNV-1a checksummed entries).
+/// Builder for `.apak` binary asset bundles (`APAK` v1 unencrypted & v2 ChaCha20-Poly1305 encrypted).
 #[derive(Default)]
 pub struct ApakWriter {
     payload: Vec<u8>,
@@ -609,7 +2252,7 @@ impl ApakWriter {
     }
 
     pub fn add_entry(&mut self, name: &str, data: &[u8]) {
-        // 16-byte header precedes payload
+        // 16-byte v1 header precedes payload
         let offset = 16u64 + self.payload.len() as u64;
         let size = data.len() as u64;
         let checksum = fnv1a_64(data);
@@ -620,6 +2263,16 @@ impl ApakWriter {
             size,
             checksum,
         });
+    }
+
+    /// Pack a [`PrecompiledShaderBundle`] under `"shaders/precompiled.bundle"`.
+    pub fn add_shader_bundle(&mut self, bundle: &PrecompiledShaderBundle) {
+        self.add_shader_bundle_at(DEFAULT_SHADER_BUNDLE_ENTRY, bundle);
+    }
+
+    /// Pack a [`PrecompiledShaderBundle`] under a custom entry name.
+    pub fn add_shader_bundle_at(&mut self, name: &str, bundle: &PrecompiledShaderBundle) {
+        self.add_entry(name, &bundle.encode());
     }
 
     pub fn finish(self) -> Vec<u8> {
@@ -648,6 +2301,57 @@ impl ApakWriter {
         }
         std::fs::write(path, self.finish())
     }
+
+    /// Finalize into a ChaCha20-Poly1305 authenticated-encrypted `.apak` v2 archive.
+    ///
+    /// Both the payload and the entire table of contents (entry names, sizes, offsets, checksums)
+    /// are encrypted, and the 32-byte header (magic, version, flags, nonce) is bound as AAD.
+    pub fn finish_encrypted(self, title_key: &[u8; 32]) -> Result<Vec<u8>, String> {
+        let table_offset = APAK_V2_INNER_HEADER_LEN + self.payload.len() as u64;
+        let mut inner = Zeroizing::new(Vec::with_capacity(
+            table_offset as usize + self.entries.len() * 48,
+        ));
+        inner.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        inner.extend_from_slice(&table_offset.to_le_bytes());
+        inner.extend_from_slice(&self.payload);
+
+        for e in &self.entries {
+            let nb = e.name.as_bytes();
+            let inner_offset = (e.offset - 16) + APAK_V2_INNER_HEADER_LEN;
+            inner.extend_from_slice(&(nb.len() as u32).to_le_bytes());
+            inner.extend_from_slice(nb);
+            inner.extend_from_slice(&inner_offset.to_le_bytes());
+            inner.extend_from_slice(&e.size.to_le_bytes());
+            inner.extend_from_slice(&e.checksum.to_le_bytes());
+        }
+
+        let nonce = ApakCrypto::generate_nonce();
+        let mut header = [0u8; APAK_V2_HEADER_LEN];
+        header[0..4].copy_from_slice(APAK_MAGIC);
+        header[4..8].copy_from_slice(&APAK_ENCRYPTED_VERSION.to_le_bytes());
+        header[8..12].copy_from_slice(&APAK_FLAG_ENCRYPTED.to_le_bytes());
+        header[12..16].copy_from_slice(&0u32.to_le_bytes());
+        header[16..28].copy_from_slice(&nonce);
+        header[28..32].copy_from_slice(&0u32.to_le_bytes());
+
+        let crypto = ApakCrypto::new(title_key);
+        let ciphertext = crypto.seal_with_nonce(&nonce, &header, &inner)?;
+        let mut out = Vec::with_capacity(APAK_V2_HEADER_LEN + ciphertext.len());
+        out.extend_from_slice(&header);
+        out.extend_from_slice(&ciphertext);
+        Ok(out)
+    }
+
+    /// Encrypt with `title_key` and write an `.apak` v2 bundle to `path`.
+    pub fn write_encrypted(self, path: &Path, title_key: &[u8; 32]) -> Result<(), String> {
+        let bytes = self.finish_encrypted(title_key)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed creating parent dir '{}': {e}", parent.display()))?;
+        }
+        std::fs::write(path, bytes)
+            .map_err(|e| format!("Failed writing encrypted APAK '{}': {e}", path.display()))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -657,10 +2361,25 @@ struct ApakTocEntry {
     checksum: u64,
 }
 
-/// Zero-copy streaming reader for `.apak` binary asset bundles.
+enum ApakBacking<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Zeroizing<Vec<u8>>),
+}
+
+impl ApakBacking<'_> {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(b) => b,
+            Self::Owned(v) => v.as_slice(),
+        }
+    }
+}
+
+/// Zero-copy (v1) and authenticated-decrypted (v2) reader for `.apak` binary asset bundles.
 pub struct ApakReader<'a> {
-    bytes: &'a [u8],
-    toc: HashMap<&'a str, ApakTocEntry>,
+    backing: ApakBacking<'a>,
+    toc: HashMap<Cow<'a, str>, ApakTocEntry>,
+    encrypted: bool,
 }
 
 impl<'a> ApakReader<'a> {
@@ -672,6 +2391,11 @@ impl<'a> ApakReader<'a> {
             return Err("Invalid APAK magic".to_string());
         }
         let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        if version == APAK_ENCRYPTED_VERSION {
+            return Err(
+                "APAK v2 archive is encrypted; use ApakReader::open_encrypted".to_string(),
+            );
+        }
         if version != APAK_VERSION {
             return Err(format!("Unsupported APAK version {version}"));
         }
@@ -722,7 +2446,7 @@ impl<'a> ApakReader<'a> {
                 return Err(format!("APAK entry '{name}' exceeds payload bounds"));
             }
             toc.insert(
-                name,
+                Cow::Borrowed(name),
                 ApakTocEntry {
                     offset,
                     size,
@@ -730,7 +2454,123 @@ impl<'a> ApakReader<'a> {
                 },
             );
         }
-        Ok(Self { bytes, toc })
+        Ok(Self {
+            backing: ApakBacking::Borrowed(bytes),
+            toc,
+            encrypted: false,
+        })
+    }
+
+    /// Open and authenticate an encrypted `.apak` v2 archive using `title_key`.
+    pub fn open_encrypted(bytes: &'a [u8], title_key: &[u8; 32]) -> Result<Self, String> {
+        if bytes.len() < APAK_V2_HEADER_LEN + 16 {
+            return Err("Encrypted APAK buffer shorter than 32-byte header + AEAD tag".to_string());
+        }
+        if &bytes[0..4] != APAK_MAGIC {
+            return Err("Invalid APAK magic".to_string());
+        }
+        let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        if version != APAK_ENCRYPTED_VERSION {
+            return Err(format!(
+                "Expected encrypted APAK v2 archive, got version {version}"
+            ));
+        }
+        let flags = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        let reserved = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
+        let aad_reserved = u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]);
+        if (flags & APAK_FLAG_ENCRYPTED) == 0 || (flags & !APAK_FLAG_ENCRYPTED) != 0 {
+            return Err(format!("Unsupported encrypted APAK flags {flags:#x}"));
+        }
+        if reserved != 0 || aad_reserved != 0 {
+            return Err("Non-zero reserved header fields in encrypted APAK v2".to_string());
+        }
+        let mut nonce = [0u8; 12];
+        nonce.copy_from_slice(&bytes[16..28]);
+        let aad = &bytes[0..APAK_V2_HEADER_LEN];
+        let ciphertext = &bytes[APAK_V2_HEADER_LEN..];
+
+        let crypto = ApakCrypto::new(title_key);
+        let plain = crypto.open(&nonce, aad, ciphertext)?;
+        if plain.len() < APAK_V2_INNER_HEADER_LEN as usize {
+            return Err("Decrypted APAK v2 payload truncated".to_string());
+        }
+        let entry_count = u32::from_le_bytes([plain[0], plain[1], plain[2], plain[3]]) as usize;
+        let table_offset_u64 = u64::from_le_bytes(
+            plain[4..12]
+                .try_into()
+                .map_err(|_| "APAK v2 table_offset slice".to_string())?,
+        );
+        let table_offset = usize::try_from(table_offset_u64)
+            .map_err(|_| "APAK v2 table_offset exceeds address space".to_string())?;
+        if table_offset < APAK_V2_INNER_HEADER_LEN as usize || table_offset > plain.len() {
+            return Err("Encrypted APAK v2 table offset out of bounds".to_string());
+        }
+
+        let mut cursor = table_offset;
+        let mut toc = HashMap::with_capacity(entry_count.min(65_536));
+        for _ in 0..entry_count {
+            if cursor + 4 > plain.len() {
+                return Err("Truncated encrypted APAK entry name length".to_string());
+            }
+            let name_len = u32::from_le_bytes([
+                plain[cursor],
+                plain[cursor + 1],
+                plain[cursor + 2],
+                plain[cursor + 3],
+            ]) as usize;
+            cursor += 4;
+            if cursor + name_len + 24 > plain.len() {
+                return Err("Truncated encrypted APAK TOC entry".to_string());
+            }
+            let name = std::str::from_utf8(&plain[cursor..cursor + name_len])
+                .map_err(|e| format!("Invalid UTF-8 encrypted APAK entry name: {e}"))?
+                .to_string();
+            cursor += name_len;
+            let offset_u64 = u64::from_le_bytes(
+                plain[cursor..cursor + 8]
+                    .try_into()
+                    .map_err(|_| "APAK offset slice".to_string())?,
+            );
+            cursor += 8;
+            let size_u64 = u64::from_le_bytes(
+                plain[cursor..cursor + 8]
+                    .try_into()
+                    .map_err(|_| "APAK size slice".to_string())?,
+            );
+            cursor += 8;
+            let checksum = u64::from_le_bytes(
+                plain[cursor..cursor + 8]
+                    .try_into()
+                    .map_err(|_| "APAK checksum slice".to_string())?,
+            );
+            cursor += 8;
+            let offset = usize::try_from(offset_u64)
+                .map_err(|_| "APAK entry offset exceeds usize".to_string())?;
+            let size = usize::try_from(size_u64)
+                .map_err(|_| "APAK entry size exceeds usize".to_string())?;
+            if offset < APAK_V2_INNER_HEADER_LEN as usize
+                || offset.saturating_add(size) > table_offset
+            {
+                return Err(format!("Encrypted APAK entry '{name}' exceeds payload bounds"));
+            }
+            toc.insert(
+                Cow::Owned(name),
+                ApakTocEntry {
+                    offset,
+                    size,
+                    checksum,
+                },
+            );
+        }
+        Ok(Self {
+            backing: ApakBacking::Owned(plain),
+            toc,
+            encrypted: true,
+        })
+    }
+
+    pub fn is_encrypted(&self) -> bool {
+        self.encrypted
     }
 
     pub fn len(&self) -> usize {
@@ -742,15 +2582,16 @@ impl<'a> ApakReader<'a> {
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.toc.keys().copied()
+        self.toc.keys().map(|k| k.as_ref())
     }
 
-    /// Zero-copy lookup of `name` with FNV-1a integrity verification.
-    pub fn get(&self, name: &str) -> Result<Option<&'a [u8]>, String> {
+    /// Lookup `name` with FNV-1a integrity verification (zero-copy for v1, decrypted slice for v2).
+    pub fn get(&self, name: &str) -> Result<Option<&[u8]>, String> {
         let Some(entry) = self.toc.get(name) else {
             return Ok(None);
         };
-        let slice = &self.bytes[entry.offset..entry.offset + entry.size];
+        let bytes = self.backing.as_slice();
+        let slice = &bytes[entry.offset..entry.offset + entry.size];
         let actual = fnv1a_64(slice);
         if actual != entry.checksum {
             return Err(format!(
@@ -763,10 +2604,26 @@ impl<'a> ApakReader<'a> {
 
     /// Verify checksums of all entries in the bundle.
     pub fn verify_all(&self) -> Result<(), String> {
-        for &name in self.toc.keys() {
-            let _ = self.get(name)?;
+        for name in self.toc.keys() {
+            let _ = self.get(name.as_ref())?;
         }
         Ok(())
+    }
+
+    /// Read and decode the default [`PrecompiledShaderBundle`] if present in this archive.
+    pub fn read_shader_bundle(&self) -> Result<Option<PrecompiledShaderBundle>, String> {
+        self.read_shader_bundle_at(DEFAULT_SHADER_BUNDLE_ENTRY)
+    }
+
+    /// Read and decode a [`PrecompiledShaderBundle`] from a custom entry name.
+    pub fn read_shader_bundle_at(
+        &self,
+        name: &str,
+    ) -> Result<Option<PrecompiledShaderBundle>, String> {
+        let Some(bytes) = self.get(name)? else {
+            return Ok(None);
+        };
+        PrecompiledShaderBundle::decode(bytes).map(Some)
     }
 }
 
@@ -928,5 +2785,856 @@ mod tests {
         let loaded = cache.load_blob(&key).expect("load blob");
         assert_eq!(loaded, blob);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bc6h_hdr_encode_decode_preserves_hdr_highlights() {
+        let w = 8u32;
+        let h = 8u32;
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        let mut rgba16 = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let (r, g, b) = if x >= 4 && y >= 4 {
+                    (
+                        180.0f32 - (x - 4) as f32 * 4.0,
+                        120.0f32 - (y - 4) as f32 * 3.0,
+                        40.0f32 + (x - 4) as f32 * 2.0,
+                    )
+                } else {
+                    let t = (x + y) as f32;
+                    (0.05 + t * 0.45, 0.03 + t * 0.32, 0.08 + t * 0.18)
+                };
+                rgb.extend_from_slice(&[r, g, b]);
+                rgba16.extend_from_slice(&[
+                    f16::from_f32(r).to_bits(),
+                    f16::from_f32(g).to_bits(),
+                    f16::from_f32(b).to_bits(),
+                    f16::ONE.to_bits(),
+                ]);
+            }
+        }
+        let bc6h = compress_rgb_f32_to_bc6h_ufloat(w, h, &rgb);
+        assert_eq!(bc6h.len(), 4 * 16);
+        let bc6h_f16 = compress_rgba_f16_to_bc6h_ufloat(w, h, &rgba16);
+        assert_eq!(bc6h_f16.len(), 4 * 16);
+
+        let decoded = decode_bc6h_ufloat(w, h, &bc6h);
+        assert_eq!(decoded.len(), (w * h * 3) as usize);
+        let mut peak = 0.0f32;
+        let mut rel_sq_sum = 0.0f64;
+        for (src, dst) in rgb.chunks_exact(3).zip(decoded.chunks_exact(3)) {
+            for c in 0..3 {
+                assert!(dst[c].is_finite() && dst[c] >= 0.0);
+                peak = peak.max(dst[c]);
+                let rel = (f64::from(dst[c]) - f64::from(src[c])) / f64::from(src[c]).max(0.25);
+                rel_sq_sum += rel * rel;
+            }
+        }
+        let rel_rmse = (rel_sq_sum / f64::from(w * h * 3)).sqrt();
+        assert!(peak > 120.0, "BC6H UF16 must preserve HDR peak > 120.0, got {peak}");
+        assert!(rel_rmse < 0.15, "BC6H UF16 relative RMSE too high: {rel_rmse}");
+    }
+
+    fn run_bc6h_gpu_sampling(backends: wgpu::Backends, label: &str) {
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(backends));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("bc6h-gpu-test"),
+            required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
+            required_limits: wgpu::Limits::default(),
+            ..Default::default()
+        }))
+        .expect("device");
+        assert!(
+            device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            "{label}: RTX 5060 Ti must support TEXTURE_COMPRESSION_BC"
+        );
+
+        let w = 8u32;
+        let h = 8u32;
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let is_hot = x < 4 && y < 4;
+                let pixel = if is_hot {
+                    [210.0f32, 130.0, 45.0]
+                } else {
+                    [0.2 + x as f32 * 0.25, 0.15 + y as f32 * 0.2, 0.3]
+                };
+                rgb.extend_from_slice(&pixel);
+            }
+        }
+        let (tex, fmt) = upload_bc6h_texture_or_fallback(&device, &queue, w, h, &rgb);
+        assert_eq!(
+            fmt,
+            wgpu::TextureFormat::Bc6hRgbUfloat,
+            "{label}: must use native Bc6hRgbUfloat"
+        );
+
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bc6h-sample-test"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+@group(0) @binding(0) var t_hdr: texture_2d<f32>;
+@group(0) @binding(1) var s_hdr: sampler;
+
+@vertex fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((vid << 1u) & 2u) * 2.0 - 1.0;
+    let y = f32(vid & 2u) * 2.0 - 1.0;
+    return vec4<f32>(x, y, 0.0, 1.0);
+}
+
+@fragment fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = pos.xy / vec2<f32>(8.0, 8.0);
+    return textureSampleLevel(t_hdr, s_hdr, uv, 0.0);
+}
+"#
+                .into(),
+            ),
+        });
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
+        });
+        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let out_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let rb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256 * h as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rp.set_pipeline(&pipe);
+            rp.set_bind_group(0, &bg, &[]);
+            rp.draw(0..3, 0..1);
+        }
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &out_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &rb,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(enc.finish()));
+        let slice = rb.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv().unwrap().unwrap();
+        let mapped = slice.get_mapped_range().unwrap();
+        let mut peak_r = 0.0f32;
+        let mut hdr_hits = 0usize;
+        for y in 0..h as usize {
+            let row = &mapped[y * 256..y * 256 + (w as usize * 8)];
+            let words: &[u16] = bytemuck::cast_slice(row);
+            for px in words.chunks_exact(4) {
+                let r = f16::from_bits(px[0]).to_f32();
+                peak_r = peak_r.max(r);
+                if r > 100.0 {
+                    hdr_hits += 1;
+                }
+            }
+        }
+        drop(mapped);
+        rb.unmap();
+        assert!(
+            peak_r > 150.0 && hdr_hits >= 16,
+            "{label}: GPU Bc6hRgbUfloat sampling must preserve HDR > 150.0 (peak={peak_r}, hdr_hits={hdr_hits})"
+        );
+    }
+
+    #[test]
+    fn gpu_m2_2_bc6h_hdr_dx12_and_vulkan() {
+        run_bc6h_gpu_sampling(wgpu::Backends::DX12, "DX12");
+        run_bc6h_gpu_sampling(wgpu::Backends::VULKAN, "Vulkan");
+    }
+
+    fn run_bc6h_modes_11_to_14_parity(backends: wgpu::Backends, label: &str) {
+        let instance = wgpu::Instance::new(crate::preferred_instance_descriptor(backends));
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        })) else {
+            return;
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("bc6h-modes-parity-test"),
+            required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
+            required_limits: wgpu::Limits::default(),
+            ..Default::default()
+        }))
+        .expect("device");
+        assert!(
+            device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            "{label}: RTX 5060 Ti must support TEXTURE_COMPRESSION_BC"
+        );
+
+        let w = 16u32;
+        let h = 4u32;
+        let mut rgb = vec![0.0f32; (w * h * 3) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let bx = x / 4;
+                let lx = x % 4;
+                let px = match bx {
+                    // Block 0 -> Mode 11 (0b00011): large contrast exceeding 9-bit signed delta
+                    0 => {
+                        if (lx + y) % 2 == 0 {
+                            [0.01, 0.0, 100.0]
+                        } else {
+                            [120.0, 4.0, 0.25]
+                        }
+                    }
+                    // Block 1 -> Mode 12 (0b00111): fits 11.9 delta, exceeds 12.8 delta
+                    1 => {
+                        if lx < 2 {
+                            [2.004, 3.004, 4.004]
+                        } else {
+                            [4.804, 7.204, 9.604]
+                        }
+                    }
+                    // Block 2 -> Mode 13 (0b01011): fits 12.8 delta, exceeds 16.4 delta
+                    2 => {
+                        if lx < 2 {
+                            [5.0, 6.0, 7.0]
+                        } else {
+                            [5.4, 6.4, 7.4]
+                        }
+                    }
+                    // Block 3 -> Mode 14 (0b01111): non-12-bit constant fitting 16.4
+                    _ => [5.004, 6.008, 7.012],
+                };
+                let dst = ((y * w + x) as usize) * 3;
+                rgb[dst..dst + 3].copy_from_slice(&px);
+            }
+        }
+
+        let bc6h = compress_rgb_f32_to_bc6h_ufloat(w, h, &rgb);
+        assert_eq!(bc6h.len(), 4 * 16);
+        let modes: Vec<u8> = bc6h.chunks_exact(16).map(|b| b[0] & 0x1F).collect();
+        assert_eq!(
+            modes,
+            vec![0b00011, 0b00111, 0b01011, 0b01111],
+            "{label}: expected BC6H blocks to exercise Modes 11, 12, 13, and 14; got {modes:?}"
+        );
+        let cpu_dec = decode_bc6h_ufloat(w, h, &bc6h);
+
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bc6h-modes-tex"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bc6hRgbUfloat,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bc6h,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * 16),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bc6h-load-parity"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+@group(0) @binding(0) var t_hdr: texture_2d<f32>;
+
+@vertex fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((vid << 1u) & 2u) * 2.0 - 1.0;
+    let y = f32(vid & 2u) * 2.0 - 1.0;
+    return vec4<f32>(x, y, 0.0, 1.0);
+}
+
+@fragment fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(t_hdr, vec2<i32>(i32(pos.x), i32(pos.y)), 0);
+}
+"#
+                .into(),
+            ),
+        });
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
+        });
+        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let out_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let out_view = out_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let rb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256 * h as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rp.set_pipeline(&pipe);
+            rp.set_bind_group(0, &bg, &[]);
+            rp.draw(0..3, 0..1);
+        }
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &out_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &rb,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(enc.finish()));
+        let slice = rb.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv().unwrap().unwrap();
+        let mapped = slice.get_mapped_range().unwrap();
+
+        let mut max_rel_diff = 0.0f32;
+        for y in 0..h as usize {
+            let row = &mapped[y * 256..y * 256 + (w as usize * 8)];
+            let words: &[u16] = bytemuck::cast_slice(row);
+            for x in 0..w as usize {
+                let gpu_px = [
+                    f16::from_bits(words[x * 4]).to_f32(),
+                    f16::from_bits(words[x * 4 + 1]).to_f32(),
+                    f16::from_bits(words[x * 4 + 2]).to_f32(),
+                ];
+                let idx = (y * w as usize + x) * 3;
+                let cpu_px = [cpu_dec[idx], cpu_dec[idx + 1], cpu_dec[idx + 2]];
+                for c in 0..3 {
+                    let denom = cpu_px[c].abs().max(gpu_px[c].abs()).max(1e-3);
+                    let rel = (cpu_px[c] - gpu_px[c]).abs() / denom;
+                    max_rel_diff = max_rel_diff.max(rel);
+                    assert!(
+                        rel < 0.02,
+                        "{label}: CPU vs GPU BC6H mismatch at ({x},{y}) ch={c} mode={:#07b}: cpu={} gpu={} rel={}",
+                        modes[x / 4],
+                        cpu_px[c],
+                        gpu_px[c],
+                        rel
+                    );
+                }
+            }
+        }
+        drop(mapped);
+        rb.unmap();
+        assert!(
+            max_rel_diff < 0.02,
+            "{label}: max_rel_diff={max_rel_diff} >= 0.02"
+        );
+    }
+
+    #[test]
+    fn gpu_m2_2_bc6h_modes_11_to_14_cpu_gpu_parity_dx12_and_vulkan() {
+        run_bc6h_modes_11_to_14_parity(wgpu::Backends::DX12, "DX12");
+        run_bc6h_modes_11_to_14_parity(wgpu::Backends::VULKAN, "Vulkan");
+    }
+
+    #[test]
+    fn udim_vtex_apak_roundtrip() {
+        let mut tile1 = Vec::with_capacity(64 * 64 * 4);
+        let mut tile2 = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                tile1.extend_from_slice(&[220, ((x * 3) & 0xFF) as u8, 30, 255]);
+                tile2.extend_from_slice(&[25, 200, ((y * 3) & 0xFF) as u8, 255]);
+            }
+        }
+        let cooked = cook_udim_tiles_rgba8(
+            "hero_skin",
+            &[(1001, 64, 64, &tile1), (1002, 64, 64, &tile2)],
+            VTexCookFormat::Bc7RgbaUnormSrgb,
+            VTexTileConfig {
+                page_size: 32,
+                border_px: 4,
+            },
+            3,
+        )
+        .expect("cook UDIM");
+        assert_eq!(cooked.desc.udims.len(), 2);
+        assert!(cooked.desc.pages.len() >= 8);
+
+        let mut writer = ApakWriter::new();
+        // Legacy entry proves backwards-compatible v1 container coexistence.
+        writer.add_entry("legacy/meta.bin", b"V1_COMPAT_PAYLOAD");
+        cooked.pack_into_apak(&mut writer, "vtex/hero_skin");
+        let bytes = writer.finish();
+
+        let reader = ApakReader::open(&bytes).expect("open apak");
+        reader.verify_all().expect("verify checksums");
+        assert_eq!(
+            reader.get("legacy/meta.bin").unwrap(),
+            Some(b"V1_COMPAT_PAYLOAD".as_slice())
+        );
+        let loaded = CookedUdimVirtualTexture::load_from_apak(&reader, "vtex/hero_skin")
+            .expect("load cooked UDIM");
+        assert_eq!(loaded, cooked);
+    }
+
+    #[test]
+    fn apak_v2_encrypted_roundtrip_tamper_wrong_key_and_zero_leakage() {
+        let title_key: [u8; 32] = [
+            0x41, 0x65, 0x74, 0x68, 0x65, 0x72, 0x5f, 0x54, 0x69, 0x74, 0x6c, 0x65, 0x5f, 0x4b,
+            0x65, 0x79, 0x10, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc,
+            0xdd, 0xee, 0xff, 0x01,
+        ];
+        let wrong_key = [0x99u8; 32];
+
+        let mut writer = ApakWriter::new();
+        let secret_name = "characters/hero_confidential_rig.mesh";
+        let secret_payload = b"SECRET_PROPRIETARY_GAME_ASSET_DATA_DO_NOT_LEAK";
+        writer.add_entry(secret_name, secret_payload);
+        writer.add_entry("config/manifest.json", b"{\"title\":\"Starlight\"}");
+
+        let scratch_dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("aether_apak_test");
+        let pak_path = scratch_dir.join("game_title.apak");
+        writer
+            .write_encrypted(&pak_path, &title_key)
+            .expect("write_encrypted");
+        let enc_bytes_a = std::fs::read(&pak_path).expect("read encrypted apak");
+        let _ = std::fs::remove_file(&pak_path);
+        let _ = std::fs::remove_dir(&scratch_dir);
+
+        // Second write with identical inputs must use a fresh CSPRNG 96-bit nonce.
+        let mut writer2 = ApakWriter::new();
+        writer2.add_entry(secret_name, secret_payload);
+        writer2.add_entry("config/manifest.json", b"{\"title\":\"Starlight\"}");
+        let enc_bytes_b = writer2.finish_encrypted(&title_key).expect("finish_encrypted 2");
+        assert_ne!(&enc_bytes_a[16..28], &enc_bytes_b[16..28], "nonce must be unique");
+        assert_ne!(enc_bytes_a, enc_bytes_b, "ciphertext must differ across nonces");
+
+        // Zero plaintext leakage of entry names, payloads, or key bytes.
+        assert!(
+            !enc_bytes_a
+                .windows(secret_name.len())
+                .any(|w| w == secret_name.as_bytes()),
+            "entry name leaked in plaintext"
+        );
+        assert!(
+            !enc_bytes_a
+                .windows(secret_payload.len())
+                .any(|w| w == secret_payload),
+            "entry payload leaked in plaintext"
+        );
+        assert!(
+            !enc_bytes_a.windows(16).any(|w| w == &title_key[..16]),
+            "key material leaked in archive"
+        );
+
+        // Reject unencrypted open() on v2, and reject open_encrypted() on v1.
+        assert!(ApakReader::open(&enc_bytes_a).is_err());
+        let mut v1w = ApakWriter::new();
+        v1w.add_entry("a.bin", b"hello");
+        let v1_bytes = v1w.finish();
+        assert!(ApakReader::open_encrypted(&v1_bytes, &title_key).is_err());
+
+        // Reject wrong key.
+        assert!(ApakReader::open_encrypted(&enc_bytes_a, &wrong_key).is_err());
+
+        // Reject header AAD tamper (flip reserved byte at offset 12).
+        let mut tampered_aad = enc_bytes_a.clone();
+        tampered_aad[12] ^= 0x01;
+        assert!(ApakReader::open_encrypted(&tampered_aad, &title_key).is_err());
+
+        // Reject ciphertext / Poly1305 tag tamper.
+        let mut tampered_ct = enc_bytes_a.clone();
+        let last = tampered_ct.len() - 1;
+        tampered_ct[last] ^= 0x80;
+        assert!(ApakReader::open_encrypted(&tampered_ct, &title_key).is_err());
+
+        // Valid open_encrypted round-trip.
+        let reader = ApakReader::open_encrypted(&enc_bytes_a, &title_key).expect("open_encrypted");
+        assert!(reader.is_encrypted());
+        assert_eq!(reader.len(), 2);
+        reader.verify_all().expect("verify_all v2");
+        assert_eq!(
+            reader.get(secret_name).unwrap(),
+            Some(secret_payload.as_slice())
+        );
+        assert_eq!(
+            reader.get("config/manifest.json").unwrap(),
+            Some(b"{\"title\":\"Starlight\"}".as_slice())
+        );
+        // Redacted Debug check for ApakCrypto.
+        let crypto = ApakCrypto::new(&title_key);
+        let dbg = format!("{crypto:?}");
+        assert!(dbg.contains("REDACTED"));
+        assert!(!dbg.contains("0x41") && !dbg.contains("65,"));
+    }
+
+    #[test]
+    fn apak_v2_encrypted_udim_vtex_and_precompiled_shader_bundle_roundtrip() {
+        use crate::mat_graph::{
+            compile_material_graph, MaterialCompileTarget, MaterialEdge, MaterialGraph,
+            MaterialNode, MaterialNodeKind, MaterialShadingModel,
+        };
+
+        let title_key = [0x5Au8; 32];
+
+        // 1. Cook UDIM virtual texture
+        let mut tile = Vec::with_capacity(64 * 64 * 4);
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                tile.extend_from_slice(&[((x * 4) & 0xFF) as u8, ((y * 4) & 0xFF) as u8, 180, 255]);
+            }
+        }
+        let cooked_vtex = cook_udim_tiles_rgba8(
+            "encrypted_albedo",
+            &[(1001, 64, 64, &tile)],
+            VTexCookFormat::Bc7RgbaUnormSrgb,
+            VTexTileConfig {
+                page_size: 32,
+                border_px: 4,
+            },
+            2,
+        )
+        .expect("cook UDIM");
+
+        // 2. Compile real material graph to WGSL + SPIR-V (+ DXIL when dxc.exe is present)
+        let graph = MaterialGraph {
+            name: "encrypted_pbr_shader".into(),
+            shading_model: MaterialShadingModel::StandardPbr,
+            nodes: vec![
+                MaterialNode {
+                    id: 1,
+                    kind: MaterialNodeKind::ConstVec3([0.8, 0.25, 0.15]),
+                },
+                MaterialNode {
+                    id: 2,
+                    kind: MaterialNodeKind::ConstFloat(0.35),
+                },
+                MaterialNode {
+                    id: 3,
+                    kind: MaterialNodeKind::ConstFloat(0.1),
+                },
+                MaterialNode {
+                    id: 10,
+                    kind: MaterialNodeKind::MaterialOutput {
+                        shading_model: MaterialShadingModel::StandardPbr,
+                    },
+                },
+            ],
+            edges: vec![
+                MaterialEdge {
+                    from_node: 1,
+                    from_pin: "value".into(),
+                    to_node: 10,
+                    to_pin: "base_color".into(),
+                },
+                MaterialEdge {
+                    from_node: 2,
+                    from_pin: "value".into(),
+                    to_node: 10,
+                    to_pin: "roughness".into(),
+                },
+                MaterialEdge {
+                    from_node: 3,
+                    from_pin: "value".into(),
+                    to_node: 10,
+                    to_pin: "metallic".into(),
+                },
+            ],
+            double_sided: false,
+            alpha_blend: false,
+        };
+        let mut targets = vec![MaterialCompileTarget::Wgsl, MaterialCompileTarget::SpirV];
+        let has_dxc = crate::mat_graph::find_windows_dxc_exe().is_some();
+        if has_dxc {
+            targets.push(MaterialCompileTarget::Dxil);
+        }
+        let compiled = compile_material_graph(&graph, &targets).expect("compile_material_graph");
+        assert!(compiled.spirv.is_some());
+        if has_dxc {
+            assert!(compiled.dxil.is_some());
+        }
+
+        let mut bundle = PrecompiledShaderBundle::new();
+        bundle
+            .add_compiled_material(&compiled)
+            .expect("pack compiled material into shader bundle");
+
+        // 3. Verify unencrypted v1 round-trip of shader bundle
+        let mut v1_writer = ApakWriter::new();
+        v1_writer.add_shader_bundle(&bundle);
+        let v1_bytes = v1_writer.finish();
+        let v1_reader = ApakReader::open(&v1_bytes).expect("open v1");
+        assert!(!v1_reader.is_encrypted());
+        let decoded_v1 = v1_reader
+            .read_shader_bundle()
+            .expect("read shader bundle v1")
+            .expect("bundle present v1");
+        assert_eq!(decoded_v1, bundle);
+
+        // 4. Verify encrypted v2 round-trip of UDIM VTex + PrecompiledShaderBundle
+        let mut v2_writer = ApakWriter::new();
+        cooked_vtex.pack_into_apak(&mut v2_writer, "vtex/encrypted_albedo");
+        v2_writer.add_shader_bundle(&bundle);
+        let v2_bytes = v2_writer
+            .finish_encrypted(&title_key)
+            .expect("finish_encrypted v2");
+
+        let v2_reader = ApakReader::open_encrypted(&v2_bytes, &title_key).expect("open_encrypted");
+        v2_reader.verify_all().expect("verify_all v2");
+        let loaded_vtex =
+            CookedUdimVirtualTexture::load_from_apak(&v2_reader, "vtex/encrypted_albedo")
+                .expect("load UDIM from encrypted apak");
+        assert_eq!(loaded_vtex, cooked_vtex);
+
+        let decoded_v2 = v2_reader
+            .read_shader_bundle()
+            .expect("read shader bundle v2")
+            .expect("bundle present v2");
+        assert_eq!(decoded_v2, bundle);
+        assert!(decoded_v2
+            .get("encrypted_pbr_shader", ShaderBytecodeKind::Wgsl)
+            .is_some());
+        let spv_entry = decoded_v2
+            .get("encrypted_pbr_shader", ShaderBytecodeKind::SpirV)
+            .expect("SPIR-V entry");
+        let words = PrecompiledShaderBundle::spirv_words(spv_entry).expect("spirv_words");
+        assert_eq!(words.first().copied(), Some(0x0723_0203));
+        if has_dxc {
+            let dxil_entry = decoded_v2
+                .get("encrypted_pbr_shader", ShaderBytecodeKind::Dxil)
+                .expect("DXIL entry");
+            assert_eq!(&dxil_entry.bytecode[0..4], b"DXBC");
+        }
     }
 }

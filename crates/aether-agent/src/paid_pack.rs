@@ -38,8 +38,14 @@ impl PaidPackRegistry {
         self.packs.keys().cloned().collect()
     }
 
+    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.packs.len()
+    }
+
+    #[allow(dead_code)]
+    pub fn is_empty(&self) -> bool {
+        self.packs.is_empty()
     }
 }
 
@@ -366,6 +372,7 @@ pub fn register_paid_export(
 }
 
 /// Agent-first rubric: legal export→catalog tools beat editor babysitting on paid packs.
+#[allow(dead_code)]
 pub fn paid_pipeline_index(registered: usize, drm_refused: bool) -> f64 {
     // Measured win when at least one pack registers and DRM paths are refused.
     if registered > 0 && drm_refused {

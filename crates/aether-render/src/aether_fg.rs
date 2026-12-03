@@ -418,7 +418,7 @@ impl AetherFrameGen {
     ) -> Result<Vec<u8>, RenderError> {
         let row_bytes = self.width * 8;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded = (row_bytes + align - 1) / align * align;
+        let padded = row_bytes.div_ceil(align) * align;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-fg-readback"),
             size: u64::from(padded) * u64::from(self.height),

@@ -35,6 +35,17 @@ struct History {
     moments: wgpu::TextureView,
 }
 
+pub(crate) struct TaaResolveParams<'a> {
+    pub scene_color: &'a wgpu::TextureView,
+    pub depth_range: [f32; 2],
+    pub render_extent: [f32; 2],
+    pub output_extent: [f32; 2],
+    pub jitter: [f32; 2],
+    pub tone_map_exposure: f32,
+    pub denoise_strength: f32,
+    pub vignette_intensity: f32,
+}
+
 impl TaaGpu {
     pub fn new(
         device: &wgpu::Device, size: wgpu::Extent3d,
@@ -182,27 +193,20 @@ impl TaaGpu {
         &mut self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        scene_color: &wgpu::TextureView,
-        depth_range: [f32; 2],
-        render_extent: [f32; 2],
-        output_extent: [f32; 2],
-        jitter: [f32; 2],
-        tone_map_exposure: f32,
-        denoise_strength: f32,
-        vignette_intensity: f32,
+        params: TaaResolveParams<'_>,
     ) {
         let uniform = ResolveUniforms {
-            depth_range,
+            depth_range: params.depth_range,
             jitter_delta: [
-                self.previous_jitter[0] - jitter[0],
-                self.previous_jitter[1] - jitter[1],
+                self.previous_jitter[0] - params.jitter[0],
+                self.previous_jitter[1] - params.jitter[1],
             ],
-            render_extent,
-            output_extent,
+            render_extent: params.render_extent,
+            output_extent: params.output_extent,
             history_valid: u32::from(self.frame != 0),
-            tone_map_exposure,
-            denoise_strength: denoise_strength.clamp(0.0, 1.0),
-            vignette_intensity: vignette_intensity.max(0.0),
+            tone_map_exposure: params.tone_map_exposure,
+            denoise_strength: params.denoise_strength.clamp(0.0, 1.0),
+            vignette_intensity: params.vignette_intensity.max(0.0),
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         let write = 1 - self.read;
@@ -216,7 +220,7 @@ impl TaaGpu {
                 color_attachments: &[
                     target(&self.history[write].color),
                     target(&self.history[write].depth),
-                    target(scene_color),
+                    target(params.scene_color),
                     target(&self.history[write].moments),
                 ],
                 ..Default::default()
@@ -227,7 +231,7 @@ impl TaaGpu {
         }
         self.read = write;
         self.frame = self.frame.wrapping_add(1).max(1);
-        self.previous_jitter = jitter;
+        self.previous_jitter = params.jitter;
     }
 }
 

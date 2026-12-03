@@ -22,7 +22,7 @@ pub const BEVY: LitLoop = LitLoop { steps: 12, schema_tokens: 120 };
 pub const GODOT: LitLoop = LitLoop { steps: 7, schema_tokens: 80 };
 
 pub fn schema_tokens() -> u32 {
-    (SCHEMA.chars().count() as u32 + 3) / 4
+    (SCHEMA.chars().count() as u32).div_ceil(4)
 }
 
 pub fn loop_index(steps: u32, schema_tokens: u32) -> f64 {

@@ -50,7 +50,16 @@ fn main() {
     // Machine-readable for bench-scorecard
     println!(
         "{}",
-        serde_json_like(n, warmup, steps, ms, per, checks, beats_all, &baselines)
+        serde_json_like(&ScorecardRow {
+            n,
+            warmup,
+            steps,
+            total_ms: ms,
+            per,
+            checks,
+            beats_all,
+            baselines: &baselines,
+        })
     );
 }
 
@@ -61,7 +70,7 @@ struct Baselines {
     godot: f64,
 }
 
-fn serde_json_like(
+struct ScorecardRow<'a> {
     n: usize,
     warmup: usize,
     steps: usize,
@@ -69,10 +78,25 @@ fn serde_json_like(
     per: f64,
     checks: u32,
     beats_all: bool,
-    b: &Baselines,
-) -> String {
+    baselines: &'a Baselines,
+}
+
+fn serde_json_like(row: &ScorecardRow<'_>) -> String {
+    let b = row.baselines;
     format!(
-        "{{\"bodies\":{n},\"warmup\":{warmup},\"steps\":{steps},\"total_ms\":{:.3},\"ms_per_frame\":{:.4},\"soa_step_ms\":{:.4},\"checks\":{checks},\"baselines\":{{\"unity\":{},\"unreal\":{},\"bevy\":{},\"godot\":{}}},\"baseline_source\":\"literature_agent_workflow_v1\",\"beats_all_soa\":{beats_all},\"pass\":{beats_all},\"path\":\"aether-core_native\"}}",
-        total_ms, per, per, b.unity, b.unreal, b.bevy, b.godot
+        "{{\"bodies\":{},\"warmup\":{},\"steps\":{},\"total_ms\":{:.3},\"ms_per_frame\":{:.4},\"soa_step_ms\":{:.4},\"checks\":{},\"baselines\":{{\"unity\":{},\"unreal\":{},\"bevy\":{},\"godot\":{}}},\"baseline_source\":\"literature_agent_workflow_v1\",\"beats_all_soa\":{},\"pass\":{},\"path\":\"aether-core_native\"}}",
+        row.n,
+        row.warmup,
+        row.steps,
+        row.total_ms,
+        row.per,
+        row.per,
+        row.checks,
+        b.unity,
+        b.unreal,
+        b.bevy,
+        b.godot,
+        row.beats_all,
+        row.beats_all
     )
 }

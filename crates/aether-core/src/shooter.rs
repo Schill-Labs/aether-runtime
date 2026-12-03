@@ -10,6 +10,11 @@
 //! - Tactical Squad AI ([`TacticalSquadAi`]) with cover scoring, bullet-whiz suppression,
 //!   coordinated flanking, and grenade evasion.
 
+use crate::character_ai::{
+    Blackboard, Consideration, ResponseCurve, UnifiedAiAgent, UtilityAction, UtilitySelector,
+};
+use crate::human_ai::{HumanAutonomySystem, HumanBehaviorState};
+use crate::nav::recast3d::NavMesh3D;
 use crate::weather::WindField3D;
 use glam::Vec3;
 use std::collections::VecDeque;
@@ -413,7 +418,7 @@ impl BallisticSim {
                 let mut best: Option<(usize, f32, f32, Vec3)> = None;
                 for (idx, col) in self.colliders.iter().enumerate() {
                     if let Some((t_en, t_ex, n)) = col.intersect_segment(proj.position, seg_dir, seg_len) {
-                        if best.map_or(true, |b| t_en < b.1) {
+                        if best.is_none_or(|b| t_en < b.1) {
                             best = Some((idx, t_en, t_ex, n));
                         }
                     }
@@ -450,7 +455,7 @@ impl BallisticSim {
                             proj.penetrations += 1;
                             remaining_energy = ((eff_energy - req_energy) / proj.spec.ap_factor).max(0.0);
                             let exit_speed = (2.0 * remaining_energy / proj.spec.mass_kg.max(1.0e-5)).sqrt();
-                            proj.position = proj.position + seg_dir * (t_ex + 0.02);
+                            proj.position += seg_dir * (t_ex + 0.02);
                             proj.velocity = seg_dir * exit_speed;
                             if exit_speed < 45.0 {
                                 proj.alive = false;
@@ -893,7 +898,7 @@ impl HitboxRig {
         let mut best: Option<(f32, HitZone)> = None;
         for cap in &self.capsules {
             if let Some(t) = ray_capsule_hit(origin, d, cap.a, cap.b, cap.radius, max_dist) {
-                if best.map_or(true, |b| t < b.0) {
+                if best.is_none_or(|b| t < b.0) {
                     best = Some((t, cap.zone));
                 }
             }
@@ -1053,7 +1058,7 @@ impl HitRegTimeline {
             }
             let rig = HitboxRig::humanoid(p.position, p.yaw_rad, p.crouch);
             if let Some((dist, zone)) = rig.raycast(ray_origin, dir, max_dist) {
-                if best.map_or(true, |b| dist < b.distance_m) {
+                if best.is_none_or(|b| dist < b.distance_m) {
                     best = Some(LagCompHit {
                         victim_id: p.player_id,
                         zone,
@@ -1129,6 +1134,57 @@ pub struct TacticalAgent {
     pub target_cover_id: Option<u32>,
     pub suppression: SuppressionState,
     pub evade_target: Option<Vec3>,
+}
+
+impl UnifiedAiAgent for TacticalAgent {
+    fn agent_id(&self) -> u32 {
+        self.id
+    }
+
+    fn position(&self) -> Vec3 {
+        self.position
+    }
+
+    fn forward(&self) -> Vec3 {
+        Vec3::new(self.yaw_rad.sin(), 0.0, self.yaw_rad.cos())
+    }
+
+    fn write_blackboard(&self, bb: &mut Blackboard) {
+        bb.floats.insert("hp".into(), self.hp);
+        bb.floats.insert("suppression".into(), self.suppression.level);
+        bb.bools.insert("pinned".into(), self.suppression.is_pinned());
+        bb.bools
+            .insert("has_grenade_alert".into(), self.evade_target.is_some());
+    }
+
+    fn apply_decision(&mut self, action: &str, _bb: &Blackboard) {
+        match action {
+            "evade_grenade" => {
+                self.order = SquadOrder::EvadeGrenade;
+                self.crouch = 0.0;
+            }
+            "hold_cover" => {
+                self.order = SquadOrder::HoldCover;
+                self.crouch = 1.0;
+            }
+            "suppress" => {
+                self.order = SquadOrder::Suppress;
+                self.crouch = 0.4;
+            }
+            "flank_left" => {
+                self.order = SquadOrder::FlankLeft;
+                self.crouch = 0.2;
+            }
+            "flank_right" => {
+                self.order = SquadOrder::FlankRight;
+                self.crouch = 0.2;
+            }
+            _ => {
+                self.order = SquadOrder::Advance;
+                self.crouch = 0.1;
+            }
+        }
+    }
 }
 
 /// Tactical squad coordinator managing cover scoring, suppression, flanking, and grenade evasion.
@@ -1258,7 +1314,7 @@ impl TacticalSquadAi {
                 let dist = node.position.distance(pos);
                 let high_bonus = if node.is_high_cover { 0.35 } else { 0.0 };
                 let score = protection * 2.5 + high_bonus - dist * 0.08;
-                if best_cover.map_or(true, |b| score > b.1) {
+                if best_cover.is_none_or(|b| score > b.1) {
                     best_cover = Some((ci, score));
                 }
             }
@@ -1300,6 +1356,223 @@ impl TacticalSquadAi {
                 self.agents[i].position += vel * dt;
             } else {
                 self.agents[i].velocity = Vec3::ZERO;
+            }
+        }
+    }
+
+    /// Default tactical squad Utility AI selector balancing cover survival, suppression, and flanking.
+    pub fn default_utility_brain() -> UtilitySelector {
+        UtilitySelector::new(vec![
+            UtilityAction::new(
+                "evade_grenade",
+                3.0,
+                vec![Consideration::new("has_grenade_alert", 0.0, 1.0, ResponseCurve::Step(0.5), false)],
+            ),
+            UtilityAction::new(
+                "hold_cover",
+                2.2,
+                vec![Consideration::new("suppression", 0.35, 0.9, ResponseCurve::Linear, false)],
+            ),
+            UtilityAction::new(
+                "hold_cover",
+                3.0,
+                vec![Consideration::new("hp", 0.0, 45.0, ResponseCurve::Linear, true)],
+            ),
+            UtilityAction::new(
+                "suppress",
+                1.4,
+                vec![
+                    Consideration::new("has_suppressor", 0.0, 1.0, ResponseCurve::Step(0.5), true),
+                    Consideration::new("suppression", 0.0, 0.6, ResponseCurve::Linear, true),
+                ],
+            ),
+            UtilityAction::new(
+                "flank_left",
+                1.35,
+                vec![
+                    Consideration::new("flank_left_score", 0.0, 1.0, ResponseCurve::Linear, false),
+                    Consideration::new("suppression", 0.0, 0.55, ResponseCurve::Linear, true),
+                ],
+            ),
+            UtilityAction::new(
+                "flank_right",
+                1.35,
+                vec![
+                    Consideration::new("flank_right_score", 0.0, 1.0, ResponseCurve::Linear, false),
+                    Consideration::new("suppression", 0.0, 0.55, ResponseCurve::Linear, true),
+                ],
+            ),
+            UtilityAction::new("advance", 0.4, vec![]),
+        ])
+    }
+
+    /// Unified tactical step using dynamic Utility AI role scoring (no rigid `i % 3`)
+    /// and optional 3D [`NavMesh3D`] pathing.
+    pub fn step_with_nav(
+        &mut self,
+        dt_s: f32,
+        threat_pos: Vec3,
+        nav: Option<&NavMesh3D>,
+        utility: Option<&UtilitySelector>,
+    ) {
+        let dt = dt_s.clamp(0.0, 0.1);
+        self.threat_position = threat_pos;
+
+        for c in &mut self.cover_nodes {
+            c.occupied_by = None;
+        }
+
+        let mut brain = utility
+            .cloned()
+            .unwrap_or_else(Self::default_utility_brain);
+        let mut suppressor_assigned = false;
+        let mut left_flankers = 0usize;
+        let mut right_flankers = 0usize;
+
+        let agent_count = self.agents.len();
+        for i in 0..agent_count {
+            self.agents[i].suppression.step(dt);
+            let pos = self.agents[i].position;
+            let to_threat = threat_pos - pos;
+            let threat_dir = Vec3::new(to_threat.x, 0.0, to_threat.z).normalize_or_zero();
+            self.agents[i].yaw_rad = threat_dir.x.atan2(threat_dir.z);
+
+            if self.agents[i].order == SquadOrder::EvadeGrenade {
+                if let Some(evade_pt) = self.agents[i].evade_target {
+                    let delta = evade_pt - pos;
+                    if delta.length() > 0.6 {
+                        let vel = delta.normalize_or_zero() * 6.2;
+                        self.agents[i].velocity = vel;
+                        self.agents[i].position += vel * dt;
+                        self.agents[i].crouch = 0.0;
+                        continue;
+                    } else {
+                        self.agents[i].evade_target = None;
+                    }
+                }
+            }
+
+            let mut best_cover: Option<(usize, f32)> = None;
+            for (ci, node) in self.cover_nodes.iter().enumerate() {
+                if node.occupied_by.is_some() {
+                    continue;
+                }
+                let node_to_threat = (threat_pos - node.position).normalize_or_zero();
+                let protection = node.cover_normal.dot(node_to_threat).clamp(-1.0, 1.0);
+                if protection < 0.25 {
+                    continue;
+                }
+                let dist = node.position.distance(pos);
+                let high_bonus = if node.is_high_cover { 0.35 } else { 0.0 };
+                let score = protection * 2.5 + high_bonus - dist * 0.08;
+                if best_cover.is_none_or(|b| score > b.1) {
+                    best_cover = Some((ci, score));
+                }
+            }
+
+            let right = Vec3::new(threat_dir.z, 0.0, -threat_dir.x);
+            let left_goal = pos - right * 4.0 + threat_dir * 2.0;
+            let right_goal = pos + right * 4.0 + threat_dir * 2.0;
+            let left_nav_ok = nav.is_none_or(|n| {
+                n.find_path(pos, left_goal, Vec3::new(2.0, 2.5, 2.0)).is_some()
+            });
+            let right_nav_ok = nav.is_none_or(|n| {
+                n.find_path(pos, right_goal, Vec3::new(2.0, 2.5, 2.0)).is_some()
+            });
+
+            let mut bb = Blackboard::default();
+            self.agents[i].write_blackboard(&mut bb);
+            bb.bools.insert("has_suppressor".into(), suppressor_assigned);
+            bb.floats.insert(
+                "flank_left_score".into(),
+                if left_nav_ok {
+                    (1.0 - (left_flankers as f32) * 0.35).max(0.2)
+                } else {
+                    0.0
+                },
+            );
+            bb.floats.insert(
+                "flank_right_score".into(),
+                if right_nav_ok {
+                    (1.0 - (right_flankers as f32) * 0.35).max(0.2)
+                } else {
+                    0.0
+                },
+            );
+
+            if let Some(action) = brain.select(&bb) {
+                self.agents[i].apply_decision(&action, &bb);
+            }
+            match self.agents[i].order {
+                SquadOrder::Suppress => suppressor_assigned = true,
+                SquadOrder::FlankLeft => left_flankers += 1,
+                SquadOrder::FlankRight => right_flankers += 1,
+                _ => {}
+            }
+
+            let goal_pos = if let Some((ci, _)) = best_cover {
+                self.cover_nodes[ci].occupied_by = Some(self.agents[i].id);
+                self.agents[i].target_cover_id = Some(self.cover_nodes[ci].id);
+                self.cover_nodes[ci].position
+            } else {
+                match self.agents[i].order {
+                    SquadOrder::FlankLeft => left_goal,
+                    SquadOrder::FlankRight => right_goal,
+                    SquadOrder::Advance => threat_pos,
+                    _ => pos,
+                }
+            };
+
+            let steer_target = if let Some(nav3d) = nav {
+                if let Some(path) = nav3d.find_path(pos, goal_pos, Vec3::new(2.0, 2.5, 2.0)) {
+                    path.waypoints
+                        .iter()
+                        .copied()
+                        .find(|&wp| pos.distance(wp) > 0.35)
+                        .unwrap_or(goal_pos)
+                } else {
+                    goal_pos
+                }
+            } else {
+                goal_pos
+            };
+
+            let move_delta = steer_target - pos;
+            let dist = move_delta.length();
+            if dist > 0.25 {
+                let speed = if self.agents[i].suppression.is_pinned() {
+                    2.4
+                } else {
+                    4.6
+                };
+                let vel = (move_delta / dist) * speed;
+                self.agents[i].velocity = vel;
+                self.agents[i].position += vel * dt;
+            } else {
+                self.agents[i].velocity = Vec3::ZERO;
+            }
+        }
+    }
+
+    /// Synchronize tactical squad agent positions, suppression, and orders into
+    /// a [`HumanAutonomySystem`] so lifelike physiology/pose drivers match squad AI.
+    pub fn bridge_to_human_autonomy(&self, humans: &mut HumanAutonomySystem) {
+        for ta in &self.agents {
+            if let Some(ha) = humans.agents.iter_mut().find(|h| h.id == ta.id) {
+                ha.position = ta.position;
+                ha.velocity = ta.velocity;
+                ha.facing_yaw_rad = ta.yaw_rad;
+                ha.physiology.health = ta.hp;
+                ha.physiology.suppression = ha.physiology.suppression.max(ta.suppression.level);
+                ha.behavior = match ta.order {
+                    SquadOrder::HoldCover => HumanBehaviorState::TakingCover,
+                    SquadOrder::Suppress => HumanBehaviorState::EngagingTarget,
+                    SquadOrder::FlankLeft | SquadOrder::FlankRight => {
+                        HumanBehaviorState::BoundingOverwatch
+                    }
+                    SquadOrder::EvadeGrenade => HumanBehaviorState::TakingCover,
+                    SquadOrder::Advance => HumanBehaviorState::EngagingTarget,
+                };
             }
         }
     }
@@ -1576,5 +1849,49 @@ mod tests {
             squad.step(0.05, Vec3::ZERO);
         }
         assert!(squad.agents[0].position.distance(start) > 3.0, "agent must sprint out of grenade blast radius");
+    }
+
+    #[test]
+    fn tactical_squad_step_with_nav_and_human_autonomy_bridge() {
+        use crate::human_ai::HumanAgent;
+        use crate::nav::recast3d::RecastConfig;
+
+        let floor = [
+            [Vec3::new(-16.0, 0.0, -16.0), Vec3::new(16.0, 0.0, 16.0), Vec3::new(16.0, 0.0, -16.0)],
+            [Vec3::new(-16.0, 0.0, -16.0), Vec3::new(-16.0, 0.0, 16.0), Vec3::new(16.0, 0.0, 16.0)],
+        ];
+        let nav = NavMesh3D::build(
+            RecastConfig {
+                bounds_min: Vec3::new(-16.0, -1.0, -16.0),
+                bounds_max: Vec3::new(16.0, 4.0, 16.0),
+                cell_size: 0.5,
+                cell_height: 0.2,
+                tile_size: 16,
+                ..RecastConfig::default()
+            },
+            &floor,
+        );
+
+        let mut squad = TacticalSquadAi::new();
+        squad.spawn_agent(1, Vec3::new(-2.0, 0.0, -6.0));
+        squad.spawn_agent(2, Vec3::new(0.0, 0.0, -6.0));
+        squad.spawn_agent(3, Vec3::new(2.0, 0.0, -6.0));
+        // Low HP on agent 1 should force HoldCover via Utility AI regardless of index!
+        squad.agents[0].hp = 20.0;
+
+        squad.step_with_nav(0.05, Vec3::new(0.0, 0.0, 6.0), Some(&nav), None);
+        assert_eq!(squad.agents[0].order, SquadOrder::HoldCover);
+        assert_eq!(squad.agents[1].order, SquadOrder::Suppress);
+        assert!(matches!(
+            squad.agents[2].order,
+            SquadOrder::FlankLeft | SquadOrder::FlankRight
+        ));
+
+        let mut humans = HumanAutonomySystem::new();
+        humans.add_agent(HumanAgent::new(1, "A1", 0, Vec3::ZERO, 0.0));
+        humans.add_agent(HumanAgent::new(2, "A2", 0, Vec3::ZERO, 0.0));
+        squad.bridge_to_human_autonomy(&mut humans);
+        assert_eq!(humans.agents[0].behavior, HumanBehaviorState::TakingCover);
+        assert_eq!(humans.agents[1].behavior, HumanBehaviorState::EngagingTarget);
     }
 }

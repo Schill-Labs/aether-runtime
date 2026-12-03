@@ -1,0 +1,2993 @@
+//! Canonical unified world document (`UnifiedScene`), transactional AI/editor edits,
+//! deterministic `UndoStack`, `SceneGraph` interop, and lossless diffable `.aether` text codec.
+
+use crate::scene::{EntityNode, SceneGraph};
+use crate::weather::{WeatherPreset, WeatherSystem};
+use glam::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+/// Canonical 64-bit entity identifier in [`UnifiedScene`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct EntityId(pub u64);
+
+/// Canonical 64-bit material identifier in [`UnifiedScene`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct MaterialId(pub u64);
+
+/// Monotonic transaction identifier returned by [`UnifiedScene::begin_tx`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TxId(pub u64);
+
+mod serde_f32_52 {
+    use super::*;
+    use serde::ser::SerializeTuple;
+
+    pub fn serialize<S: Serializer>(arr: &[f32; 52], serializer: S) -> Result<S::Ok, S::Error> {
+        let mut tup = serializer.serialize_tuple(52)?;
+        for v in arr {
+            tup.serialize_element(v)?;
+        }
+        tup.end()
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[f32; 52], D::Error> {
+        let vec = Vec::<f32>::deserialize(deserializer)?;
+        if vec.len() != 52 {
+            return Err(serde::de::Error::invalid_length(vec.len(), &"52 f32 values"));
+        }
+        let mut out = [0.0_f32; 52];
+        out.copy_from_slice(&vec);
+        Ok(out)
+    }
+}
+
+/// Local TRS transform with `[x, y, z]` translation, `[x, y, z, w]` quaternion rotation, and scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transform {
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            translation: [0.0, 0.0, 0.0],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0, 1.0, 1.0],
+        }
+    }
+}
+
+impl Transform {
+    pub fn from_trs(translation: Vec3, rotation: Quat, scale: Vec3) -> Self {
+        let q = rotation.normalize();
+        Self {
+            translation: translation.to_array(),
+            rotation: q.to_array(),
+            scale: scale.to_array(),
+        }
+    }
+
+    pub fn from_mat4(m: Mat4) -> Self {
+        let (scale, rotation, translation) = m.to_scale_rotation_translation();
+        Self::from_trs(translation, rotation, scale)
+    }
+
+    pub fn local_matrix(&self) -> Mat4 {
+        let q = Quat::from_array(self.rotation);
+        let q = if q.length_squared() > 1e-12 {
+            q.normalize()
+        } else {
+            Quat::IDENTITY
+        };
+        Mat4::from_scale_rotation_translation(
+            Vec3::from_array(self.scale),
+            q,
+            Vec3::from_array(self.translation),
+        )
+    }
+}
+
+/// Reference to a primitive or asset mesh + submesh.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MeshRef {
+    pub asset_path: String,
+    pub submesh_index: u32,
+    pub lod_bias: f32,
+    pub cast_shadows: bool,
+    pub receive_shadows: bool,
+    pub bounds_min: [f32; 3],
+    pub bounds_max: [f32; 3],
+}
+
+impl Default for MeshRef {
+    fn default() -> Self {
+        Self {
+            asset_path: "primitive:cube".to_string(),
+            submesh_index: 0,
+            lod_bias: 0.0,
+            cast_shadows: true,
+            receive_shadows: true,
+            bounds_min: [-0.5, -0.5, -0.5],
+            bounds_max: [0.5, 0.5, 0.5],
+        }
+    }
+}
+
+/// Shading model compiled from a [`MaterialGraphDef`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum MaterialShaderModel {
+    StandardPbr,
+    SubsurfaceSkin,
+    SubsurfaceFoliage,
+    MarschnerHair,
+    ClothSheen,
+    Clearcoat,
+    Water,
+}
+
+impl MaterialShaderModel {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::StandardPbr => "StandardPbr",
+            Self::SubsurfaceSkin => "SubsurfaceSkin",
+            Self::SubsurfaceFoliage => "SubsurfaceFoliage",
+            Self::MarschnerHair => "MarschnerHair",
+            Self::ClothSheen => "ClothSheen",
+            Self::Clearcoat => "Clearcoat",
+            Self::Water => "Water",
+        }
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "StandardPbr" => Some(Self::StandardPbr),
+            "SubsurfaceSkin" => Some(Self::SubsurfaceSkin),
+            "SubsurfaceFoliage" => Some(Self::SubsurfaceFoliage),
+            "MarschnerHair" => Some(Self::MarschnerHair),
+            "ClothSheen" => Some(Self::ClothSheen),
+            "Clearcoat" => Some(Self::Clearcoat),
+            "Water" => Some(Self::Water),
+            _ => None,
+        }
+    }
+}
+
+/// Node in a procedural/PBR material graph.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaterialNodeDef {
+    pub id: u32,
+    pub kind: String,
+    pub params: BTreeMap<String, f32>,
+}
+
+/// Directed slot edge in a [`MaterialGraphDef`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaterialEdgeDef {
+    pub from_node: u32,
+    pub from_slot: String,
+    pub to_node: u32,
+    pub to_slot: String,
+}
+
+/// Canonical PBR + advanced shader model + node-graph material definition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaterialGraphDef {
+    pub id: MaterialId,
+    pub name: String,
+    pub preset: String,
+    pub shader_model: MaterialShaderModel,
+    pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive: [f32; 3],
+    pub ior: f32,
+    pub sss_color: [f32; 3],
+    pub sss_strength: f32,
+    pub sss_wrap: f32,
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    pub hair_strength: f32,
+    pub hair_primary_shift: f32,
+    pub hair_secondary_shift: f32,
+    pub hair_scatter: f32,
+    pub sheen_strength: f32,
+    pub water_strength: f32,
+    pub water_wave_scale: f32,
+    pub water_wave_speed: f32,
+    pub water_absorption: f32,
+    pub detail_bump: f32,
+    pub alpha_cutoff: f32,
+    pub double_sided: bool,
+    pub alpha_blend: bool,
+    pub textures: BTreeMap<String, String>,
+    pub graph_nodes: Vec<MaterialNodeDef>,
+    pub graph_edges: Vec<MaterialEdgeDef>,
+}
+
+impl Default for MaterialGraphDef {
+    fn default() -> Self {
+        Self {
+            id: MaterialId(1),
+            name: "default".to_string(),
+            preset: "default".to_string(),
+            shader_model: MaterialShaderModel::StandardPbr,
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            metallic: 0.0,
+            roughness: 0.5,
+            emissive: [0.0, 0.0, 0.0],
+            ior: 1.5,
+            sss_color: [1.0, 0.35, 0.25],
+            sss_strength: 0.0,
+            sss_wrap: 0.35,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.1,
+            hair_strength: 0.0,
+            hair_primary_shift: -0.08,
+            hair_secondary_shift: 0.12,
+            hair_scatter: 0.35,
+            sheen_strength: 0.0,
+            water_strength: 0.0,
+            water_wave_scale: 1.0,
+            water_wave_speed: 1.0,
+            water_absorption: 0.35,
+            detail_bump: 0.0,
+            alpha_cutoff: 0.5,
+            double_sided: false,
+            alpha_blend: false,
+            textures: BTreeMap::new(),
+            graph_nodes: Vec::new(),
+            graph_edges: Vec::new(),
+        }
+    }
+}
+
+/// Analytical light classification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LightKind {
+    Directional,
+    Point,
+    Spot,
+    Area,
+}
+
+impl LightKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Directional => "Directional",
+            Self::Point => "Point",
+            Self::Spot => "Spot",
+            Self::Area => "Area",
+        }
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "Directional" => Some(Self::Directional),
+            "Point" => Some(Self::Point),
+            "Spot" => Some(Self::Spot),
+            "Area" => Some(Self::Area),
+            _ => None,
+        }
+    }
+}
+
+/// Light component definition.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LightDef {
+    pub kind: LightKind,
+    pub color: [f32; 3],
+    pub intensity: f32,
+    pub radius: f32,
+    pub inner_cone_deg: f32,
+    pub outer_cone_deg: f32,
+    pub cast_shadows: bool,
+    pub temperature_kelvin: f32,
+    pub area_extent: [f32; 2],
+}
+
+impl Default for LightDef {
+    fn default() -> Self {
+        Self {
+            kind: LightKind::Point,
+            color: [1.0, 0.98, 0.95],
+            intensity: 10.0,
+            radius: 12.0,
+            inner_cone_deg: 25.0,
+            outer_cone_deg: 45.0,
+            cast_shadows: true,
+            temperature_kelvin: 6500.0,
+            area_extent: [1.0, 1.0],
+        }
+    }
+}
+
+/// Camera component definition.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CameraDef {
+    pub fov_deg: f32,
+    pub znear: f32,
+    pub zfar: f32,
+    pub aperture: f32,
+    pub focus_distance: f32,
+    pub exposure: f32,
+    pub is_primary: bool,
+}
+
+impl Default for CameraDef {
+    fn default() -> Self {
+        Self {
+            fov_deg: 55.0,
+            znear: 0.1,
+            zfar: 2000.0,
+            aperture: 0.0,
+            focus_distance: 10.0,
+            exposure: 1.0,
+            is_primary: false,
+        }
+    }
+}
+
+/// Live GPU skeletal skinning palette + 52 ARKit FACS facial morph weights.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkeletonPoseRef {
+    pub skeleton_asset: String,
+    pub bone_matrices: Vec<[[f32; 4]; 4]>,
+    #[serde(with = "serde_f32_52")]
+    pub morph_weights: [f32; 52],
+    pub active_clip: Option<String>,
+    pub clip_time: f32,
+}
+
+impl Default for SkeletonPoseRef {
+    fn default() -> Self {
+        Self {
+            skeleton_asset: String::new(),
+            bone_matrices: Vec::new(),
+            morph_weights: [0.0; 52],
+            active_clip: None,
+            clip_time: 0.0,
+        }
+    }
+}
+
+impl SkeletonPoseRef {
+    pub fn from_skin_matrices_and_morphs(
+        skeleton_asset: impl Into<String>,
+        mats: &[Mat4],
+        morphs: &[f32; 52],
+    ) -> Self {
+        Self {
+            skeleton_asset: skeleton_asset.into(),
+            bone_matrices: mats.iter().map(Mat4::to_cols_array_2d).collect(),
+            morph_weights: *morphs,
+            active_clip: None,
+            clip_time: 0.0,
+        }
+    }
+}
+
+/// Serializable scene-level physical weather and time-of-day state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WeatherState {
+    pub preset: String,
+    pub time_of_day_hour: f32,
+    pub latitude_deg: f32,
+    pub day_of_year: u16,
+    pub cloud_coverage: f32,
+    pub cloud_density: f32,
+    pub fog_density: f32,
+    pub fog_height_falloff: f32,
+    pub fog_color: [f32; 3],
+    pub rain_intensity: f32,
+    pub snow_intensity: f32,
+    pub wind_direction_xz: [f32; 2],
+    pub wind_speed: f32,
+    pub gust_strength: f32,
+    pub surface_wetness: f32,
+    pub puddle_level: f32,
+    pub snow_coverage: f32,
+    pub temperature_c: f32,
+    pub humidity: f32,
+}
+
+impl Default for WeatherState {
+    fn default() -> Self {
+        Self::from_weather_system(&WeatherSystem::default())
+    }
+}
+
+impl WeatherState {
+    pub fn from_weather_system(ws: &WeatherSystem) -> Self {
+        let preset_name = if ws.current.rain_intensity > 0.85 {
+            "Thunderstorm"
+        } else if ws.current.rain_intensity > 0.1 {
+            "Rain"
+        } else if ws.current.snow_intensity > 0.85 {
+            "Blizzard"
+        } else if ws.current.snow_intensity > 0.1 {
+            "Snow"
+        } else if ws.current.fog_density > 0.05 {
+            "Fog"
+        } else if ws.current.cloud_coverage > 0.75 {
+            "Overcast"
+        } else if ws.current.cloud_coverage > 0.3 {
+            "PartlyCloudy"
+        } else {
+            "Clear"
+        };
+        Self {
+            preset: preset_name.to_string(),
+            time_of_day_hour: ws.time_of_day.hour,
+            latitude_deg: ws.time_of_day.latitude_deg,
+            day_of_year: ws.time_of_day.day_of_year,
+            cloud_coverage: ws.current.cloud_coverage,
+            cloud_density: ws.current.cloud_density,
+            fog_density: ws.current.fog_density,
+            fog_height_falloff: ws.current.fog_height_falloff,
+            fog_color: ws.current.fog_color,
+            rain_intensity: ws.current.rain_intensity,
+            snow_intensity: ws.current.snow_intensity,
+            wind_direction_xz: ws.wind.direction_xz,
+            wind_speed: ws.wind.speed,
+            gust_strength: ws.wind.gust_strength,
+            surface_wetness: ws.surface_wetness,
+            puddle_level: ws.puddle_level,
+            snow_coverage: ws.snow_coverage,
+            temperature_c: ws.current.temperature_c,
+            humidity: ws.current.humidity,
+        }
+    }
+
+    pub fn apply_to_weather_system(&self, ws: &mut WeatherSystem) {
+        if let Some(p) = WeatherPreset::from_name(&self.preset) {
+            ws.target = p.target_profile();
+        }
+        ws.time_of_day.hour = self.time_of_day_hour;
+        ws.time_of_day.latitude_deg = self.latitude_deg;
+        ws.time_of_day.day_of_year = self.day_of_year;
+        ws.current.cloud_coverage = self.cloud_coverage;
+        ws.current.cloud_density = self.cloud_density;
+        ws.current.fog_density = self.fog_density;
+        ws.current.fog_height_falloff = self.fog_height_falloff;
+        ws.current.fog_color = self.fog_color;
+        ws.current.rain_intensity = self.rain_intensity;
+        ws.current.snow_intensity = self.snow_intensity;
+        ws.current.wind_speed = self.wind_speed;
+        ws.current.gust_strength = self.gust_strength;
+        ws.current.temperature_c = self.temperature_c;
+        ws.current.humidity = self.humidity;
+        ws.wind.direction_xz = self.wind_direction_xz;
+        ws.wind.speed = self.wind_speed;
+        ws.wind.gust_strength = self.gust_strength;
+        ws.surface_wetness = self.surface_wetness;
+        ws.puddle_level = self.puddle_level;
+        ws.snow_coverage = self.snow_coverage;
+    }
+
+    pub fn to_weather_system(&self) -> WeatherSystem {
+        let mut ws = WeatherSystem::default();
+        self.apply_to_weather_system(&mut ws);
+        ws
+    }
+}
+
+/// Deferred / projected decal component.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecalDef {
+    pub radius: f32,
+    pub normal: [f32; 3],
+    pub opacity: f32,
+    pub color: [f32; 3],
+    pub emissive: f32,
+    pub texture_path: Option<String>,
+}
+
+impl Default for DecalDef {
+    fn default() -> Self {
+        Self {
+            radius: 1.0,
+            normal: [0.0, 1.0, 0.0],
+            opacity: 1.0,
+            color: [1.0, 1.0, 1.0],
+            emissive: 0.0,
+            texture_path: None,
+        }
+    }
+}
+
+/// Volumetric water body component (refraction, absorption, caustics).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WaterVolumeDef {
+    pub half_extents: [f32; 3],
+    pub wave_scale: f32,
+    pub wave_speed: f32,
+    pub absorption: f32,
+    pub ior: f32,
+    pub caustic_strength: f32,
+    pub fluid_density: f32,
+}
+
+impl Default for WaterVolumeDef {
+    fn default() -> Self {
+        Self {
+            half_extents: [10.0, 1.0, 10.0],
+            wave_scale: 1.0,
+            wave_speed: 1.0,
+            absorption: 0.35,
+            ior: 1.333,
+            caustic_strength: 0.6,
+            fluid_density: 1000.0,
+        }
+    }
+}
+
+/// Rigid-body / collider attachment reference on an entity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhysicsComponentRef {
+    pub body_type: String,
+    pub collider_shape: String,
+    pub half_extents: [f32; 3],
+    pub radius: f32,
+    pub mass: f32,
+    pub restitution: f32,
+    pub friction: f32,
+    pub is_trigger: bool,
+}
+
+impl Default for PhysicsComponentRef {
+    fn default() -> Self {
+        Self {
+            body_type: "Static".to_string(),
+            collider_shape: "Box".to_string(),
+            half_extents: [0.5, 0.5, 0.5],
+            radius: 0.5,
+            mass: 0.0,
+            restitution: 0.2,
+            friction: 0.6,
+            is_trigger: false,
+        }
+    }
+}
+
+/// Navigation agent / dynamic carving attachment reference.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NavAgentRef {
+    pub radius: f32,
+    pub height: f32,
+    pub max_speed: f32,
+    pub carves_navmesh: bool,
+    pub target: Option<[f32; 3]>,
+}
+
+impl Default for NavAgentRef {
+    fn default() -> Self {
+        Self {
+            radius: 0.4,
+            height: 1.8,
+            max_speed: 5.0,
+            carves_navmesh: false,
+            target: None,
+        }
+    }
+}
+
+/// Spatial audio emitter attachment reference.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioSourceRef {
+    pub clip_or_preset: String,
+    pub volume: f32,
+    pub pitch: f32,
+    pub min_dist: f32,
+    pub max_dist: f32,
+    pub looping: bool,
+    pub spatialized: bool,
+}
+
+impl Default for AudioSourceRef {
+    fn default() -> Self {
+        Self {
+            clip_or_preset: "ambience".to_string(),
+            volume: 1.0,
+            pitch: 1.0,
+            min_dist: 1.0,
+            max_dist: 35.0,
+            looping: false,
+            spatialized: true,
+        }
+    }
+}
+
+/// Attached script / blueprint module reference and persistent variable overrides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScriptComponentRef {
+    pub script_id: String,
+    pub source_path: Option<String>,
+    pub enabled: bool,
+    pub vars: BTreeMap<String, f32>,
+}
+
+impl Default for ScriptComponentRef {
+    fn default() -> Self {
+        Self {
+            script_id: String::new(),
+            source_path: None,
+            enabled: true,
+            vars: BTreeMap::new(),
+        }
+    }
+}
+
+/// Child template entry inside a [`PrefabDef`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PrefabEntitySpec {
+    pub name: String,
+    pub parent_index: Option<usize>,
+    pub transform: Transform,
+    pub tags: BTreeSet<String>,
+    pub mesh: Option<MeshRef>,
+    pub material: Option<MaterialId>,
+    pub light: Option<LightDef>,
+    pub physics: Option<PhysicsComponentRef>,
+}
+
+/// Reusable hierarchical prefab template in [`UnifiedScene`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PrefabDef {
+    pub name: String,
+    pub entities: Vec<PrefabEntitySpec>,
+}
+
+/// Per-entity prefab instantiation metadata and overrides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PrefabInstance {
+    pub prefab_name: String,
+    pub instance_index: u32,
+    pub overrides: BTreeMap<String, String>,
+}
+
+/// Unified entity owning hierarchy, transform, render, audio, physics, nav, and script components.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnifiedEntity {
+    pub id: EntityId,
+    pub name: String,
+    pub parent: Option<EntityId>,
+    pub children: Vec<EntityId>,
+    pub transform: Transform,
+    pub world_matrix: [[f32; 4]; 4],
+    pub visible: bool,
+    pub tags: BTreeSet<String>,
+    pub mesh: Option<MeshRef>,
+    pub material: Option<MaterialId>,
+    pub light: Option<LightDef>,
+    pub camera: Option<CameraDef>,
+    pub skeleton_pose: Option<SkeletonPoseRef>,
+    pub decal: Option<DecalDef>,
+    pub water_volume: Option<WaterVolumeDef>,
+    pub prefab_instance: Option<PrefabInstance>,
+    pub physics: Option<PhysicsComponentRef>,
+    pub nav: Option<NavAgentRef>,
+    pub audio: Option<AudioSourceRef>,
+    pub script: Option<ScriptComponentRef>,
+}
+
+impl UnifiedEntity {
+    pub fn new(id: EntityId, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            parent: None,
+            children: Vec::new(),
+            transform: Transform::default(),
+            world_matrix: Mat4::IDENTITY.to_cols_array_2d(),
+            visible: true,
+            tags: BTreeSet::new(),
+            mesh: None,
+            material: None,
+            light: None,
+            camera: None,
+            skeleton_pose: None,
+            decal: None,
+            water_volume: None,
+            prefab_instance: None,
+            physics: None,
+            nav: None,
+            audio: None,
+            script: None,
+        }
+    }
+}
+
+/// Serializable snapshot of canonical scene state used by transactions and [`UndoStack`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneSnapshot {
+    pub name: String,
+    pub entities: BTreeMap<EntityId, UnifiedEntity>,
+    pub materials: BTreeMap<MaterialId, MaterialGraphDef>,
+    pub prefabs: BTreeMap<String, PrefabDef>,
+    pub weather: WeatherState,
+    pub active_camera: Option<EntityId>,
+    pub next_entity_id: u64,
+    pub next_material_id: u64,
+}
+
+/// Active transaction metadata.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneTransaction {
+    pub id: TxId,
+    pub label: String,
+    pub revision_before: u64,
+    before: SceneSnapshot,
+}
+
+/// Errors returned by [`UnifiedScene::commit`] and [`UnifiedScene::rollback`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TxError {
+    UnknownTx(TxId),
+    NotTopmostTx { expected: TxId, got: TxId },
+}
+
+impl fmt::Display for TxError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownTx(tx) => write!(f, "unknown or already closed transaction {}", tx.0),
+            Self::NotTopmostTx { expected, got } => write!(
+                f,
+                "transaction {} is not topmost (expected {})",
+                got.0, expected.0
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TxError {}
+
+/// One deterministic undo/redo step capturing before/after snapshots.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UndoEntry {
+    pub label: String,
+    pub before: SceneSnapshot,
+    pub after: SceneSnapshot,
+}
+
+/// Deterministic undo/redo stack for [`UnifiedScene`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UndoStack {
+    undo_buf: Vec<UndoEntry>,
+    redo_buf: Vec<UndoEntry>,
+    max_depth: usize,
+}
+
+impl Default for UndoStack {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UndoStack {
+    pub fn new() -> Self {
+        Self {
+            undo_buf: Vec::new(),
+            redo_buf: Vec::new(),
+            max_depth: 256,
+        }
+    }
+
+    pub fn with_max_depth(max_depth: usize) -> Self {
+        Self {
+            undo_buf: Vec::new(),
+            redo_buf: Vec::new(),
+            max_depth: max_depth.max(1),
+        }
+    }
+
+    pub fn push(&mut self, entry: UndoEntry) {
+        if self.undo_buf.len() >= self.max_depth {
+            self.undo_buf.remove(0);
+        }
+        self.undo_buf.push(entry);
+        self.redo_buf.clear();
+    }
+
+    pub fn undo(&mut self, scene: &mut UnifiedScene) -> bool {
+        let Some(entry) = self.undo_buf.pop() else {
+            return false;
+        };
+        scene.restore_snapshot(&entry.before);
+        self.redo_buf.push(entry);
+        true
+    }
+
+    pub fn redo(&mut self, scene: &mut UnifiedScene) -> bool {
+        let Some(entry) = self.redo_buf.pop() else {
+            return false;
+        };
+        scene.restore_snapshot(&entry.after);
+        self.undo_buf.push(entry);
+        true
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo_buf.len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.redo_buf.len()
+    }
+
+    pub fn last_label(&self) -> Option<&str> {
+        self.undo_buf.last().map(|e| e.label.as_str())
+    }
+
+    pub fn clear(&mut self) {
+        self.undo_buf.clear();
+        self.redo_buf.clear();
+    }
+}
+
+/// Error returned while parsing a `.aether` text scene document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AetherTextError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl fmt::Display for AetherTextError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, ".aether parse error at line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for AetherTextError {}
+
+/// Single authoritative, deterministic, transactional world scene graph.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnifiedScene {
+    pub name: String,
+    pub entities: BTreeMap<EntityId, UnifiedEntity>,
+    pub materials: BTreeMap<MaterialId, MaterialGraphDef>,
+    pub prefabs: BTreeMap<String, PrefabDef>,
+    pub weather: WeatherState,
+    pub active_camera: Option<EntityId>,
+    next_entity_id: u64,
+    next_material_id: u64,
+    next_tx_id: u64,
+    revision: u64,
+    dirty_entities: BTreeSet<EntityId>,
+    tx_stack: Vec<SceneTransaction>,
+    undo_stack: UndoStack,
+}
+
+impl Default for UnifiedScene {
+    fn default() -> Self {
+        Self::new("UntitledScene")
+    }
+}
+
+impl UnifiedScene {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            entities: BTreeMap::new(),
+            materials: BTreeMap::new(),
+            prefabs: BTreeMap::new(),
+            weather: WeatherState::default(),
+            active_camera: None,
+            next_entity_id: 1,
+            next_material_id: 1,
+            next_tx_id: 1,
+            revision: 0,
+            dirty_entities: BTreeSet::new(),
+            tx_stack: Vec::new(),
+            undo_stack: UndoStack::new(),
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn len(&self) -> usize {
+        self.entities.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entities.is_empty()
+    }
+
+    pub fn get(&self, id: EntityId) -> Option<&UnifiedEntity> {
+        self.entities.get(&id)
+    }
+
+    pub fn get_mut(&mut self, id: EntityId) -> Option<&mut UnifiedEntity> {
+        if self.entities.contains_key(&id) {
+            self.dirty_entities.insert(id);
+            self.revision += 1;
+        }
+        self.entities.get_mut(&id)
+    }
+
+    pub fn mark_dirty(&mut self, id: EntityId) {
+        if self.entities.contains_key(&id) {
+            self.dirty_entities.insert(id);
+        }
+    }
+
+    pub fn take_dirty_entities(&mut self) -> Vec<EntityId> {
+        let out: Vec<EntityId> = self.dirty_entities.iter().copied().collect();
+        self.dirty_entities.clear();
+        out
+    }
+
+    pub fn spawn(&mut self, name: impl Into<String>) -> EntityId {
+        let id = EntityId(self.next_entity_id);
+        self.next_entity_id += 1;
+        let entity = UnifiedEntity::new(id, name);
+        self.entities.insert(id, entity);
+        self.dirty_entities.insert(id);
+        self.revision += 1;
+        id
+    }
+
+    pub fn insert_entity(&mut self, mut entity: UnifiedEntity) -> EntityId {
+        if entity.id.0 == 0 {
+            entity.id = EntityId(self.next_entity_id);
+            self.next_entity_id += 1;
+        } else if entity.id.0 >= self.next_entity_id {
+            self.next_entity_id = entity.id.0 + 1;
+        }
+        let id = entity.id;
+        let parent = entity.parent;
+        self.entities.insert(id, entity);
+        if let Some(pid) = parent {
+            if let Some(p) = self.entities.get_mut(&pid) {
+                if !p.children.contains(&id) {
+                    p.children.push(id);
+                }
+            }
+        }
+        self.dirty_entities.insert(id);
+        self.revision += 1;
+        id
+    }
+
+    pub fn delete(&mut self, id: EntityId) -> Option<UnifiedEntity> {
+        let entity = self.entities.remove(&id)?;
+        if let Some(pid) = entity.parent {
+            if let Some(p) = self.entities.get_mut(&pid) {
+                p.children.retain(|&c| c != id);
+            }
+        }
+        for &cid in &entity.children {
+            if let Some(c) = self.entities.get_mut(&cid) {
+                c.parent = None;
+                self.dirty_entities.insert(cid);
+            }
+        }
+        if self.active_camera == Some(id) {
+            self.active_camera = None;
+        }
+        self.dirty_entities.insert(id);
+        self.revision += 1;
+        Some(entity)
+    }
+
+    pub fn insert_material(&mut self, mut mat: MaterialGraphDef) -> MaterialId {
+        if mat.id.0 == 0 {
+            mat.id = MaterialId(self.next_material_id);
+            self.next_material_id += 1;
+        } else if mat.id.0 >= self.next_material_id {
+            self.next_material_id = mat.id.0 + 1;
+        }
+        let id = mat.id;
+        self.materials.insert(id, mat);
+        self.revision += 1;
+        id
+    }
+
+    pub fn alloc_material(&mut self, name: impl Into<String>) -> MaterialId {
+        let id = MaterialId(self.next_material_id);
+        self.next_material_id += 1;
+        let name = name.into();
+        let mat = MaterialGraphDef {
+            id,
+            name: name.clone(),
+            preset: name,
+            ..Default::default()
+        };
+        self.materials.insert(id, mat);
+        self.revision += 1;
+        id
+    }
+
+    /// Cycle-safe reparenting: rejects self-parenting or parenting under a descendant.
+    pub fn reparent(&mut self, child: EntityId, new_parent: Option<EntityId>) -> bool {
+        if !self.entities.contains_key(&child) {
+            return false;
+        }
+        if let Some(np) = new_parent {
+            if np == child || !self.entities.contains_key(&np) {
+                return false;
+            }
+            let mut cur = Some(np);
+            let mut visited = 0usize;
+            while let Some(anc) = cur {
+                if anc == child {
+                    return false;
+                }
+                visited += 1;
+                if visited > self.entities.len() {
+                    return false;
+                }
+                cur = self.entities.get(&anc).and_then(|e| e.parent);
+            }
+        }
+
+        let old_parent = self.entities.get(&child).and_then(|e| e.parent);
+        if old_parent == new_parent {
+            return true;
+        }
+        if let Some(op) = old_parent {
+            if let Some(p) = self.entities.get_mut(&op) {
+                p.children.retain(|&c| c != child);
+            }
+        }
+        if let Some(c) = self.entities.get_mut(&child) {
+            c.parent = new_parent;
+        }
+        if let Some(np) = new_parent {
+            if let Some(p) = self.entities.get_mut(&np) {
+                if !p.children.contains(&child) {
+                    p.children.push(child);
+                }
+            }
+        }
+        self.dirty_entities.insert(child);
+        self.revision += 1;
+        true
+    }
+
+    /// Top-down deterministic world matrix propagation from all root entities.
+    pub fn propagate_transforms(&mut self) {
+        let roots: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|e| e.parent.is_none())
+            .map(|e| e.id)
+            .collect();
+        let mut stack: Vec<(EntityId, Mat4)> =
+            roots.into_iter().rev().map(|r| (r, Mat4::IDENTITY)).collect();
+        let mut visited = BTreeSet::new();
+        while let Some((id, parent_world)) = stack.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let (world, children) = match self.entities.get_mut(&id) {
+                Some(entity) => {
+                    let w = parent_world * entity.transform.local_matrix();
+                    entity.world_matrix = w.to_cols_array_2d();
+                    (w, entity.children.clone())
+                }
+                None => continue,
+            };
+            for cid in children.into_iter().rev() {
+                stack.push((cid, world));
+            }
+        }
+    }
+
+    /// Instantiate a registered prefab by name, returning spawned entity IDs.
+    pub fn spawn_prefab(
+        &mut self,
+        prefab_name: &str,
+        instance_index: u32,
+        root_transform: Option<Transform>,
+    ) -> Vec<EntityId> {
+        let Some(prefab) = self.prefabs.get(prefab_name).cloned() else {
+            return Vec::new();
+        };
+        let mut ids = Vec::with_capacity(prefab.entities.len());
+        for (idx, spec) in prefab.entities.iter().enumerate() {
+            let id = self.spawn(spec.name.clone());
+            if let Some(ent) = self.entities.get_mut(&id) {
+                ent.transform = if idx == 0 {
+                    root_transform.unwrap_or(spec.transform)
+                } else {
+                    spec.transform
+                };
+                ent.tags = spec.tags.clone();
+                ent.mesh = spec.mesh.clone();
+                ent.material = spec.material;
+                ent.light = spec.light;
+                ent.physics = spec.physics.clone();
+                ent.prefab_instance = Some(PrefabInstance {
+                    prefab_name: prefab.name.clone(),
+                    instance_index,
+                    overrides: BTreeMap::new(),
+                });
+            }
+            ids.push(id);
+        }
+        for (idx, spec) in prefab.entities.iter().enumerate() {
+            if let Some(pidx) = spec.parent_index {
+                if let (Some(&cid), Some(&pid)) = (ids.get(idx), ids.get(pidx)) {
+                    self.reparent(cid, Some(pid));
+                }
+            }
+        }
+        self.propagate_transforms();
+        ids
+    }
+
+    pub fn snapshot(&self) -> SceneSnapshot {
+        SceneSnapshot {
+            name: self.name.clone(),
+            entities: self.entities.clone(),
+            materials: self.materials.clone(),
+            prefabs: self.prefabs.clone(),
+            weather: self.weather.clone(),
+            active_camera: self.active_camera,
+            next_entity_id: self.next_entity_id,
+            next_material_id: self.next_material_id,
+        }
+    }
+
+    pub fn restore_snapshot(&mut self, snap: &SceneSnapshot) {
+        self.dirty_entities.extend(self.entities.keys().copied());
+        self.name = snap.name.clone();
+        self.entities = snap.entities.clone();
+        self.materials = snap.materials.clone();
+        self.prefabs = snap.prefabs.clone();
+        self.weather = snap.weather.clone();
+        self.active_camera = snap.active_camera;
+        self.next_entity_id = snap.next_entity_id;
+        self.next_material_id = snap.next_material_id;
+        self.dirty_entities.extend(self.entities.keys().copied());
+        self.revision += 1;
+        self.propagate_transforms();
+    }
+
+    /// Begin a transactional edit (supports nested transactions / savepoints).
+    pub fn begin_tx(&mut self, label: &str) -> TxId {
+        let id = TxId(self.next_tx_id);
+        self.next_tx_id += 1;
+        let tx = SceneTransaction {
+            id,
+            label: label.to_string(),
+            revision_before: self.revision,
+            before: self.snapshot(),
+        };
+        self.tx_stack.push(tx);
+        id
+    }
+
+    /// Commit the topmost transaction. Inner transactions merge into their parent transaction;
+    /// committing the outermost transaction pushes an [`UndoEntry`] onto the scene's [`UndoStack`].
+    pub fn commit(&mut self, tx: TxId) -> Result<(), TxError> {
+        let Some(top) = self.tx_stack.last() else {
+            return Err(TxError::UnknownTx(tx));
+        };
+        if top.id != tx {
+            if self.tx_stack.iter().any(|t| t.id == tx) {
+                return Err(TxError::NotTopmostTx {
+                    expected: top.id,
+                    got: tx,
+                });
+            }
+            return Err(TxError::UnknownTx(tx));
+        }
+        let popped = self.tx_stack.pop().expect("checked non-empty");
+        self.propagate_transforms();
+        if self.tx_stack.is_empty() {
+            let after = self.snapshot();
+            if popped.before != after {
+                self.undo_stack.push(UndoEntry {
+                    label: popped.label,
+                    before: popped.before,
+                    after,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Roll back an open transaction, restoring the scene to the snapshot captured at `begin_tx`.
+    /// Rolling back an outer transaction unwinds any nested inner transactions.
+    pub fn rollback(&mut self, tx: TxId) -> Result<(), TxError> {
+        let Some(pos) = self.tx_stack.iter().rposition(|t| t.id == tx) else {
+            return Err(TxError::UnknownTx(tx));
+        };
+        let target = self.tx_stack.drain(pos..).next().expect("valid index");
+        self.restore_snapshot(&target.before);
+        Ok(())
+    }
+
+    pub fn active_tx_depth(&self) -> usize {
+        self.tx_stack.len()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some(entry) = self.undo_stack.undo_buf.pop() else {
+            return false;
+        };
+        self.restore_snapshot(&entry.before);
+        self.undo_stack.redo_buf.push(entry);
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(entry) = self.undo_stack.redo_buf.pop() else {
+            return false;
+        };
+        self.restore_snapshot(&entry.after);
+        self.undo_stack.undo_buf.push(entry);
+        true
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo_stack.undo_len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.undo_stack.redo_len()
+    }
+
+    /// Convert a legacy [`SceneGraph`] into a canonical [`UnifiedScene`].
+    pub fn from_scene_graph(sg: &SceneGraph) -> Self {
+        let mut unified = Self::new("ImportedSceneGraph");
+        unified.sync_from_scene_graph(sg);
+        unified
+    }
+
+    /// Synchronize entities and materials in-place from a [`SceneGraph`].
+    pub fn sync_from_scene_graph(&mut self, sg: &SceneGraph) {
+        let mut incoming_ids = BTreeSet::new();
+        let mut preset_to_mat: BTreeMap<String, MaterialId> = self
+            .materials
+            .values()
+            .map(|m| (m.preset.clone(), m.id))
+            .collect();
+
+        let mut sorted_nodes: Vec<&EntityNode> = sg.nodes_iter().collect();
+        sorted_nodes.sort_by_key(|n| n.id);
+
+        for node in sorted_nodes {
+            let eid = EntityId(u64::from(node.id));
+            incoming_ids.insert(eid);
+
+            let mat_id = if let Some(&existing) = preset_to_mat.get(&node.material_preset) {
+                existing
+            } else {
+                let id = self.alloc_material(node.material_preset.clone());
+                preset_to_mat.insert(node.material_preset.clone(), id);
+                id
+            };
+
+            let mut ent = UnifiedEntity::new(eid, node.name.clone());
+            ent.parent = node.parent.map(|p| EntityId(u64::from(p)));
+            ent.children = node.children.iter().map(|&c| EntityId(u64::from(c))).collect();
+            ent.transform = Transform::from_trs(node.local_pos, node.local_rot, node.local_scale);
+            ent.world_matrix = node.world_matrix.to_cols_array_2d();
+            ent.visible = node.visible;
+            ent.tags = node.tags.iter().cloned().collect();
+            ent.material = Some(mat_id);
+            if let Some(src) = &node.prefab_source {
+                ent.prefab_instance = Some(PrefabInstance {
+                    prefab_name: src.clone(),
+                    instance_index: 0,
+                    overrides: BTreeMap::new(),
+                });
+            }
+            if eid.0 >= self.next_entity_id {
+                self.next_entity_id = eid.0 + 1;
+            }
+            self.entities.insert(eid, ent);
+            self.dirty_entities.insert(eid);
+        }
+
+        let stale: Vec<EntityId> = self
+            .entities
+            .keys()
+            .copied()
+            .filter(|id| !incoming_ids.contains(id))
+            .collect();
+        for id in stale {
+            self.entities.remove(&id);
+            self.dirty_entities.insert(id);
+        }
+        self.propagate_transforms();
+        self.revision += 1;
+    }
+
+    /// Export hierarchy and transforms back into a legacy [`SceneGraph`].
+    pub fn to_scene_graph(&self) -> SceneGraph {
+        let mut sg = SceneGraph::new();
+        for ent in self.entities.values() {
+            let id = u32::try_from(ent.id.0).unwrap_or(0);
+            let mut node = EntityNode::new(id, ent.name.clone());
+            node.parent = ent.parent.and_then(|p| u32::try_from(p.0).ok());
+            node.children = ent
+                .children
+                .iter()
+                .filter_map(|c| u32::try_from(c.0).ok())
+                .collect();
+            node.local_pos = Vec3::from_array(ent.transform.translation);
+            node.local_rot = Quat::from_array(ent.transform.rotation).normalize();
+            node.local_scale = Vec3::from_array(ent.transform.scale);
+            node.world_matrix = Mat4::from_cols_array_2d(&ent.world_matrix);
+            node.visible = ent.visible;
+            node.tags = ent.tags.iter().cloned().collect();
+            node.prefab_source = ent.prefab_instance.as_ref().map(|p| p.prefab_name.clone());
+            node.material_preset = ent
+                .material
+                .and_then(|mid| self.materials.get(&mid))
+                .map(|m| m.preset.clone())
+                .unwrap_or_else(|| "default".to_string());
+            sg.insert_node(node);
+        }
+        sg.propagate_transforms();
+        sg
+    }
+
+    /// Serialize the entire scene deterministically into the diffable text-native `.aether` format.
+    pub fn to_aether_text(&self) -> String {
+        let mut out = String::new();
+        let cam_str = match self.active_camera {
+            Some(id) => id.0.to_string(),
+            None => "none".to_string(),
+        };
+        out.push_str(&format!(
+            "aether_scene v1 {} next_entity_id={} next_material_id={} active_camera={}\n",
+            escape_str(&self.name),
+            self.next_entity_id,
+            self.next_material_id,
+            cam_str
+        ));
+
+        // Weather block
+        out.push_str("weather {\n");
+        out.push_str(&format!("  preset = {}\n", escape_str(&self.weather.preset)));
+        out.push_str(&format!("  time_of_day_hour = {}\n", fmt_f32(self.weather.time_of_day_hour)));
+        out.push_str(&format!("  latitude_deg = {}\n", fmt_f32(self.weather.latitude_deg)));
+        out.push_str(&format!("  day_of_year = {}\n", self.weather.day_of_year));
+        out.push_str(&format!("  cloud_coverage = {}\n", fmt_f32(self.weather.cloud_coverage)));
+        out.push_str(&format!("  cloud_density = {}\n", fmt_f32(self.weather.cloud_density)));
+        out.push_str(&format!("  fog_density = {}\n", fmt_f32(self.weather.fog_density)));
+        out.push_str(&format!("  fog_height_falloff = {}\n", fmt_f32(self.weather.fog_height_falloff)));
+        out.push_str(&format!("  fog_color = {}\n", fmt_vec3(self.weather.fog_color)));
+        out.push_str(&format!("  rain_intensity = {}\n", fmt_f32(self.weather.rain_intensity)));
+        out.push_str(&format!("  snow_intensity = {}\n", fmt_f32(self.weather.snow_intensity)));
+        out.push_str(&format!("  wind_direction_xz = {}\n", fmt_vec2(self.weather.wind_direction_xz)));
+        out.push_str(&format!("  wind_speed = {}\n", fmt_f32(self.weather.wind_speed)));
+        out.push_str(&format!("  gust_strength = {}\n", fmt_f32(self.weather.gust_strength)));
+        out.push_str(&format!("  surface_wetness = {}\n", fmt_f32(self.weather.surface_wetness)));
+        out.push_str(&format!("  puddle_level = {}\n", fmt_f32(self.weather.puddle_level)));
+        out.push_str(&format!("  snow_coverage = {}\n", fmt_f32(self.weather.snow_coverage)));
+        out.push_str(&format!("  temperature_c = {}\n", fmt_f32(self.weather.temperature_c)));
+        out.push_str(&format!("  humidity = {}\n", fmt_f32(self.weather.humidity)));
+        out.push_str("}\n");
+
+        // Materials (sorted by MaterialId)
+        for mat in self.materials.values() {
+            out.push_str(&format!("material {} {} {{\n", mat.id.0, escape_str(&mat.name)));
+            out.push_str(&format!("  preset = {}\n", escape_str(&mat.preset)));
+            out.push_str(&format!("  shader_model = {}\n", mat.shader_model.as_str()));
+            out.push_str(&format!("  base_color = {}\n", fmt_vec4(mat.base_color)));
+            out.push_str(&format!("  metallic = {}\n", fmt_f32(mat.metallic)));
+            out.push_str(&format!("  roughness = {}\n", fmt_f32(mat.roughness)));
+            out.push_str(&format!("  emissive = {}\n", fmt_vec3(mat.emissive)));
+            out.push_str(&format!("  ior = {}\n", fmt_f32(mat.ior)));
+            out.push_str(&format!("  sss_color = {}\n", fmt_vec3(mat.sss_color)));
+            out.push_str(&format!("  sss_strength = {}\n", fmt_f32(mat.sss_strength)));
+            out.push_str(&format!("  sss_wrap = {}\n", fmt_f32(mat.sss_wrap)));
+            out.push_str(&format!("  clearcoat = {}\n", fmt_f32(mat.clearcoat)));
+            out.push_str(&format!("  clearcoat_roughness = {}\n", fmt_f32(mat.clearcoat_roughness)));
+            out.push_str(&format!("  hair_strength = {}\n", fmt_f32(mat.hair_strength)));
+            out.push_str(&format!("  hair_primary_shift = {}\n", fmt_f32(mat.hair_primary_shift)));
+            out.push_str(&format!("  hair_secondary_shift = {}\n", fmt_f32(mat.hair_secondary_shift)));
+            out.push_str(&format!("  hair_scatter = {}\n", fmt_f32(mat.hair_scatter)));
+            out.push_str(&format!("  sheen_strength = {}\n", fmt_f32(mat.sheen_strength)));
+            out.push_str(&format!("  water_strength = {}\n", fmt_f32(mat.water_strength)));
+            out.push_str(&format!("  water_wave_scale = {}\n", fmt_f32(mat.water_wave_scale)));
+            out.push_str(&format!("  water_wave_speed = {}\n", fmt_f32(mat.water_wave_speed)));
+            out.push_str(&format!("  water_absorption = {}\n", fmt_f32(mat.water_absorption)));
+            out.push_str(&format!("  detail_bump = {}\n", fmt_f32(mat.detail_bump)));
+            out.push_str(&format!("  alpha_cutoff = {}\n", fmt_f32(mat.alpha_cutoff)));
+            out.push_str(&format!("  double_sided = {}\n", mat.double_sided));
+            out.push_str(&format!("  alpha_blend = {}\n", mat.alpha_blend));
+            for (slot, path) in &mat.textures {
+                out.push_str(&format!("  texture {} = {}\n", escape_str(slot), escape_str(path)));
+            }
+            for node in &mat.graph_nodes {
+                out.push_str(&format!("  node {} {} {{\n", node.id, escape_str(&node.kind)));
+                for (k, v) in &node.params {
+                    out.push_str(&format!("    param {} = {}\n", escape_str(k), fmt_f32(*v)));
+                }
+                out.push_str("  }\n");
+            }
+            for edge in &mat.graph_edges {
+                out.push_str(&format!(
+                    "  edge {} {} -> {} {}\n",
+                    edge.from_node,
+                    escape_str(&edge.from_slot),
+                    edge.to_node,
+                    escape_str(&edge.to_slot)
+                ));
+            }
+            out.push_str("}\n");
+        }
+
+        // Prefabs (sorted by name)
+        for prefab in self.prefabs.values() {
+            out.push_str(&format!("prefab {} {{\n", escape_str(&prefab.name)));
+            for (idx, spec) in prefab.entities.iter().enumerate() {
+                out.push_str(&format!("  node {} {} {{\n", idx, escape_str(&spec.name)));
+                let p_str = match spec.parent_index {
+                    Some(pi) => pi.to_string(),
+                    None => "none".to_string(),
+                };
+                out.push_str(&format!("    parent_index = {}\n", p_str));
+                out.push_str(&format!("    t = {}\n", fmt_vec3(spec.transform.translation)));
+                out.push_str(&format!("    r = {}\n", fmt_vec4(spec.transform.rotation)));
+                out.push_str(&format!("    s = {}\n", fmt_vec3(spec.transform.scale)));
+                if !spec.tags.is_empty() {
+                    let tags: Vec<String> = spec.tags.iter().map(|t| escape_str(t)).collect();
+                    out.push_str(&format!("    tags = [{}]\n", tags.join(", ")));
+                }
+                if let Some(mid) = spec.material {
+                    out.push_str(&format!("    material = {}\n", mid.0));
+                }
+                if let Some(m) = &spec.mesh {
+                    write_mesh_block(&mut out, "    ", m);
+                }
+                if let Some(l) = &spec.light {
+                    write_light_block(&mut out, "    ", l);
+                }
+                if let Some(p) = &spec.physics {
+                    write_physics_block(&mut out, "    ", p);
+                }
+                out.push_str("  }\n");
+            }
+            out.push_str("}\n");
+        }
+
+        // Entities (sorted by EntityId)
+        for ent in self.entities.values() {
+            out.push_str(&format!("entity {} {} {{\n", ent.id.0, escape_str(&ent.name)));
+            let p_str = match ent.parent {
+                Some(pid) => pid.0.to_string(),
+                None => "none".to_string(),
+            };
+            out.push_str(&format!("  parent = {}\n", p_str));
+            out.push_str(&format!("  visible = {}\n", ent.visible));
+            out.push_str(&format!("  t = {}\n", fmt_vec3(ent.transform.translation)));
+            out.push_str(&format!("  r = {}\n", fmt_vec4(ent.transform.rotation)));
+            out.push_str(&format!("  s = {}\n", fmt_vec3(ent.transform.scale)));
+            if !ent.tags.is_empty() {
+                let tags: Vec<String> = ent.tags.iter().map(|t| escape_str(t)).collect();
+                out.push_str(&format!("  tags = [{}]\n", tags.join(", ")));
+            }
+            if let Some(mid) = ent.material {
+                out.push_str(&format!("  material = {}\n", mid.0));
+            }
+            if let Some(m) = &ent.mesh {
+                write_mesh_block(&mut out, "  ", m);
+            }
+            if let Some(l) = &ent.light {
+                write_light_block(&mut out, "  ", l);
+            }
+            if let Some(c) = &ent.camera {
+                out.push_str("  camera {\n");
+                out.push_str(&format!("    fov_deg = {}\n", fmt_f32(c.fov_deg)));
+                out.push_str(&format!("    znear = {}\n", fmt_f32(c.znear)));
+                out.push_str(&format!("    zfar = {}\n", fmt_f32(c.zfar)));
+                out.push_str(&format!("    aperture = {}\n", fmt_f32(c.aperture)));
+                out.push_str(&format!("    focus_distance = {}\n", fmt_f32(c.focus_distance)));
+                out.push_str(&format!("    exposure = {}\n", fmt_f32(c.exposure)));
+                out.push_str(&format!("    is_primary = {}\n", c.is_primary));
+                out.push_str("  }\n");
+            }
+            if let Some(sk) = &ent.skeleton_pose {
+                out.push_str("  skeleton_pose {\n");
+                out.push_str(&format!("    skeleton_asset = {}\n", escape_str(&sk.skeleton_asset)));
+                if let Some(clip) = &sk.active_clip {
+                    out.push_str(&format!("    active_clip = {}\n", escape_str(clip)));
+                }
+                out.push_str(&format!("    clip_time = {}\n", fmt_f32(sk.clip_time)));
+                out.push_str(&format!("    bone_count = {}\n", sk.bone_matrices.len()));
+                for (bi, bm) in sk.bone_matrices.iter().enumerate() {
+                    out.push_str(&format!("    bone[{}] = {}\n", bi, fmt_mat4(bm)));
+                }
+                out.push_str(&format!("    morphs = {}\n", fmt_f32_slice(&sk.morph_weights)));
+                out.push_str("  }\n");
+            }
+            if let Some(d) = &ent.decal {
+                out.push_str("  decal {\n");
+                out.push_str(&format!("    radius = {}\n", fmt_f32(d.radius)));
+                out.push_str(&format!("    normal = {}\n", fmt_vec3(d.normal)));
+                out.push_str(&format!("    opacity = {}\n", fmt_f32(d.opacity)));
+                out.push_str(&format!("    color = {}\n", fmt_vec3(d.color)));
+                out.push_str(&format!("    emissive = {}\n", fmt_f32(d.emissive)));
+                if let Some(tp) = &d.texture_path {
+                    out.push_str(&format!("    texture_path = {}\n", escape_str(tp)));
+                }
+                out.push_str("  }\n");
+            }
+            if let Some(w) = &ent.water_volume {
+                out.push_str("  water {\n");
+                out.push_str(&format!("    half_extents = {}\n", fmt_vec3(w.half_extents)));
+                out.push_str(&format!("    wave_scale = {}\n", fmt_f32(w.wave_scale)));
+                out.push_str(&format!("    wave_speed = {}\n", fmt_f32(w.wave_speed)));
+                out.push_str(&format!("    absorption = {}\n", fmt_f32(w.absorption)));
+                out.push_str(&format!("    ior = {}\n", fmt_f32(w.ior)));
+                out.push_str(&format!("    caustic_strength = {}\n", fmt_f32(w.caustic_strength)));
+                out.push_str(&format!("    fluid_density = {}\n", fmt_f32(w.fluid_density)));
+                out.push_str("  }\n");
+            }
+            if let Some(pi) = &ent.prefab_instance {
+                out.push_str("  prefab_instance {\n");
+                out.push_str(&format!("    prefab_name = {}\n", escape_str(&pi.prefab_name)));
+                out.push_str(&format!("    instance_index = {}\n", pi.instance_index));
+                for (k, v) in &pi.overrides {
+                    out.push_str(&format!("    override {} = {}\n", escape_str(k), escape_str(v)));
+                }
+                out.push_str("  }\n");
+            }
+            if let Some(p) = &ent.physics {
+                write_physics_block(&mut out, "  ", p);
+            }
+            if let Some(n) = &ent.nav {
+                out.push_str("  nav {\n");
+                out.push_str(&format!("    radius = {}\n", fmt_f32(n.radius)));
+                out.push_str(&format!("    height = {}\n", fmt_f32(n.height)));
+                out.push_str(&format!("    max_speed = {}\n", fmt_f32(n.max_speed)));
+                out.push_str(&format!("    carves_navmesh = {}\n", n.carves_navmesh));
+                if let Some(t) = n.target {
+                    out.push_str(&format!("    target = {}\n", fmt_vec3(t)));
+                }
+                out.push_str("  }\n");
+            }
+            if let Some(a) = &ent.audio {
+                out.push_str("  audio {\n");
+                out.push_str(&format!("    clip_or_preset = {}\n", escape_str(&a.clip_or_preset)));
+                out.push_str(&format!("    volume = {}\n", fmt_f32(a.volume)));
+                out.push_str(&format!("    pitch = {}\n", fmt_f32(a.pitch)));
+                out.push_str(&format!("    min_dist = {}\n", fmt_f32(a.min_dist)));
+                out.push_str(&format!("    max_dist = {}\n", fmt_f32(a.max_dist)));
+                out.push_str(&format!("    looping = {}\n", a.looping));
+                out.push_str(&format!("    spatialized = {}\n", a.spatialized));
+                out.push_str("  }\n");
+            }
+            if let Some(sc) = &ent.script {
+                out.push_str("  script {\n");
+                out.push_str(&format!("    script_id = {}\n", escape_str(&sc.script_id)));
+                if let Some(sp) = &sc.source_path {
+                    out.push_str(&format!("    source_path = {}\n", escape_str(sp)));
+                }
+                out.push_str(&format!("    enabled = {}\n", sc.enabled));
+                for (k, v) in &sc.vars {
+                    out.push_str(&format!("    var {} = {}\n", escape_str(k), fmt_f32(*v)));
+                }
+                out.push_str("  }\n");
+            }
+            out.push_str("}\n");
+        }
+
+        out
+    }
+
+    /// Parse a `.aether` text scene document back into a [`UnifiedScene`].
+    pub fn from_aether_text(input: &str) -> Result<Self, AetherTextError> {
+        let mut parser = AetherParser::new(input);
+        parser.parse_scene()
+    }
+}
+
+fn write_mesh_block(out: &mut String, indent: &str, m: &MeshRef) {
+    out.push_str(&format!("{indent}mesh {{\n"));
+    out.push_str(&format!("{indent}  asset_path = {}\n", escape_str(&m.asset_path)));
+    out.push_str(&format!("{indent}  submesh_index = {}\n", m.submesh_index));
+    out.push_str(&format!("{indent}  lod_bias = {}\n", fmt_f32(m.lod_bias)));
+    out.push_str(&format!("{indent}  cast_shadows = {}\n", m.cast_shadows));
+    out.push_str(&format!("{indent}  receive_shadows = {}\n", m.receive_shadows));
+    out.push_str(&format!("{indent}  bounds_min = {}\n", fmt_vec3(m.bounds_min)));
+    out.push_str(&format!("{indent}  bounds_max = {}\n", fmt_vec3(m.bounds_max)));
+    out.push_str(&format!("{indent}}}\n"));
+}
+
+fn write_light_block(out: &mut String, indent: &str, l: &LightDef) {
+    out.push_str(&format!("{indent}light {{\n"));
+    out.push_str(&format!("{indent}  kind = {}\n", l.kind.as_str()));
+    out.push_str(&format!("{indent}  color = {}\n", fmt_vec3(l.color)));
+    out.push_str(&format!("{indent}  intensity = {}\n", fmt_f32(l.intensity)));
+    out.push_str(&format!("{indent}  radius = {}\n", fmt_f32(l.radius)));
+    out.push_str(&format!("{indent}  inner_cone_deg = {}\n", fmt_f32(l.inner_cone_deg)));
+    out.push_str(&format!("{indent}  outer_cone_deg = {}\n", fmt_f32(l.outer_cone_deg)));
+    out.push_str(&format!("{indent}  cast_shadows = {}\n", l.cast_shadows));
+    out.push_str(&format!("{indent}  temperature_kelvin = {}\n", fmt_f32(l.temperature_kelvin)));
+    out.push_str(&format!("{indent}  area_extent = {}\n", fmt_vec2(l.area_extent)));
+    out.push_str(&format!("{indent}}}\n"));
+}
+
+fn write_physics_block(out: &mut String, indent: &str, p: &PhysicsComponentRef) {
+    out.push_str(&format!("{indent}physics {{\n"));
+    out.push_str(&format!("{indent}  body_type = {}\n", escape_str(&p.body_type)));
+    out.push_str(&format!("{indent}  collider_shape = {}\n", escape_str(&p.collider_shape)));
+    out.push_str(&format!("{indent}  half_extents = {}\n", fmt_vec3(p.half_extents)));
+    out.push_str(&format!("{indent}  radius = {}\n", fmt_f32(p.radius)));
+    out.push_str(&format!("{indent}  mass = {}\n", fmt_f32(p.mass)));
+    out.push_str(&format!("{indent}  restitution = {}\n", fmt_f32(p.restitution)));
+    out.push_str(&format!("{indent}  friction = {}\n", fmt_f32(p.friction)));
+    out.push_str(&format!("{indent}  is_trigger = {}\n", p.is_trigger));
+    out.push_str(&format!("{indent}}}\n"));
+}
+
+fn fmt_f32(v: f32) -> String {
+    let v = if v == 0.0 { 0.0 } else { v };
+    format!("{v}")
+}
+
+fn fmt_vec2(v: [f32; 2]) -> String {
+    format!("[{}, {}]", fmt_f32(v[0]), fmt_f32(v[1]))
+}
+
+fn fmt_vec3(v: [f32; 3]) -> String {
+    format!("[{}, {}, {}]", fmt_f32(v[0]), fmt_f32(v[1]), fmt_f32(v[2]))
+}
+
+fn fmt_vec4(v: [f32; 4]) -> String {
+    format!(
+        "[{}, {}, {}, {}]",
+        fmt_f32(v[0]),
+        fmt_f32(v[1]),
+        fmt_f32(v[2]),
+        fmt_f32(v[3])
+    )
+}
+
+fn fmt_f32_slice(vals: &[f32]) -> String {
+    let parts: Vec<String> = vals.iter().map(|&v| fmt_f32(v)).collect();
+    format!("[{}]", parts.join(", "))
+}
+
+fn fmt_mat4(m: &[[f32; 4]; 4]) -> String {
+    let mut flat = Vec::with_capacity(16);
+    for col in m {
+        for &v in col {
+            flat.push(v);
+        }
+    }
+    fmt_f32_slice(&flat)
+}
+
+fn escape_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+struct AetherParser<'a> {
+    lines: Vec<(usize, &'a str)>,
+    idx: usize,
+}
+
+impl<'a> AetherParser<'a> {
+    fn new(input: &'a str) -> Self {
+        let lines = input
+            .lines()
+            .enumerate()
+            .map(|(i, l)| (i + 1, l.trim()))
+            .filter(|(_, l)| !l.is_empty() && !l.starts_with('#') && !l.starts_with("//"))
+            .collect();
+        Self { lines, idx: 0 }
+    }
+
+    fn err(&self, line: usize, message: impl Into<String>) -> AetherTextError {
+        AetherTextError {
+            line,
+            message: message.into(),
+        }
+    }
+
+    fn next_line(&mut self) -> Option<(usize, &'a str)> {
+        if self.idx < self.lines.len() {
+            let item = self.lines[self.idx];
+            self.idx += 1;
+            Some(item)
+        } else {
+            None
+        }
+    }
+
+    fn parse_scene(&mut self) -> Result<UnifiedScene, AetherTextError> {
+        let (line_no, header) = self
+            .next_line()
+            .ok_or_else(|| self.err(1, "empty .aether document"))?;
+        if !header.starts_with("aether_scene ") {
+            return Err(self.err(line_no, "expected 'aether_scene v1 ...' header"));
+        }
+        let rest = header.strip_prefix("aether_scene ").unwrap().trim();
+        let (ver, after_ver) = split_token(rest, line_no)?;
+        if ver != "v1" {
+            return Err(self.err(line_no, format!("unsupported .aether version '{ver}'")));
+        }
+        let (name, after_name) = parse_quoted_prefix(after_ver, line_no)?;
+        let mut scene = UnifiedScene::new(name);
+
+        for kv in after_name.split_whitespace() {
+            let Some((k, v)) = kv.split_once('=') else {
+                return Err(self.err(line_no, format!("malformed header key-value '{kv}'")));
+            };
+            match k {
+                "next_entity_id" => {
+                    scene.next_entity_id = parse_u64(v, line_no)?;
+                }
+                "next_material_id" => {
+                    scene.next_material_id = parse_u64(v, line_no)?;
+                }
+                "active_camera" => {
+                    scene.active_camera = if v == "none" {
+                        None
+                    } else {
+                        Some(EntityId(parse_u64(v, line_no)?))
+                    };
+                }
+                other => {
+                    return Err(self.err(line_no, format!("unknown header attribute '{other}'")));
+                }
+            }
+        }
+
+        while let Some((lno, line)) = self.next_line() {
+            if line == "weather {" {
+                scene.weather = self.parse_weather()?;
+            } else if line.starts_with("material ") && line.ends_with('{') {
+                let mat = self.parse_material(lno, line)?;
+                if mat.id.0 >= scene.next_material_id {
+                    scene.next_material_id = mat.id.0 + 1;
+                }
+                scene.materials.insert(mat.id, mat);
+            } else if line.starts_with("prefab ") && line.ends_with('{') {
+                let prefab = self.parse_prefab(lno, line)?;
+                scene.prefabs.insert(prefab.name.clone(), prefab);
+            } else if line.starts_with("entity ") && line.ends_with('{') {
+                let ent = self.parse_entity(lno, line)?;
+                if ent.id.0 >= scene.next_entity_id {
+                    scene.next_entity_id = ent.id.0 + 1;
+                }
+                scene.entities.insert(ent.id, ent);
+            } else {
+                return Err(self.err(lno, format!("unexpected top-level line '{line}'")));
+            }
+        }
+
+        // Rebuild consistent parent->children vectors if needed and propagate world matrices.
+        let parent_links: Vec<(EntityId, EntityId)> = scene
+            .entities
+            .values()
+            .filter_map(|e| e.parent.map(|p| (e.id, p)))
+            .collect();
+        for ent in scene.entities.values_mut() {
+            ent.children.clear();
+        }
+        for (cid, pid) in parent_links {
+            if let Some(parent) = scene.entities.get_mut(&pid) {
+                if !parent.children.contains(&cid) {
+                    parent.children.push(cid);
+                }
+            }
+        }
+        scene.propagate_transforms();
+        Ok(scene)
+    }
+
+    fn parse_weather(&mut self) -> Result<WeatherState, AetherTextError> {
+        let mut w = WeatherState::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(w);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "preset" => w.preset = parse_quoted_exact(v, lno)?,
+                "time_of_day_hour" => w.time_of_day_hour = parse_f32(v, lno)?,
+                "latitude_deg" => w.latitude_deg = parse_f32(v, lno)?,
+                "day_of_year" => w.day_of_year = parse_u16(v, lno)?,
+                "cloud_coverage" => w.cloud_coverage = parse_f32(v, lno)?,
+                "cloud_density" => w.cloud_density = parse_f32(v, lno)?,
+                "fog_density" => w.fog_density = parse_f32(v, lno)?,
+                "fog_height_falloff" => w.fog_height_falloff = parse_f32(v, lno)?,
+                "fog_color" => w.fog_color = parse_vec3(v, lno)?,
+                "rain_intensity" => w.rain_intensity = parse_f32(v, lno)?,
+                "snow_intensity" => w.snow_intensity = parse_f32(v, lno)?,
+                "wind_direction_xz" => w.wind_direction_xz = parse_vec2(v, lno)?,
+                "wind_speed" => w.wind_speed = parse_f32(v, lno)?,
+                "gust_strength" => w.gust_strength = parse_f32(v, lno)?,
+                "surface_wetness" => w.surface_wetness = parse_f32(v, lno)?,
+                "puddle_level" => w.puddle_level = parse_f32(v, lno)?,
+                "snow_coverage" => w.snow_coverage = parse_f32(v, lno)?,
+                "temperature_c" => w.temperature_c = parse_f32(v, lno)?,
+                "humidity" => w.humidity = parse_f32(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown weather key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed weather block"))
+    }
+
+    fn parse_material(
+        &mut self,
+        header_line: usize,
+        header: &str,
+    ) -> Result<MaterialGraphDef, AetherTextError> {
+        let rest = header
+            .strip_prefix("material ")
+            .and_then(|s| s.strip_suffix('{'))
+            .unwrap()
+            .trim();
+        let (id_str, after_id) = split_token(rest, header_line)?;
+        let id = MaterialId(parse_u64(id_str, header_line)?);
+        let (name, trailing) = parse_quoted_prefix(after_id, header_line)?;
+        if !trailing.is_empty() {
+            return Err(self.err(header_line, "unexpected trailing tokens on material header"));
+        }
+        let mut mat = MaterialGraphDef {
+            id,
+            name,
+            ..Default::default()
+        };
+
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(mat);
+            }
+            if line.starts_with("node ") && line.ends_with('{') {
+                let nrest = line
+                    .strip_prefix("node ")
+                    .and_then(|s| s.strip_suffix('{'))
+                    .unwrap()
+                    .trim();
+                let (nid_str, after_nid) = split_token(nrest, lno)?;
+                let nid = parse_u32(nid_str, lno)?;
+                let (kind, trail) = parse_quoted_prefix(after_nid, lno)?;
+                if !trail.is_empty() {
+                    return Err(self.err(lno, "unexpected tokens in material node header"));
+                }
+                let mut params = BTreeMap::new();
+                loop {
+                    let (plno, pline) = self
+                        .next_line()
+                        .ok_or_else(|| self.err(lno, "unclosed material node block"))?;
+                    if pline == "}" {
+                        break;
+                    }
+                    let (pk, pv) = split_kv(pline, plno)?;
+                    if let Some(param_q) = pk.strip_prefix("param ") {
+                        let pname = parse_quoted_exact(param_q.trim(), plno)?;
+                        params.insert(pname, parse_f32(pv, plno)?);
+                    } else {
+                        return Err(self.err(plno, format!("unexpected material node line '{pline}'")));
+                    }
+                }
+                mat.graph_nodes.push(MaterialNodeDef {
+                    id: nid,
+                    kind,
+                    params,
+                });
+                continue;
+            }
+            if let Some(erest) = line.strip_prefix("edge ") {
+                let Some(arrow_idx) = find_outside_quotes(erest, "->") else {
+                    return Err(self.err(lno, "expected '->' in material edge"));
+                };
+                let lhs = &erest[..arrow_idx];
+                let rhs = &erest[arrow_idx + 2..];
+                let (from_s, from_slot_q) = split_token(lhs.trim(), lno)?;
+                let (from_slot, trail_l) = parse_quoted_prefix(from_slot_q, lno)?;
+                if !trail_l.is_empty() {
+                    return Err(self.err(lno, "malformed material edge source"));
+                }
+                let (to_s, to_slot_q) = split_token(rhs.trim(), lno)?;
+                let (to_slot, trail_r) = parse_quoted_prefix(to_slot_q, lno)?;
+                if !trail_r.is_empty() {
+                    return Err(self.err(lno, "malformed material edge target"));
+                }
+                mat.graph_edges.push(MaterialEdgeDef {
+                    from_node: parse_u32(from_s, lno)?,
+                    from_slot,
+                    to_node: parse_u32(to_s, lno)?,
+                    to_slot,
+                });
+                continue;
+            }
+
+            let (k, v) = split_kv(line, lno)?;
+            if let Some(tex_q) = k.strip_prefix("texture ") {
+                let slot = parse_quoted_exact(tex_q.trim(), lno)?;
+                let path = parse_quoted_exact(v, lno)?;
+                mat.textures.insert(slot, path);
+                continue;
+            }
+            match k {
+                "preset" => mat.preset = parse_quoted_exact(v, lno)?,
+                "shader_model" => {
+                    mat.shader_model = MaterialShaderModel::from_str(v)
+                        .ok_or_else(|| self.err(lno, format!("unknown shader_model '{v}'")))?;
+                }
+                "base_color" => mat.base_color = parse_vec4(v, lno)?,
+                "metallic" => mat.metallic = parse_f32(v, lno)?,
+                "roughness" => mat.roughness = parse_f32(v, lno)?,
+                "emissive" => mat.emissive = parse_vec3(v, lno)?,
+                "ior" => mat.ior = parse_f32(v, lno)?,
+                "sss_color" => mat.sss_color = parse_vec3(v, lno)?,
+                "sss_strength" => mat.sss_strength = parse_f32(v, lno)?,
+                "sss_wrap" => mat.sss_wrap = parse_f32(v, lno)?,
+                "clearcoat" => mat.clearcoat = parse_f32(v, lno)?,
+                "clearcoat_roughness" => mat.clearcoat_roughness = parse_f32(v, lno)?,
+                "hair_strength" => mat.hair_strength = parse_f32(v, lno)?,
+                "hair_primary_shift" => mat.hair_primary_shift = parse_f32(v, lno)?,
+                "hair_secondary_shift" => mat.hair_secondary_shift = parse_f32(v, lno)?,
+                "hair_scatter" => mat.hair_scatter = parse_f32(v, lno)?,
+                "sheen_strength" => mat.sheen_strength = parse_f32(v, lno)?,
+                "water_strength" => mat.water_strength = parse_f32(v, lno)?,
+                "water_wave_scale" => mat.water_wave_scale = parse_f32(v, lno)?,
+                "water_wave_speed" => mat.water_wave_speed = parse_f32(v, lno)?,
+                "water_absorption" => mat.water_absorption = parse_f32(v, lno)?,
+                "detail_bump" => mat.detail_bump = parse_f32(v, lno)?,
+                "alpha_cutoff" => mat.alpha_cutoff = parse_f32(v, lno)?,
+                "double_sided" => mat.double_sided = parse_bool(v, lno)?,
+                "alpha_blend" => mat.alpha_blend = parse_bool(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown material key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed material block"))
+    }
+
+    fn parse_prefab(&mut self, header_line: usize, header: &str) -> Result<PrefabDef, AetherTextError> {
+        let rest = header
+            .strip_prefix("prefab ")
+            .and_then(|s| s.strip_suffix('{'))
+            .unwrap()
+            .trim();
+        let (name, trailing) = parse_quoted_prefix(rest, header_line)?;
+        if !trailing.is_empty() {
+            return Err(self.err(header_line, "unexpected tokens on prefab header"));
+        }
+        let mut prefab = PrefabDef {
+            name,
+            entities: Vec::new(),
+        };
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(prefab);
+            }
+            if line.starts_with("node ") && line.ends_with('{') {
+                let nrest = line
+                    .strip_prefix("node ")
+                    .and_then(|s| s.strip_suffix('{'))
+                    .unwrap()
+                    .trim();
+                let (_idx_str, after_idx) = split_token(nrest, lno)?;
+                let (node_name, trail) = parse_quoted_prefix(after_idx, lno)?;
+                if !trail.is_empty() {
+                    return Err(self.err(lno, "unexpected tokens on prefab node header"));
+                }
+                let mut spec = PrefabEntitySpec {
+                    name: node_name,
+                    parent_index: None,
+                    transform: Transform::default(),
+                    tags: BTreeSet::new(),
+                    mesh: None,
+                    material: None,
+                    light: None,
+                    physics: None,
+                };
+                loop {
+                    let (nlno, nline) = self
+                        .next_line()
+                        .ok_or_else(|| self.err(lno, "unclosed prefab node block"))?;
+                    if nline == "}" {
+                        break;
+                    }
+                    if nline == "mesh {" {
+                        spec.mesh = Some(self.parse_mesh()?);
+                        continue;
+                    }
+                    if nline == "light {" {
+                        spec.light = Some(self.parse_light()?);
+                        continue;
+                    }
+                    if nline == "physics {" {
+                        spec.physics = Some(self.parse_physics()?);
+                        continue;
+                    }
+                    let (k, v) = split_kv(nline, nlno)?;
+                    match k {
+                        "parent_index" => {
+                            spec.parent_index = if v == "none" {
+                                None
+                            } else {
+                                Some(parse_u64(v, nlno)? as usize)
+                            };
+                        }
+                        "t" => spec.transform.translation = parse_vec3(v, nlno)?,
+                        "r" => spec.transform.rotation = parse_vec4(v, nlno)?,
+                        "s" => spec.transform.scale = parse_vec3(v, nlno)?,
+                        "tags" => spec.tags = parse_string_list(v, nlno)?.into_iter().collect(),
+                        "material" => spec.material = Some(MaterialId(parse_u64(v, nlno)?)),
+                        other => return Err(self.err(nlno, format!("unknown prefab node key '{other}'"))),
+                    }
+                }
+                prefab.entities.push(spec);
+            } else {
+                return Err(self.err(lno, format!("unexpected prefab line '{line}'")));
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed prefab block"))
+    }
+
+    fn parse_entity(
+        &mut self,
+        header_line: usize,
+        header: &str,
+    ) -> Result<UnifiedEntity, AetherTextError> {
+        let rest = header
+            .strip_prefix("entity ")
+            .and_then(|s| s.strip_suffix('{'))
+            .unwrap()
+            .trim();
+        let (id_str, after_id) = split_token(rest, header_line)?;
+        let id = EntityId(parse_u64(id_str, header_line)?);
+        let (name, trailing) = parse_quoted_prefix(after_id, header_line)?;
+        if !trailing.is_empty() {
+            return Err(self.err(header_line, "unexpected tokens on entity header"));
+        }
+        let mut ent = UnifiedEntity::new(id, name);
+
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(ent);
+            }
+            match line {
+                "mesh {" => ent.mesh = Some(self.parse_mesh()?),
+                "light {" => ent.light = Some(self.parse_light()?),
+                "camera {" => ent.camera = Some(self.parse_camera()?),
+                "skeleton_pose {" => ent.skeleton_pose = Some(self.parse_skeleton_pose()?),
+                "decal {" => ent.decal = Some(self.parse_decal()?),
+                "water {" => ent.water_volume = Some(self.parse_water()?),
+                "prefab_instance {" => ent.prefab_instance = Some(self.parse_prefab_instance()?),
+                "physics {" => ent.physics = Some(self.parse_physics()?),
+                "nav {" => ent.nav = Some(self.parse_nav()?),
+                "audio {" => ent.audio = Some(self.parse_audio()?),
+                "script {" => ent.script = Some(self.parse_script_comp()?),
+                _ => {
+                    let (k, v) = split_kv(line, lno)?;
+                    match k {
+                        "parent" => {
+                            ent.parent = if v == "none" {
+                                None
+                            } else {
+                                Some(EntityId(parse_u64(v, lno)?))
+                            };
+                        }
+                        "visible" => ent.visible = parse_bool(v, lno)?,
+                        "t" => ent.transform.translation = parse_vec3(v, lno)?,
+                        "r" => ent.transform.rotation = parse_vec4(v, lno)?,
+                        "s" => ent.transform.scale = parse_vec3(v, lno)?,
+                        "tags" => ent.tags = parse_string_list(v, lno)?.into_iter().collect(),
+                        "material" => ent.material = Some(MaterialId(parse_u64(v, lno)?)),
+                        other => return Err(self.err(lno, format!("unknown entity key '{other}'"))),
+                    }
+                }
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed entity block"))
+    }
+
+    fn parse_mesh(&mut self) -> Result<MeshRef, AetherTextError> {
+        let mut m = MeshRef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(m);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "asset_path" => m.asset_path = parse_quoted_exact(v, lno)?,
+                "submesh_index" => m.submesh_index = parse_u32(v, lno)?,
+                "lod_bias" => m.lod_bias = parse_f32(v, lno)?,
+                "cast_shadows" => m.cast_shadows = parse_bool(v, lno)?,
+                "receive_shadows" => m.receive_shadows = parse_bool(v, lno)?,
+                "bounds_min" => m.bounds_min = parse_vec3(v, lno)?,
+                "bounds_max" => m.bounds_max = parse_vec3(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown mesh key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed mesh block"))
+    }
+
+    fn parse_light(&mut self) -> Result<LightDef, AetherTextError> {
+        let mut l = LightDef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(l);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "kind" => {
+                    l.kind = LightKind::from_str(v)
+                        .ok_or_else(|| self.err(lno, format!("unknown light kind '{v}'")))?;
+                }
+                "color" => l.color = parse_vec3(v, lno)?,
+                "intensity" => l.intensity = parse_f32(v, lno)?,
+                "radius" => l.radius = parse_f32(v, lno)?,
+                "inner_cone_deg" => l.inner_cone_deg = parse_f32(v, lno)?,
+                "outer_cone_deg" => l.outer_cone_deg = parse_f32(v, lno)?,
+                "cast_shadows" => l.cast_shadows = parse_bool(v, lno)?,
+                "temperature_kelvin" => l.temperature_kelvin = parse_f32(v, lno)?,
+                "area_extent" => l.area_extent = parse_vec2(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown light key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed light block"))
+    }
+
+    fn parse_camera(&mut self) -> Result<CameraDef, AetherTextError> {
+        let mut c = CameraDef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(c);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "fov_deg" => c.fov_deg = parse_f32(v, lno)?,
+                "znear" => c.znear = parse_f32(v, lno)?,
+                "zfar" => c.zfar = parse_f32(v, lno)?,
+                "aperture" => c.aperture = parse_f32(v, lno)?,
+                "focus_distance" => c.focus_distance = parse_f32(v, lno)?,
+                "exposure" => c.exposure = parse_f32(v, lno)?,
+                "is_primary" => c.is_primary = parse_bool(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown camera key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed camera block"))
+    }
+
+    fn parse_skeleton_pose(&mut self) -> Result<SkeletonPoseRef, AetherTextError> {
+        const MAX_SKELETON_BONES: usize = 4096;
+        let mut sk = SkeletonPoseRef::default();
+        let mut expected_bones: Option<usize> = None;
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                if let Some(n) = expected_bones {
+                    if sk.bone_matrices.len() != n {
+                        return Err(self.err(
+                            lno,
+                            format!("expected {n} bone matrices, found {}", sk.bone_matrices.len()),
+                        ));
+                    }
+                }
+                return Ok(sk);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            if k.starts_with("bone[") && k.ends_with(']') {
+                let idx_s = &k[5..k.len() - 1];
+                let idx = parse_u32(idx_s, lno)? as usize;
+                if idx >= MAX_SKELETON_BONES {
+                    return Err(self.err(
+                        lno,
+                        format!("bone index {idx} exceeds maximum {MAX_SKELETON_BONES}"),
+                    ));
+                }
+                let mat = parse_mat4(v, lno)?;
+                if idx >= sk.bone_matrices.len() {
+                    sk.bone_matrices.resize(idx + 1, Mat4::IDENTITY.to_cols_array_2d());
+                }
+                sk.bone_matrices[idx] = mat;
+                continue;
+            }
+            match k {
+                "skeleton_asset" => sk.skeleton_asset = parse_quoted_exact(v, lno)?,
+                "active_clip" => sk.active_clip = Some(parse_quoted_exact(v, lno)?),
+                "clip_time" => sk.clip_time = parse_f32(v, lno)?,
+                "bone_count" => {
+                    let count = parse_u32(v, lno)? as usize;
+                    if count > MAX_SKELETON_BONES {
+                        return Err(self.err(
+                            lno,
+                            format!("bone_count {count} exceeds maximum {MAX_SKELETON_BONES}"),
+                        ));
+                    }
+                    expected_bones = Some(count);
+                }
+                "morphs" => {
+                    let vals = parse_f32_list(v, lno)?;
+                    if vals.len() != 52 {
+                        return Err(self.err(
+                            lno,
+                            format!("expected 52 morph weights, found {}", vals.len()),
+                        ));
+                    }
+                    sk.morph_weights.copy_from_slice(&vals);
+                }
+                other => return Err(self.err(lno, format!("unknown skeleton_pose key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed skeleton_pose block"))
+    }
+
+    fn parse_decal(&mut self) -> Result<DecalDef, AetherTextError> {
+        let mut d = DecalDef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(d);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "radius" => d.radius = parse_f32(v, lno)?,
+                "normal" => d.normal = parse_vec3(v, lno)?,
+                "opacity" => d.opacity = parse_f32(v, lno)?,
+                "color" => d.color = parse_vec3(v, lno)?,
+                "emissive" => d.emissive = parse_f32(v, lno)?,
+                "texture_path" => d.texture_path = Some(parse_quoted_exact(v, lno)?),
+                other => return Err(self.err(lno, format!("unknown decal key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed decal block"))
+    }
+
+    fn parse_water(&mut self) -> Result<WaterVolumeDef, AetherTextError> {
+        let mut w = WaterVolumeDef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(w);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "half_extents" => w.half_extents = parse_vec3(v, lno)?,
+                "wave_scale" => w.wave_scale = parse_f32(v, lno)?,
+                "wave_speed" => w.wave_speed = parse_f32(v, lno)?,
+                "absorption" => w.absorption = parse_f32(v, lno)?,
+                "ior" => w.ior = parse_f32(v, lno)?,
+                "caustic_strength" => w.caustic_strength = parse_f32(v, lno)?,
+                "fluid_density" => w.fluid_density = parse_f32(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown water key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed water block"))
+    }
+
+    fn parse_prefab_instance(&mut self) -> Result<PrefabInstance, AetherTextError> {
+        let mut p = PrefabInstance {
+            prefab_name: String::new(),
+            instance_index: 0,
+            overrides: BTreeMap::new(),
+        };
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(p);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            if let Some(okey_q) = k.strip_prefix("override ") {
+                let key = parse_quoted_exact(okey_q.trim(), lno)?;
+                let val = parse_quoted_exact(v, lno)?;
+                p.overrides.insert(key, val);
+                continue;
+            }
+            match k {
+                "prefab_name" => p.prefab_name = parse_quoted_exact(v, lno)?,
+                "instance_index" => p.instance_index = parse_u32(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown prefab_instance key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed prefab_instance block"))
+    }
+
+    fn parse_physics(&mut self) -> Result<PhysicsComponentRef, AetherTextError> {
+        let mut p = PhysicsComponentRef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(p);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "body_type" => p.body_type = parse_quoted_exact(v, lno)?,
+                "collider_shape" => p.collider_shape = parse_quoted_exact(v, lno)?,
+                "half_extents" => p.half_extents = parse_vec3(v, lno)?,
+                "radius" => p.radius = parse_f32(v, lno)?,
+                "mass" => p.mass = parse_f32(v, lno)?,
+                "restitution" => p.restitution = parse_f32(v, lno)?,
+                "friction" => p.friction = parse_f32(v, lno)?,
+                "is_trigger" => p.is_trigger = parse_bool(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown physics key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed physics block"))
+    }
+
+    fn parse_nav(&mut self) -> Result<NavAgentRef, AetherTextError> {
+        let mut n = NavAgentRef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(n);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "radius" => n.radius = parse_f32(v, lno)?,
+                "height" => n.height = parse_f32(v, lno)?,
+                "max_speed" => n.max_speed = parse_f32(v, lno)?,
+                "carves_navmesh" => n.carves_navmesh = parse_bool(v, lno)?,
+                "target" => n.target = Some(parse_vec3(v, lno)?),
+                other => return Err(self.err(lno, format!("unknown nav key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed nav block"))
+    }
+
+    fn parse_audio(&mut self) -> Result<AudioSourceRef, AetherTextError> {
+        let mut a = AudioSourceRef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(a);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "clip_or_preset" => a.clip_or_preset = parse_quoted_exact(v, lno)?,
+                "volume" => a.volume = parse_f32(v, lno)?,
+                "pitch" => a.pitch = parse_f32(v, lno)?,
+                "min_dist" => a.min_dist = parse_f32(v, lno)?,
+                "max_dist" => a.max_dist = parse_f32(v, lno)?,
+                "looping" => a.looping = parse_bool(v, lno)?,
+                "spatialized" => a.spatialized = parse_bool(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown audio key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed audio block"))
+    }
+
+    fn parse_script_comp(&mut self) -> Result<ScriptComponentRef, AetherTextError> {
+        let mut sc = ScriptComponentRef::default();
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(sc);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            if let Some(vkey_q) = k.strip_prefix("var ") {
+                let vname = parse_quoted_exact(vkey_q.trim(), lno)?;
+                sc.vars.insert(vname, parse_f32(v, lno)?);
+                continue;
+            }
+            match k {
+                "script_id" => sc.script_id = parse_quoted_exact(v, lno)?,
+                "source_path" => sc.source_path = Some(parse_quoted_exact(v, lno)?),
+                "enabled" => sc.enabled = parse_bool(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown script key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed script block"))
+    }
+
+    fn last_line_no(&self) -> usize {
+        self.lines.last().map_or(1, |(l, _)| *l)
+    }
+}
+
+fn split_token(s: &str, line: usize) -> Result<(&str, &str), AetherTextError> {
+    let s = s.trim_start();
+    if s.is_empty() {
+        return Err(AetherTextError {
+            line,
+            message: "expected token".to_string(),
+        });
+    }
+    match s.find(char::is_whitespace) {
+        Some(idx) => Ok((&s[..idx], s[idx..].trim_start())),
+        None => Ok((s, "")),
+    }
+}
+
+fn find_outside_quotes(s: &str, pat: &str) -> Option<usize> {
+    if pat.is_empty() {
+        return Some(0);
+    }
+    let mut in_quotes = false;
+    let mut chars = s.char_indices();
+    while let Some((i, ch)) = chars.next() {
+        if in_quotes {
+            match ch {
+                '\\' => {
+                    let _ = chars.next();
+                }
+                '"' => {
+                    in_quotes = false;
+                }
+                _ => {}
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+        } else if s[i..].starts_with(pat) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn split_kv(s: &str, line: usize) -> Result<(&str, &str), AetherTextError> {
+    let Some(eq_idx) = find_outside_quotes(s, "=") else {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected 'key = value', got '{s}'"),
+        });
+    };
+    Ok((s[..eq_idx].trim(), s[eq_idx + 1..].trim()))
+}
+
+fn parse_quoted_prefix(s: &str, line: usize) -> Result<(String, &str), AetherTextError> {
+    let s = s.trim_start();
+    if !s.starts_with('"') {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected quoted string near '{s}'"),
+        });
+    }
+    let mut out = String::new();
+    let mut chars = s[1..].char_indices();
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '"' => {
+                let rest = s[1 + i + 1..].trim_start();
+                return Ok((out, rest));
+            }
+            '\\' => {
+                let Some((_, esc)) = chars.next() else {
+                    return Err(AetherTextError {
+                        line,
+                        message: "unterminated escape in string".to_string(),
+                    });
+                };
+                match esc {
+                    '\\' => out.push('\\'),
+                    '"' => out.push('"'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    other => {
+                        return Err(AetherTextError {
+                            line,
+                            message: format!("unknown escape '\\{other}'"),
+                        });
+                    }
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    Err(AetherTextError {
+        line,
+        message: "unterminated string literal".to_string(),
+    })
+}
+
+fn parse_quoted_exact(s: &str, line: usize) -> Result<String, AetherTextError> {
+    let (val, rest) = parse_quoted_prefix(s, line)?;
+    if !rest.is_empty() {
+        return Err(AetherTextError {
+            line,
+            message: format!("unexpected trailing characters '{rest}' after string"),
+        });
+    }
+    Ok(val)
+}
+
+fn parse_string_list(s: &str, line: usize) -> Result<Vec<String>, AetherTextError> {
+    let inner = s
+        .strip_prefix('[')
+        .and_then(|x| x.strip_suffix(']'))
+        .ok_or_else(|| AetherTextError {
+            line,
+            message: format!("expected '[...]' list, got '{s}'"),
+        })?
+        .trim();
+    if inner.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let mut cur = inner;
+    while !cur.is_empty() {
+        let (item, rest) = parse_quoted_prefix(cur, line)?;
+        out.push(item);
+        let rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        cur = rest.strip_prefix(',').ok_or_else(|| AetherTextError {
+            line,
+            message: format!("expected ',' in string list near '{rest}'"),
+        })?.trim_start();
+    }
+    Ok(out)
+}
+
+fn parse_f32_list(s: &str, line: usize) -> Result<Vec<f32>, AetherTextError> {
+    let inner = s
+        .strip_prefix('[')
+        .and_then(|x| x.strip_suffix(']'))
+        .ok_or_else(|| AetherTextError {
+            line,
+            message: format!("expected '[...]' float array, got '{s}'"),
+        })?
+        .trim();
+    if inner.is_empty() {
+        return Ok(Vec::new());
+    }
+    inner
+        .split(',')
+        .map(|part| parse_f32(part.trim(), line))
+        .collect()
+}
+
+fn parse_vec2(s: &str, line: usize) -> Result<[f32; 2], AetherTextError> {
+    let v = parse_f32_list(s, line)?;
+    if v.len() != 2 {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected 2 floats, got {}", v.len()),
+        });
+    }
+    Ok([v[0], v[1]])
+}
+
+fn parse_vec3(s: &str, line: usize) -> Result<[f32; 3], AetherTextError> {
+    let v = parse_f32_list(s, line)?;
+    if v.len() != 3 {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected 3 floats, got {}", v.len()),
+        });
+    }
+    Ok([v[0], v[1], v[2]])
+}
+
+fn parse_vec4(s: &str, line: usize) -> Result<[f32; 4], AetherTextError> {
+    let v = parse_f32_list(s, line)?;
+    if v.len() != 4 {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected 4 floats, got {}", v.len()),
+        });
+    }
+    Ok([v[0], v[1], v[2], v[3]])
+}
+
+fn parse_mat4(s: &str, line: usize) -> Result<[[f32; 4]; 4], AetherTextError> {
+    let v = parse_f32_list(s, line)?;
+    if v.len() != 16 {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected 16 floats for mat4, got {}", v.len()),
+        });
+    }
+    Ok([
+        [v[0], v[1], v[2], v[3]],
+        [v[4], v[5], v[6], v[7]],
+        [v[8], v[9], v[10], v[11]],
+        [v[12], v[13], v[14], v[15]],
+    ])
+}
+
+fn parse_f32(s: &str, line: usize) -> Result<f32, AetherTextError> {
+    let v = s.parse::<f32>().map_err(|_| AetherTextError {
+        line,
+        message: format!("invalid f32 '{s}'"),
+    })?;
+    if !v.is_finite() {
+        return Err(AetherTextError {
+            line,
+            message: format!("non-finite f32 '{s}'"),
+        });
+    }
+    Ok(v)
+}
+
+fn parse_u64(s: &str, line: usize) -> Result<u64, AetherTextError> {
+    s.parse::<u64>().map_err(|_| AetherTextError {
+        line,
+        message: format!("invalid u64 '{s}'"),
+    })
+}
+
+fn parse_u32(s: &str, line: usize) -> Result<u32, AetherTextError> {
+    s.parse::<u32>().map_err(|_| AetherTextError {
+        line,
+        message: format!("invalid u32 '{s}'"),
+    })
+}
+
+fn parse_u16(s: &str, line: usize) -> Result<u16, AetherTextError> {
+    s.parse::<u16>().map_err(|_| AetherTextError {
+        line,
+        message: format!("invalid u16 '{s}'"),
+    })
+}
+
+fn parse_bool(s: &str, line: usize) -> Result<bool, AetherTextError> {
+    match s {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(AetherTextError {
+            line,
+            message: format!("invalid bool '{s}'"),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hierarchy_cycle_guard_and_transform_propagation() {
+        let mut scene = UnifiedScene::new("TestWorld");
+        let root = scene.spawn("Root");
+        let child = scene.spawn("Child");
+        let grand = scene.spawn("Grand");
+        assert!(scene.reparent(child, Some(root)));
+        assert!(scene.reparent(grand, Some(child)));
+        assert!(!scene.reparent(root, Some(grand)));
+        assert!(!scene.reparent(child, Some(child)));
+
+        scene.get_mut(root).unwrap().transform.translation = [10.0, 0.0, 0.0];
+        scene.get_mut(child).unwrap().transform.translation = [0.0, 5.0, 0.0];
+        scene.get_mut(grand).unwrap().transform.translation = [0.0, 0.0, -3.0];
+        scene.propagate_transforms();
+
+        let wm = Mat4::from_cols_array_2d(&scene.get(grand).unwrap().world_matrix);
+        let p = wm.transform_point3(Vec3::ZERO);
+        assert!((p - Vec3::new(10.0, 5.0, -3.0)).length() < 1e-5);
+    }
+
+    #[test]
+    fn transactions_nested_rollback_commit_and_undo_redo() {
+        let mut scene = UnifiedScene::new("TxScene");
+        let e1 = scene.spawn("Hero");
+        assert_eq!(scene.len(), 1);
+
+        let tx_outer = scene.begin_tx("Move & Add Light");
+        scene.get_mut(e1).unwrap().transform.translation = [4.0, 2.0, 1.0];
+
+        let tx_inner = scene.begin_tx("Temporary Spike");
+        let temp = scene.spawn("TempLight");
+        assert_eq!(scene.len(), 2);
+        scene.rollback(tx_inner).unwrap();
+        assert_eq!(scene.len(), 1);
+        assert!(scene.get(temp).is_none());
+
+        // Outer tx still has Hero moved
+        assert_eq!(scene.get(e1).unwrap().transform.translation, [4.0, 2.0, 1.0]);
+        scene.commit(tx_outer).unwrap();
+        assert_eq!(scene.undo_len(), 1);
+
+        // Invalid or already closed tx returns error
+        assert_eq!(scene.commit(tx_outer), Err(TxError::UnknownTx(tx_outer)));
+
+        assert!(scene.undo());
+        assert_eq!(scene.get(e1).unwrap().transform.translation, [0.0, 0.0, 0.0]);
+        assert!(scene.redo());
+        assert_eq!(scene.get(e1).unwrap().transform.translation, [4.0, 2.0, 1.0]);
+
+        // Standalone UndoStack also works
+        let mut ext_stack = UndoStack::new();
+        let before = scene.snapshot();
+        scene.get_mut(e1).unwrap().name = "HeroRenamed".to_string();
+        let after = scene.snapshot();
+        ext_stack.push(UndoEntry {
+            label: "Rename".to_string(),
+            before,
+            after,
+        });
+        assert!(ext_stack.undo(&mut scene));
+        assert_eq!(scene.get(e1).unwrap().name, "Hero");
+        assert!(ext_stack.redo(&mut scene));
+        assert_eq!(scene.get(e1).unwrap().name, "HeroRenamed");
+    }
+
+    #[test]
+    fn lossless_aether_text_roundtrip_across_all_components() {
+        let mut scene = UnifiedScene::new("Cyber \"Plaza\"");
+        let mut mat = MaterialGraphDef {
+            id: MaterialId(0),
+            name: "SkinMat".to_string(),
+            preset: "subsurface_skin".to_string(),
+            shader_model: MaterialShaderModel::SubsurfaceSkin,
+            sss_strength: 0.65,
+            clearcoat: 0.25,
+            ..Default::default()
+        };
+        mat.textures.insert("albedo".to_string(), "tex/skin_c.png".to_string());
+        mat.textures.insert("normal".to_string(), "tex/skin_n.png".to_string());
+        let mut node_params = BTreeMap::new();
+        node_params.insert("gain".to_string(), 1.25);
+        mat.graph_nodes.push(MaterialNodeDef {
+            id: 1,
+            kind: "TextureSample".to_string(),
+            params: node_params,
+        });
+        mat.graph_edges.push(MaterialEdgeDef {
+            from_node: 1,
+            from_slot: "rgb".to_string(),
+            to_node: 0,
+            to_slot: "base_color".to_string(),
+        });
+        let mid = scene.insert_material(mat);
+
+        let mut ws = WeatherSystem::from_preset(WeatherPreset::Thunderstorm);
+        ws.time_of_day.hour = 19.75;
+        ws.surface_wetness = 0.88;
+        scene.weather = WeatherState::from_weather_system(&ws);
+
+        scene.prefabs.insert(
+            "CratePrefab".to_string(),
+            PrefabDef {
+                name: "CratePrefab".to_string(),
+                entities: vec![PrefabEntitySpec {
+                    name: "CrateRoot".to_string(),
+                    parent_index: None,
+                    transform: Transform::default(),
+                    tags: ["prop".to_string()].into_iter().collect(),
+                    mesh: Some(MeshRef::default()),
+                    material: Some(mid),
+                    light: None,
+                    physics: Some(PhysicsComponentRef::default()),
+                }],
+            },
+        );
+
+        let cam_id = scene.spawn("MainCam");
+        scene.active_camera = Some(cam_id);
+        {
+            let cam = scene.get_mut(cam_id).unwrap();
+            cam.transform.translation = [0.0, 2.5, 8.0];
+            cam.camera = Some(CameraDef {
+                fov_deg: 60.0,
+                is_primary: true,
+                ..Default::default()
+            });
+        }
+
+        let hero_id = scene.spawn("Hero");
+        let mut morphs = [0.0_f32; 52];
+        morphs[0] = 0.72;
+        morphs[17] = 0.44;
+        morphs[51] = 0.91;
+        let bone_a = Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0)).to_cols_array_2d();
+        let bone_b = Mat4::from_scale(Vec3::splat(1.25)).to_cols_array_2d();
+        {
+            let hero = scene.get_mut(hero_id).unwrap();
+            hero.tags.insert("player".to_string());
+            hero.tags.insert("hero".to_string());
+            hero.mesh = Some(MeshRef {
+                asset_path: "assets/hero.glb".to_string(),
+                submesh_index: 2,
+                ..Default::default()
+            });
+            hero.material = Some(mid);
+            hero.light = Some(LightDef {
+                kind: LightKind::Spot,
+                intensity: 42.5,
+                cast_shadows: true,
+                ..Default::default()
+            });
+            hero.skeleton_pose = Some(SkeletonPoseRef {
+                skeleton_asset: "assets/hero.skel".to_string(),
+                bone_matrices: vec![bone_a, bone_b],
+                morph_weights: morphs,
+                active_clip: Some("Idle".to_string()),
+                clip_time: 1.35,
+            });
+            hero.decal = Some(DecalDef {
+                radius: 2.2,
+                texture_path: Some("tex/scorch.png".to_string()),
+                ..Default::default()
+            });
+            hero.water_volume = Some(WaterVolumeDef {
+                half_extents: [25.0, 2.0, 25.0],
+                ..Default::default()
+            });
+            hero.physics = Some(PhysicsComponentRef {
+                body_type: "Dynamic".to_string(),
+                mass: 75.0,
+                ..Default::default()
+            });
+            hero.nav = Some(NavAgentRef {
+                carves_navmesh: true,
+                target: Some([5.0, 0.0, -4.0]),
+                ..Default::default()
+            });
+            hero.audio = Some(AudioSourceRef {
+                clip_or_preset: "footstep_wet".to_string(),
+                looping: true,
+                ..Default::default()
+            });
+            let mut vars = BTreeMap::new();
+            vars.insert("ammo".to_string(), 30.0);
+            hero.script = Some(ScriptComponentRef {
+                script_id: "hero_ctrl".to_string(),
+                source_path: Some("scripts/hero.aeth".to_string()),
+                enabled: true,
+                vars,
+            });
+        }
+        let spawned = scene.spawn_prefab("CratePrefab", 3, None);
+        assert_eq!(spawned.len(), 1);
+        scene.reparent(spawned[0], Some(hero_id));
+        scene.propagate_transforms();
+
+        let text1 = scene.to_aether_text();
+        let parsed = UnifiedScene::from_aether_text(&text1).expect("parse .aether");
+        let text2 = parsed.to_aether_text();
+        assert_eq!(text1, text2);
+        assert_eq!(parsed.entities.len(), scene.entities.len());
+        let parsed_hero = parsed.get(hero_id).unwrap();
+        let sk = parsed_hero.skeleton_pose.as_ref().unwrap();
+        assert_eq!(sk.bone_matrices.len(), 2);
+        assert_eq!(sk.morph_weights[0], 0.72);
+        assert_eq!(sk.morph_weights[17], 0.44);
+        assert_eq!(sk.morph_weights[51], 0.91);
+    }
+
+    #[test]
+    fn malformed_aether_text_returns_line_numbered_error() {
+        let bad = "not_aether v1 \"Bad\"\n";
+        let err = UnifiedScene::from_aether_text(bad).unwrap_err();
+        assert_eq!(err.line, 1);
+
+        let bad_morphs = "aether_scene v1 \"Test\" next_entity_id=2 next_material_id=1 active_camera=none\n\
+            entity 1 \"E\" {\n  skeleton_pose {\n    morphs = [0.0, 1.0]\n  }\n}\n";
+        let err2 = UnifiedScene::from_aether_text(bad_morphs).unwrap_err();
+        assert_eq!(err2.line, 4);
+    }
+
+    #[test]
+    fn scene_graph_interop_and_weather_roundtrip() {
+        let mut sg = SceneGraph::new();
+        let root = sg.spawn("Root");
+        let child = sg.spawn("Child");
+        assert!(sg.reparent(child, Some(root)));
+        sg.set_local_transform(root, Vec3::new(2.0, 0.0, 0.0), Quat::IDENTITY, Vec3::ONE);
+        sg.set_local_transform(child, Vec3::new(0.0, 3.0, 0.0), Quat::IDENTITY, Vec3::ONE);
+        sg.get_mut(child).unwrap().material_preset = "copper".to_string();
+        sg.propagate_transforms();
+
+        let mut unified = UnifiedScene::from_scene_graph(&sg);
+        assert_eq!(unified.len(), 2);
+        let child_ent = unified.get(EntityId(u64::from(child))).unwrap();
+        assert_eq!(child_ent.parent, Some(EntityId(u64::from(root))));
+
+        let back = unified.to_scene_graph();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back.get(child).unwrap().material_preset, "copper");
+        let wp = back.get(child).unwrap().world_matrix.transform_point3(Vec3::ZERO);
+        assert!((wp - Vec3::new(2.0, 3.0, 0.0)).length() < 1e-4);
+
+        let ws = WeatherSystem::from_preset(WeatherPreset::Rain);
+        unified.weather = WeatherState::from_weather_system(&ws);
+        let ws2 = unified.weather.to_weather_system();
+        assert!((ws2.surface_wetness - ws.surface_wetness).abs() < 1e-5);
+    }
+
+    #[test]
+    fn aether_parser_rejects_huge_bone_index_and_non_finite_floats() {
+        let huge_bone = "aether_scene v1 \"Test\" next_entity_id=2 next_material_id=1 active_camera=none\n\
+            entity 1 \"E\" {\n  skeleton_pose {\n    bone[4294967295] = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]\n  }\n}\n";
+        let err = UnifiedScene::from_aether_text(huge_bone).unwrap_err();
+        assert_eq!(err.line, 4);
+
+        let huge_count = "aether_scene v1 \"Test\" next_entity_id=2 next_material_id=1 active_camera=none\n\
+            entity 1 \"E\" {\n  skeleton_pose {\n    bone_count = 5000\n  }\n}\n";
+        let err_count = UnifiedScene::from_aether_text(huge_count).unwrap_err();
+        assert_eq!(err_count.line, 4);
+
+        for bad_float in ["NaN", "inf", "-inf"] {
+            let txt = format!(
+                "aether_scene v1 \"Test\" next_entity_id=2 next_material_id=1 active_camera=none\n\
+                entity 1 \"E\" {{\n  t = [{bad_float}, 0, 0]\n}}\n"
+            );
+            assert!(
+                UnifiedScene::from_aether_text(&txt).is_err(),
+                "expected error for non-finite float '{bad_float}'"
+            );
+        }
+    }
+
+    #[test]
+    fn aether_parser_quote_aware_eq_and_arrow_roundtrip() {
+        let mut scene = UnifiedScene::new("Quotes=Test->Scene");
+        let mut mat = MaterialGraphDef {
+            id: MaterialId(0),
+            name: "Mat=1->2".to_string(),
+            ..Default::default()
+        };
+        mat.textures
+            .insert("slot=1->a".to_string(), "tex/path=2->b.png".to_string());
+        let mut params = BTreeMap::new();
+        params.insert("k=v\"1".to_string(), 2.5);
+        mat.graph_nodes.push(MaterialNodeDef {
+            id: 1,
+            kind: "Node=A->B".to_string(),
+            params,
+        });
+        mat.graph_edges.push(MaterialEdgeDef {
+            from_node: 1,
+            from_slot: "out->rgb=1".to_string(),
+            to_node: 0,
+            to_slot: "in->base=2".to_string(),
+        });
+        let mid = scene.insert_material(mat);
+
+        let eid = scene.spawn("Hero");
+        let ent = scene.get_mut(eid).unwrap();
+        ent.material = Some(mid);
+        let mut overrides = BTreeMap::new();
+        overrides.insert("k=v".to_string(), "val=1->2".to_string());
+        ent.prefab_instance = Some(PrefabInstance {
+            prefab_name: "P=1->2".to_string(),
+            instance_index: 0,
+            overrides,
+        });
+        let mut vars = BTreeMap::new();
+        vars.insert("x=1->y".to_string(), 42.0);
+        ent.script = Some(ScriptComponentRef {
+            script_id: "s=1".to_string(),
+            source_path: None,
+            enabled: true,
+            vars,
+        });
+
+        let text = scene.to_aether_text();
+        let parsed = UnifiedScene::from_aether_text(&text).expect("quote-aware roundtrip parse");
+        assert_eq!(parsed.to_aether_text(), text);
+        let p_mat = parsed.materials.get(&mid).unwrap();
+        assert_eq!(
+            p_mat.textures.get("slot=1->a").map(String::as_str),
+            Some("tex/path=2->b.png")
+        );
+        assert_eq!(p_mat.graph_nodes[0].params.get("k=v\"1"), Some(&2.5));
+        assert_eq!(p_mat.graph_edges[0].from_slot, "out->rgb=1");
+        assert_eq!(p_mat.graph_edges[0].to_slot, "in->base=2");
+        let p_ent = parsed.get(eid).unwrap();
+        assert_eq!(
+            p_ent.prefab_instance.as_ref().unwrap().overrides.get("k=v").map(String::as_str),
+            Some("val=1->2")
+        );
+        assert_eq!(p_ent.script.as_ref().unwrap().vars.get("x=1->y"), Some(&42.0));
+    }
+
+    #[test]
+    fn restore_snapshot_records_spawned_then_rolled_back_entities_dirty() {
+        let mut scene = UnifiedScene::new("DirtyRollback");
+        let tx = scene.begin_tx("spawn temp");
+        let spawned = scene.spawn("TempEntity");
+        // Simulate renderer draining dirty entities mid-transaction
+        let drained = scene.take_dirty_entities();
+        assert!(drained.contains(&spawned));
+        scene.rollback(tx).unwrap();
+        assert!(scene.get(spawned).is_none());
+        let dirty_after = scene.take_dirty_entities();
+        assert!(
+            dirty_after.contains(&spawned),
+            "spawned-then-rolled-back entity must be marked dirty on rollback"
+        );
+    }
+}

@@ -5,6 +5,7 @@ mod flow;
 mod follower;
 mod grid;
 mod mesh;
+pub mod recast3d;
 
 pub use bake::{
     lane_bake, path_stretch, simulate_follow, BakeObstacle, DirtyAabb, LaneBakeOpts,
@@ -14,3 +15,8 @@ pub use flow::FlowField;
 pub use follower::PathFollower;
 pub use grid::{GridNav, NavPoint};
 pub use mesh::NavMesh;
+pub use recast3d::{
+    CompactCell, CompactHeightfield, CompactSpan, DynamicObstacle3D, Heightfield, NavLink3D,
+    NavMesh3D, NavPath3D, NavPoly3D, NavTile3D, ObstacleShape3D, OffMeshLink, PathFollower3D,
+    RecastConfig, SolidSpan,
+};

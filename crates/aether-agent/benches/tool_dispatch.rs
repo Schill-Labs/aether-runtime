@@ -173,10 +173,7 @@ fn main() -> ExitCode {
         "motion_author_tokens": { "unity": 4000, "unreal": 8000, "bevy": 2500, "godot": 3500 },
     });
 
-    let beats_all_verify = verify_p50 <= 120.0
-        && verify_p50 <= 150.0
-        && verify_p50 <= 200.0
-        && verify_p50 <= 100.0;
+    let beats_all_verify = verify_p50 <= [120.0, 150.0, 200.0, 100.0].into_iter().fold(f64::INFINITY, f64::min);
 
     let gates = json!({
         "ping_p50_ms_lt": 0.05,

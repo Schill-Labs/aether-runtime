@@ -284,15 +284,15 @@ fn span_verts(span: &Span, origin_x: f32, origin_z: f32, cell: f32) -> Vec<NavPo
 }
 
 fn spans_share_edge(a: &Span, b: &Span) -> bool {
-    if a.x1 + 1 == b.x0 || b.x1 + 1 == a.x0 {
-        if a.z1.min(b.z1) as i32 - a.z0.max(b.z0) as i32 >= 0 {
-            return true;
-        }
+    if (a.x1 + 1 == b.x0 || b.x1 + 1 == a.x0)
+        && a.z1.min(b.z1) as i32 - a.z0.max(b.z0) as i32 >= 0
+    {
+        return true;
     }
-    if a.z1 + 1 == b.z0 || b.z1 + 1 == a.z0 {
-        if a.x1.min(b.x1) as i32 - a.x0.max(b.x0) as i32 >= 0 {
-            return true;
-        }
+    if (a.z1 + 1 == b.z0 || b.z1 + 1 == a.z0)
+        && a.x1.min(b.x1) as i32 - a.x0.max(b.x0) as i32 >= 0
+    {
+        return true;
     }
     false
 }
@@ -375,12 +375,14 @@ mod tests {
     #[test]
     fn dirty_faster_than_full_on_obstacle_edit() {
         let mut mesh = NavMesh::new();
-        let mut opts = LaneBakeOpts::default();
-        opts.obstacles = vec![BakeObstacle {
-            x: 0.0,
-            z: 0.0,
-            radius: 1.5,
-        }];
+        let mut opts = LaneBakeOpts {
+            obstacles: vec![BakeObstacle {
+                x: 0.0,
+                z: 0.0,
+                radius: 1.5,
+            }],
+            ..Default::default()
+        };
         let full = lane_bake(&mut mesh, &opts);
         opts.prior_walk = Some(full.walk.clone());
         opts.dirty = Some(DirtyAabb {

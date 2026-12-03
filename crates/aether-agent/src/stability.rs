@@ -105,7 +105,7 @@ fn fuzz_op(rng: &mut Rng, ids: &[i32]) -> (String, Value) {
                 "y": rng.next_f32() * 2.0,
                 "z": (rng.next_f32() - 0.5) * 20.0,
                 "scale": 0.5 + rng.next_f32(),
-                "yaw": rng.next_f32() * 6.28,
+                "yaw": rng.next_f32() * std::f32::consts::TAU,
             }),
         ),
         1 if !ids.is_empty() => {

@@ -296,18 +296,28 @@ fn camera_ray(camera: &Camera, width: u32, height: u32, x: u32, y: u32) -> (Vec3
     (eye, dir)
 }
 
-fn shade_direct(
+struct DirectSurface {
     n: Vec3,
     v: Vec3,
+    hit_p: Vec3,
     albedo: Vec3,
     metallic: f32,
     roughness: f32,
+}
+
+fn shade_direct(
+    surface: DirectSurface,
     light: &Light,
     boxes: &[RtBoxGpu],
-    hit_p: Vec3,
     soft_samples: u32,
     rng: &mut u32,
 ) -> Vec3 {
+    let n = surface.n;
+    let v = surface.v;
+    let hit_p = surface.hit_p;
+    let albedo = surface.albedo;
+    let metallic = surface.metallic;
+    let roughness = surface.roughness;
     let l_dir = Vec3::from_array(light.direction).normalize_or_zero();
     let l_col = Vec3::from_array(light.color) * light.intensity;
     let mut shadow = 0.0f32;
@@ -368,14 +378,16 @@ pub fn trace_cpu(
                     let hit_p = origin + dir * t;
                     let v = -dir;
                     let mut col = shade_direct(
-                        n,
-                        v,
-                        albedo,
-                        metallic,
-                        roughness,
+                        DirectSurface {
+                            n,
+                            v,
+                            hit_p,
+                            albedo,
+                            metallic,
+                            roughness,
+                        },
                         light,
                         &boxes,
-                        hit_p,
                         if matches!(mode, RtMode::Shadows { .. }) {
                             samples
                         } else {
@@ -407,14 +419,16 @@ pub fn trace_cpu(
                         {
                             let hp2 = b_origin + bounce_dir * t2;
                             let indirect = shade_direct(
-                                n2,
-                                -bounce_dir,
-                                a2,
-                                m2,
-                                r2,
+                                DirectSurface {
+                                    n: n2,
+                                    v: -bounce_dir,
+                                    hit_p: hp2,
+                                    albedo: a2,
+                                    metallic: m2,
+                                    roughness: r2,
+                                },
                                 light,
                                 &boxes,
-                                hp2,
                                 1,
                                 &mut rng,
                             );

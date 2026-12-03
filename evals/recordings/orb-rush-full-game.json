@@ -2,49 +2,49 @@
   "command_log": {
     "entries": [
       {
-        "ms": 0.428,
+        "ms": 0.083,
         "ok": true,
         "seq": 1,
         "t": 0.0,
         "tool": "plan"
       },
       {
-        "ms": 1.4,
+        "ms": 0.335,
         "ok": true,
         "seq": 2,
         "t": 2.0,
         "tool": "run_plan"
       },
       {
-        "ms": 0.054,
+        "ms": 0.034,
         "ok": true,
         "seq": 3,
         "t": 2.0,
         "tool": "query"
       },
       {
-        "ms": 0.015,
+        "ms": 0.028,
         "ok": true,
         "seq": 4,
         "t": 2.0,
         "tool": "query"
       },
       {
-        "ms": 0.011,
+        "ms": 0.021,
         "ok": true,
         "seq": 5,
         "t": 2.0,
         "tool": "check_goal"
       },
       {
-        "ms": 1.361,
+        "ms": 9.963,
         "ok": true,
         "seq": 6,
         "t": 2.0,
         "tool": "scorecard"
       },
       {
-        "ms": 0.12,
+        "ms": 0.153,
         "ok": true,
         "seq": 7,
         "t": 2.0,

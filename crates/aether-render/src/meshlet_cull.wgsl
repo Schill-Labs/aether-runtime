@@ -1,7 +1,12 @@
 // Aether MicroMesh — GPU Compute Virtualized Meshlet DAG Culling & Indirect Draw Compaction
-// Performs: (1) Nanite-style continuous DAG LOD cut, (2) 6-plane frustum culling,
-// (3) backface normal-cone culling, (4) Hi-Z previous-frame depth-pyramid occlusion culling,
-// and (5) atomic DrawIndexedIndirect compaction (single-material OR multi-material group mode).
+// Performs 2-pass Hi-Z occlusion culling:
+// - cs_cull_pass1: DAG LOD cut + 6-plane frustum + normal-cone backface + prior-frame Hi-Z test.
+//   Prior-frame Hi-Z rejects are appended to `occluded_list` (not drawn, not yet final-culled).
+//   Survivors emit into Pass-1 disjoint indirect slice & increment `stats.pass1_visible`.
+// - cs_cull_pass2: Re-tests ONLY `occluded_list` against current-frame Hi-Z (`cull.view_proj`).
+//   Still-occluded clusters increment `stats.occlusion_culled`; newly disoccluded clusters emit
+//   into Pass-2 disjoint indirect slice & increment `stats.pass2_visible`.
+//   Pass-1 survivors are never re-tested or double-drawn.
 
 struct CullUniforms {
     view_proj: mat4x4<f32>,
@@ -10,7 +15,7 @@ struct CullUniforms {
     camera_pos_fov_scale: vec4<f32>,   // xyz = camera_pos, w = proj_scale (0.5 * height / tan(fovy/2))
     params: vec4<f32>,                 // x = pixel_error_threshold, y = znear, z = enable_cone_cull, w = enable_frustum_cull
     hiz_params: vec4<f32>,             // x = enable_hiz, y = hiz_width, z = hiz_height, w = hiz_max_mip
-    counts: vec4<u32>,                 // x = meshlet_count, y = instance_count, z = max_draws, w = group_stride (0 = instanced mode, >0 = multi-material Renderer mode)
+    counts: vec4<u32>,                 // x = meshlet_count, y = instance_count, z = max_draws, w = group_stride (0 = single-group, >0 = multi-material)
 };
 
 struct MeshletGpu {
@@ -54,9 +59,9 @@ struct CullStats {
     lod0_drawn: atomic<u32>,
     lod_coarse_drawn: atomic<u32>,
     occlusion_culled: atomic<u32>,
-    pad0: u32,
-    pad1: u32,
-    pad2: u32,
+    pass1_visible: atomic<u32>,   // offset 36 (_pad[0])
+    pass2_visible: atomic<u32>,   // offset 40 (_pad[1])
+    pass1_occluded: atomic<u32>,  // offset 44 (_pad[2])
 };
 
 @group(0) @binding(0) var<uniform> cull: CullUniforms;
@@ -67,6 +72,7 @@ struct CullStats {
 @group(0) @binding(5) var<storage, read_write> stats: CullStats;
 @group(0) @binding(6) var hiz_tex: texture_2d<f32>;
 @group(0) @binding(7) var<storage, read_write> group_counts: array<atomic<u32>>;
+@group(0) @binding(8) var<storage, read_write> occluded_list: array<u32>;
 
 fn project_error(error: f32, sphere_center: vec3<f32>, sphere_radius: f32, cam_pos: vec3<f32>, proj_scale: f32, znear: f32) -> f32 {
     if error >= 1.0e18 {
@@ -91,11 +97,11 @@ fn transform_dir_unit(inst: MeshletInstanceGpu, d: vec3<f32>) -> vec3<f32> {
     return select(d, td * inverseSqrt(l2), l2 > 1.0e-10);
 }
 
-// Conservative Hi-Z previous-frame depth-pyramid occlusion test.
-// Projects the 8 corners of the bounding cube [c - r, c + r] through prev_view_proj,
+// Conservative Hi-Z depth-pyramid occlusion test against the supplied view-projection matrix.
+// Projects the 8 corners of the bounding cube [c - r, c + r] through `vp`,
 // samples the conservative max depth at the enclosing mip level, and returns true iff
 // the cluster is strictly farther than the farthest occluder in its screen-space footprint.
-fn is_hiz_occluded(world_center: vec3<f32>, world_radius: f32) -> bool {
+fn is_hiz_occluded(vp: mat4x4<f32>, world_center: vec3<f32>, world_radius: f32) -> bool {
     var min_uv = vec2<f32>(1.0e9, 1.0e9);
     var max_uv = vec2<f32>(-1.0e9, -1.0e9);
     var min_z = 1.0;
@@ -107,7 +113,7 @@ fn is_hiz_occluded(world_center: vec3<f32>, world_radius: f32) -> bool {
             for (var cz = 0u; cz < 2u; cz += 1u) {
                 let oz = select(-world_radius, world_radius, cz == 1u);
                 let corner = world_center + vec3<f32>(ox, oy, oz);
-                let clip = cull.prev_view_proj * vec4<f32>(corner, 1.0);
+                let clip = vp * vec4<f32>(corner, 1.0);
                 // If any corner crosses or sits behind the near plane, conservatively keep visible.
                 if clip.w <= 0.02 {
                     return false;
@@ -121,7 +127,7 @@ fn is_hiz_occluded(world_center: vec3<f32>, world_radius: f32) -> bool {
         }
     }
 
-    // Outside previous frame viewport or behind near plane: conservatively keep visible.
+    // Outside viewport or behind near plane: conservatively keep visible.
     if max_uv.x <= 0.0 || min_uv.x >= 1.0 || max_uv.y <= 0.0 || min_uv.y >= 1.0 || min_z <= 0.0 {
         return false;
     }
@@ -148,7 +154,7 @@ fn is_hiz_occluded(world_center: vec3<f32>, world_radius: f32) -> bool {
 }
 
 @compute @workgroup_size(64, 1, 1)
-fn cs_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn cs_cull_pass1(@builtin(global_invocation_id) gid: vec3<u32>) {
     let group_stride = cull.counts.w;
     let multi_mat = group_stride > 0u;
     let meshlet_count = cull.counts.x;
@@ -219,16 +225,21 @@ fn cs_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    // 4. Hi-Z Previous-Frame Depth-Pyramid Occlusion Culling.
+    // 4. Pass 1 Hi-Z Occlusion Test against prior frame's depth pyramid (`prev_view_proj`).
+    // Failing clusters are deferred to `occluded_list` for Pass-2 re-test against current frame Hi-Z.
     if cull.hiz_params.x > 0.5 {
-        if is_hiz_occluded(world_center, world_radius) {
-            atomicAdd(&stats.occlusion_culled, 1u);
+        if is_hiz_occluded(cull.prev_view_proj, world_center, world_radius) {
+            let occ_slot = atomicAdd(&stats.pass1_occluded, 1u);
+            if occ_slot < arrayLength(&occluded_list) {
+                occluded_list[occ_slot] = idx;
+            }
             return;
         }
     }
 
-    // 5. Compact visible cluster into indirect draw buffer.
-    let slot = atomicAdd(&stats.visible_meshlets, 1u);
+    // 5. Compact Pass-1 survivor into Pass-1 disjoint indirect draw slice.
+    let p1_slot = atomicAdd(&stats.pass1_visible, 1u);
+    atomicAdd(&stats.visible_meshlets, 1u);
     atomicAdd(&stats.visible_triangles, m.draw_info.w);
     if m.error_lod.z < 0.5 {
         atomicAdd(&stats.lod0_drawn, 1u);
@@ -249,14 +260,88 @@ fn cs_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
                 inst_idx,
             );
         }
-    } else if slot < cull.counts.z {
-        indirect_args[slot] = DrawIndexedIndirect(
+    } else if p1_slot < cull.counts.z {
+        indirect_args[p1_slot] = DrawIndexedIndirect(
             m.draw_info.y,
             1u,
             m.draw_info.x,
             i32(m.draw_info.z),
-            slot,
+            p1_slot,
         );
-        visible_instances[slot] = inst_idx;
+        visible_instances[p1_slot] = inst_idx;
+    }
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn cs_cull_pass2(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let max_occ = min(atomicLoad(&stats.pass1_occluded), arrayLength(&occluded_list));
+    if gid.x >= max_occ {
+        return;
+    }
+
+    let group_stride = cull.counts.w;
+    let multi_mat = group_stride > 0u;
+    let meshlet_count = cull.counts.x;
+    let idx = occluded_list[gid.x];
+
+    var inst_idx = 0u;
+    var meshlet_idx = 0u;
+    if multi_mat {
+        meshlet_idx = idx;
+        inst_idx = u32(meshlets[meshlet_idx].error_lod.w + 0.5);
+        if inst_idx >= cull.counts.y {
+            return;
+        }
+    } else {
+        inst_idx = idx / meshlet_count;
+        meshlet_idx = idx - inst_idx * meshlet_count;
+    }
+
+    let m = meshlets[meshlet_idx];
+    let inst = instances[inst_idx];
+    let scale = max(abs(inst.roughness_scale.y), 1.0e-4);
+    let world_center = transform_point(inst, m.sphere.xyz);
+    let world_radius = m.sphere.w * scale;
+
+    // Re-test against current-frame Hi-Z built from Pass-1 depth (`cull.view_proj`).
+    if is_hiz_occluded(cull.view_proj, world_center, world_radius) {
+        atomicAdd(&stats.occlusion_culled, 1u);
+        return;
+    }
+
+    // Newly disoccluded cluster: emit into Pass-2 disjoint indirect slice!
+    let p2_slot = atomicAdd(&stats.pass2_visible, 1u);
+    atomicAdd(&stats.visible_meshlets, 1u);
+    atomicAdd(&stats.visible_triangles, m.draw_info.w);
+    if m.error_lod.z < 0.5 {
+        atomicAdd(&stats.lod0_drawn, 1u);
+    } else {
+        atomicAdd(&stats.lod_coarse_drawn, 1u);
+    }
+
+    if multi_mat {
+        let num_groups = arrayLength(&group_counts) / 2u;
+        let mat_group = u32(inst.roughness_scale.w + 0.5);
+        let gslot = atomicAdd(&group_counts[num_groups + mat_group], 1u);
+        if gslot < group_stride {
+            let out_idx = (num_groups + mat_group) * group_stride + gslot;
+            indirect_args[out_idx] = DrawIndexedIndirect(
+                m.draw_info.y,
+                1u,
+                m.draw_info.x,
+                i32(m.draw_info.z),
+                inst_idx,
+            );
+        }
+    } else if p2_slot < cull.counts.z {
+        let out_slot = cull.counts.z + p2_slot;
+        indirect_args[out_slot] = DrawIndexedIndirect(
+            m.draw_info.y,
+            1u,
+            m.draw_info.x,
+            i32(m.draw_info.z),
+            out_slot,
+        );
+        visible_instances[out_slot] = inst_idx;
     }
 }

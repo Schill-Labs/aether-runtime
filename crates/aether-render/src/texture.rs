@@ -388,6 +388,40 @@ impl MaterialGpu {
         }
     }
 
+    pub(crate) fn white_view(&self) -> &wgpu::TextureView {
+        &self.white_view
+    }
+
+    pub(crate) fn neutral_normal(&self) -> &wgpu::TextureView {
+        &self.neutral_normal
+    }
+
+    pub(crate) fn sampler(&self) -> &wgpu::Sampler {
+        &self.sampler
+    }
+
+    pub(crate) fn srgb_mips(&self) -> &OnceLock<wgpu::RenderPipeline> {
+        &self.srgb_mips
+    }
+
+    pub(crate) fn linear_mips(&self) -> &OnceLock<wgpu::RenderPipeline> {
+        &self.linear_mips
+    }
+
+    pub(crate) fn bind_views_with_uniforms(
+        &self,
+        device: &wgpu::Device,
+        views: [&wgpu::TextureView; 4],
+        uniforms: &MaterialUniformsGpu,
+    ) -> wgpu::BindGroup {
+        let settings_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("aether-material-settings"),
+            contents: bytemuck::bytes_of(uniforms),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        bind_material(device, &self.layout, &self.sampler, views, &settings_buf)
+    }
+
     #[allow(dead_code)]
     pub fn upload(
         &self,
@@ -499,15 +533,14 @@ fn bind_material(
     })
 }
 
-fn material_settings_buffer(
-    device: &wgpu::Device,
+pub(crate) fn pack_material_uniforms(
     normal_scale: f32,
     alpha_cutoff: f32,
     double_sided: bool,
     alpha_blend: bool,
     extras: MaterialExtras,
-) -> wgpu::Buffer {
-    let u = MaterialUniformsGpu {
+) -> MaterialUniformsGpu {
+    MaterialUniformsGpu {
         normal_alpha: [
             normal_scale,
             alpha_cutoff,
@@ -547,7 +580,18 @@ fn material_settings_buffer(
             extras.water_wave_speed,
             extras.water_absorption.clamp(0.0, 4.0),
         ],
-    };
+    }
+}
+
+fn material_settings_buffer(
+    device: &wgpu::Device,
+    normal_scale: f32,
+    alpha_cutoff: f32,
+    double_sided: bool,
+    alpha_blend: bool,
+    extras: MaterialExtras,
+) -> wgpu::Buffer {
+    let u = pack_material_uniforms(normal_scale, alpha_cutoff, double_sided, alpha_blend, extras);
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("aether-material-settings"),
         contents: bytemuck::bytes_of(&u),
@@ -556,6 +600,16 @@ fn material_settings_buffer(
 }
 
 fn upload_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mip_pipeline: &OnceLock<wgpu::RenderPipeline>,
+    map: RgbaMap<'_>,
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
+    upload_rgba_texture_view(device, queue, mip_pipeline, map, format)
+}
+
+pub(crate) fn upload_rgba_texture_view(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mip_pipeline: &OnceLock<wgpu::RenderPipeline>,

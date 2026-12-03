@@ -21,7 +21,7 @@ pub const BEVY: LitLoop = LitLoop { steps: 10, schema_tokens: 100 };
 pub const GODOT: LitLoop = LitLoop { steps: 5, schema_tokens: 72 };
 
 pub fn schema_tokens() -> u32 {
-    (SCHEMA.chars().count() as u32 + 3) / 4
+    (SCHEMA.chars().count() as u32).div_ceil(4)
 }
 
 pub fn loop_index(steps: u32, schema_tokens: u32) -> f64 {
@@ -72,7 +72,7 @@ impl FrameSeal {
         if !matches!(base_fps, 24 | 30 | 60 | 120) {
             return Err("base_fps must be 24|30|60|120".into());
         }
-        if !matches!(factor, 2 | 3 | 4) {
+        if !(2..=4).contains(&factor) {
             return Err("factor must be 2|3|4".into());
         }
         let present = base_fps.saturating_mul(factor);

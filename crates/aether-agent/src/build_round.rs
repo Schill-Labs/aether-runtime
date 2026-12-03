@@ -7,6 +7,7 @@
 use crate::probe::estimate_tokens;
 use serde_json::{json, Value};
 
+#[allow(dead_code)]
 pub fn schema_tokens() -> f64 {
     estimate_tokens(&json!({"g": "yard"})) as f64
 }

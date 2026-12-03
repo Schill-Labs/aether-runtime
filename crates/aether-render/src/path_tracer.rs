@@ -661,14 +661,18 @@ fn create_accum_target(device: &wgpu::Device, w: u32, h: u32) -> (wgpu::Texture,
     (tex, view)
 }
 
+pub(crate) struct PtBindGroupViews<'a> {
+    pub depth: &'a wgpu::TextureView,
+    pub aux: &'a wgpu::TextureView,
+    pub albedo: &'a wgpu::TextureView,
+    pub primary_hdr: &'a wgpu::TextureView,
+}
+
 fn create_pt_bgs(
     device: &wgpu::Device,
     bgl: &wgpu::BindGroupLayout,
     uniform_buf: &wgpu::Buffer,
-    depth_view: &wgpu::TextureView,
-    aux_view: &wgpu::TextureView,
-    albedo_view: &wgpu::TextureView,
-    primary_hdr_view: &wgpu::TextureView,
+    views: PtBindGroupViews<'_>,
     accum_views: &[wgpu::TextureView; 2],
 ) -> [wgpu::BindGroup; 2] {
     std::array::from_fn(|slot| {
@@ -682,19 +686,19 @@ fn create_pt_bgs(
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(depth_view),
+                    resource: wgpu::BindingResource::TextureView(views.depth),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(aux_view),
+                    resource: wgpu::BindingResource::TextureView(views.aux),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(albedo_view),
+                    resource: wgpu::BindingResource::TextureView(views.albedo),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: wgpu::BindingResource::TextureView(primary_hdr_view),
+                    resource: wgpu::BindingResource::TextureView(views.primary_hdr),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
@@ -902,10 +906,12 @@ impl PathTracerPass {
             device,
             &pt_bgl,
             &uniform_buf,
-            depth_view,
-            aux_view,
-            albedo_view,
-            primary_hdr_view,
+            PtBindGroupViews {
+                depth: depth_view,
+                aux: aux_view,
+                albedo: albedo_view,
+                primary_hdr: primary_hdr_view,
+            },
             &accum_view,
         );
         let blit_bg = create_blit_bgs(device, &blit_bgl, &accum_view);
@@ -941,10 +947,7 @@ impl PathTracerPass {
         device: &wgpu::Device,
         width: u32,
         height: u32,
-        depth_view: &wgpu::TextureView,
-        aux_view: &wgpu::TextureView,
-        albedo_view: &wgpu::TextureView,
-        primary_hdr_view: &wgpu::TextureView,
+        views: PtBindGroupViews<'_>,
     ) {
         self.width = width;
         self.height = height;
@@ -957,10 +960,7 @@ impl PathTracerPass {
             device,
             &self.pt_bgl,
             &self.uniform_buf,
-            depth_view,
-            aux_view,
-            albedo_view,
-            primary_hdr_view,
+            views,
             &self.accum_view,
         );
         self.blit_bg = create_blit_bgs(device, &self.blit_bgl, &self.accum_view);

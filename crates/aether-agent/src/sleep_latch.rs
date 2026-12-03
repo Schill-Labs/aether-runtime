@@ -108,7 +108,7 @@ mod tests {
         latch.clear();
         latch.seal(1).unwrap();
         latch.tick(&mut bb, 0.4);
-        assert!(bb.get("playable.rested").is_none());
+        assert!(!bb.contains_key("playable.rested"));
         latch.tick(&mut bb, 0.7);
         assert_eq!(bb.get("playable.rested").and_then(|v| v.as_bool()), Some(true));
         latch.tick(&mut bb, 1.0);

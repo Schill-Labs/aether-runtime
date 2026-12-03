@@ -140,7 +140,7 @@ fn contains_any(hay: &str, needles: &[&str]) -> bool {
 }
 
 fn valid_mood(name: &str) -> bool {
-    MOODS.iter().any(|m| *m == name)
+    MOODS.contains(&name)
 }
 
 /// Apply offline compose. Updates mood/accent on caller via return; mutates world.

@@ -88,10 +88,7 @@ fn main() -> ExitCode {
         "note": "One agent mutate+verify cycle via MCP/editor script — not in-process tool call",
     });
 
-    let beats_all = apply_p50 <= 80.0
-        && apply_p50 <= 100.0
-        && apply_p50 <= 60.0
-        && apply_p50 <= 70.0;
+    let beats_all = apply_p50 <= [80.0, 100.0, 60.0, 70.0].into_iter().fold(f64::INFINITY, f64::min);
 
     // Airtight gate: well under Bevy 60ms floor + world_hash present.
     let gates = json!({

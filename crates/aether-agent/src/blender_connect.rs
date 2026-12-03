@@ -175,11 +175,8 @@ pub fn headless_export(source: &str, scene: &str) -> Result<ExportResult, String
         } else {
             format!("stub://blender_connect/{}", file_stem(source))
         };
-        let body = if lower.contains("cube") || url.contains("cube") {
-            FIXTURE_GLTF
-        } else {
-            FIXTURE_GLTF // shortcut: one fixture proves seal; upgrade when multi-asset packs land
-        };
+        let _ = lower.contains("cube") || url.contains("cube");
+        let body = FIXTURE_GLTF; // shortcut: one fixture proves seal; upgrade when multi-asset packs land
         let mesh_prep_hash = fnv_digest(&format!("blender_gltf|{url}|{body}"));
         return Ok(ExportResult {
             gltf_url: if url.starts_with("stub://") {

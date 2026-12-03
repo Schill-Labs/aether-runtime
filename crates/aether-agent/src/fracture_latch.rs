@@ -26,7 +26,7 @@ impl FractureLatch {
         if id.is_empty() {
             return Err("id required".into());
         }
-        if pieces < 2 || pieces > 256 {
+        if !(2..=256).contains(&pieces) {
             return Err("pieces must be 2..256".into());
         }
         let payload = format!("fracture|{id}|{pieces}|{seed}");

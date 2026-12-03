@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 /// Rough LLM token estimate without tiktoken: ceil(json_chars / 4).
 pub fn estimate_tokens(v: &Value) -> u32 {
     let s = serde_json::to_string(v).unwrap_or_default();
-    ((s.len() as u32) + 3) / 4
+    (s.len() as u32).div_ceil(4)
 }
 
 fn round3(n: f32) -> f32 {

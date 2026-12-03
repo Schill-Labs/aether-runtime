@@ -165,9 +165,11 @@ async fn run_backend(backend: wgpu::Backends, out_dir: &std::path::Path) -> Resu
     });
     renderer.set_temporal_jitter([0.0; 2])?;
 
+    type MidpointPair = (u32, Vec<u8>, Vec<u8>, Vec<u8>);
+    type QuarterSample = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>);
     let mut prev_bytes: Option<Vec<u8>> = None;
-    let mut midpoint_pairs: Vec<(u32, Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
-    let mut quarter_sample: Option<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>)> = None;
+    let mut midpoint_pairs: Vec<MidpointPair> = Vec::new();
+    let mut quarter_sample: Option<QuarterSample> = None;
     let mut gpu_times_ms = Vec::new();
 
     for tick in 0..=*SAMPLES.last().unwrap() {

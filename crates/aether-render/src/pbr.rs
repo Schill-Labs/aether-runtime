@@ -284,6 +284,21 @@ pub struct FrameUniforms {
     pub weather_params: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct WeatherUniformsGpu {
+    /// x = time_sec, y = rain_intensity, z = wetness, w = puddle_coverage
+    pub rain_wet_puddle: [f32; 4],
+    /// x = snow_accumulation, y = snow_height_min, z = wind_strength, w = gust_strength
+    pub snow_wind_gust: [f32; 4],
+    /// xy = wind_direction_xz, z = ripple_scale, w = draw_wind_weight_count as f32
+    pub wind_dir_ripple_count: [f32; 4],
+    /// x = prev_time_sec, y = prev_wind_strength, zw = prev_wind_direction_xz
+    pub prev_wind: [f32; 4],
+    /// x = prev_gust_strength, yzw = reserved
+    pub prev_extra: [f32; 4],
+}
+
 /// Unit cube (−0.5…0.5) with flat face normals. 36 verts (no index buffer — lean).
 pub fn unit_cube() -> Vec<Vertex> {
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
@@ -488,8 +503,18 @@ struct PointLightBlock {
     lights: array<PointLightGpu, 128>,
 };
 
+struct WeatherUniformsGpu {
+    rain_wet_puddle: vec4<f32>,
+    snow_wind_gust: vec4<f32>,
+    wind_dir_ripple_count: vec4<f32>,
+    prev_wind: vec4<f32>,
+    prev_extra: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var<uniform> point_lights: PointLightBlock;
+@group(0) @binding(2) var<uniform> weather_state: WeatherUniformsGpu;
+@group(0) @binding(3) var<storage, read> draw_wind_weights: array<f32>;
 @group(1) @binding(0) var base_color_map: texture_2d<f32>;
 @group(1) @binding(1) var material_sampler: sampler;
 @group(1) @binding(2) var metallic_roughness_map: texture_2d<f32>;
@@ -582,9 +607,58 @@ struct ShadeCoreOut {
     albedo_metallic: vec4<f32>,
 };
 
-fn vertex(in: VsIn) -> VsOut {
+fn get_draw_wind_weight(instance_idx: u32) -> f32 {
+    let count = u32(max(weather_state.wind_dir_ripple_count.w, 0.0));
+    if instance_idx >= count {
+        return 0.0;
+    }
+    return draw_wind_weights[instance_idx];
+}
+
+fn displace_foliage_vertex(
+    local_pos: vec3<f32>,
+    model: mat4x4<f32>,
+    instance_idx: u32,
+    time_sec: f32,
+    wind_strength: f32,
+    wind_dir_xz: vec2<f32>,
+    gust_strength: f32,
+) -> vec3<f32> {
+    let world_rest = (model * vec4<f32>(local_pos, 1.0)).xyz;
+    let w_foliage = get_draw_wind_weight(instance_idx);
+    if w_foliage <= 0.001 || (wind_strength <= 0.001 && gust_strength <= 0.001) {
+        return world_rest;
+    }
+    let dir_len = length(wind_dir_xz);
+    let wdir = select(vec2<f32>(1.0, 0.0), wind_dir_xz / dir_len, dir_len > 1.0e-4);
+    let h_norm = clamp(local_pos.y * 0.5, 0.0, 2.0);
+    let bend_mask = h_norm * h_norm;
+    let phase = dot(world_rest.xz, vec2<f32>(0.73, 1.19)) + f32(instance_idx) * 1.7;
+    let gust = 1.0 + gust_strength * (0.5 + 0.5 * sin(time_sec * 1.35 + dot(world_rest.xz, wdir * 0.35)));
+    let sway = (sin(time_sec * 1.9 + phase) * 0.65 + sin(time_sec * 3.7 + phase * 1.4) * 0.35)
+        * wind_strength * gust * 0.14 * bend_mask * w_foliage;
+    let flutter_phase = time_sec * 9.5 + dot(local_pos * 3.1 + world_rest, vec3<f32>(7.3, 5.1, 6.7));
+    let flutter = vec3<f32>(
+        sin(flutter_phase) * wdir.x,
+        cos(flutter_phase * 1.17) * 0.35,
+        sin(flutter_phase * 0.93) * wdir.y,
+    ) * (0.022 * wind_strength * clamp(h_norm, 0.0, 1.0) * w_foliage);
+    let disp = vec3<f32>(wdir.x * sway, -abs(sway) * 0.12, wdir.y * sway) + flutter;
+    return world_rest + disp;
+}
+
+fn vertex(in: VsIn, instance_idx: u32) -> VsOut {
     let model = mat4x4<f32>(in.i_model0, in.i_model1, in.i_model2, in.i_model3);
-    let world = model * vec4<f32>(in.position, 1.0);
+    let world_xyz = displace_foliage_vertex(
+        in.position,
+        model,
+        instance_idx,
+        weather_state.rain_wet_puddle.x,
+        weather_state.snow_wind_gust.z,
+        weather_state.wind_dir_ripple_count.xy,
+        weather_state.snow_wind_gust.w,
+    );
+    let world = vec4<f32>(world_xyz, 1.0);
     var out: VsOut;
     out.clip = frame.view_proj * world;
     out.world_pos = world.xyz;
@@ -605,15 +679,24 @@ fn vertex(in: VsIn) -> VsOut {
 }
 
 @vertex
-fn vs_main(in: VsIn) -> VsOut {
-    return vertex(in);
+fn vs_main(in: VsIn, @builtin(instance_index) instance_idx: u32) -> VsOut {
+    return vertex(in, instance_idx);
 }
 
 @vertex
-fn vs_temporal(in: VsIn, prior: PriorIn) -> VsOut {
-    var out = vertex(in);
+fn vs_temporal(in: VsIn, prior: PriorIn, @builtin(instance_index) instance_idx: u32) -> VsOut {
+    var out = vertex(in, instance_idx);
     let model = mat4x4<f32>(prior.model0, prior.model1, prior.model2, prior.model3);
-    out.previous_clip = frame.previous_view_proj * model * vec4<f32>(in.position, 1.0);
+    let prev_world_xyz = displace_foliage_vertex(
+        in.position,
+        model,
+        instance_idx,
+        weather_state.prev_wind.x,
+        weather_state.prev_wind.y,
+        weather_state.prev_wind.zw,
+        weather_state.prev_extra.x,
+    );
+    out.previous_clip = frame.previous_view_proj * vec4<f32>(prev_world_xyz, 1.0);
     out.history_valid = prior.valid;
     return out;
 }
@@ -624,11 +707,19 @@ struct DepthVsOut {
 };
 
 @vertex
-fn vs_depth(in: VsIn) -> DepthVsOut {
+fn vs_depth(in: VsIn, @builtin(instance_index) instance_idx: u32) -> DepthVsOut {
     let model = mat4x4<f32>(in.i_model0, in.i_model1, in.i_model2, in.i_model3);
-    let world = model * vec4<f32>(in.position, 1.0);
+    let world_xyz = displace_foliage_vertex(
+        in.position,
+        model,
+        instance_idx,
+        weather_state.rain_wet_puddle.x,
+        weather_state.snow_wind_gust.z,
+        weather_state.wind_dir_ripple_count.xy,
+        weather_state.snow_wind_gust.w,
+    );
     var out: DepthVsOut;
-    out.clip = frame.view_proj * world;
+    out.clip = frame.view_proj * vec4<f32>(world_xyz, 1.0);
     out.uv = in.uv;
     return out;
 }
@@ -912,15 +1003,25 @@ fn eval_sss_contrib(
 ) -> vec3<f32> {
     let w = clamp(wrap, 0.05, 0.95);
     let ndl_wrap = clamp((dot(n, l) + w) / ((1.0 + w) * (1.0 + w)), 0.0, 1.0);
-    let scatter_wrap = sss_color * albedo * (ndl_wrap * 0.45 / PI);
+    // Dual-component Christensen-Burley diffusion profile (narrow surface + broad deep scatter).
+    let burley_near = exp(-3.6 * (1.0 - ndl_wrap)) * 0.35;
+    let burley_far = ndl_wrap * 0.65;
+    let scatter_tint = mix(sss_color, sss_color * vec3<f32>(1.0, 0.55, 0.35), 0.35 * w);
+    let scatter_wrap = scatter_tint * albedo * ((burley_near + burley_far) * 0.55 / PI);
     // Thin-surface / skin-edge backlit transmission lobe.
     let h_back = normalize(l + n * (0.35 + 0.45 * w));
     let v_dot_back = pow(clamp(dot(v, -h_back), 0.0, 1.0), 3.0);
-    let back_trans = sss_color * (v_dot_back * 0.65);
+    let back_trans = sss_color * (v_dot_back * (0.65 + 0.35 * w));
     return (scatter_wrap + back_trans) * sss_strength;
 }
 
-// Helper: Marschner / Kajiya-Kay dual-lobe strand hair & fur specular (R + colored TRT + TT forward).
+fn hair_gaussian(x: f32, mu: f32, sigma: f32) -> f32 {
+    let s = max(sigma, 0.015);
+    let d = (x - mu) / s;
+    return exp(-0.5 * d * d) / (s * 2.5066283);
+}
+
+// Helper: Marschner hair BSDF (R, TT, TRT longitudinal Gaussian lobes + azimuthal caustic + melanin absorption).
 fn eval_hair_bsdf(
     t_strand: vec3<f32>,
     n: vec3<f32>,
@@ -930,18 +1031,72 @@ fn eval_hair_bsdf(
     roughness: f32,
     hp: vec4<f32>,
 ) -> vec3<f32> {
-    let t1 = normalize(t_strand + n * hp.y);
-    let t2 = normalize(t_strand + n * hp.z);
-    let h = normalize(v + l);
-    let th1 = dot(t1, h);
-    let sin_th1 = sqrt(max(1.0 - th1 * th1, 0.0));
-    let spec_r = pow(sin_th1, mix(140.0, 18.0, roughness)) * 0.55;
-    let th2 = dot(t2, h);
-    let sin_th2 = sqrt(max(1.0 - th2 * th2, 0.0));
-    let spec_trt = pow(sin_th2, mix(60.0, 10.0, roughness)) * 0.45 * sqrt(max(albedo, vec3<f32>(0.02)));
-    let tt_forward = pow(clamp(dot(v, -l), 0.0, 1.0), 4.0) * albedo * hp.w;
-    let wrap_diff = albedo * (clamp((dot(n, l) + 0.5) / 1.5, 0.0, 1.0) / PI);
-    return (wrap_diff + vec3<f32>(spec_r) + spec_trt + tt_forward) * hp.x;
+    let t = normalize(t_strand);
+    let sin_ti = clamp(dot(t, l), -0.999, 0.999);
+    let sin_tr = clamp(dot(t, v), -0.999, 0.999);
+    let theta_i = asin(sin_ti);
+    let theta_r = asin(sin_tr);
+    let theta_h = 0.5 * (theta_i + theta_r);
+    let theta_d = 0.5 * (theta_r - theta_i);
+    let cos_td = max(cos(theta_d), 0.15);
+    let cos2_td = cos_td * cos_td;
+
+    let alpha_r = hp.y;
+    let alpha_tt = -0.5 * alpha_r;
+    let alpha_trt = -1.5 * alpha_r + hp.z * 0.25;
+    let beta_r = clamp(roughness * roughness + 0.04, 0.03, 0.65);
+    let beta_tt = 0.5 * beta_r;
+    let beta_trt = 2.0 * beta_r;
+
+    let m_r = hair_gaussian(theta_h, alpha_r, beta_r);
+    let m_tt = hair_gaussian(theta_h, alpha_tt, beta_tt);
+    let m_trt = hair_gaussian(theta_h, alpha_trt, beta_trt);
+
+    let l_proj = l - t * sin_ti;
+    let v_proj = v - t * sin_tr;
+    let l_len = length(l_proj);
+    let v_len = length(v_proj);
+    var cos_phi = 1.0;
+    if l_len > 1.0e-5 && v_len > 1.0e-5 {
+        cos_phi = clamp(dot(l_proj / l_len, v_proj / v_len), -1.0, 1.0);
+    }
+    let phi = acos(cos_phi);
+
+    // Hair cuticle IOR = 1.55 -> F0 ~ 0.0465
+    let f_cos = clamp(cos_td * sqrt(0.5 + 0.5 * cos_phi), 0.0, 1.0);
+    let f_om = 1.0 - f_cos;
+    let f_hair = 0.0465 + (1.0 - 0.0465) * (f_om * f_om * f_om * f_om * f_om);
+
+    let n_r = 0.25 * sqrt(0.5 + 0.5 * cos_phi) * f_hair;
+    let n_tt = hair_gaussian(phi, PI, 0.35) * (1.0 - f_hair) * (1.0 - f_hair);
+    let caustic = 0.65 * exp(-0.5 * pow((phi - 2.35) / 0.28, 2.0));
+    let n_trt = (0.17 + caustic) * (1.0 - f_hair) * (1.0 - f_hair) * f_hair;
+
+    let sigma_a = -log(clamp(albedo, vec3<f32>(0.015), vec3<f32>(0.99)));
+    let a_tt = exp(-sigma_a * 0.9);
+    let a_trt = exp(-sigma_a * 1.8);
+
+    let lobes = (vec3<f32>(m_r * n_r) + a_tt * (m_tt * n_tt) + a_trt * (m_trt * n_trt)) / cos2_td;
+    let scatter_diff = albedo * (clamp((dot(n, l) + 0.55) / 1.55, 0.0, 1.0) / PI) * (0.35 + 0.65 * hp.w);
+    return (scatter_diff + lobes * (0.65 + 0.75 * hp.w)) * hp.x;
+}
+
+// Helper: Estevez-Kulla ("Charlie") microflake NDF + Neubelt visibility cloth sheen.
+fn eval_charlie_sheen(
+    NoV: f32,
+    NoL: f32,
+    NoH: f32,
+    sheen_color: vec3<f32>,
+    sheen_roughness: f32,
+    sheen_strength: f32,
+) -> vec3<f32> {
+    let r = clamp(sheen_roughness, 0.04, 1.0);
+    let inv_r = 1.0 / r;
+    let cos2h = NoH * NoH;
+    let sin2h = max(1.0 - cos2h, 0.0078125);
+    let d_charlie = (2.0 + inv_r) * pow(sin2h, inv_r * 0.5) / (2.0 * PI);
+    let v_charlie = 1.0 / (4.0 * (NoL + NoV - NoL * NoV) + 1.0e-4);
+    return sheen_color * (sheen_strength * d_charlie * v_charlie);
 }
 
 // Helper: Procedural multi-octave animated water wave normal & chromatic dispersion caustics.
@@ -1009,16 +1164,50 @@ fn shade_core(
         water_caustic = water_caustics_rgb(p_xz, w_t) * water_str;
     }
 
-    // Zero-loop animated concentric raindrop puddle ripples on wet horizontal surfaces (zero VGPR/runtime cost when dry).
-    if frame.weather_params.y > 0.12 && n.y > 0.65 && frame.weather_params.z < 0.35 {
-        let pm = smoothstep(0.12, 0.85, frame.weather_params.y) * smoothstep(0.65, 0.92, n.y) * (1.0 - frame.weather_params.z);
-        let cell_uv = in.world_pos.xz * 2.15;
-        let d = fract(cell_uv) - vec2<f32>(0.5);
-        let r = length(d);
-        let age = fract(frame.weather_params.x * 1.45 + fract(dot(floor(cell_uv), vec2<f32>(0.3183, 0.7113))));
-        let ring = cos((r - age * 0.48) * 28.0) * exp(-abs(r - age * 0.48) * 11.0) * (1.0 - age);
-        let g = (d / max(r, 1.0e-4)) * ring;
-        n = normalize(n + vec3<f32>(g.x, 0.0, g.y) * (pm * 0.24));
+    // Dynamic weather parameters (rain wetness, puddle ripples, snow accumulation + snowline).
+    let w_time = weather_state.rain_wet_puddle.x;
+    let rain_int = clamp(weather_state.rain_wet_puddle.y, 0.0, 1.0);
+    let wetness = clamp(max(frame.weather_params.y, weather_state.rain_wet_puddle.z), 0.0, 1.0);
+    let puddle_cov = clamp(weather_state.rain_wet_puddle.w, 0.0, 1.0);
+    let snow_cov = clamp(max(frame.weather_params.z, weather_state.snow_wind_gust.x), 0.0, 1.0);
+    let snow_h_min = weather_state.snow_wind_gust.y;
+    let snow_h_mask = select(
+        1.0,
+        smoothstep(snow_h_min - 1.5, snow_h_min + 1.5, in.world_pos.y),
+        snow_h_min > -1.0e4,
+    );
+
+    // Puddle mask + normal flattening + dual-layer concentric raindrop ripples (0 cost when dry).
+    var puddle_mask = 0.0;
+    if puddle_cov > 0.01 && n.y > 0.65 && snow_cov < 0.65 {
+        let up_p = smoothstep(0.65, 0.90, n.y);
+        let pool_n = 0.5 + 0.5 * sin(in.world_pos.x * 0.65 + cos(in.world_pos.z * 0.55))
+            * cos(in.world_pos.z * 0.72 - sin(in.world_pos.x * 0.45));
+        let p_thresh = mix(0.95, 0.0, puddle_cov);
+        puddle_mask = smoothstep(p_thresh - 0.12, p_thresh + 0.12, pool_n * 0.45 + puddle_cov * 0.85)
+            * up_p * (1.0 - smoothstep(0.35, 0.65, snow_cov));
+        if puddle_mask > 0.005 {
+            n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), puddle_mask * 0.88));
+            let ripple_drv = max(rain_int, wetness);
+            if ripple_drv > 0.05 {
+                let r_scale = max(weather_state.wind_dir_ripple_count.z, 0.1);
+                let cell1 = in.world_pos.xz * (2.15 * r_scale);
+                let d1 = fract(cell1) - vec2<f32>(0.5);
+                let dist1 = length(d1);
+                let age1 = fract(w_time * 1.45 + fract(dot(floor(cell1), vec2<f32>(0.3183, 0.7113))));
+                let ring1 = cos((dist1 - age1 * 0.48) * 28.0) * exp(-abs(dist1 - age1 * 0.48) * 11.0) * (1.0 - age1);
+                let g1 = (d1 / max(dist1, 1.0e-4)) * ring1;
+
+                let cell2 = in.world_pos.xz * (3.45 * r_scale) + vec2<f32>(1.7, 2.9);
+                let d2 = fract(cell2) - vec2<f32>(0.5);
+                let dist2 = length(d2);
+                let age2 = fract(w_time * 1.85 + 0.37 + fract(dot(floor(cell2), vec2<f32>(0.517, 0.293))));
+                let ring2 = cos((dist2 - age2 * 0.48) * 28.0) * exp(-abs(dist2 - age2 * 0.48) * 11.0) * (1.0 - age2);
+                let g2 = (d2 / max(dist2, 1.0e-4)) * ring2;
+
+                n = normalize(n + vec3<f32>(g1.x + g2.x * 0.65, 0.0, g1.y + g2.y * 0.65) * (puddle_mask * ripple_drv * 0.26));
+            }
+        }
     }
 
     // Zero-loop high-frequency 3D micro-detail normal bump (fabric weave / skin pores / stone grain; 0 cost when off).
@@ -1030,23 +1219,15 @@ fn shade_core(
         n = normalize(n + vec3<f32>(gx, gy, gz) * (mat_params.hair_params.z * 0.16));
     }
 
-    let v = normalize(frame.camera_pos.xyz - in.world_pos);
-    let l = normalize(frame.light_dir.xyz);
-    let h = normalize(v + l);
-    let NoV = max(dot(n, v), 0.0);
-    let NoL = max(dot(n, l), 0.0);
-    let NoH = max(dot(n, h), 0.0);
-    let VoH = max(dot(v, h), 0.0);
-
     // Base color consumes sRGB RGB (alpha already handled by MASK cutoff above).
     var albedo = in.albedo_metallic.xyz * base_sample.rgb;
     var metallic = clamp(in.albedo_metallic.w * mr.b, 0.0, 1.0);
     var roughness = max(in.roughness * mr.g, 0.04);
 
-    // Real-life dynamic weather material response (wet darkening + clearcoat film + snow coverage).
-    let wetness = clamp(frame.weather_params.y, 0.0, 1.0);
+    // Real-life dynamic weather material response (wet porosity darkening, clearcoat film, puddle specular, snow).
     var coat_strength = mat_params.coat_ior_aniso.x;
     var coat_roughness = max(mat_params.coat_ior_aniso.y, 0.02);
+    var f0_wet_boost = 0.0;
     if wetness > 0.001 {
         let up_wet = smoothstep(0.25, 0.82, n.y);
         let porous = 1.0 - metallic;
@@ -1055,14 +1236,35 @@ fn shade_core(
         roughness = mix(roughness, mix(0.42, 0.06, up_wet), wetness * 0.75 * cloth_damp);
         coat_strength = max(coat_strength, wetness * 0.85 * up_wet);
         coat_roughness = min(coat_roughness, 0.03);
+        f0_wet_boost = wetness * up_wet * 0.025;
     }
-    let snow_cov = clamp(frame.weather_params.z, 0.0, 1.0);
-    if snow_cov > 0.001 {
-        let snow_mask = smoothstep(0.52, 0.86, n.y) * snow_cov;
-        albedo = mix(albedo, vec3<f32>(0.91, 0.94, 0.98), snow_mask);
-        metallic = mix(metallic, 0.0, snow_mask);
-        roughness = mix(roughness, 0.48, snow_mask);
+    if puddle_mask > 0.005 {
+        roughness = mix(roughness, 0.03, puddle_mask);
+        coat_strength = max(coat_strength, puddle_mask * 0.92);
+        coat_roughness = min(coat_roughness, 0.025);
+        f0_wet_boost = max(f0_wet_boost, puddle_mask * 0.028);
     }
+    if snow_cov > 0.001 && snow_h_mask > 0.001 {
+        let snow_mask = smoothstep(0.52, 0.86, n.y) * snow_cov * snow_h_mask;
+        if snow_mask > 0.001 {
+            n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), snow_mask * 0.45));
+            albedo = mix(albedo, vec3<f32>(0.91, 0.94, 0.98), snow_mask);
+            metallic = mix(metallic, 0.0, snow_mask);
+            let sp_cell = floor(in.world_pos * 48.0);
+            let sp_h = fract(sin(dot(sp_cell, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+            let sparkle = select(0.0, 1.0, sp_h > 0.965);
+            let snow_rough = mix(0.48, 0.08, sparkle * snow_mask);
+            roughness = mix(roughness, snow_rough, snow_mask);
+        }
+    }
+
+    let v = normalize(frame.camera_pos.xyz - in.world_pos);
+    let l = normalize(frame.light_dir.xyz);
+    let h = normalize(v + l);
+    let NoV = max(dot(n, v), 0.0);
+    let NoL = max(dot(n, l), 0.0);
+    let NoH = max(dot(n, h), 0.0);
+    let VoH = max(dot(v, h), 0.0);
 
     // Water Beer-Lambert depth absorption tinting.
     if water_str > 0.001 {
@@ -1074,38 +1276,49 @@ fn shade_core(
 
     // Exact dielectric F0 from IOR when specified (water = 1.333 -> 0.020, glass = 1.5 -> 0.040).
     let custom_ior = mat_params.coat_ior_aniso.z;
-    var f0_dielectric = 0.04;
+    var f0_dielectric = 0.04 + f0_wet_boost;
     if custom_ior > 1.0 {
         let r0 = (custom_ior - 1.0) / (custom_ior + 1.0);
         f0_dielectric = clamp(r0 * r0, 0.005, 0.5);
     }
+    let f0_coat = select(0.04, f0_dielectric, custom_ior > 1.0);
     let f0 = mix(vec3<f32>(f0_dielectric), albedo, metallic);
     let D = D_GGX(NoH, roughness);
     let V = V_SmithGGXCorrelated(NoV, NoL, roughness);
     let F = F_Schlick(VoH, f0);
     let spec = D * V * F;
-    let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic);
-    let diffuse = kd * albedo / PI;
-    let radiance = frame.light_color.xyz * frame.light_dir.w;
     let sss_str = mat_params.sss_color_strength.w;
     let hair_str = mat_params.hair_params.x;
+    let sheen_str = select(0.0, mat_params.hair_params.w, hair_str <= 0.001 && mat_params.hair_params.w > 0.001);
+    let sheen_color = mix(vec3<f32>(1.0), albedo, 0.45);
+    let sheen_rough = 0.35;
+    let sheen_diff_scale = max(
+        1.0 - max(sheen_color.r, max(sheen_color.g, sheen_color.b)) * clamp(sheen_str, 0.0, 1.0) * 0.25,
+        0.65,
+    );
+    let kd = (vec3<f32>(1.0) - F) * (1.0 - metallic) * (1.0 - sss_str * 0.35) * sheen_diff_scale;
+    let diffuse = kd * albedo / PI;
+    let radiance = frame.light_color.xyz * frame.light_dir.w;
     var direct = vec3f(0.0);
     if frame.light_dir.w != 0.0 {
         let sun_vis = select(0.0, sun_visibility(in.world_pos, geometric, l, in.clip.xy), NoL > 0.0 || sss_str > 0.001 || hair_str > 0.001);
-        if NoL > 0.0 {
-            var base_brdf = diffuse + spec;
+        if NoL > 0.0 || hair_str > 0.001 {
+            var base_brdf = (diffuse + spec) * NoL;
+            if sheen_str > 0.001 && NoL > 0.0 {
+                base_brdf += eval_charlie_sheen(NoV, NoL, NoH, sheen_color, sheen_rough, sheen_str) * NoL;
+            }
             if hair_str > 0.001 {
-                let hair_b = eval_hair_bsdf(strand_tangent, n, v, l, albedo, roughness, mat_params.hair_params);
+                let hair_b = eval_hair_bsdf(strand_tangent, n, v, l, albedo, roughness, mat_params.hair_params) * max(NoL, 0.25);
                 base_brdf = mix(base_brdf, hair_b, hair_str);
             }
-            if coat_strength > 0.001 {
+            if coat_strength > 0.001 && NoL > 0.0 {
                 let D_c = D_GGX(NoH, coat_roughness);
                 let V_c = V_SmithGGXCorrelated(NoV, NoL, coat_roughness);
-                let F_c = F_Schlick(VoH, vec3<f32>(0.04)).x * coat_strength;
+                let F_c = F_Schlick(VoH, vec3<f32>(f0_coat)).x * coat_strength;
                 let coat_spec = D_c * V_c * F_c;
-                base_brdf = base_brdf * (1.0 - F_c) + vec3<f32>(coat_spec);
+                base_brdf = base_brdf * (1.0 - F_c) + vec3<f32>(coat_spec * NoL);
             }
-            direct = base_brdf * radiance * NoL * sun_vis;
+            direct = base_brdf * radiance * sun_vis;
         }
         if sss_str > 0.001 {
             let sss_c = eval_sss_contrib(n, v, l, albedo, mat_params.sss_color_strength.rgb, sss_str, mat_params.coat_ior_aniso.w);
@@ -1133,7 +1346,7 @@ fn shade_core(
         let dist = sqrt(dist_sq);
         let l_p = to_light / dist;
         let NoL_p = max(dot(n, l_p), 0.0);
-        if (NoL_p <= 0.0 || dot(l_p, geometric) <= -0.02) && sss_str <= 0.001 {
+        if (NoL_p <= 0.0 || dot(l_p, geometric) <= -0.02) && sss_str <= 0.001 && hair_str <= 0.001 {
             continue;
         }
         var cone_atten = 1.0;
@@ -1187,7 +1400,7 @@ fn shade_core(
             }
         }
         let rad_p = pl.color_intensity.rgb * pl.color_intensity.w * atten * vis_p;
-        if NoL_p > 0.0 {
+        if NoL_p > 0.0 || hair_str > 0.001 {
             let h_p = normalize(v + l_p);
             let NoH_p = max(dot(n, h_p), 0.0);
             let VoH_p = max(dot(v, h_p), 0.0);
@@ -1195,9 +1408,23 @@ fn shade_core(
             let V_p = V_SmithGGXCorrelated(NoV, NoL_p, roughness);
             let F_p = F_Schlick(VoH_p, f0);
             let spec_p = D_p * V_p * F_p;
-            let kd_p = (vec3<f32>(1.0) - F_p) * (1.0 - metallic);
+            let kd_p = (vec3<f32>(1.0) - F_p) * (1.0 - metallic) * (1.0 - sss_str * 0.35) * sheen_diff_scale;
             let diff_p = kd_p * albedo / PI;
-            direct += (diff_p + spec_p) * rad_p * NoL_p;
+            var pt_brdf = (diff_p + spec_p) * NoL_p;
+            if sheen_str > 0.001 && NoL_p > 0.0 {
+                pt_brdf += eval_charlie_sheen(NoV, NoL_p, NoH_p, sheen_color, sheen_rough, sheen_str) * NoL_p;
+            }
+            if hair_str > 0.001 {
+                let hair_p = eval_hair_bsdf(strand_tangent, n, v, l_p, albedo, roughness, mat_params.hair_params) * max(NoL_p, 0.25);
+                pt_brdf = mix(pt_brdf, hair_p, hair_str);
+            }
+            if coat_strength > 0.001 && NoL_p > 0.0 {
+                let D_cp = D_GGX(NoH_p, coat_roughness);
+                let V_cp = V_SmithGGXCorrelated(NoV, NoL_p, coat_roughness);
+                let F_cp = F_Schlick(VoH_p, vec3<f32>(f0_coat)).x * coat_strength;
+                pt_brdf = pt_brdf * (1.0 - F_cp) + vec3<f32>(D_cp * V_cp * F_cp * NoL_p);
+            }
+            direct += pt_brdf * rad_p;
         }
         if sss_str > 0.001 {
             let sss_p = eval_sss_contrib(n, v, l_p, albedo, mat_params.sss_color_strength.rgb, sss_str, mat_params.coat_ior_aniso.w);
@@ -1206,15 +1433,24 @@ fn shade_core(
     }
 
     var ibl = env_radiance(in.world_pos, geometric, n, v, albedo, metallic, roughness, in.clip.xy);
-    // Estevez-Kulla / Charlie grazing fabric sheen rim scatter (zero cost when hair_params.w == 0).
-    if hair_str <= 0.001 && mat_params.hair_params.w > 0.001 {
-        let graz = pow(clamp(1.0 - NoV, 0.0, 1.0), 4.0) * mat_params.hair_params.w;
-        let sheen_tint = mix(vec3<f32>(1.0), albedo, 0.45);
-        ibl += sheen_tint * (graz * 0.34 * frame.ibl_sky.w);
+    if sss_str > 0.001 {
+        let sss_hemi = mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, n.y * 0.5 + 0.5);
+        ibl += mat_params.sss_color_strength.rgb * albedo * sss_hemi * (0.22 * sss_str * frame.ibl_sky.w);
+    }
+    if hair_str > 0.001 {
+        let hemi_dir = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.5));
+        let hair_ibl = eval_hair_bsdf(strand_tangent, n, v, hemi_dir, albedo, roughness, mat_params.hair_params);
+        ibl = mix(ibl, hair_ibl * frame.ibl_sky.xyz * frame.ibl_sky.w, hair_str * 0.55);
+    }
+    // Estevez-Kulla / Charlie grazing fabric sheen rim scatter (zero cost when sheen_str == 0).
+    if sheen_str > 0.001 {
+        let graz = pow(clamp(1.0 - NoV, 0.0, 1.0), 3.0) * sheen_str;
+        let charlie_ibl = eval_charlie_sheen(NoV, max(NoV, 0.2), sqrt(max(0.5 * (1.0 + NoV), 0.01)), sheen_color, sheen_rough, sheen_str);
+        ibl += (sheen_color * (graz * 0.32) + charlie_ibl * 0.14) * frame.ibl_sky.w;
     }
     // Clearcoat IBL specular reflection lobe (zero cost when coat_strength == 0).
     if coat_strength > 0.001 {
-        let coat_f = F_Schlick(NoV, vec3<f32>(0.04)).x * coat_strength;
+        let coat_f = F_Schlick(NoV, vec3<f32>(f0_coat)).x * coat_strength;
         let r_coat = reflect(-v, n);
         let coat_env = select(
             mix(frame.ibl_ground.xyz, frame.ibl_sky.xyz, r_coat.y * 0.5 + 0.5),
@@ -1288,6 +1524,18 @@ fn fs_temporal(in: VsOut, @builtin(front_facing) front_facing: bool) -> Temporal
 }
 
 @fragment
+fn fs_temporal_blend(in: VsOut, @builtin(front_facing) front_facing: bool) -> TemporalOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
+        discard;
+    }
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
+    return TemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion);
+}
+
+@fragment
 fn fs_main_earlyz(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
     let uv_dx = dpdx(in.uv);
     let uv_dy = dpdy(in.uv);
@@ -1326,6 +1574,18 @@ fn fs_temporal_restir(in: VsOut, @builtin(front_facing) front_facing: bool) -> R
         discard;
     }
     let shaded = finish_temporal(in, shade_core(in, front_facing, base_sample, uv_dx, uv_dy));
+    return RestirTemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion, shaded.albedo_metallic);
+}
+
+@fragment
+fn fs_temporal_restir_blend(in: VsOut, @builtin(front_facing) front_facing: bool) -> RestirTemporalOut {
+    let uv_dx = dpdx(in.uv);
+    let uv_dy = dpdy(in.uv);
+    let base_sample = textureSampleGrad(base_color_map, material_sampler, in.uv, uv_dx, uv_dy);
+    if mat_params.normal_alpha.y > 0.0 && base_sample.a < mat_params.normal_alpha.y {
+        discard;
+    }
+    let shaded = shade_core(in, front_facing, base_sample, uv_dx, uv_dy);
     return RestirTemporalOut(shaded.color, shaded.aux, shaded.hdr, shaded.motion, shaded.albedo_metallic);
 }
 

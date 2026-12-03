@@ -7,23 +7,27 @@ rust-version.workspace = true
 description = "wgpu EnvRadiance IBL + MirrorDepth SSR + BounceField + GGX + TraceSeal RT + density + Intent Weave; stub fallback"
 
 [features]
-amd-fsr = ["dep:cc", "dep:windows-core"]
-amd-fsr-framegen = ["dep:cc", "dep:windows-core"]
-nvidia-dlss = ["dep:cc", "dep:windows-core"]
-nvidia-dlss-framegen = ["dep:cc", "dep:windows-core"]
-intel-xess = ["dep:cc", "dep:windows-core"]
-intel-xess-framegen = ["dep:cc", "dep:windows-core"]
+amd-fsr = ["dep:cc"]
+amd-fsr-framegen = ["dep:cc"]
+nvidia-dlss = ["dep:cc"]
+nvidia-dlss-framegen = ["dep:cc"]
+intel-xess = ["dep:cc"]
+intel-xess-framegen = ["dep:cc"]
 
 [dependencies]
+ash = { version = "0.38", default-features = false }
 bytemuck = { workspace = true, features = ["derive"] }
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 glam.workspace = true
 half = "2"
+naga = { version = "30.0.2", features = ["wgsl-in", "spv-out", "hlsl-out"] }
 pollster.workspace = true
 rayon.workspace = true
 wgpu.workspace = true
+zeroize = "1.9"
 
 [target.'cfg(windows)'.dependencies]
-windows-core = { version = "0.62.2", optional = true }
+windows-core = "0.62.2"
 
 [target.'cfg(windows)'.build-dependencies]
 cc = { version = "1.2", optional = true }

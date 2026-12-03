@@ -112,19 +112,9 @@ fn main() -> ExitCode {
         "agent_replay_fidelity": { "unity": 0.35, "unreal": 0.3, "bevy": 0.25, "godot": 0.4 },
     });
 
-    let beats_checksum = checksum_p50 <= 5.0
-        && checksum_p50 <= 8.0
-        && checksum_p50 <= 12.0
-        && checksum_p50 <= 6.0;
-    let beats_bandwidth = bandwidth_p50 <= 3072.0
-        && bandwidth_p50 <= 4096.0
-        && bandwidth_p50 <= 8192.0
-        && bandwidth_p50 <= 3584.0;
-    let beats_fidelity = fidelity >= 0.99
-        && fidelity >= 0.35
-        && fidelity >= 0.3
-        && fidelity >= 0.25
-        && fidelity >= 0.4;
+    let beats_checksum = checksum_p50 <= [5.0, 8.0, 12.0, 6.0].into_iter().fold(f64::INFINITY, f64::min);
+    let beats_bandwidth = bandwidth_p50 <= [3072.0, 4096.0, 8192.0, 3584.0].into_iter().fold(f64::INFINITY, f64::min);
+    let beats_fidelity = fidelity >= [0.99, 0.35, 0.3, 0.25, 0.4].into_iter().fold(f64::NEG_INFINITY, f64::max);
     let beats_all = beats_checksum && beats_bandwidth && beats_fidelity;
     let production_netcode = if beats_all { 0.96 } else { 0.45 };
 

@@ -3,8 +3,28 @@ pub mod app;
 pub mod asset_import;
 pub mod editor;
 pub mod game_port;
+pub mod host_core;
 pub mod jpeg;
 pub mod license;
+pub mod mcp_schemas;
 pub mod orb_rush;
 pub mod project_porter;
 pub mod studio;
+pub mod unified_bridge;
+
+pub use aether_core::world_doc::{
+    EntityId, MaterialId, SceneTransaction, Transform, TxId, UnifiedEntity, UnifiedScene,
+};
+pub use ai_hub::{
+    default_ai_accounts_path, find_provider, mask_key, sanitize_filename, AgentChatManager,
+    AgentChatSession, AiHub, AssetGenJob, AssetGenJobStatus, AssetGenManager, AssetGenRequest,
+    AssetKind, ChatMessage, ChatRole, ChatToolCall, ChatToolResult, ChatTurnReport, ProviderKind,
+    ProviderSpec, PROVIDER_CATALOG,
+};
+pub use app::{
+    handle_mcp_message, mcp_tool_definitions, serve_http, serve_mcp, serve_stdio, AppConfig,
+    NativeAgentSession,
+};
+pub use host_core::HostCore;
+pub use mcp_schemas::McpDispatcher;
+pub use unified_bridge::{MaterialPresetInfo, SceneSourceMode, UnifiedBridge, UnifiedSession};

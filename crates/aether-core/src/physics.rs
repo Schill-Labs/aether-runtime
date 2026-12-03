@@ -2,8 +2,12 @@
 //! impulse resolution (restitution + Coulomb friction), exact analytic 3D raycasts,
 //! spatial sphere overlaps, and trigger enter/exit events.
 
+use crate::physics_ext::{ConvexHullCollider, TriMeshCollider};
 use glam::Vec3;
+use rayon::prelude::*;
 use std::collections::HashSet;
+
+const PARALLEL_PHYSICS_THRESHOLD: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyType {
@@ -135,10 +139,200 @@ struct Contact {
     penetration: f32,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct FlatBvhNode {
+    min: Vec3,
+    max: Vec3,
+    left: u32,
+    right: u32,
+    start: u32,
+    count: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+struct AabbBvh {
+    nodes: Vec<FlatBvhNode>,
+    indices: Vec<usize>,
+}
+
+impl AabbBvh {
+    fn build(&mut self, aabbs: &[(Vec3, Vec3)], active: &[usize]) {
+        self.nodes.clear();
+        self.indices.clear();
+        if active.is_empty() {
+            return;
+        }
+        self.indices.extend_from_slice(active);
+        let len = self.indices.len();
+        self.nodes.reserve(len * 2);
+        self.build_node(aabbs, 0, len);
+    }
+
+    fn build_node(&mut self, aabbs: &[(Vec3, Vec3)], start: usize, count: usize) -> u32 {
+        let mut min = aabbs[self.indices[start]].0;
+        let mut max = aabbs[self.indices[start]].1;
+        for &idx in &self.indices[start + 1..start + count] {
+            min = min.min(aabbs[idx].0);
+            max = max.max(aabbs[idx].1);
+        }
+        let node_idx = self.nodes.len() as u32;
+        if count <= 4 {
+            self.nodes.push(FlatBvhNode {
+                min,
+                max,
+                left: u32::MAX,
+                right: u32::MAX,
+                start: start as u32,
+                count: count as u32,
+            });
+            return node_idx;
+        }
+        let ext = max - min;
+        let axis = if ext.x >= ext.y && ext.x >= ext.z {
+            0
+        } else if ext.y >= ext.z {
+            1
+        } else {
+            2
+        };
+        let slice = &mut self.indices[start..start + count];
+        let mid = count / 2;
+        slice.select_nth_unstable_by(mid, |&a, &b| {
+            let ca = 0.5 * (aabbs[a].0[axis] + aabbs[a].1[axis]);
+            let cb = 0.5 * (aabbs[b].0[axis] + aabbs[b].1[axis]);
+            ca.total_cmp(&cb)
+        });
+        self.nodes.push(FlatBvhNode {
+            min,
+            max,
+            left: u32::MAX,
+            right: u32::MAX,
+            start: 0,
+            count: 0,
+        });
+        let left = self.build_node(aabbs, start, mid);
+        let right = self.build_node(aabbs, start + mid, count - mid);
+        self.nodes[node_idx as usize].left = left;
+        self.nodes[node_idx as usize].right = right;
+        node_idx
+    }
+
+    fn query_aabb(&self, qmin: Vec3, qmax: Vec3, out: &mut Vec<usize>) {
+        out.clear();
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = [0u32; 64];
+        let mut sp = 1usize;
+        stack[0] = 0;
+        while sp > 0 {
+            sp -= 1;
+            let n = &self.nodes[stack[sp] as usize];
+            if n.max.x < qmin.x
+                || n.min.x > qmax.x
+                || n.max.y < qmin.y
+                || n.min.y > qmax.y
+                || n.max.z < qmin.z
+                || n.min.z > qmax.z
+            {
+                continue;
+            }
+            if n.count > 0 {
+                let s = n.start as usize;
+                let e = s + n.count as usize;
+                out.extend_from_slice(&self.indices[s..e]);
+            } else if sp + 2 <= stack.len() {
+                stack[sp] = n.left;
+                stack[sp + 1] = n.right;
+                sp += 2;
+            }
+        }
+    }
+
+    fn query_ray(&self, origin: Vec3, rd: Vec3, max_t: f32, out: &mut Vec<usize>) {
+        out.clear();
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = [0u32; 64];
+        let mut sp = 1usize;
+        stack[0] = 0;
+        while sp > 0 {
+            sp -= 1;
+            let n = &self.nodes[stack[sp] as usize];
+            if !aabb_intersects_ray_safe(n.min, n.max, origin, rd, max_t) {
+                continue;
+            }
+            if n.count > 0 {
+                let s = n.start as usize;
+                let e = s + n.count as usize;
+                out.extend_from_slice(&self.indices[s..e]);
+            } else if sp + 2 <= stack.len() {
+                stack[sp] = n.left;
+                stack[sp + 1] = n.right;
+                sp += 2;
+            }
+        }
+    }
+}
+
+#[inline]
+fn aabb_intersects_ray_safe(min: Vec3, max: Vec3, origin: Vec3, rd: Vec3, max_t: f32) -> bool {
+    let mut tmin = 0.0f32;
+    let mut tmax = max_t;
+    for axis in 0..3 {
+        let d = rd[axis];
+        let o = origin[axis];
+        if d.abs() <= 1.0e-8 {
+            if o < min[axis] || o > max[axis] {
+                return false;
+            }
+        } else {
+            let inv = 1.0 / d;
+            let mut t1 = (min[axis] - o) * inv;
+            let mut t2 = (max[axis] - o) * inv;
+            if t1 > t2 {
+                std::mem::swap(&mut t1, &mut t2);
+            }
+            tmin = tmin.max(t1);
+            tmax = tmax.min(t2);
+            if tmin > tmax || tmin.is_nan() || tmax.is_nan() {
+                return false;
+            }
+        }
+    }
+    tmax >= tmin
+}
+
+#[derive(Clone, Debug)]
+pub struct TriMeshEntry {
+    pub id: u32,
+    pub restitution: f32,
+    pub friction: f32,
+    pub bounds: (Vec3, Vec3),
+    pub collider: TriMeshCollider,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConvexHullEntry {
+    pub id: u32,
+    pub position: [f32; 3],
+    pub restitution: f32,
+    pub friction: f32,
+    pub world_bounds: (Vec3, Vec3),
+    pub collider: ConvexHullCollider,
+}
+
 #[derive(Clone, Debug)]
 pub struct PhysicsWorld {
     pub gravity: [f32; 3],
+    pub parallel_threshold: usize,
     bodies: Vec<RigidBody>,
+    bvh: AabbBvh,
+    plane_indices: Vec<usize>,
+    body_aabbs: Vec<(Vec3, Vec3)>,
+    trimeshes: Vec<TriMeshEntry>,
+    convex_hulls: Vec<ConvexHullEntry>,
     active_triggers: HashSet<(u32, u32)>,
     last_trigger_events: Vec<TriggerEvent>,
     last_contacts: usize,
@@ -154,7 +348,13 @@ impl PhysicsWorld {
     pub fn new(gravity: [f32; 3]) -> Self {
         Self {
             gravity,
+            parallel_threshold: PARALLEL_PHYSICS_THRESHOLD,
             bodies: Vec::new(),
+            bvh: AabbBvh::default(),
+            plane_indices: Vec::new(),
+            body_aabbs: Vec::new(),
+            trimeshes: Vec::new(),
+            convex_hulls: Vec::new(),
             active_triggers: HashSet::new(),
             last_trigger_events: Vec::new(),
             last_contacts: 0,
@@ -163,12 +363,67 @@ impl PhysicsWorld {
 
     pub fn add_body(&mut self, body: RigidBody) -> u32 {
         let id = body.id;
+        let aabb = body.effective_aabb();
+        let idx = self.bodies.len();
+        if matches!(body.collider, Collider::Plane { .. }) {
+            self.plane_indices.push(idx);
+        }
         self.bodies.push(body);
+        self.body_aabbs.push(aabb);
+        let finite: Vec<usize> = (0..self.bodies.len())
+            .filter(|i| !matches!(self.bodies[*i].collider, Collider::Plane { .. }))
+            .collect();
+        self.bvh.build(&self.body_aabbs, &finite);
         id
+    }
+
+    pub fn add_trimesh(&mut self, id: u32, mesh: TriMeshCollider) -> u32 {
+        let bounds = mesh.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
+        self.trimeshes.push(TriMeshEntry {
+            id,
+            restitution: 0.35,
+            friction: 0.5,
+            bounds,
+            collider: mesh,
+        });
+        id
+    }
+
+    pub fn add_convex_hull(
+        &mut self,
+        id: u32,
+        position: [f32; 3],
+        hull: ConvexHullCollider,
+    ) -> u32 {
+        let (lmin, lmax) = hull.aabb();
+        let p = Vec3::from_array(position);
+        self.convex_hulls.push(ConvexHullEntry {
+            id,
+            position,
+            restitution: 0.35,
+            friction: 0.5,
+            world_bounds: (lmin + p, lmax + p),
+            collider: hull,
+        });
+        id
+    }
+
+    pub fn trimeshes(&self) -> &[TriMeshEntry] {
+        &self.trimeshes
+    }
+
+    pub fn convex_hulls(&self) -> &[ConvexHullEntry] {
+        &self.convex_hulls
     }
 
     pub fn clear(&mut self) {
         self.bodies.clear();
+        self.bvh.nodes.clear();
+        self.bvh.indices.clear();
+        self.plane_indices.clear();
+        self.body_aabbs.clear();
+        self.trimeshes.clear();
+        self.convex_hulls.clear();
         self.active_triggers.clear();
         self.last_trigger_events.clear();
         self.last_contacts = 0;
@@ -195,110 +450,273 @@ impl PhysicsWorld {
     }
 
     /// Advance the simulation by `dt` seconds with semi-implicit Euler integration,
-    /// broadphase AABB filtering, narrowphase collision detection, and impulse resolution.
+    /// flat BVH broadphase filtering, narrowphase collision detection, and deterministic impulse resolution.
     pub fn step(&mut self, dt: f32) {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
         let g = Vec3::from_array(self.gravity);
-        for body in &mut self.bodies {
-            match body.body_type {
-                BodyType::Dynamic => {
-                    let damp = (1.0 - body.linear_damping.clamp(0.0, 1.0) * dt).max(0.0);
-                    let mut v = (Vec3::from_array(body.velocity) + g * dt) * damp;
-                    if !v.is_finite() {
-                        v = Vec3::ZERO;
-                    }
-                    let p = Vec3::from_array(body.position) + v * dt;
-                    body.velocity = v.to_array();
-                    body.position = p.to_array();
+        let n = self.bodies.len();
+        let use_par = n >= self.parallel_threshold;
+
+        let integrate_one = |body: &mut RigidBody| match body.body_type {
+            BodyType::Dynamic => {
+                let damp = (1.0 - body.linear_damping.clamp(0.0, 1.0) * dt).max(0.0);
+                let mut v = (Vec3::from_array(body.velocity) + g * dt) * damp;
+                if !v.is_finite() {
+                    v = Vec3::ZERO;
                 }
-                BodyType::Kinematic => {
-                    let v = Vec3::from_array(body.velocity);
-                    let p = Vec3::from_array(body.position) + v * dt;
-                    body.position = p.to_array();
-                }
-                BodyType::Static => {}
+                let p = Vec3::from_array(body.position) + v * dt;
+                body.velocity = v.to_array();
+                body.position = p.to_array();
             }
+            BodyType::Kinematic => {
+                let v = Vec3::from_array(body.velocity);
+                let p = Vec3::from_array(body.position) + v * dt;
+                body.position = p.to_array();
+            }
+            BodyType::Static => {}
+        };
+
+        if use_par {
+            self.bodies.par_iter_mut().for_each(integrate_one);
+        } else {
+            self.bodies.iter_mut().for_each(integrate_one);
         }
 
-        let n = self.bodies.len();
-        let aabbs: Vec<(Vec3, Vec3)> = self.bodies.iter().map(|b| b.effective_aabb()).collect();
-        let mut next_triggers = HashSet::new();
-        let mut contacts = 0usize;
+        // Recompute AABBs and rebuild flat BVH over finite-bounds bodies (excluding infinite Planes).
+        if use_par {
+            self.body_aabbs = self.bodies.par_iter().map(|b| b.effective_aabb()).collect();
+        } else {
+            self.body_aabbs.clear();
+            self.body_aabbs.extend(self.bodies.iter().map(|b| b.effective_aabb()));
+        }
+        self.plane_indices.clear();
+        let mut finite_indices = Vec::with_capacity(n);
+        for (idx, body) in self.bodies.iter().enumerate() {
+            if matches!(body.collider, Collider::Plane { .. }) {
+                self.plane_indices.push(idx);
+            } else {
+                finite_indices.push(idx);
+            }
+        }
+        self.bvh.build(&self.body_aabbs, &finite_indices);
 
-        for i in 0..n {
-            for j in (i + 1)..n {
-                let (min_a, max_a) = aabbs[i];
-                let (min_b, max_b) = aabbs[j];
-                if max_a.x < min_b.x
-                    || min_a.x > max_b.x
-                    || max_a.y < min_b.y
-                    || min_a.y > max_b.y
-                    || max_a.z < min_b.z
-                    || min_a.z > max_b.z
-                {
+        // Parallel BVH candidate query + narrowphase contact collection, sorted deterministically by (i, j).
+        let bodies_ref = &self.bodies;
+        let aabbs_ref = &self.body_aabbs;
+        let bvh_ref = &self.bvh;
+        let planes_ref = &self.plane_indices;
+
+        let collect_for_finite = |&i: &usize| -> Vec<(usize, usize, Contact)> {
+            let mut local = Vec::new();
+            let mut candidates = Vec::new();
+            let (min_a, max_a) = aabbs_ref[i];
+            bvh_ref.query_aabb(min_a, max_a, &mut candidates);
+            for &j in &candidates {
+                if j <= i {
                     continue;
                 }
-                let inv_a = self.bodies[i].inv_mass;
-                let inv_b = self.bodies[j].inv_mass;
-                let any_trigger = self.bodies[i].is_trigger || self.bodies[j].is_trigger;
+                let inv_a = bodies_ref[i].inv_mass;
+                let inv_b = bodies_ref[j].inv_mass;
+                let any_trigger = bodies_ref[i].is_trigger || bodies_ref[j].is_trigger;
                 if inv_a == 0.0 && inv_b == 0.0 && !any_trigger {
                     continue;
                 }
-                let Some(contact) = detect_contact(&self.bodies[i], &self.bodies[j]) else {
-                    continue;
-                };
-                contacts += 1;
-                if any_trigger {
-                    if self.bodies[i].is_trigger {
-                        next_triggers.insert((self.bodies[i].id, self.bodies[j].id));
-                    }
-                    if self.bodies[j].is_trigger {
-                        next_triggers.insert((self.bodies[j].id, self.bodies[i].id));
-                    }
+                if let Some(contact) = detect_contact(&bodies_ref[i], &bodies_ref[j]) {
+                    local.push((i, j, contact));
+                }
+            }
+            for &p_idx in planes_ref {
+                let (a, b) = if i < p_idx { (i, p_idx) } else { (p_idx, i) };
+                let inv_a = bodies_ref[a].inv_mass;
+                let inv_b = bodies_ref[b].inv_mass;
+                let any_trigger = bodies_ref[a].is_trigger || bodies_ref[b].is_trigger;
+                if inv_a == 0.0 && inv_b == 0.0 && !any_trigger {
                     continue;
                 }
+                if let Some(contact) = detect_contact(&bodies_ref[a], &bodies_ref[b]) {
+                    local.push((a, b, contact));
+                }
+            }
+            local
+        };
 
-                let inv_sum = inv_a + inv_b;
-                if inv_sum <= 0.0 {
+        let mut pair_contacts: Vec<(usize, usize, Contact)> = if use_par {
+            finite_indices
+                .par_iter()
+                .flat_map(collect_for_finite)
+                .collect()
+        } else {
+            finite_indices
+                .iter()
+                .flat_map(collect_for_finite)
+                .collect()
+        };
+        pair_contacts.sort_unstable_by_key(|c| (c.0, c.1));
+
+        let mut next_triggers = HashSet::new();
+        let mut contacts = 0usize;
+
+        for (i, j, contact) in pair_contacts {
+            contacts += 1;
+            let any_trigger = self.bodies[i].is_trigger || self.bodies[j].is_trigger;
+            if any_trigger {
+                if self.bodies[i].is_trigger {
+                    next_triggers.insert((self.bodies[i].id, self.bodies[j].id));
+                }
+                if self.bodies[j].is_trigger {
+                    next_triggers.insert((self.bodies[j].id, self.bodies[i].id));
+                }
+                continue;
+            }
+
+            let inv_a = self.bodies[i].inv_mass;
+            let inv_b = self.bodies[j].inv_mass;
+            let inv_sum = inv_a + inv_b;
+            if inv_sum <= 0.0 {
+                continue;
+            }
+            // Positional correction (Baumgarte-style slop to avoid jitter).
+            let corr_mag = (contact.penetration - 1.0e-4).max(0.0) * 0.8 / inv_sum;
+            let corr = contact.normal * corr_mag;
+            let mut pa = Vec3::from_array(self.bodies[i].position);
+            let mut pb = Vec3::from_array(self.bodies[j].position);
+            pa -= corr * inv_a;
+            pb += corr * inv_b;
+            self.bodies[i].position = pa.to_array();
+            self.bodies[j].position = pb.to_array();
+
+            // Velocity impulse resolution (restitution + Coulomb friction).
+            let mut va = Vec3::from_array(self.bodies[i].velocity);
+            let mut vb = Vec3::from_array(self.bodies[j].velocity);
+            let rv = vb - va;
+            let vn = rv.dot(contact.normal);
+            if vn < 0.0 {
+                let e = self.bodies[i].restitution.min(self.bodies[j].restitution);
+                let jn = -(1.0 + e) * vn / inv_sum;
+                let impulse = contact.normal * jn;
+                va -= impulse * inv_a;
+                vb += impulse * inv_b;
+
+                let rv_after = vb - va;
+                let tangent = rv_after - contact.normal * rv_after.dot(contact.normal);
+                let t_len = tangent.length();
+                if t_len > 1.0e-5 {
+                    let t_dir = tangent / t_len;
+                    let mu = (self.bodies[i].friction * self.bodies[j].friction).sqrt();
+                    let jt = (-rv_after.dot(t_dir) / inv_sum).clamp(-jn * mu, jn * mu);
+                    let f_imp = t_dir * jt;
+                    va -= f_imp * inv_a;
+                    vb += f_imp * inv_b;
+                }
+                self.bodies[i].velocity = va.to_array();
+                self.bodies[j].velocity = vb.to_array();
+            }
+        }
+
+        // Resolve dynamic bodies against registered static TriMeshColliders & ConvexHullColliders.
+        if !self.trimeshes.is_empty() || !self.convex_hulls.is_empty() {
+            for idx in &finite_indices {
+                if self.bodies[*idx].body_type != BodyType::Dynamic || self.bodies[*idx].is_trigger {
                     continue;
                 }
-                // Positional correction (Baumgarte-style slop to avoid jitter).
-                let corr_mag = (contact.penetration - 1.0e-4).max(0.0) * 0.8 / inv_sum;
-                let corr = contact.normal * corr_mag;
-                let mut pa = Vec3::from_array(self.bodies[i].position);
-                let mut pb = Vec3::from_array(self.bodies[j].position);
-                pa -= corr * inv_a;
-                pb += corr * inv_b;
-                self.bodies[i].position = pa.to_array();
-                self.bodies[j].position = pb.to_array();
-
-                // Velocity impulse resolution (restitution + Coulomb friction).
-                let mut va = Vec3::from_array(self.bodies[i].velocity);
-                let mut vb = Vec3::from_array(self.bodies[j].velocity);
-                let rv = vb - va;
-                let vn = rv.dot(contact.normal);
-                if vn < 0.0 {
-                    let e = self.bodies[i].restitution.min(self.bodies[j].restitution);
-                    let jn = -(1.0 + e) * vn / inv_sum;
-                    let impulse = contact.normal * jn;
-                    va -= impulse * inv_a;
-                    vb += impulse * inv_b;
-
-                    let rv_after = vb - va;
-                    let tangent = rv_after - contact.normal * rv_after.dot(contact.normal);
-                    let t_len = tangent.length();
-                    if t_len > 1.0e-5 {
-                        let t_dir = tangent / t_len;
-                        let mu = (self.bodies[i].friction * self.bodies[j].friction).sqrt();
-                        let jt = (-rv_after.dot(t_dir) / inv_sum).clamp(-jn * mu, jn * mu);
-                        let f_imp = t_dir * jt;
-                        va -= f_imp * inv_a;
-                        vb += f_imp * inv_b;
+                let (bmin, bmax) = self.body_aabbs[*idx];
+                for mesh in &self.trimeshes {
+                    let (mmin, mmax) = mesh.bounds;
+                    if bmax.x < mmin.x
+                        || bmin.x > mmax.x
+                        || bmax.y < mmin.y
+                        || bmin.y > mmax.y
+                        || bmax.z < mmin.z
+                        || bmin.z > mmax.z
+                    {
+                        continue;
                     }
-                    self.bodies[i].velocity = va.to_array();
-                    self.bodies[j].velocity = vb.to_array();
+                    let p = Vec3::from_array(self.bodies[*idx].position);
+                    let (push, opt_n) = match self.bodies[*idx].collider {
+                        Collider::Sphere { radius } => {
+                            let push = mesh.collider.resolve_sphere(p, radius);
+                            let n = if push.length_squared() > 1e-10 {
+                                Some(push.normalize())
+                            } else {
+                                None
+                            };
+                            (push, n)
+                        }
+                        Collider::Capsule {
+                            radius,
+                            half_height,
+                        } => mesh.collider.resolve_capsule(
+                            p - Vec3::Y * half_height,
+                            p + Vec3::Y * half_height,
+                            radius,
+                        ),
+                        Collider::Box { half_extents } => {
+                            let r = Vec3::from_array(half_extents).abs().min_element().max(0.05);
+                            let push = mesh.collider.resolve_sphere(p, r);
+                            let n = if push.length_squared() > 1e-10 {
+                                Some(push.normalize())
+                            } else {
+                                None
+                            };
+                            (push, n)
+                        }
+                        Collider::Plane { .. } => (Vec3::ZERO, None),
+                    };
+                    if let Some(normal) = opt_n {
+                        if push.length_squared() > 1e-10 {
+                            contacts += 1;
+                            resolve_static_surface(
+                                &mut self.bodies[*idx],
+                                push,
+                                normal,
+                                mesh.restitution,
+                                mesh.friction,
+                            );
+                        }
+                    }
+                }
+                for hull in &self.convex_hulls {
+                    let (hmin, hmax) = hull.world_bounds;
+                    if bmax.x < hmin.x
+                        || bmin.x > hmax.x
+                        || bmax.y < hmin.y
+                        || bmin.y > hmax.y
+                        || bmax.z < hmin.z
+                        || bmin.z > hmax.z
+                    {
+                        continue;
+                    }
+                    let p = Vec3::from_array(self.bodies[*idx].position) - Vec3::from_array(hull.position);
+                    let res = match self.bodies[*idx].collider {
+                        Collider::Sphere { radius } => hull.collider.resolve_sphere(p, radius),
+                        Collider::Capsule {
+                            radius,
+                            half_height,
+                        } => hull.collider.resolve_capsule(
+                            p - Vec3::Y * half_height,
+                            p + Vec3::Y * half_height,
+                            radius,
+                        ),
+                        Collider::Box { half_extents } => {
+                            let r = Vec3::from_array(half_extents).abs().min_element().max(0.05);
+                            hull.collider.resolve_sphere(p, r)
+                        }
+                        Collider::Plane { .. } => None,
+                    };
+                    if let Some((push, normal)) = res {
+                        if push.length_squared() > 1e-10 {
+                            contacts += 1;
+                            resolve_static_surface(
+                                &mut self.bodies[*idx],
+                                push,
+                                normal,
+                                hull.restitution,
+                                hull.friction,
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -326,21 +744,126 @@ impl PhysicsWorld {
         self.active_triggers = next_triggers;
     }
 
-    /// Exact analytic 3D raycast against all bodies in the world, returning the closest hit.
+    /// Exact analytic 3D raycast accelerated by the flat BVH, plus registered TriMesh and ConvexHull colliders.
     pub fn raycast(&self, origin: [f32; 3], direction: [f32; 3], max_dist: f32) -> Option<RaycastHit> {
+        self.raycast_internal(origin, direction, max_dist, 0.0, false, false)
+    }
+
+    /// Raycast with minimum hit distance, optional trigger exclusion, and ray-opposing normal orientation.
+    pub fn raycast_filtered(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_dist: f32,
+        min_dist: f32,
+        ignore_triggers: bool,
+    ) -> Option<RaycastHit> {
+        self.raycast_internal(origin, direction, max_dist, min_dist, ignore_triggers, true)
+    }
+
+    fn raycast_internal(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_dist: f32,
+        min_dist: f32,
+        ignore_triggers: bool,
+        orient_against_ray: bool,
+    ) -> Option<RaycastHit> {
         let ro = Vec3::from_array(origin);
-        let rd = Vec3::from_array(direction).try_normalize()?;
+        let raw_dir = Vec3::from_array(direction);
+        if !ro.is_finite() || !raw_dir.is_finite() || !max_dist.is_finite() || !min_dist.is_finite() {
+            return None;
+        }
+        let rd = raw_dir.try_normalize()?;
+        if !rd.is_finite() {
+            return None;
+        }
+        if orient_against_ray && max_dist <= min_dist {
+            return None;
+        }
         let mut best: Option<RaycastHit> = None;
         let mut best_t = max_dist.max(0.0);
-        for body in &self.bodies {
+        let accept_t = |t: f32, cur_best: f32| -> bool {
+            if orient_against_ray {
+                t > min_dist && t <= cur_best
+            } else {
+                t >= min_dist && t <= cur_best
+            }
+        };
+        let finalize_normal = |n: Vec3| -> Vec3 {
+            if orient_against_ray {
+                let mut out = n.normalize_or_zero();
+                if out.length_squared() < 0.5 {
+                    out = -rd;
+                } else if out.dot(rd) > 0.0 {
+                    out = -out;
+                }
+                out
+            } else {
+                n
+            }
+        };
+
+        let mut candidates = Vec::new();
+        self.bvh.query_ray(ro, rd, best_t, &mut candidates);
+        for &idx in &candidates {
+            let body = &self.bodies[idx];
+            if ignore_triggers && body.is_trigger {
+                continue;
+            }
             if let Some((t, normal)) = raycast_body(ro, rd, best_t, body) {
-                if t >= 0.0 && t <= best_t {
+                if accept_t(t, best_t) {
                     best_t = t;
                     best = Some(RaycastHit {
                         body_id: body.id,
                         distance: t,
                         point: (ro + rd * t).to_array(),
-                        normal: normal.to_array(),
+                        normal: finalize_normal(normal).to_array(),
+                    });
+                }
+            }
+        }
+        for &idx in &self.plane_indices {
+            let body = &self.bodies[idx];
+            if ignore_triggers && body.is_trigger {
+                continue;
+            }
+            if let Some((t, normal)) = raycast_body(ro, rd, best_t, body) {
+                if accept_t(t, best_t) {
+                    best_t = t;
+                    best = Some(RaycastHit {
+                        body_id: body.id,
+                        distance: t,
+                        point: (ro + rd * t).to_array(),
+                        normal: finalize_normal(normal).to_array(),
+                    });
+                }
+            }
+        }
+        for mesh in &self.trimeshes {
+            if let Some(hit) = mesh.collider.raycast(ro, rd, best_t) {
+                if accept_t(hit.distance, best_t) {
+                    best_t = hit.distance;
+                    best = Some(RaycastHit {
+                        body_id: mesh.id,
+                        distance: hit.distance,
+                        point: hit.point.to_array(),
+                        normal: finalize_normal(hit.normal).to_array(),
+                    });
+                }
+            }
+        }
+        for hull in &self.convex_hulls {
+            let hp = Vec3::from_array(hull.position);
+            if let Some((t, normal)) = hull.collider.raycast(ro - hp, rd, best_t) {
+                if accept_t(t, best_t) {
+                    best_t = t;
+                    best = Some(RaycastHit {
+                        body_id: hull.id,
+                        distance: t,
+                        point: (ro + rd * t).to_array(),
+                        normal: finalize_normal(normal).to_array(),
                     });
                 }
             }
@@ -348,14 +871,67 @@ impl PhysicsWorld {
         best
     }
 
-    /// Return IDs of all bodies overlapping a query sphere.
+    /// Return IDs of all bodies (including TriMesh and ConvexHull colliders) overlapping a query sphere.
     pub fn overlap_sphere(&self, center: [f32; 3], radius: f32) -> Vec<u32> {
-        let probe = RigidBody::static_body(u32::MAX, center, Collider::Sphere { radius: radius.max(0.0) });
-        self.bodies
-            .iter()
-            .filter(|b| detect_contact(&probe, b).is_some())
-            .map(|b| b.id)
-            .collect()
+        let r = radius.max(0.0);
+        let c = Vec3::from_array(center);
+        let probe = RigidBody::static_body(u32::MAX, center, Collider::Sphere { radius: r });
+        let mut out = Vec::new();
+        let mut candidates = Vec::new();
+        self.bvh.query_aabb(c - Vec3::splat(r), c + Vec3::splat(r), &mut candidates);
+        for &idx in &candidates {
+            let b = &self.bodies[idx];
+            if detect_contact(&probe, b).is_some() {
+                out.push(b.id);
+            }
+        }
+        for &idx in &self.plane_indices {
+            let b = &self.bodies[idx];
+            if detect_contact(&probe, b).is_some() {
+                out.push(b.id);
+            }
+        }
+        for mesh in &self.trimeshes {
+            if mesh.collider.resolve_sphere(c, r).length_squared() > 1e-10 {
+                out.push(mesh.id);
+            }
+        }
+        for hull in &self.convex_hulls {
+            let hp = Vec3::from_array(hull.position);
+            if hull.collider.resolve_sphere(c - hp, r).is_some() {
+                out.push(hull.id);
+            }
+        }
+        out
+    }
+}
+
+fn resolve_static_surface(
+    body: &mut RigidBody,
+    push: Vec3,
+    normal: Vec3,
+    surf_restitution: f32,
+    surf_friction: f32,
+) {
+    let mut p = Vec3::from_array(body.position);
+    p += push;
+    body.position = p.to_array();
+
+    let mut v = Vec3::from_array(body.velocity);
+    let vn = v.dot(normal);
+    if vn < 0.0 {
+        let e = body.restitution.min(surf_restitution);
+        let jn = -(1.0 + e) * vn;
+        v += normal * jn;
+        let tangent = v - normal * v.dot(normal);
+        let t_len = tangent.length();
+        if t_len > 1.0e-5 {
+            let t_dir = tangent / t_len;
+            let mu = (body.friction * surf_friction).sqrt();
+            let jt = (-v.dot(t_dir)).clamp(-jn * mu, jn * mu);
+            v += t_dir * jt;
+        }
+        body.velocity = v.to_array();
     }
 }
 
@@ -579,7 +1155,7 @@ fn raycast_body(ro: Vec3, rd: Vec3, max_t: f32, body: &RigidBody) -> Option<(f32
             let h = Vec3::from_array(half_extents).abs();
             let min = p - h;
             let max = p + h;
-            let mut tmin = 0.0f32;
+            let mut tmin = -f32::INFINITY;
             let mut tmax = max_t;
             let mut hit_n = Vec3::Y;
             for axis in 0..3 {
@@ -609,28 +1185,78 @@ fn raycast_body(ro: Vec3, rd: Vec3, max_t: f32, body: &RigidBody) -> Option<(f32
                     }
                 }
             }
-            Some((tmin, hit_n))
+            if tmax < 0.0 {
+                None
+            } else {
+                let t = tmin.max(0.0);
+                let n = if tmin < 0.0 { -rd } else { hit_n };
+                Some((t, n))
+            }
         }
         Collider::Capsule {
             radius,
             half_height,
         } => {
-            // Bounding cylinder + hemispherical caps approximation via closest segment point.
+            let r = radius.max(0.0);
+            let hh = half_height.max(0.0);
+            let ro_local = ro - p;
             let mut best: Option<(f32, Vec3)> = None;
-            for cap_y in [-half_height, 0.0, half_height] {
-                let c = p + Vec3::Y * cap_y;
-                let oc = ro - c;
-                let b = oc.dot(rd);
-                let c_term = oc.length_squared() - radius * radius;
-                let disc = b * b - c_term;
-                if disc >= 0.0 {
-                    let t = -b - disc.sqrt();
-                    if t >= 0.0 && t <= max_t && best.is_none_or(|(bt, _)| t < bt) {
-                        let hit = ro + rd * t;
-                        best = Some((t, (hit - c).try_normalize().unwrap_or(Vec3::Y)));
+            let mut consider = |t: f32, normal: Vec3| {
+                if t >= 0.0 && t <= max_t && best.is_none_or(|(bt, _)| t < bt) {
+                    best = Some((t, normal));
+                }
+            };
+
+            // 1. Finite vertical cylinder: x^2 + z^2 = r^2, y in [-hh, +hh]
+            if hh > 0.0 {
+                let a = rd.x * rd.x + rd.z * rd.z;
+                if a > 1.0e-12 {
+                    let b = ro_local.x * rd.x + ro_local.z * rd.z;
+                    let c = ro_local.x * ro_local.x + ro_local.z * ro_local.z - r * r;
+                    let disc = b * b - a * c;
+                    if disc >= 0.0 {
+                        let sqrt_d = disc.sqrt();
+                        for t in [(-b - sqrt_d) / a, (-b + sqrt_d) / a] {
+                            let hit_local = ro_local + rd * t;
+                            if hit_local.y >= -hh && hit_local.y <= hh {
+                                let n = Vec3::new(hit_local.x, 0.0, hit_local.z)
+                                    .try_normalize()
+                                    .unwrap_or(Vec3::Y);
+                                consider(t, n);
+                            }
+                        }
                     }
                 }
             }
+
+            // 2. Bottom (-hh) and top (+hh) hemispherical end-caps
+            for (cap_y, is_top) in [(-hh, false), (hh, true)] {
+                let cap_center_local = Vec3::Y * cap_y;
+                let oc = ro_local - cap_center_local;
+                let b = oc.dot(rd);
+                let c_term = oc.length_squared() - r * r;
+                let disc = b * b - c_term;
+                if disc >= 0.0 {
+                    let sqrt_d = disc.sqrt();
+                    for t in [-b - sqrt_d, -b + sqrt_d] {
+                        let hit_local = ro_local + rd * t;
+                        let on_cap = if hh <= 1.0e-6 {
+                            true
+                        } else if is_top {
+                            hit_local.y >= hh - 1.0e-5
+                        } else {
+                            hit_local.y <= -hh + 1.0e-5
+                        };
+                        if on_cap {
+                            let n = (hit_local - cap_center_local)
+                                .try_normalize()
+                                .unwrap_or(if is_top { Vec3::Y } else { Vec3::NEG_Y });
+                            consider(t, n);
+                        }
+                    }
+                }
+            }
+
             best
         }
         Collider::Plane { normal, offset } => {
@@ -766,5 +1392,137 @@ mod tests {
             .bodies()
             .iter()
             .all(|b| b.position.iter().all(|v| v.is_finite())));
+    }
+
+    #[test]
+    fn bvh_rayon_parallel_step_is_bitwise_deterministic_with_sequential() {
+        let build_world = |threshold: usize| {
+            let mut w = PhysicsWorld {
+                parallel_threshold: threshold,
+                ..Default::default()
+            };
+            w.add_body(RigidBody::static_body(
+                0,
+                [0.0; 3],
+                Collider::Plane {
+                    normal: [0.0, 1.0, 0.0],
+                    offset: 0.0,
+                },
+            ));
+            for i in 1..=1050u32 {
+                let x = (i % 25) as f32 * 0.55 - 6.5;
+                let z = ((i / 25) % 25) as f32 * 0.55 - 6.5;
+                let y = 0.4 + (i % 7) as f32 * 0.52;
+                let mut b = RigidBody::dynamic(i, [x, y, z], 1.0, Collider::Sphere { radius: 0.35 });
+                b.velocity = [((i % 3) as f32 - 1.0) * 1.5, -0.5, ((i % 5) as f32 - 2.0) * 0.5];
+                w.add_body(b);
+            }
+            w
+        };
+
+        let mut seq = build_world(usize::MAX);
+        let mut par = build_world(1);
+        for _ in 0..8 {
+            seq.step(1.0 / 60.0);
+            par.step(1.0 / 60.0);
+        }
+        assert_eq!(seq.last_contacts(), par.last_contacts());
+        assert!(seq.last_contacts() > 0);
+        for (a, b) in seq.bodies().iter().zip(par.bodies().iter()) {
+            assert_eq!(a.position, b.position, "mismatch for body {}", a.id);
+            assert_eq!(a.velocity, b.velocity, "vel mismatch for body {}", a.id);
+        }
+    }
+
+    #[test]
+    fn physics_world_collides_and_raycasts_trimesh_and_convex_hull() {
+        let mut world = PhysicsWorld::default();
+        let floor_tris = vec![
+            [Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, 5.0), Vec3::new(-5.0, 0.0, 5.0)],
+            [Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, 5.0)],
+        ];
+        world.add_trimesh(100, TriMeshCollider::new(floor_tris));
+        world.add_convex_hull(
+            200,
+            [3.0, 1.0, 0.0],
+            ConvexHullCollider::from_box(Vec3::ZERO, Vec3::splat(0.75)),
+        );
+
+        let mut sphere = RigidBody::dynamic(1, [0.0, 1.5, 0.0], 1.0, Collider::Sphere { radius: 0.5 });
+        sphere.restitution = 0.5;
+        world.add_body(sphere);
+        for _ in 0..90 {
+            world.step(1.0 / 60.0);
+        }
+        let s = world.body(1).unwrap();
+        assert!(s.position[1] >= 0.45 && s.position[1] < 1.2, "sphere y={}", s.position[1]);
+
+        let tm_hit = world.raycast([0.0, 4.0, 2.0], [0.0, -1.0, 0.0], 10.0).unwrap();
+        assert_eq!(tm_hit.body_id, 100);
+        assert!((tm_hit.distance - 4.0).abs() < 1e-3);
+
+        let hull_hit = world.raycast([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], 10.0).unwrap();
+        assert_eq!(hull_hit.body_id, 200);
+        assert!((hull_hit.distance - 2.25).abs() < 0.05);
+
+        let ov = world.overlap_sphere([3.0, 1.0, 0.0], 0.5);
+        assert!(ov.contains(&200));
+    }
+
+    #[test]
+    fn capsule_raycast_hits_mid_shaft_and_end_caps_exactly() {
+        let mut world = PhysicsWorld::default();
+        world.add_body(RigidBody::static_body(
+            1,
+            [0.0, 0.0, 0.0],
+            Collider::Capsule {
+                radius: 0.3,
+                half_height: 2.0,
+            },
+        ));
+        world.add_body(RigidBody::static_body(
+            2,
+            [10.0, 0.0, 0.0],
+            Collider::Capsule {
+                radius: 0.35,
+                half_height: 0.9,
+            },
+        ));
+
+        // Mid-shaft hit on tall capsule (hh=2.0, r=0.3) at y=1.0
+        let tall_hit = world
+            .raycast([-5.0, 1.0, 0.0], [1.0, 0.0, 0.0], 10.0)
+            .expect("mid-shaft of tall capsule must be hit");
+        assert_eq!(tall_hit.body_id, 1);
+        assert!((tall_hit.distance - 4.7).abs() < 1e-4, "dist={}", tall_hit.distance);
+        assert!((tall_hit.normal[0] - (-1.0)).abs() < 1e-4);
+        assert!(tall_hit.normal[1].abs() < 1e-4);
+
+        // Mid-shaft hit on humanoid capsule (hh=0.9, r=0.35) at y=0.45
+        let std_hit = world
+            .raycast([5.0, 0.45, 0.0], [1.0, 0.0, 0.0], 10.0)
+            .expect("mid-shaft of humanoid capsule must be hit");
+        assert_eq!(std_hit.body_id, 2);
+        assert!((std_hit.distance - 4.65).abs() < 1e-4, "dist={}", std_hit.distance);
+        assert!((std_hit.normal[0] - (-1.0)).abs() < 1e-4);
+
+        // Axial top-cap hit straight down onto humanoid capsule (top = 0.9 + 0.35 = 1.25)
+        let top_hit = world
+            .raycast([10.0, 4.0, 0.0], [0.0, -1.0, 0.0], 10.0)
+            .expect("top cap must be hit axially");
+        assert_eq!(top_hit.body_id, 2);
+        assert!((top_hit.distance - 2.75).abs() < 1e-4, "dist={}", top_hit.distance);
+        assert!((top_hit.normal[1] - 1.0).abs() < 1e-4);
+
+        // Diagonal bottom-cap hit on tall capsule (bottom center y=-2.0)
+        let bot_hit = world
+            .raycast([0.0, -5.0, 0.0], [0.0, 1.0, 0.0], 10.0)
+            .expect("bottom cap must be hit");
+        assert_eq!(bot_hit.body_id, 1);
+        assert!((bot_hit.distance - 2.7).abs() < 1e-4, "dist={}", bot_hit.distance);
+        assert!((bot_hit.normal[1] - (-1.0)).abs() < 1e-4);
+
+        // Miss above top cap
+        assert!(world.raycast([5.0, 1.30, 0.0], [1.0, 0.0, 0.0], 10.0).is_none());
     }
 }

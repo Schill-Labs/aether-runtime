@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(out["ripe"], false);
         latch.tick(&mut world, &mut bb, 0.4);
         assert!((world.tagged("crop").next().unwrap().scale - 1.4).abs() < 1e-3);
-        assert!(bb.get("playable.ripe").is_none());
+        assert!(!bb.contains_key("playable.ripe"));
         latch.tick(&mut world, &mut bb, 0.7);
         let crop = world.tagged("crop").next().unwrap();
         assert_eq!(crop.scale, 2.0);

@@ -1,0 +1,232 @@
+//! High-level M4 embedding facade (`HostCore`) over `NativeAgentSession`,
+//! `UnifiedBridge`, `McpDispatcher`, `AiHub`, multi-turn `AgentChatSession`, and
+//! non-blocking BYOK `AssetGenManager`.
+
+use crate::ai_hub::{
+    AgentChatSession, AiHub, AssetGenJob, AssetGenRequest, ChatTurnReport,
+};
+use crate::app::{AppConfig, NativeAgentSession};
+use crate::unified_bridge::UnifiedBridge;
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// Clean Rust API facade for M4's native desktop editor (`aether-studio.exe`) and
+/// in-process embedders.
+pub struct HostCore {
+    session: NativeAgentSession,
+}
+
+impl HostCore {
+    /// Open a native host session using default OS vault/cache paths.
+    pub fn open(config: AppConfig) -> Result<Self, String> {
+        let session = NativeAgentSession::open(config)?;
+        Ok(Self { session })
+    }
+
+    /// Open a native host session using isolated `vault_path` and `cache_dir` (recommended for tests).
+    pub fn open_with_paths(
+        config: AppConfig,
+        vault_path: impl AsRef<Path>,
+        cache_dir: impl AsRef<Path>,
+    ) -> Result<Self, String> {
+        let mut session = NativeAgentSession::open(config)?;
+        session.set_ai_hub_paths(
+            vault_path.as_ref().to_path_buf(),
+            cache_dir.as_ref().to_path_buf(),
+            true,
+        );
+        Ok(Self { session })
+    }
+
+    /// Open an offline-only host session with isolated `vault_path` and `cache_dir`.
+    pub fn open_offline_with_paths(
+        config: AppConfig,
+        vault_path: impl AsRef<Path>,
+        cache_dir: impl AsRef<Path>,
+    ) -> Result<Self, String> {
+        let mut session = NativeAgentSession::open(config)?;
+        session.set_ai_hub_paths(
+            vault_path.as_ref().to_path_buf(),
+            cache_dir.as_ref().to_path_buf(),
+            false,
+        );
+        Ok(Self { session })
+    }
+
+    pub fn session(&self) -> &NativeAgentSession {
+        &self.session
+    }
+
+    pub fn session_mut(&mut self) -> &mut NativeAgentSession {
+        &mut self.session
+    }
+
+    pub fn into_session(self) -> NativeAgentSession {
+        self.session
+    }
+
+    pub fn unified(&self) -> &UnifiedBridge {
+        self.session.unified_bridge()
+    }
+
+    pub fn unified_mut(&mut self) -> &mut UnifiedBridge {
+        self.session.unified_bridge_mut()
+    }
+
+    pub fn ai_hub(&self) -> &AiHub {
+        self.session.ai_hub()
+    }
+
+    pub fn ai_hub_mut(&mut self) -> &mut AiHub {
+        self.session.ai_hub_mut()
+    }
+
+    /// Dispatch any strict-schema-validated MCP tool in-process.
+    pub fn call_tool(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        self.session.call_tool(tool, args)
+    }
+
+    /// Begin a transactional edit over `UnifiedScene` + host/GPU auxiliary state.
+    pub fn begin_tx(&mut self, label: &str) -> Result<u64, String> {
+        let res = self.session.call_tool("begin_tx", json!({ "label": label }))?;
+        res["tx_id"]
+            .as_u64()
+            .ok_or_else(|| "begin_tx response missing integer tx_id".to_string())
+    }
+
+    /// Commit an active transaction into a single undo entry.
+    pub fn commit_tx(&mut self, tx_id: u64) -> Result<Value, String> {
+        self.session.call_tool("commit", json!({ "tx_id": tx_id }))
+    }
+
+    /// Roll back an active transaction, restoring `UnifiedScene` and GPU state.
+    pub fn rollback_tx(&mut self, tx_id: u64) -> Result<Value, String> {
+        self.session.call_tool("rollback", json!({ "tx_id": tx_id }))
+    }
+
+    /// Undo the most recent committed scene operation.
+    pub fn undo(&mut self) -> Result<Value, String> {
+        self.session.call_tool("unified_undo", json!({}))
+    }
+
+    /// Redo the most recently undone scene operation.
+    pub fn redo(&mut self) -> Result<Value, String> {
+        self.session.call_tool("unified_redo", json!({}))
+    }
+
+    /// Return the live engine introspection snapshot.
+    pub fn introspect_json(&mut self) -> Value {
+        self.session.introspect_json()
+    }
+
+    /// Synchronize `UnifiedScene` diffs to `aether-render` GPU buffers.
+    pub fn sync_scene_to_gpu(&mut self) -> Result<(), String> {
+        self.session.sync_scene_to_gpu()
+    }
+
+    // ------------------------------------------------------------------------
+    // Multi-turn Agentic Chat Facade (`M3-F10`)
+    // ------------------------------------------------------------------------
+
+    pub fn create_chat_session(
+        &mut self,
+        session_id: Option<&str>,
+        provider: &str,
+        model: Option<&str>,
+        system_prompt: Option<&str>,
+    ) -> AgentChatSession {
+        self.session
+            .chat_manager_mut()
+            .create_session(session_id, provider, model, system_prompt)
+    }
+
+    pub fn list_chat_sessions(&self) -> Vec<&AgentChatSession> {
+        self.session.chat_manager().list_sessions()
+    }
+
+    pub fn chat_session(&self, session_id: &str) -> Option<&AgentChatSession> {
+        self.session.chat_manager().get_session(session_id)
+    }
+
+    pub fn send_chat_turn(
+        &mut self,
+        session_id: &str,
+        provider: Option<&str>,
+        prompt: &str,
+        auto_execute: bool,
+        max_tool_rounds: usize,
+    ) -> Result<ChatTurnReport, String> {
+        let val = self.session.run_agent_chat_turn(
+            Some(session_id),
+            provider,
+            None,
+            None,
+            prompt,
+            None,
+            auto_execute,
+            max_tool_rounds.max(1),
+            true,
+            true,
+        )?;
+        Ok(ChatTurnReport {
+            ok: val["ok"].as_bool().unwrap_or(false),
+            session_id: val["session_id"]
+                .as_str()
+                .unwrap_or(session_id)
+                .to_string(),
+            provider: val["provider"]
+                .as_str()
+                .unwrap_or("builtin_planner")
+                .to_string(),
+            model: val["model"].as_str().unwrap_or("").to_string(),
+            mode: val["mode"].as_str().unwrap_or("").to_string(),
+            fallback: val["fallback"].as_bool().unwrap_or(false),
+            fallback_reason: val["fallback_reason"].as_str().map(ToString::to_string),
+            reply: val["reply"].as_str().unwrap_or("").to_string(),
+            tool_calls: val["tool_calls"].as_array().cloned().unwrap_or_default(),
+            executed_tools: val["executed_tools"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+            rounds: val["rounds"].as_u64().unwrap_or(1) as usize,
+            message_count: val["message_count"].as_u64().unwrap_or(0) as usize,
+            tx_id: val["tx_id"].as_u64(),
+            rolled_back: val["rolled_back"].as_bool().unwrap_or(false),
+            aborted: val["aborted"].as_bool().unwrap_or(false),
+        })
+    }
+
+    pub fn abort_chat_session(&mut self, session_id: &str) -> Result<Value, String> {
+        self.session.abort_or_rollback_chat_session(session_id, true)
+    }
+
+    pub fn rollback_chat_turn(&mut self, session_id: &str) -> Result<Value, String> {
+        self.session
+            .abort_or_rollback_chat_session(session_id, false)
+    }
+
+    pub fn delete_chat_session(&mut self, session_id: &str) -> bool {
+        self.session.chat_manager_mut().delete_session(session_id)
+    }
+
+    // ------------------------------------------------------------------------
+    // Async BYOK Asset Generation Facade (`M3-F11`)
+    // ------------------------------------------------------------------------
+
+    pub fn start_asset_generation(&mut self, req: AssetGenRequest) -> Result<String, String> {
+        let hub = self.session.ai_hub().clone();
+        self.session.asset_manager().start_job(&hub, req)
+    }
+
+    pub fn poll_asset_job(&self, job_id: &str) -> Option<AssetGenJob> {
+        self.session.asset_manager().job(job_id)
+    }
+
+    pub fn import_completed_asset(&mut self, job_id: &str) -> Result<Value, String> {
+        self.session.import_completed_asset_job(job_id)
+    }
+
+    pub fn tick_asset_jobs(&mut self) -> Vec<Value> {
+        self.session.tick_asset_jobs()
+    }
+}

@@ -58,6 +58,7 @@ impl ReachLatch {
     }
 
     /// Player inside the disk around the mark wins.
+    #[allow(dead_code)]
     pub fn tick(&mut self, world: &World) -> bool {
         if !self.active || self.won {
             return self.won;

@@ -70,7 +70,7 @@ pub(crate) struct EnvironmentGpu {
     fallback: wgpu::TextureView,
     lights_buf: wgpu::Buffer,
     pipeline: OnceLock<wgpu::ComputePipeline>,
-    loaded: bool,
+    pub loaded: bool,
     rotation: [f32; 2],
 }
 
@@ -147,16 +147,16 @@ impl EnvironmentGpu {
             contents: bytemuck::bytes_of(&empty_lights),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let group = bind(
+        let group = bind(EnvBindArgs {
             device,
-            &layout,
-            &sampler,
-            &fallback,
-            &fallback,
-            &brdf_lut,
-            &brdf_sampler,
-            &lights_buf,
-        );
+            layout: &layout,
+            sampler: &sampler,
+            diffuse: &fallback,
+            reflection: &fallback,
+            brdf_lut: &brdf_lut,
+            brdf_sampler: &brdf_sampler,
+            lights_buf: &lights_buf,
+        });
         Self {
             layout,
             group,
@@ -180,16 +180,16 @@ impl EnvironmentGpu {
         let Some(map) = map else {
             let empty_lights = EnvLightsUniform::default();
             queue.write_buffer(&self.lights_buf, 0, bytemuck::bytes_of(&empty_lights));
-            self.group = bind(
+            self.group = bind(EnvBindArgs {
                 device,
-                &self.layout,
-                &self.sampler,
-                &self.fallback,
-                &self.fallback,
-                &self.brdf_lut,
-                &self.brdf_sampler,
-                &self.lights_buf,
-            );
+                layout: &self.layout,
+                sampler: &self.sampler,
+                diffuse: &self.fallback,
+                reflection: &self.fallback,
+                brdf_lut: &self.brdf_lut,
+                brdf_sampler: &self.brdf_sampler,
+                lights_buf: &self.lights_buf,
+            });
             self.loaded = false;
             return Ok(());
         };
@@ -283,16 +283,16 @@ impl EnvironmentGpu {
             }
         }
         queue.submit([encoder.finish()]);
-        self.group = bind(
+        self.group = bind(EnvBindArgs {
             device,
-            &self.layout,
-            &self.sampler,
-            &cube_view(&diffuse),
-            &cube_view(&reflections),
-            &self.brdf_lut,
-            &self.brdf_sampler,
-            &self.lights_buf,
-        );
+            layout: &self.layout,
+            sampler: &self.sampler,
+            diffuse: &cube_view(&diffuse),
+            reflection: &cube_view(&reflections),
+            brdf_lut: &self.brdf_lut,
+            brdf_sampler: &self.brdf_sampler,
+            lights_buf: &self.lights_buf,
+        });
         self.loaded = true;
         Ok(())
     }
@@ -397,43 +397,45 @@ fn compute_brdf_lut(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture
     })
 }
 
-fn bind(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
-    diffuse: &wgpu::TextureView,
-    reflection: &wgpu::TextureView,
-    brdf_lut: &wgpu::TextureView,
-    brdf_sampler: &wgpu::Sampler,
-    lights_buf: &wgpu::Buffer,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+struct EnvBindArgs<'a> {
+    device: &'a wgpu::Device,
+    layout: &'a wgpu::BindGroupLayout,
+    sampler: &'a wgpu::Sampler,
+    diffuse: &'a wgpu::TextureView,
+    reflection: &'a wgpu::TextureView,
+    brdf_lut: &'a wgpu::TextureView,
+    brdf_sampler: &'a wgpu::Sampler,
+    lights_buf: &'a wgpu::Buffer,
+}
+
+fn bind(args: EnvBindArgs<'_>) -> wgpu::BindGroup {
+    args.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("aether-hdr-environment"),
-        layout,
+        layout: args.layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(diffuse),
+                resource: wgpu::BindingResource::TextureView(args.diffuse),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(reflection),
+                resource: wgpu::BindingResource::TextureView(args.reflection),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::Sampler(sampler),
+                resource: wgpu::BindingResource::Sampler(args.sampler),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::TextureView(brdf_lut),
+                resource: wgpu::BindingResource::TextureView(args.brdf_lut),
             },
             wgpu::BindGroupEntry {
                 binding: 4,
-                resource: wgpu::BindingResource::Sampler(brdf_sampler),
+                resource: wgpu::BindingResource::Sampler(args.brdf_sampler),
             },
             wgpu::BindGroupEntry {
                 binding: 5,
-                resource: lights_buf.as_entire_binding(),
+                resource: args.lights_buf.as_entire_binding(),
             },
         ],
     })
@@ -476,8 +478,8 @@ fn extract_hdri_lights(map: HdrEnvironment<'_>) -> (Vec<[f32; 3]>, EnvLightsUnif
     }
 
     let mut total_luma_w = 0.0_f64;
-    for y in 0..h {
-        let dw = row_domega[y] as f64;
+    for (y, &domega) in row_domega.iter().enumerate() {
+        let dw = domega as f64;
         let row = &map.rgb[y * w..(y + 1) * w];
         let mut row_sum = 0.0_f64;
         for &[r, g, b] in row {

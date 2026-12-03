@@ -358,6 +358,7 @@ mod play;
 mod pose_latch_plus;
 mod ik_intent;
 mod playtest_critic;
+pub mod spatial;
 mod pose_seal;
 mod wheel_latch;
 mod post_latch;
@@ -674,6 +675,11 @@ pub use root_seal::RootSeal;
 pub use net::{DeltaCodec, InterpBuffer, Lockstep, NetState, PredictionClock, ReplicaBus};
 pub use plan::plan_goal;
 pub use probe::{budget_observe, estimate_tokens, ProbeArgs, ProbeBranch, SealArgs};
+pub use playtest_critic::{
+    playtest_critic, run_unified_playtest_critic, PlaytestCriticReport, PlaytestCriticRequest,
+    PlaytestIssue, PlaytestRepairStep, PlaytestSeverity, PLAYTEST_LIT_STEPS,
+};
+pub use spatial::*;
 pub use stability::{ci_soak, lockstep_soak, SoakReport, FIXED_DT};
 pub use undo::{UndoEntry, UndoStack};
 pub use world::{Camera, Entity, World, WorldSnap};
@@ -1313,6 +1319,13 @@ pub const NATIVE_DONE: &[&str] = &[
     "plan_play",
     "build_win", // compose + win; receipt is {n,w}
     "lane_win", // play + stop position; receipt is {w,x}
+    // M3.1 Semantic Spatial Placement API (physics/BVH/NavMesh-backed)
+    "place_on_ground",
+    "snap_against_wall",
+    "fill_room_layout",
+    "keep_walkable_clearance",
+    "frame_camera_on_actor",
+    "audit_overlaps",
 ];
 
 #[cfg(test)]
@@ -4789,7 +4802,7 @@ mod tests {
         assert_eq!(out["not"], "ue_unity_smoke_panels");
         assert_eq!(out["technique"], "smoke_latch");
         assert!(out["smoke_hash"].as_str().unwrap().len() >= 8);
-        assert!(crate::catalog::WINS_AT.iter().any(|v| *v == "agent_smoke_latch"));
+        assert!(crate::catalog::WINS_AT.contains(&"agent_smoke_latch"));
     }
 
     #[test]
@@ -4805,7 +4818,7 @@ mod tests {
         assert_eq!(out["not"], "ue_unity_rappel_panels");
         assert_eq!(out["technique"], "rappel_latch");
         assert!(out["rappel_hash"].as_str().unwrap().len() >= 8);
-        assert!(crate::catalog::WINS_AT.iter().any(|v| *v == "agent_rappel_latch"));
+        assert!(crate::catalog::WINS_AT.contains(&"agent_rappel_latch"));
     }
 
     #[test]
@@ -4822,8 +4835,7 @@ mod tests {
         assert_eq!(out["technique"], "flashbang_latch");
         assert!(out["flashbang_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_flashbang_latch"));
+            .contains(&"agent_flashbang_latch"));
     }
 
     #[test]
@@ -4840,8 +4852,7 @@ mod tests {
         assert_eq!(out["technique"], "medevac_latch");
         assert!(out["medevac_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_medevac_latch"));
+            .contains(&"agent_medevac_latch"));
     }
 
     #[test]
@@ -4880,8 +4891,7 @@ mod tests {
         assert_eq!(out["technique"], "drone_latch");
         assert!(out["drone_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_drone_latch"));
+            .contains(&"agent_drone_latch"));
     }
 
     #[test]
@@ -4920,8 +4930,7 @@ mod tests {
         assert_eq!(out["technique"], "recon_latch");
         assert!(out["recon_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_recon_latch"));
+            .contains(&"agent_recon_latch"));
     }
 
     #[test]
@@ -4960,8 +4969,7 @@ mod tests {
         assert_eq!(out["technique"], "trap_latch");
         assert!(out["trap_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_trap_latch"));
+            .contains(&"agent_trap_latch"));
     }
 
     #[test]
@@ -5000,8 +5008,7 @@ mod tests {
         assert_eq!(out["technique"], "rally_latch");
         assert!(out["rally_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_rally_latch"));
+            .contains(&"agent_rally_latch"));
     }
 
     #[test]
@@ -5018,8 +5025,7 @@ mod tests {
         assert_eq!(out["technique"], "flank_latch");
         assert!(out["flank_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_flank_latch"));
+            .contains(&"agent_flank_latch"));
     }
 
     #[test]
@@ -5080,8 +5086,7 @@ mod tests {
         assert_eq!(out["technique"], "burst_latch");
         assert!(out["burst_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_burst_latch"));
+            .contains(&"agent_burst_latch"));
     }
 
     #[test]
@@ -5120,8 +5125,7 @@ mod tests {
         assert_eq!(out["technique"], "cover_fire_latch");
         assert!(out["cover_fire_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_cover_fire_latch"));
+            .contains(&"agent_cover_fire_latch"));
     }
 
     #[test]
@@ -5160,8 +5164,7 @@ mod tests {
         assert_eq!(out["technique"], "vault_up_latch");
         assert!(out["vault_up_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_vault_up_latch"));
+            .contains(&"agent_vault_up_latch"));
     }
 
     #[test]
@@ -5178,8 +5181,7 @@ mod tests {
         assert_eq!(out["technique"], "prone_latch");
         assert!(out["prone_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_prone_latch"));
+            .contains(&"agent_prone_latch"));
     }
 
     #[test]
@@ -5240,8 +5242,7 @@ mod tests {
         assert_eq!(out["technique"], "pin_latch");
         assert!(out["pin_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_pin_latch"));
+            .contains(&"agent_pin_latch"));
     }
 
     #[test]
@@ -5258,8 +5259,7 @@ mod tests {
         assert_eq!(out["technique"], "whistle_latch");
         assert!(out["whistle_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_whistle_latch"));
+            .contains(&"agent_whistle_latch"));
     }
 
     #[test]
@@ -5298,8 +5298,7 @@ mod tests {
         assert_eq!(out["technique"], "mantle_latch");
         assert!(out["mantle_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_mantle_latch"));
+            .contains(&"agent_mantle_latch"));
     }
 
     #[test]
@@ -5338,8 +5337,7 @@ mod tests {
         assert_eq!(out["technique"], "wallrun_latch");
         assert!(out["wallrun_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_wallrun_latch"));
+            .contains(&"agent_wallrun_latch"));
     }
 
     #[test]
@@ -5378,8 +5376,7 @@ mod tests {
         assert_eq!(out["technique"], "lean_latch");
         assert!(out["lean_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_lean_latch"));
+            .contains(&"agent_lean_latch"));
     }
 
     #[test]
@@ -5418,8 +5415,7 @@ mod tests {
         assert_eq!(out["technique"], "crouch_latch");
         assert!(out["crouch_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_crouch_latch"));
+            .contains(&"agent_crouch_latch"));
     }
 
     #[test]
@@ -5458,8 +5454,7 @@ mod tests {
         assert_eq!(out["technique"], "vault_latch");
         assert!(out["vault_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_vault_latch"));
+            .contains(&"agent_vault_latch"));
     }
 
     #[test]
@@ -5498,8 +5493,7 @@ mod tests {
         assert_eq!(out["technique"], "lock_latch");
         assert!(out["lock_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_lock_latch"));
+            .contains(&"agent_lock_latch"));
     }
 
     #[test]
@@ -5538,8 +5532,7 @@ mod tests {
         assert_eq!(out["technique"], "spectate_latch");
         assert!(out["spectate_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_spectate_latch"));
+            .contains(&"agent_spectate_latch"));
     }
 
     #[test]
@@ -5578,8 +5571,7 @@ mod tests {
         assert_eq!(out["technique"], "codex_latch");
         assert!(out["codex_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_codex_latch"));
+            .contains(&"agent_codex_latch"));
     }
 
     #[test]
@@ -5618,8 +5610,7 @@ mod tests {
         assert_eq!(out["technique"], "shop_latch");
         assert!(out["shop_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_shop_latch"));
+            .contains(&"agent_shop_latch"));
     }
 
     #[test]
@@ -5658,8 +5649,7 @@ mod tests {
         assert_eq!(out["technique"], "rank_latch");
         assert!(out["rank_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_rank_latch"));
+            .contains(&"agent_rank_latch"));
     }
 
     #[test]
@@ -5698,8 +5688,7 @@ mod tests {
         assert_eq!(out["technique"], "wave_latch");
         assert!(out["wave_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_wave_latch"));
+            .contains(&"agent_wave_latch"));
     }
 
     #[test]
@@ -5738,8 +5727,7 @@ mod tests {
         assert_eq!(out["technique"], "trail_latch");
         assert!(out["trail_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_trail_latch"));
+            .contains(&"agent_trail_latch"));
     }
 
     #[test]
@@ -5778,8 +5766,7 @@ mod tests {
         assert_eq!(out["technique"], "emote_latch");
         assert!(out["emote_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_emote_latch"));
+            .contains(&"agent_emote_latch"));
     }
 
     #[test]
@@ -5819,8 +5806,7 @@ mod tests {
         assert_eq!(out["technique"], "perk_latch");
         assert!(out["perk_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_perk_latch"));
+            .contains(&"agent_perk_latch"));
     }
 
     #[test]
@@ -5842,8 +5828,7 @@ mod tests {
         assert_eq!(out["technique"], "trade_latch");
         assert!(out["trade_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_trade_latch"));
+            .contains(&"agent_trade_latch"));
     }
 
     #[test]
@@ -5864,8 +5849,7 @@ mod tests {
         assert_eq!(out["technique"], "cut_latch");
         assert!(out["cut_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_cut_latch"));
+            .contains(&"agent_cut_latch"));
     }
 
     #[test]
@@ -7300,8 +7284,7 @@ mod tests {
         assert_eq!(out["technique"], "doorwedge_latch");
         assert!(out["doorwedge_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_doorwedge_latch"));
+            .contains(&"agent_doorwedge_latch"));
     }
 
     #[test]
@@ -7324,8 +7307,6 @@ mod tests {
             .iter()
             .any(|v| v == "agent_hallclear_latch"));
     }
-    #[test]
-
     #[test]
     fn stairwell_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
@@ -7409,6 +7390,7 @@ mod tests {
         let cat = rt.call("list_catalog", json!({})).unwrap();
         assert!(cat["wins_at"].as_array().unwrap().iter().any(|v| v == "agent_alley_latch"));
     }
+    #[test]
     fn crisscross_latch_seal_hash() {
         let mut rt = ToolRuntime::new();
         let out = rt
@@ -7442,8 +7424,7 @@ mod tests {
         assert_eq!(out["technique"], "buttonhook_latch");
         assert!(out["buttonhook_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_buttonhook_latch"));
+            .contains(&"agent_buttonhook_latch"));
     }
 
     #[test]
@@ -7608,8 +7589,7 @@ mod tests {
         assert_eq!(out["technique"], "strongwall_latch");
         assert!(out["strongwall_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_strongwall_latch"));
+            .contains(&"agent_strongwall_latch"));
     }
 
     #[test]
@@ -7765,8 +7745,7 @@ mod tests {
         assert_eq!(out["technique"], "bounding_latch");
         assert!(out["bounding_hash"].as_str().unwrap().len() >= 8);
         assert!(crate::catalog::WINS_AT
-            .iter()
-            .any(|v| *v == "agent_bounding_latch"));
+            .contains(&"agent_bounding_latch"));
     }
 
     #[test]

@@ -6474,6 +6474,7 @@ fn modeled_no_arg_axis(
     row
 }
 
+#[allow(clippy::too_many_arguments)]
 fn axis(
     name: &str,
     aether: f64,
@@ -6630,8 +6631,10 @@ mod tests {
 
     #[test]
     fn instanced_fill_measured_beats_all() {
-        let mut m = BenchMetrics::default();
-        m.burst5k_ms = 0.5; // lean InstanceSoa territory
+        let m = BenchMetrics {
+            burst5k_ms: 0.5, // lean InstanceSoa territory
+            ..Default::default()
+        };
         let sc = agent_scorecard(m, 20, true);
         let fill = sc["axes"]
             .as_array()
@@ -6822,8 +6825,10 @@ mod tests {
 
     #[test]
     fn dcc_author_rtt_measured_beats_all() {
-        let mut m = BenchMetrics::default();
-        m.dcc_author_rtt_ms = 0.08; // measured editor_apply territory
+        let m = BenchMetrics {
+            dcc_author_rtt_ms: 0.08, // measured editor_apply territory
+            ..Default::default()
+        };
         let sc = agent_scorecard(m, 20, true);
         let dcc = sc["axes"]
             .as_array()
@@ -6924,8 +6929,10 @@ mod tests {
 
     #[test]
     fn pack_latch_import_rtt_and_margin_beats_all() {
-        let mut m = BenchMetrics::default();
-        m.cross_engine_import_rtt_ms = 0.08; // one-shot pack_latch territory
+        let m = BenchMetrics {
+            cross_engine_import_rtt_ms: 0.08, // one-shot pack_latch territory
+            ..Default::default()
+        };
         let sc = agent_scorecard(m, 20, true);
         let rtt = sc["axes"]
             .as_array()
@@ -7060,7 +7067,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|v| v == "production_netcode"));
-        assert_eq!(cat["paid_store"]["license"].as_str().unwrap().contains("no DRM"), true);
+        assert!(cat["paid_store"]["license"].as_str().unwrap().contains("no DRM"));
     }
 
     #[test]
@@ -15863,13 +15870,15 @@ mod tests {
         assert!(fps >= 240.0, "fps {fps}");
         assert!(fps / 120.0 >= 2.0);
         assert_eq!(d["beats_all"], true);
-        let mut stub = BenchMetrics::default();
-        stub.density_fps_5k = crate::pulse_latch::STUB_FPS;
+        let stub = BenchMetrics {
+            density_fps_5k: crate::pulse_latch::STUB_FPS,
+            ..Default::default()
+        };
         let lose = agent_scorecard(stub, 20, true);
         let s = lose["axes"].as_array().unwrap().iter().find(|a| a["axis"] == "density_fps_5k").unwrap();
         assert_eq!(s["beats_all"], false);
         assert!(WINS_AT.contains(&"agent_pulse_latch"));
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
     }
 
     #[test]
@@ -15905,7 +15914,7 @@ mod tests {
             3.0
         );
         let cat = list_catalog(&["ping"]);
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(cat["loses_at"].as_array().unwrap().is_empty());
         assert_eq!(sc["completion"]["done"], true);
         let losing = sc["completion"]["losing"].as_array().unwrap();
@@ -15936,7 +15945,7 @@ mod tests {
         let aether = axis["aether"].as_f64().unwrap();
         let godot = axis["godot"].as_f64().unwrap();
         assert!(godot / aether >= 2.0, "{godot}/{aether}");
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
     }
 
     #[test]
@@ -18097,7 +18106,7 @@ mod tests {
         assert!(crate::path_latch::step_advantage() >= 2.0);
         assert!(crate::path_latch::schema_tokens() <= 16);
         assert!(WINS_AT.contains(&"agent_path_latch"));
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(!sc["completion"]["losing"]
             .as_array()
             .unwrap()
@@ -18124,7 +18133,7 @@ mod tests {
         assert!(crate::frame_seal::step_advantage() >= 2.0);
         assert!(crate::frame_seal::schema_tokens() <= 16);
         assert!(WINS_AT.contains(&"agent_frame_seal"));
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(!sc["completion"]["losing"]
             .as_array()
             .unwrap()
@@ -18151,7 +18160,7 @@ mod tests {
         assert!(crate::cull_compose::step_advantage() >= 2.0);
         assert!(crate::cull_compose::schema_tokens() <= 16);
         assert!(WINS_AT.contains(&"agent_cull_compose"));
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(!sc["completion"]["losing"]
             .as_array()
             .unwrap()
@@ -18237,7 +18246,7 @@ mod tests {
             assert!(godot / aether >= 2.0, "{name} godot {godot}/{aether}");
             assert!(unreal / aether >= 2.0, "{name} unreal {unreal}/{aether}");
         }
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         let wins = list_catalog(&["ping"])["wins_at"].clone();
         let wins = wins.as_array().unwrap();
         let i = wins.iter().position(|v| v == "agent_see_act").unwrap();
@@ -18262,7 +18271,7 @@ mod tests {
         assert_eq!(aether, crate::plan_act::tip_tokens());
         let godot = axis["godot"].as_f64().unwrap();
         assert!(godot / aether >= 2.0, "{godot}/{aether}");
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
         let wins = list_catalog(&["ping"])["wins_at"].clone();
         let wins = wins.as_array().unwrap();
@@ -18406,7 +18415,7 @@ mod tests {
         assert!(aether <= 12.0);
         assert_eq!(aether, crate::build_win::build_win_tokens());
         assert!(axis["bevy"].as_f64().unwrap() / aether >= 2.0);
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
         let wins = list_catalog(&["ping"])["wins_at"].clone();
         let wins = wins.as_array().unwrap();
@@ -18431,7 +18440,7 @@ mod tests {
         assert!(aether <= 12.0);
         assert_eq!(aether, crate::play_loop::play_loop_tokens());
         assert!(axis["godot"].as_f64().unwrap() / aether >= 2.0);
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
         let wins = list_catalog(&["ping"])["wins_at"].clone();
         let wins = wins.as_array().unwrap();
@@ -18456,7 +18465,7 @@ mod tests {
         assert!(aether <= 12.0);
         assert_eq!(aether, crate::build_round::card_tokens());
         assert!(axis["godot"].as_f64().unwrap() / aether >= 2.0);
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
         let wins = list_catalog(&["ping"])["wins_at"].clone();
         let wins = wins.as_array().unwrap();
@@ -18481,7 +18490,7 @@ mod tests {
         assert!(aether <= 10.0);
         assert_eq!(aether, crate::ship_act::card_tokens());
         assert!(axis["godot"].as_f64().unwrap() / aether >= 2.0);
-        assert!(LOSES_AT.is_empty());
+        const _: () = assert!(LOSES_AT.is_empty());
         assert!(sc["completion"]["losing"].as_array().unwrap().is_empty());
         let wins = list_catalog(&["ping"])["wins_at"].clone();
         let wins = wins.as_array().unwrap();
@@ -18557,7 +18566,7 @@ fn console_host_beats_all_keep_tip() {
     }
     let cat = list_catalog(&["ping"]);
     assert!(cat["loses_at"].as_array().unwrap().is_empty());
-    assert!(LOSES_AT.is_empty());
+    const _: () = assert!(LOSES_AT.is_empty());
     let wins = cat["wins_at"].as_array().unwrap();
     let i = wins
         .iter()
@@ -19069,8 +19078,6 @@ fn console_host_beats_all_keep_tip() {
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
-    }
-
     }
 
     #[test]
@@ -20133,4 +20140,5 @@ fn console_host_beats_all_keep_tip() {
         let plan = wins.iter().position(|v| v == "agent_plan_play").unwrap();
         assert!(i < plan);
         assert_eq!(plan + 1, wins.len());
+    }
 }

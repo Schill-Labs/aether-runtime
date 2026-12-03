@@ -150,6 +150,10 @@ impl SceneGraph {
         self.nodes.is_empty()
     }
 
+    pub fn nodes_iter(&self) -> impl Iterator<Item = &EntityNode> {
+        self.nodes.values()
+    }
+
     pub fn set_local_transform(&mut self, id: u32, pos: Vec3, rot: Quat, scale: Vec3) -> bool {
         let Some(node) = self.nodes.get_mut(&id) else {
             return false;
@@ -500,6 +504,7 @@ pub enum LogicNodeKind {
     SetWeather { preset: String },
     SetVar(String, f32),
     GetVar(String),
+    SetAcc(f32),
     EmitEvent(String),
 }
 
@@ -548,6 +553,7 @@ pub enum LogicTrigger {
 pub struct LogicGraph {
     pub nodes: Vec<LogicNode>,
     pub edges: Vec<LogicEdge>,
+    pub(crate) default_vars: std::collections::BTreeMap<String, f32>,
 }
 
 impl LogicGraph {
@@ -581,7 +587,30 @@ impl LogicGraph {
         }
     }
 
+    /// Transpile this [`LogicGraph`] to clean readable script source.
+    pub fn to_script_source(&self) -> Result<String, crate::scripting::ScriptError> {
+        let ast = crate::scripting::logic_graph_to_ast(self)?;
+        Ok(crate::scripting::ast_to_source(&ast))
+    }
+
+    /// Parse and lower readable script source into a [`LogicGraph`].
+    pub fn from_script_source(src: &str) -> Result<Self, crate::scripting::ScriptError> {
+        let ast = crate::scripting::parse_script_source(src)?;
+        crate::scripting::ast_to_logic_graph(&ast)
+    }
+
+    /// Compile this [`LogicGraph`] directly into stack bytecode for [`crate::scripting::ScriptVm`].
+    pub fn compile_bytecode(
+        &self,
+    ) -> Result<crate::scripting::ScriptBytecode, crate::scripting::ScriptError> {
+        let ast = crate::scripting::logic_graph_to_ast(self)?;
+        crate::scripting::ScriptCompiler::compile(&ast)
+    }
+
     pub fn execute_event(&self, trigger: &LogicTrigger, ctx: &mut LogicContext) -> usize {
+        for (name, val) in &self.default_vars {
+            ctx.vars.entry(name.clone()).or_insert(*val);
+        }
         let mut queue: Vec<u32> = self
             .nodes
             .iter()
@@ -620,6 +649,9 @@ impl LogicGraph {
                 }
                 LogicNodeKind::SetVar(name, val) => {
                     ctx.vars.insert(name.clone(), *val);
+                    ctx.accumulator = *val;
+                }
+                LogicNodeKind::SetAcc(val) => {
                     ctx.accumulator = *val;
                 }
                 LogicNodeKind::MathOp { op, rhs } => {
@@ -945,6 +977,194 @@ pub enum UiNodeKind {
     Button { label_key: String },
     InventoryGrid { cols: u32, rows: u32, slot_px: f32 },
     Subtitle { key: String, font_size: f32 },
+    HudStat {
+        label_key: String,
+        value: f32,
+        max_value: f32,
+        icon_key: Option<String>,
+    },
+    MenuList {
+        title_key: String,
+        item_keys: Vec<String>,
+        selected_index: usize,
+        item_height: f32,
+    },
+    DialogueBox {
+        speaker_key: String,
+        body_key: String,
+        font_size: f32,
+    },
+    ChoiceList {
+        choice_keys: Vec<String>,
+        selected_index: usize,
+        row_height: f32,
+    },
+}
+
+/// Declarative widget kind inside a [`HudDocument`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum HudWidgetKind {
+    StatBar {
+        label_key: String,
+        value: f32,
+        max_value: f32,
+        icon_key: Option<String>,
+    },
+    ObjectiveText {
+        key: String,
+        font_size: f32,
+    },
+    MinimapPanel,
+    HotbarGrid {
+        cols: u32,
+        rows: u32,
+        slot_px: f32,
+    },
+}
+
+/// Positioned widget inside a declarative [`HudDocument`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct HudWidgetSpec {
+    pub id: u32,
+    pub kind: HudWidgetKind,
+    pub anchor: Anchor,
+    pub offset: [f32; 2],
+    pub size: [f32; 2],
+    pub color: [f32; 4],
+    pub visible: bool,
+}
+
+/// Declarative Game HUD document compiling to [`UiLayoutEngine`] nodes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HudDocument {
+    pub name: String,
+    pub widgets: Vec<HudWidgetSpec>,
+}
+
+/// Entry kind inside a [`MenuScreenSpec`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuItemKind {
+    Button,
+    Toggle { checked: bool },
+    Slider { value: f32, min: f32, max: f32 },
+}
+
+/// Menu item specification inside a [`MenuScreenSpec`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuItemSpec {
+    pub id: String,
+    pub label_key: String,
+    pub kind: MenuItemKind,
+    pub enabled: bool,
+}
+
+/// Declarative Menu screen layout specification.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuScreenSpec {
+    pub node_id: u32,
+    pub title_key: String,
+    pub anchor: Anchor,
+    pub offset: [f32; 2],
+    pub size: [f32; 2],
+    pub item_height: f32,
+    pub color: [f32; 4],
+    pub items: Vec<MenuItemSpec>,
+    pub selected_index: usize,
+}
+
+/// Per-slot state for an [`InventoryLayoutSpec`] or [`UiNodeKind::InventoryGrid`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct InventorySlotState {
+    pub col: u32,
+    pub row: u32,
+    pub item_id: String,
+    pub quantity: u32,
+    pub icon_key: String,
+    pub rarity_color: [f32; 4],
+}
+
+/// Declarative Inventory grid layout specification.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InventoryLayoutSpec {
+    pub node_id: u32,
+    pub anchor: Anchor,
+    pub offset: [f32; 2],
+    pub cols: u32,
+    pub rows: u32,
+    pub slot_px: f32,
+    pub gap_px: f32,
+    pub background_color: [f32; 4],
+    pub slots: Vec<InventorySlotState>,
+    pub selected_slot: Option<(u32, u32)>,
+}
+
+/// Single dialogue response option with optional variable gate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DialogueChoiceSpec {
+    pub id: String,
+    pub text_key: String,
+    pub next_node: Option<String>,
+    pub required_var: Option<String>,
+    pub min_value: f32,
+}
+
+/// Single node inside a branching [`DialogueTree`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct DialogueNodeSpec {
+    pub id: String,
+    pub speaker_key: String,
+    pub body_key: String,
+    pub choices: Vec<DialogueChoiceSpec>,
+}
+
+/// Declarative branching dialogue graph.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DialogueTree {
+    pub root_node: String,
+    pub nodes: HashMap<String, DialogueNodeSpec>,
+}
+
+impl DialogueTree {
+    pub fn available_choices<'a>(
+        &'a self,
+        node_id: &str,
+        vars: &HashMap<String, f32>,
+    ) -> Vec<&'a DialogueChoiceSpec> {
+        let Some(node) = self.nodes.get(node_id) else {
+            return Vec::new();
+        };
+        node.choices
+            .iter()
+            .filter(|c| match &c.required_var {
+                Some(vname) => vars.get(vname).copied().unwrap_or(0.0) >= c.min_value,
+                None => true,
+            })
+            .collect()
+    }
+}
+
+/// Outcome of activating the currently focused UI element.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UiActivationResult {
+    ButtonClicked {
+        node_id: u32,
+        label_key: String,
+    },
+    MenuItemActivated {
+        node_id: u32,
+        index: usize,
+        item_key: String,
+    },
+    DialogueChoiceSelected {
+        node_id: u32,
+        index: usize,
+        choice_key: String,
+    },
+    InventorySlotSelected {
+        node_id: u32,
+        col: u32,
+        row: u32,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1013,6 +1233,9 @@ pub struct UiLayoutEngine {
     pub locale: LocaleTable,
     pub colorblind_mode: ColorblindMode,
     pub font_scale: f32,
+    inventory_slots: HashMap<(u32, u32, u32), InventorySlotState>,
+    selected_inventory_slot: HashMap<u32, (u32, u32)>,
+    inventory_gaps: HashMap<u32, f32>,
 }
 
 impl Default for UiLayoutEngine {
@@ -1023,6 +1246,9 @@ impl Default for UiLayoutEngine {
             locale: LocaleTable::new("en-US"),
             colorblind_mode: ColorblindMode::None,
             font_scale: 1.0,
+            inventory_slots: HashMap::new(),
+            selected_inventory_slot: HashMap::new(),
+            inventory_gaps: HashMap::new(),
         }
     }
 }
@@ -1037,6 +1263,312 @@ impl UiLayoutEngine {
             self.focused_id = Some(node.id);
         }
         self.nodes.push(node);
+    }
+
+    pub fn upsert_node(&mut self, node: UiNode) {
+        if let Some(existing) = self.nodes.iter_mut().find(|n| n.id == node.id) {
+            *existing = node;
+        } else {
+            self.add_node(node);
+        }
+    }
+
+    /// Compile a declarative [`HudDocument`] into live UI nodes.
+    pub fn apply_hud_document(&mut self, doc: &HudDocument) {
+        for w in &doc.widgets {
+            let (kind, focusable) = match &w.kind {
+                HudWidgetKind::StatBar {
+                    label_key,
+                    value,
+                    max_value,
+                    icon_key,
+                } => (
+                    UiNodeKind::HudStat {
+                        label_key: label_key.clone(),
+                        value: *value,
+                        max_value: *max_value,
+                        icon_key: icon_key.clone(),
+                    },
+                    false,
+                ),
+                HudWidgetKind::ObjectiveText { key, font_size } => (
+                    UiNodeKind::Text {
+                        key: key.clone(),
+                        font_size: *font_size,
+                    },
+                    false,
+                ),
+                HudWidgetKind::MinimapPanel => (UiNodeKind::Panel, false),
+                HudWidgetKind::HotbarGrid {
+                    cols,
+                    rows,
+                    slot_px,
+                } => {
+                    self.inventory_gaps.remove(&w.id);
+                    (
+                        UiNodeKind::InventoryGrid {
+                            cols: *cols,
+                            rows: *rows,
+                            slot_px: *slot_px,
+                        },
+                        true,
+                    )
+                }
+            };
+            self.upsert_node(UiNode {
+                id: w.id,
+                kind,
+                anchor: w.anchor,
+                offset: w.offset,
+                size: w.size,
+                color: w.color,
+                focusable,
+                visible: w.visible,
+            });
+        }
+    }
+
+    /// Compile a declarative [`MenuScreenSpec`] into a focusable [`UiNodeKind::MenuList`].
+    pub fn apply_menu_screen(&mut self, menu: &MenuScreenSpec) {
+        let item_keys: Vec<String> = menu.items.iter().map(|i| i.label_key.clone()).collect();
+        let selected_index = if item_keys.is_empty() {
+            0
+        } else {
+            menu.selected_index.min(item_keys.len() - 1)
+        };
+        self.upsert_node(UiNode {
+            id: menu.node_id,
+            kind: UiNodeKind::MenuList {
+                title_key: menu.title_key.clone(),
+                item_keys,
+                selected_index,
+                item_height: menu.item_height.max(18.0),
+            },
+            anchor: menu.anchor,
+            offset: menu.offset,
+            size: menu.size,
+            color: menu.color,
+            focusable: true,
+            visible: true,
+        });
+        self.focused_id = Some(menu.node_id);
+    }
+
+    /// Compile a declarative [`InventoryLayoutSpec`] and populate per-slot item states.
+    pub fn apply_inventory_layout(&mut self, spec: &InventoryLayoutSpec) {
+        let total_w = spec.cols as f32 * (spec.slot_px + spec.gap_px);
+        let total_h = spec.rows as f32 * (spec.slot_px + spec.gap_px);
+        self.upsert_node(UiNode {
+            id: spec.node_id,
+            kind: UiNodeKind::InventoryGrid {
+                cols: spec.cols,
+                rows: spec.rows,
+                slot_px: spec.slot_px,
+            },
+            anchor: spec.anchor,
+            offset: spec.offset,
+            size: [total_w, total_h],
+            color: spec.background_color,
+            focusable: true,
+            visible: true,
+        });
+        self.inventory_gaps.insert(spec.node_id, spec.gap_px);
+        self.inventory_slots
+            .retain(|&(nid, _, _), _| nid != spec.node_id);
+        for slot in &spec.slots {
+            if slot.col < spec.cols && slot.row < spec.rows {
+                self.inventory_slots
+                    .insert((spec.node_id, slot.col, slot.row), slot.clone());
+            }
+        }
+        if let Some((c, r)) = spec.selected_slot {
+            if c < spec.cols && r < spec.rows {
+                self.selected_inventory_slot.insert(spec.node_id, (c, r));
+            } else {
+                self.selected_inventory_slot.remove(&spec.node_id);
+            }
+        } else if let Some(&(c, r)) = self.selected_inventory_slot.get(&spec.node_id) {
+            if c >= spec.cols || r >= spec.rows {
+                self.selected_inventory_slot.remove(&spec.node_id);
+            }
+        }
+    }
+
+    pub fn set_inventory_slot(
+        &mut self,
+        node_id: u32,
+        col: u32,
+        row: u32,
+        state: InventorySlotState,
+    ) {
+        self.inventory_slots.insert((node_id, col, row), state);
+    }
+
+    pub fn get_inventory_slot(
+        &self,
+        node_id: u32,
+        col: u32,
+        row: u32,
+    ) -> Option<&InventorySlotState> {
+        self.inventory_slots.get(&(node_id, col, row))
+    }
+
+    pub fn select_inventory_slot(&mut self, node_id: u32, col: u32, row: u32) -> bool {
+        let Some(node) = self.nodes.iter().find(|n| n.id == node_id) else {
+            return false;
+        };
+        if let UiNodeKind::InventoryGrid { cols, rows, .. } = node.kind {
+            if col < cols && row < rows {
+                self.selected_inventory_slot.insert(node_id, (col, row));
+                self.focused_id = Some(node_id);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn selected_inventory_slot(&self, node_id: u32) -> Option<(u32, u32)> {
+        self.selected_inventory_slot.get(&node_id).copied()
+    }
+
+    /// Populate a dialogue box and filtered choice list from a [`DialogueTree`] node.
+    /// Returns the IDs of available choices in presentation order.
+    pub fn apply_dialogue_node(
+        &mut self,
+        box_node_id: u32,
+        choice_node_id: u32,
+        tree: &DialogueTree,
+        tree_node_id: &str,
+        vars: &HashMap<String, f32>,
+    ) -> Vec<String> {
+        let Some(dnode) = tree.nodes.get(tree_node_id) else {
+            return Vec::new();
+        };
+        let available = tree.available_choices(tree_node_id, vars);
+        let choice_keys: Vec<String> = available.iter().map(|c| c.text_key.clone()).collect();
+        let choice_ids: Vec<String> = available.iter().map(|c| c.id.clone()).collect();
+
+        self.upsert_node(UiNode {
+            id: box_node_id,
+            kind: UiNodeKind::DialogueBox {
+                speaker_key: dnode.speaker_key.clone(),
+                body_key: dnode.body_key.clone(),
+                font_size: 18.0,
+            },
+            anchor: Anchor::BottomCenter,
+            offset: [0.0, -140.0],
+            size: [720.0, 140.0],
+            color: [0.08, 0.09, 0.14, 0.92],
+            focusable: false,
+            visible: true,
+        });
+        self.upsert_node(UiNode {
+            id: choice_node_id,
+            kind: UiNodeKind::ChoiceList {
+                choice_keys,
+                selected_index: 0,
+                row_height: 34.0,
+            },
+            anchor: Anchor::BottomCenter,
+            offset: [0.0, -24.0],
+            size: [680.0, 108.0],
+            color: [0.16, 0.24, 0.36, 0.95],
+            focusable: !choice_ids.is_empty(),
+            visible: !choice_ids.is_empty(),
+        });
+        if !choice_ids.is_empty() {
+            self.focused_id = Some(choice_node_id);
+        }
+        choice_ids
+    }
+
+    /// Move selection cursor inside a [`UiNodeKind::MenuList`] or [`UiNodeKind::ChoiceList`].
+    pub fn step_list_selection(&mut self, node_id: u32, delta: i32) -> Option<usize> {
+        let node = self.nodes.iter_mut().find(|n| n.id == node_id)?;
+        match &mut node.kind {
+            UiNodeKind::MenuList {
+                item_keys,
+                selected_index,
+                ..
+            } => {
+                if item_keys.is_empty() {
+                    return None;
+                }
+                let len = item_keys.len() as i32;
+                let next = ((*selected_index as i32) + delta).rem_euclid(len) as usize;
+                *selected_index = next;
+                Some(next)
+            }
+            UiNodeKind::ChoiceList {
+                choice_keys,
+                selected_index,
+                ..
+            } => {
+                if choice_keys.is_empty() {
+                    return None;
+                }
+                let len = choice_keys.len() as i32;
+                let next = ((*selected_index as i32) + delta).rem_euclid(len) as usize;
+                *selected_index = next;
+                Some(next)
+            }
+            _ => None,
+        }
+    }
+
+    /// Deterministic pointer hit-testing returning the top-most visible node ID under `(x, y)`.
+    pub fn hit_test(&self, x: f32, y: f32, viewport_w: f32, viewport_h: f32) -> Option<u32> {
+        let quads = self.layout(viewport_w, viewport_h);
+        quads
+            .iter()
+            .rev()
+            .find(|q| x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h)
+            .map(|q| q.node_id)
+    }
+
+    /// Activate the currently focused node (button click, menu item, dialogue choice, or grid slot).
+    pub fn activate_focused(&self) -> Option<UiActivationResult> {
+        let fid = self.focused_id?;
+        let node = self.nodes.iter().find(|n| n.id == fid && n.visible)?;
+        match &node.kind {
+            UiNodeKind::Button { label_key } => Some(UiActivationResult::ButtonClicked {
+                node_id: fid,
+                label_key: label_key.clone(),
+            }),
+            UiNodeKind::MenuList {
+                item_keys,
+                selected_index,
+                ..
+            } => item_keys.get(*selected_index).map(|k| UiActivationResult::MenuItemActivated {
+                node_id: fid,
+                index: *selected_index,
+                item_key: k.clone(),
+            }),
+            UiNodeKind::ChoiceList {
+                choice_keys,
+                selected_index,
+                ..
+            } => choice_keys.get(*selected_index).map(|k| {
+                UiActivationResult::DialogueChoiceSelected {
+                    node_id: fid,
+                    index: *selected_index,
+                    choice_key: k.clone(),
+                }
+            }),
+            UiNodeKind::InventoryGrid { .. } => {
+                let (col, row) = self
+                    .selected_inventory_slot
+                    .get(&fid)
+                    .copied()
+                    .unwrap_or((0, 0));
+                Some(UiActivationResult::InventorySlotSelected {
+                    node_id: fid,
+                    col,
+                    row,
+                })
+            }
+            _ => None,
+        }
     }
 
     fn anchor_origin(anchor: Anchor, vw: f32, vh: f32, w: f32, h: f32) -> (f32, f32) {
@@ -1137,21 +1669,172 @@ impl UiLayoutEngine {
                     rows,
                     slot_px,
                 } => {
-                    let gap = 4.0;
+                    let gap = self.inventory_gaps.get(&node.id).copied().unwrap_or(4.0);
+                    let selected_slot = self.selected_inventory_slot.get(&node.id).copied();
                     for r in 0..*rows {
                         for c in 0..*cols {
+                            let sx = x + c as f32 * (*slot_px + gap);
+                            let sy = y + r as f32 * (*slot_px + gap);
+                            let slot_state = self.inventory_slots.get(&(node.id, c, r));
+                            let slot_color = if let Some(st) = slot_state {
+                                apply_colorblind_filter(st.rarity_color, self.colorblind_mode)
+                            } else {
+                                color
+                            };
+                            let slot_text = slot_state.map(|st| {
+                                if st.quantity > 1 {
+                                    format!("{} x{}", self.locale.translate(&st.icon_key), st.quantity)
+                                } else {
+                                    self.locale.translate(&st.icon_key).to_string()
+                                }
+                            });
+                            let slot_focused = focused || selected_slot == Some((c, r));
                             quads.push(UiQuad {
                                 node_id: node.id,
-                                x: x + c as f32 * (*slot_px + gap),
-                                y: y + r as f32 * (*slot_px + gap),
+                                x: sx,
+                                y: sy,
                                 w: *slot_px,
                                 h: *slot_px,
-                                color,
-                                text: None,
-                                font_size: 0.0,
-                                focused,
+                                color: slot_color,
+                                text: slot_text,
+                                font_size: if slot_state.is_some() {
+                                    11.0 * scale
+                                } else {
+                                    0.0
+                                },
+                                focused: slot_focused,
                             });
                         }
+                    }
+                }
+                UiNodeKind::HudStat {
+                    label_key,
+                    value,
+                    max_value,
+                    icon_key: _,
+                } => {
+                    let frac = if *max_value > 1e-6 {
+                        (value / max_value).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    // Track
+                    quads.push(UiQuad {
+                        node_id: node.id,
+                        x,
+                        y,
+                        w: node.size[0],
+                        h: node.size[1],
+                        color: apply_colorblind_filter([0.1, 0.1, 0.14, 0.85], self.colorblind_mode),
+                        text: Some(self.locale.translate(label_key).to_string()),
+                        font_size: 13.0 * scale,
+                        focused,
+                    });
+                    // Fill
+                    quads.push(UiQuad {
+                        node_id: node.id,
+                        x,
+                        y,
+                        w: node.size[0] * frac,
+                        h: node.size[1],
+                        color,
+                        text: None,
+                        font_size: 0.0,
+                        focused,
+                    });
+                }
+                UiNodeKind::MenuList {
+                    title_key,
+                    item_keys,
+                    selected_index,
+                    item_height,
+                } => {
+                    let header_h = (*item_height).max(22.0);
+                    quads.push(UiQuad {
+                        node_id: node.id,
+                        x,
+                        y,
+                        w: node.size[0],
+                        h: header_h,
+                        color,
+                        text: Some(self.locale.translate(title_key).to_string()),
+                        font_size: 18.0 * scale,
+                        focused,
+                    });
+                    for (idx, item_key) in item_keys.iter().enumerate() {
+                        let iy = y + header_h + 4.0 + idx as f32 * (*item_height + 4.0);
+                        let is_sel = idx == *selected_index;
+                        let item_color = if is_sel {
+                            apply_colorblind_filter([0.24, 0.54, 0.92, 0.96], self.colorblind_mode)
+                        } else {
+                            apply_colorblind_filter([0.14, 0.16, 0.22, 0.88], self.colorblind_mode)
+                        };
+                        quads.push(UiQuad {
+                            node_id: node.id,
+                            x,
+                            y: iy,
+                            w: node.size[0],
+                            h: *item_height,
+                            color: item_color,
+                            text: Some(self.locale.translate(item_key).to_string()),
+                            font_size: 15.0 * scale,
+                            focused: focused && is_sel,
+                        });
+                    }
+                }
+                UiNodeKind::DialogueBox {
+                    speaker_key,
+                    body_key,
+                    font_size,
+                } => {
+                    let speaker_h = (font_size * 1.4).max(24.0);
+                    quads.push(UiQuad {
+                        node_id: node.id,
+                        x,
+                        y,
+                        w: node.size[0],
+                        h: speaker_h,
+                        color: apply_colorblind_filter([0.14, 0.18, 0.28, 0.95], self.colorblind_mode),
+                        text: Some(self.locale.translate(speaker_key).to_string()),
+                        font_size: (*font_size * 1.05) * scale,
+                        focused,
+                    });
+                    quads.push(UiQuad {
+                        node_id: node.id,
+                        x,
+                        y: y + speaker_h,
+                        w: node.size[0],
+                        h: (node.size[1] - speaker_h).max(24.0),
+                        color,
+                        text: Some(self.locale.translate(body_key).to_string()),
+                        font_size: *font_size * scale,
+                        focused,
+                    });
+                }
+                UiNodeKind::ChoiceList {
+                    choice_keys,
+                    selected_index,
+                    row_height,
+                } => {
+                    for (idx, ckey) in choice_keys.iter().enumerate() {
+                        let ry = y + idx as f32 * (*row_height + 4.0);
+                        let is_sel = idx == *selected_index;
+                        let rcol = if is_sel {
+                            apply_colorblind_filter([0.28, 0.58, 0.88, 0.98], self.colorblind_mode)
+                        } else {
+                            color
+                        };
+                        quads.push(UiQuad {
+                            node_id: node.id,
+                            x,
+                            y: ry,
+                            w: node.size[0],
+                            h: *row_height,
+                            color: rcol,
+                            text: Some(self.locale.translate(ckey).to_string()),
+                            font_size: 15.0 * scale,
+                            focused: focused && is_sel,
+                        });
                     }
                 }
             }
@@ -1428,5 +2111,195 @@ mod tests {
         assert_eq!(ui.focused_id, Some(1));
         assert_eq!(ui.move_focus(FocusDir::Down, 1920.0, 1080.0), Some(2));
         assert_eq!(ui.move_focus(FocusDir::Up, 1920.0, 1080.0), Some(1));
+    }
+
+    #[test]
+    fn declarative_hud_menu_inventory_and_dialogue_layout() {
+        let mut ui = UiLayoutEngine::new();
+        ui.locale.insert("en-US", "hud.hp", "Health");
+        ui.locale.insert("en-US", "menu.title", "Pause");
+        ui.locale.insert("en-US", "menu.resume", "Resume");
+        ui.locale.insert("en-US", "menu.quit", "Quit");
+
+        let hud = HudDocument {
+            name: "GameplayHUD".into(),
+            widgets: vec![
+                HudWidgetSpec {
+                    id: 10,
+                    kind: HudWidgetKind::StatBar {
+                        label_key: "hud.hp".into(),
+                        value: 75.0,
+                        max_value: 100.0,
+                        icon_key: Some("heart".into()),
+                    },
+                    anchor: Anchor::TopLeft,
+                    offset: [20.0, 20.0],
+                    size: [200.0, 24.0],
+                    color: [0.9, 0.2, 0.2, 1.0],
+                    visible: true,
+                },
+                HudWidgetSpec {
+                    id: 11,
+                    kind: HudWidgetKind::ObjectiveText {
+                        key: "Reach Extraction".into(),
+                        font_size: 16.0,
+                    },
+                    anchor: Anchor::TopRight,
+                    offset: [-20.0, 20.0],
+                    size: [240.0, 28.0],
+                    color: [1.0, 1.0, 1.0, 1.0],
+                    visible: true,
+                },
+            ],
+        };
+        ui.apply_hud_document(&hud);
+
+        let inv = InventoryLayoutSpec {
+            node_id: 20,
+            anchor: Anchor::BottomLeft,
+            offset: [24.0, -24.0],
+            cols: 3,
+            rows: 2,
+            slot_px: 48.0,
+            gap_px: 4.0,
+            background_color: [0.2, 0.2, 0.25, 0.9],
+            slots: vec![InventorySlotState {
+                col: 1,
+                row: 0,
+                item_id: "medkit".into(),
+                quantity: 3,
+                icon_key: "Medkit".into(),
+                rarity_color: [0.2, 0.8, 0.4, 1.0],
+            }],
+            selected_slot: Some((1, 0)),
+        };
+        ui.apply_inventory_layout(&inv);
+        assert_eq!(ui.selected_inventory_slot(20), Some((1, 0)));
+        assert_eq!(ui.get_inventory_slot(20, 1, 0).unwrap().quantity, 3);
+
+        let menu = MenuScreenSpec {
+            node_id: 30,
+            title_key: "menu.title".into(),
+            anchor: Anchor::Center,
+            offset: [0.0, 0.0],
+            size: [280.0, 180.0],
+            item_height: 32.0,
+            color: [0.1, 0.12, 0.18, 0.95],
+            items: vec![
+                MenuItemSpec {
+                    id: "resume".into(),
+                    label_key: "menu.resume".into(),
+                    kind: MenuItemKind::Button,
+                    enabled: true,
+                },
+                MenuItemSpec {
+                    id: "quit".into(),
+                    label_key: "menu.quit".into(),
+                    kind: MenuItemKind::Button,
+                    enabled: true,
+                },
+            ],
+            selected_index: 0,
+        };
+        ui.apply_menu_screen(&menu);
+        assert_eq!(ui.step_list_selection(30, 1), Some(1));
+        assert_eq!(
+            ui.activate_focused(),
+            Some(UiActivationResult::MenuItemActivated {
+                node_id: 30,
+                index: 1,
+                item_key: "menu.quit".into(),
+            })
+        );
+
+        let quads = ui.layout(1280.0, 720.0);
+        // 2 (HudStat) + 1 (ObjectiveText) + 6 (InventoryGrid) + 3 (MenuList title + 2 items) = 12
+        assert_eq!(quads.len(), 12);
+        // Hit-test the stat bar in TopLeft
+        assert_eq!(ui.hit_test(30.0, 30.0, 1280.0, 720.0), Some(10));
+
+        // Dialogue tree with var gating
+        let mut tree = DialogueTree {
+            root_node: "intro".into(),
+            nodes: HashMap::new(),
+        };
+        tree.nodes.insert(
+            "intro".into(),
+            DialogueNodeSpec {
+                id: "intro".into(),
+                speaker_key: "Commander".into(),
+                body_key: "Ready for drop?".into(),
+                choices: vec![
+                    DialogueChoiceSpec {
+                        id: "c_yes".into(),
+                        text_key: "Yes".into(),
+                        next_node: Some("drop".into()),
+                        required_var: None,
+                        min_value: 0.0,
+                    },
+                    DialogueChoiceSpec {
+                        id: "c_bribe".into(),
+                        text_key: "Bribe".into(),
+                        next_node: Some("vip".into()),
+                        required_var: Some("credits".into()),
+                        min_value: 50.0,
+                    },
+                ],
+            },
+        );
+        let mut vars = HashMap::new();
+        let avail_low = ui.apply_dialogue_node(40, 41, &tree, "intro", &vars);
+        assert_eq!(avail_low, vec!["c_yes".to_string()]);
+        vars.insert("credits".into(), 100.0);
+        let avail_high = ui.apply_dialogue_node(40, 41, &tree, "intro", &vars);
+        assert_eq!(avail_high, vec!["c_yes".to_string(), "c_bribe".to_string()]);
+        assert_eq!(ui.step_list_selection(41, 1), Some(1));
+        assert_eq!(
+            ui.activate_focused(),
+            Some(UiActivationResult::DialogueChoiceSelected {
+                node_id: 41,
+                index: 1,
+                choice_key: "Bribe".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn inventory_layout_uses_gap_px_and_clears_oob_selection_on_shrink() {
+        let mut ui = UiLayoutEngine::new();
+        ui.apply_inventory_layout(&InventoryLayoutSpec {
+            node_id: 20,
+            anchor: Anchor::TopLeft,
+            offset: [0.0, 0.0],
+            cols: 4,
+            rows: 3,
+            slot_px: 32.0,
+            gap_px: 12.0,
+            background_color: [0.2, 0.2, 0.2, 1.0],
+            slots: vec![],
+            selected_slot: Some((3, 2)),
+        });
+        assert_eq!(ui.selected_inventory_slot(20), Some((3, 2)));
+        let quads = ui.layout(1280.0, 720.0);
+        // Slot (1, 0) x must be 32.0 + 12.0 = 44.0; slot (0, 1) y must be 44.0
+        assert!((quads[1].x - 44.0).abs() < 1e-5, "got x={}", quads[1].x);
+        assert!((quads[4].y - 44.0).abs() < 1e-5, "got y={}", quads[4].y);
+
+        // Shrink to 2x2 with selected_slot: None -> stale (3, 2) must be cleared
+        ui.apply_inventory_layout(&InventoryLayoutSpec {
+            node_id: 20,
+            anchor: Anchor::TopLeft,
+            offset: [0.0, 0.0],
+            cols: 2,
+            rows: 2,
+            slot_px: 32.0,
+            gap_px: 10.0,
+            background_color: [0.2, 0.2, 0.2, 1.0],
+            slots: vec![],
+            selected_slot: None,
+        });
+        assert_eq!(ui.selected_inventory_slot(20), None);
+        let quads_shrunk = ui.layout(1280.0, 720.0);
+        assert!((quads_shrunk[1].x - 42.0).abs() < 1e-5);
     }
 }

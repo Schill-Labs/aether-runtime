@@ -54,7 +54,7 @@ pub(crate) struct TemporalGpu {
     pub jitter: [f32; 2],
     pub reset: bool,
     object_ids: Vec<u64>,
-    models: HashMap<u64, Model>,
+    pub(crate) models: HashMap<u64, Model>,
     prior: Vec<PriorInstance>,
 }
 

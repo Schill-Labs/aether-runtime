@@ -19,6 +19,9 @@ pub struct ObserveDeltaTrack {
     last: HashMap<i32, Pose>,
 }
 
+pub type ObserveRow = (i32, String, f32, f32);
+pub type ObserveDelta = (u32, Vec<ObserveRow>, Vec<i32>);
+
 impl ObserveDeltaTrack {
     pub fn baseline(&mut self, rows: &[(i32, String, f32, f32)]) -> u32 {
         self.seq = 1;
@@ -38,8 +41,8 @@ impl ObserveDeltaTrack {
 
     pub fn encode(
         &mut self,
-        rows: &[(i32, String, f32, f32)],
-    ) -> (u32, Vec<(i32, String, f32, f32)>, Vec<i32>) {
+        rows: &[ObserveRow],
+    ) -> ObserveDelta {
         self.seq = self.seq.saturating_add(1);
         let mut seen = std::collections::HashSet::new();
         let mut upserts = Vec::new();

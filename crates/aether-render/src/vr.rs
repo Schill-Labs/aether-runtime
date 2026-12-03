@@ -238,6 +238,7 @@ pub struct VrStereoCompositor {
     eye_height: u32,
     out_width: u32,
     out_height: u32,
+    mode: VrOutputMode,
     pipeline: wgpu::RenderPipeline,
     bgl: wgpu::BindGroupLayout,
     uniform_buf: wgpu::Buffer,
@@ -402,6 +403,7 @@ impl VrStereoCompositor {
             eye_height: eh,
             out_width: ow,
             out_height: oh,
+            mode,
             pipeline,
             bgl,
             uniform_buf,
@@ -419,6 +421,14 @@ impl VrStereoCompositor {
 
     pub fn output_size(&self) -> (u32, u32) {
         (self.out_width, self.out_height)
+    }
+
+    pub fn eye_size(&self) -> (u32, u32) {
+        (self.eye_width, self.eye_height)
+    }
+
+    pub fn mode(&self) -> VrOutputMode {
+        self.mode
     }
 
     /// Composite RGBA8 Left & Right eye frames through the GPU VR Optics Compositor and read back RGBA8.

@@ -2,9 +2,9 @@
 //! critically-damped Inertialization blending, Motion Matching pose search, and Verlet
 //! secondary motion for strand hair & cloth driven by 3D turbulent wind fields.
 
-use crate::animation::JointPose;
+use crate::animation::{AnimationClip, JointPose, Skeleton};
 use crate::weather::WindField3D;
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 /// Output of analytical two-bone IK solver (hip/knee/ankle or shoulder/elbow/wrist).
 #[derive(Clone, Copy, Debug)]
@@ -333,6 +333,503 @@ impl MotionDatabase {
         }
         best
     }
+
+    /// Sample `clip` at `sample_dt` intervals and push `MotionFeature` trajectory & foot entries.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_from_clip(
+        &mut self,
+        clip_id: usize,
+        clip: &AnimationClip,
+        skeleton: &Skeleton,
+        root_joint: usize,
+        left_foot_joint: usize,
+        right_foot_joint: usize,
+        sample_dt: f32,
+    ) {
+        let dt = sample_dt.clamp(0.02, 0.25);
+        let dur = clip.duration.max(dt);
+        let steps = ((dur / dt).floor() as usize).max(1);
+        let root_idx = root_joint.min(skeleton.joints.len().saturating_sub(1));
+        let lf_idx = left_foot_joint.min(skeleton.joints.len().saturating_sub(1));
+        let rf_idx = right_foot_joint.min(skeleton.joints.len().saturating_sub(1));
+
+        for s in 0..=steps {
+            let t = (s as f32 * dt).min(dur);
+            let poses = clip.sample_clamped(skeleton, t);
+            let wm = skeleton.compute_world_matrices(&poses);
+            if wm.is_empty() {
+                break;
+            }
+            let root_pos = wm[root_idx].transform_point3(Vec3::ZERO);
+            let (_, root_rot, _) = wm[root_idx].to_scale_rotation_translation();
+            let inv_rot = root_rot.normalize().inverse();
+
+            let prev_t = (t - dt).max(0.0);
+            let prev_wm = skeleton.compute_world_matrices(&clip.sample_clamped(skeleton, prev_t));
+            let prev_root = prev_wm[root_idx].transform_point3(Vec3::ZERO);
+            let vel_dt = (t - prev_t).max(1e-4);
+            let hip_vel = inv_rot * ((root_pos - prev_root) / vel_dt);
+
+            let lf_local = inv_rot * (wm[lf_idx].transform_point3(Vec3::ZERO) - root_pos);
+            let rf_local = inv_rot * (wm[rf_idx].transform_point3(Vec3::ZERO) - root_pos);
+
+            let mut future_pos_xz = [[0.0f32; 2]; 3];
+            let mut future_dir_xz = [[0.0f32; 2]; 3];
+            for (k, offset) in [0.2f32, 0.4, 0.6].iter().enumerate() {
+                let ft = t + offset;
+                let fp = clip.sample_clamped(skeleton, ft.min(dur));
+                let fwm = skeleton.compute_world_matrices(&fp);
+                let f_pos = fwm[root_idx].transform_point3(Vec3::ZERO);
+                let (_, f_rot, _) = fwm[root_idx].to_scale_rotation_translation();
+                let rel = inv_rot * (f_pos - root_pos);
+                let fwd = (inv_rot * (f_rot * Vec3::Z)).normalize_or_zero();
+                future_pos_xz[k] = [rel.x, rel.z];
+                let flen = (fwd.x * fwd.x + fwd.z * fwd.z).sqrt();
+                if flen > 1e-4 {
+                    future_dir_xz[k] = [fwd.x / flen, fwd.z / flen];
+                } else {
+                    future_dir_xz[k] = [0.0, 1.0];
+                }
+            }
+
+            self.push(MotionFeature {
+                clip_id,
+                frame_time: t,
+                future_pos_xz,
+                future_dir_xz,
+                left_foot_pos: lf_local.to_array(),
+                right_foot_pos: rf_local.to_array(),
+                hip_velocity: hip_vel.to_array(),
+            });
+        }
+    }
+}
+
+/// Stateful Motion Matching controller connecting [`MotionDatabase`], [`Inertializer`],
+/// and [`AnimationClip`]s with switch hysteresis to prevent rapid clip flip-flopping.
+#[derive(Clone, Debug)]
+pub struct MotionMatcher {
+    pub db: MotionDatabase,
+    pub current_clip: usize,
+    pub current_time: f32,
+    pub inertializer: Inertializer,
+    pub prev_poses: Vec<JointPose>,
+    pub prev_prev_poses: Vec<JointPose>,
+    pub last_dt: f32,
+    pub trajectory_weight: f32,
+    pub pose_weight: f32,
+    pub continuity_bonus: f32,
+    pub min_switch_advantage: f32,
+    pub min_switch_cooldown: f32,
+    time_since_switch: f32,
+}
+
+impl MotionMatcher {
+    pub fn new(joint_count: usize, half_life: f32, db: MotionDatabase) -> Self {
+        Self {
+            db,
+            current_clip: 0,
+            current_time: 0.0,
+            inertializer: Inertializer::new(joint_count, half_life),
+            prev_poses: Vec::new(),
+            prev_prev_poses: Vec::new(),
+            last_dt: 1.0 / 60.0,
+            trajectory_weight: 1.0,
+            pose_weight: 0.5,
+            continuity_bonus: 0.12,
+            min_switch_advantage: 0.08,
+            min_switch_cooldown: 0.12,
+            time_since_switch: 1.0,
+        }
+    }
+
+    pub fn step(
+        &mut self,
+        desired_query: &MotionFeature,
+        skeleton: &Skeleton,
+        clips: &[AnimationClip],
+        dt: f32,
+    ) -> Vec<JointPose> {
+        let dt_c = dt.max(0.0);
+        self.time_since_switch += dt_c;
+
+        let current_dur = clips
+            .get(self.current_clip)
+            .map(|c| c.duration)
+            .unwrap_or(0.0);
+        if current_dur > 1.0e-5 {
+            self.current_time = self.current_time.rem_euclid(current_dur);
+        }
+        let cyclic_dist = |a: f32, b: f32| -> f32 {
+            let d = (a - b).abs();
+            if current_dur > 1.0e-5 {
+                d.min((current_dur - d).abs())
+            } else {
+                d
+            }
+        };
+
+        if let Some(m) = self.db.search(
+            desired_query,
+            self.trajectory_weight,
+            self.pose_weight,
+            Some((self.current_clip, self.current_time)),
+            self.continuity_bonus,
+        ) {
+            let cur_cost = self
+                .db
+                .entries
+                .iter()
+                .filter(|e| e.clip_id == self.current_clip)
+                .min_by(|a, b| {
+                    cyclic_dist(a.frame_time, self.current_time)
+                        .total_cmp(&cyclic_dist(b.frame_time, self.current_time))
+                })
+                .map(|e| {
+                    let mut tc = 0.0f32;
+                    for k in 0..3 {
+                        let dx = e.future_pos_xz[k][0] - desired_query.future_pos_xz[k][0];
+                        let dz = e.future_pos_xz[k][1] - desired_query.future_pos_xz[k][1];
+                        tc += dx * dx + dz * dz;
+                    }
+                    let lf = Vec3::from_array(e.left_foot_pos)
+                        - Vec3::from_array(desired_query.left_foot_pos);
+                    let rf = Vec3::from_array(e.right_foot_pos)
+                        - Vec3::from_array(desired_query.right_foot_pos);
+                    tc * self.trajectory_weight + (lf.length_squared() + rf.length_squared()) * self.pose_weight
+                })
+                .unwrap_or(f32::INFINITY);
+
+            let should_switch = (m.clip_id != self.current_clip
+                || cyclic_dist(m.frame_time, self.current_time) > 0.35)
+                && self.time_since_switch >= self.min_switch_cooldown
+                && (cur_cost - m.cost > self.min_switch_advantage || !cur_cost.is_finite());
+
+            if should_switch && m.clip_id < clips.len() {
+                self.current_clip = m.clip_id;
+                self.current_time = m.frame_time;
+                self.time_since_switch = 0.0;
+                if !self.prev_poses.is_empty() {
+                    let target = clips[self.current_clip].sample(skeleton, self.current_time);
+                    let prev_prev = if self.prev_prev_poses.is_empty() {
+                        &self.prev_poses
+                    } else {
+                        &self.prev_prev_poses
+                    };
+                    self.inertializer.trigger_transition(
+                        &self.prev_poses,
+                        prev_prev,
+                        &target,
+                        self.last_dt.max(1.0 / 60.0),
+                    );
+                }
+            }
+        }
+
+        self.current_time += dt_c;
+        if let Some(clip) = clips.get(self.current_clip) {
+            if clip.duration > 1.0e-5 {
+                self.current_time = self.current_time.rem_euclid(clip.duration);
+            }
+        }
+        let raw = clips
+            .get(self.current_clip)
+            .map(|c| c.sample(skeleton, self.current_time))
+            .unwrap_or_else(|| skeleton.rest_poses());
+        let final_poses = self.inertializer.apply(&raw, dt_c);
+        self.prev_prev_poses = std::mem::replace(&mut self.prev_poses, final_poses.clone());
+        if dt_c > 1.0e-5 {
+            self.last_dt = dt_c;
+        }
+        final_poses
+    }
+}
+
+// ============================================================================
+// Pelvis-Adjusting Biped Terrain Foot-IK, Two-Hand Weapon IK, Hit Reactions
+// ============================================================================
+
+#[derive(Clone, Copy, Debug)]
+pub struct FootIkRigConfig {
+    pub hips_bone: usize,
+    /// `[hip, knee, foot]` indices for the left leg.
+    pub left_leg: [usize; 3],
+    /// `[hip, knee, foot]` indices for the right leg.
+    pub right_leg: [usize; 3],
+    pub foot_height_offset: f32,
+    pub max_pelvis_drop: f32,
+}
+
+fn align_bone_chain_dir(
+    skeleton: &Skeleton,
+    poses: &mut [JointPose],
+    world_mats: &mut Vec<Mat4>,
+    parent_idx: usize,
+    child_idx: usize,
+    desired_child_world: Vec3,
+) {
+    let p_w = world_mats[parent_idx].transform_point3(Vec3::ZERO);
+    let c_w = world_mats[child_idx].transform_point3(Vec3::ZERO);
+    let old_dir = (c_w - p_w).normalize_or_zero();
+    let new_dir = (desired_child_world - p_w).normalize_or_zero();
+    if old_dir.length_squared() < 0.5 || new_dir.length_squared() < 0.5 {
+        return;
+    }
+    let dq_world = Quat::from_rotation_arc(old_dir, new_dir);
+    let gp_rot = match skeleton.joints[parent_idx].parent {
+        Some(gp) if gp < world_mats.len() => world_mats[gp].to_scale_rotation_translation().1.normalize(),
+        _ => Quat::IDENTITY,
+    };
+    let dq_local = (gp_rot.conjugate() * dq_world * gp_rot).normalize();
+    poses[parent_idx].rotation = (dq_local * poses[parent_idx].rotation.normalize()).normalize();
+    *world_mats = skeleton.compute_world_matrices(poses);
+}
+
+/// Solve terrain Foot-IK for both legs with automatic pelvis drop for stairs/slopes
+/// and ankle normal alignment.
+pub fn solve_biped_foot_ik(
+    skeleton: &Skeleton,
+    poses: &mut [JointPose],
+    world_mats: &mut Vec<Mat4>,
+    cfg: &FootIkRigConfig,
+    mut ground_query: impl FnMut(Vec3) -> Option<(f32, Vec3)>,
+) -> (TwoBoneIkResult, TwoBoneIkResult) {
+    let n = skeleton.joints.len();
+    let fallback = TwoBoneIkResult {
+        root_pos: Vec3::ZERO,
+        mid_pos: Vec3::ZERO,
+        end_pos: Vec3::ZERO,
+        upper_rotation: Quat::IDENTITY,
+        lower_rotation: Quat::IDENTITY,
+        reached: false,
+    };
+    if world_mats.len() < n
+        || cfg.hips_bone >= n
+        || cfg.left_leg.iter().any(|&b| b >= n)
+        || cfg.right_leg.iter().any(|&b| b >= n)
+    {
+        return (fallback, fallback);
+    }
+
+    let lf_pos = world_mats[cfg.left_leg[2]].transform_point3(Vec3::ZERO);
+    let rf_pos = world_mats[cfg.right_leg[2]].transform_point3(Vec3::ZERO);
+    let l_hit = ground_query(lf_pos);
+    let r_hit = ground_query(rf_pos);
+
+    let l_delta = l_hit.map_or(0.0, |(gy, _)| gy + cfg.foot_height_offset - lf_pos.y);
+    let r_delta = r_hit.map_or(0.0, |(gy, _)| gy + cfg.foot_height_offset - rf_pos.y);
+    let pelvis_drop = l_delta.min(r_delta).clamp(-cfg.max_pelvis_drop.max(0.0), 0.0);
+    if pelvis_drop.abs() > 1e-5 {
+        poses[cfg.hips_bone].translation.y += pelvis_drop;
+        *world_mats = skeleton.compute_world_matrices(poses);
+    }
+
+    let solve_leg = |poses: &mut [JointPose],
+                     world_mats: &mut Vec<Mat4>,
+                     leg: [usize; 3],
+                     hit: Option<(f32, Vec3)>|
+     -> TwoBoneIkResult {
+        let hip_p = world_mats[leg[0]].transform_point3(Vec3::ZERO);
+        let knee_p = world_mats[leg[1]].transform_point3(Vec3::ZERO);
+        let foot_p = world_mats[leg[2]].transform_point3(Vec3::ZERO);
+        let l1 = (knee_p - hip_p).length().max(1e-4);
+        let l2 = (foot_p - knee_p).length().max(1e-4);
+        let target_y = hit.map_or(foot_p.y, |(gy, _)| gy + cfg.foot_height_offset);
+        let target = Vec3::new(foot_p.x, target_y, foot_p.z);
+        let pole = knee_p + Vec3::new(0.0, 0.0, 0.8);
+        let res = solve_two_bone_ik(hip_p, l1, l2, target, pole);
+        align_bone_chain_dir(skeleton, poses, world_mats, leg[0], leg[1], res.mid_pos);
+        align_bone_chain_dir(skeleton, poses, world_mats, leg[1], leg[2], res.end_pos);
+        if let Some((_, gn)) = hit {
+            let gn_n = gn.normalize_or_zero();
+            if gn_n.length_squared() > 0.5 {
+                let align_q = Quat::from_rotation_arc(Vec3::Y, gn_n);
+                let kp_rot = world_mats[leg[1]].to_scale_rotation_translation().1.normalize();
+                let local_align = (kp_rot.conjugate() * align_q * kp_rot).normalize();
+                poses[leg[2]].rotation = (local_align * poses[leg[2]].rotation.normalize()).normalize();
+            }
+        }
+        res
+    };
+
+    let l_res = solve_leg(poses, world_mats, cfg.left_leg, l_hit);
+    let r_res = solve_leg(poses, world_mats, cfg.right_leg, r_hit);
+    *world_mats = skeleton.compute_world_matrices(poses);
+    (l_res, r_res)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct HandWeaponIkTarget {
+    pub right_shoulder: usize,
+    pub right_elbow: usize,
+    pub right_hand: usize,
+    pub left_shoulder: usize,
+    pub left_elbow: usize,
+    pub left_hand: usize,
+    pub weapon_grip_world: Vec3,
+    pub offhand_foregrip_world: Vec3,
+    pub right_pole: Vec3,
+    pub left_pole: Vec3,
+    pub weight: f32,
+}
+
+/// Solve two-handed weapon grip IK (dominant hand onto grip + support hand onto foregrip).
+pub fn solve_hand_weapon_ik(
+    skeleton: &Skeleton,
+    poses: &mut [JointPose],
+    world_mats: &mut Vec<Mat4>,
+    target: &HandWeaponIkTarget,
+) -> (TwoBoneIkResult, TwoBoneIkResult) {
+    let n = skeleton.joints.len();
+    let w = target.weight.clamp(0.0, 1.0);
+    let solve_arm = |poses: &mut [JointPose],
+                     world_mats: &mut Vec<Mat4>,
+                     s: usize,
+                     e: usize,
+                     h: usize,
+                     dst: Vec3,
+                     pole: Vec3|
+     -> TwoBoneIkResult {
+        if s >= n || e >= n || h >= n || world_mats.len() < n {
+            return TwoBoneIkResult {
+                root_pos: Vec3::ZERO,
+                mid_pos: Vec3::ZERO,
+                end_pos: Vec3::ZERO,
+                upper_rotation: Quat::IDENTITY,
+                lower_rotation: Quat::IDENTITY,
+                reached: false,
+            };
+        }
+        let sp = world_mats[s].transform_point3(Vec3::ZERO);
+        let ep = world_mats[e].transform_point3(Vec3::ZERO);
+        let hp = world_mats[h].transform_point3(Vec3::ZERO);
+        let l1 = (ep - sp).length().max(1e-4);
+        let l2 = (hp - ep).length().max(1e-4);
+        let res = solve_two_bone_ik(sp, l1, l2, dst, pole);
+        if w > 1e-5 {
+            align_bone_chain_dir(skeleton, poses, world_mats, s, e, ep.lerp(res.mid_pos, w));
+            align_bone_chain_dir(skeleton, poses, world_mats, e, h, hp.lerp(res.end_pos, w));
+        }
+        res
+    };
+    let r_res = solve_arm(
+        poses,
+        world_mats,
+        target.right_shoulder,
+        target.right_elbow,
+        target.right_hand,
+        target.weapon_grip_world,
+        target.right_pole,
+    );
+    let l_res = solve_arm(
+        poses,
+        world_mats,
+        target.left_shoulder,
+        target.left_elbow,
+        target.left_hand,
+        target.offhand_foregrip_world,
+        target.left_pole,
+    );
+    (r_res, l_res)
+}
+
+/// Spring-damper physical hit-reaction overlay applied additively onto animated bone rotations.
+#[derive(Clone, Debug)]
+pub struct PhysicalHitReaction {
+    joint_offsets: Vec<Vec3>,
+    joint_vels: Vec<Vec3>,
+    pub stiffness: f32,
+    pub damping: f32,
+    pub max_angle_rad: f32,
+}
+
+impl PhysicalHitReaction {
+    pub fn new(joint_count: usize) -> Self {
+        Self {
+            joint_offsets: vec![Vec3::ZERO; joint_count],
+            joint_vels: vec![Vec3::ZERO; joint_count],
+            stiffness: 180.0,
+            damping: 18.0,
+            max_angle_rad: 0.75,
+        }
+    }
+
+    pub fn apply_impulse(
+        &mut self,
+        skeleton: &Skeleton,
+        hit_bone: usize,
+        impulse_world: Vec3,
+        world_mats: &[Mat4],
+        propagation_depth: usize,
+    ) {
+        let n = skeleton.joints.len();
+        if self.joint_offsets.len() != n {
+            self.joint_offsets.resize(n, Vec3::ZERO);
+            self.joint_vels.resize(n, Vec3::ZERO);
+        }
+        let mut cur = Some(hit_bone);
+        let mut atten = 1.0f32;
+        for _ in 0..=propagation_depth {
+            let Some(idx) = cur else {
+                break;
+            };
+            if idx >= n {
+                break;
+            }
+            let bone_up = world_mats
+                .get(idx)
+                .map(|m| m.transform_vector3(Vec3::Y).normalize_or_zero())
+                .unwrap_or(Vec3::Y);
+            let axis = bone_up.cross(impulse_world);
+            let axis = if axis.length_squared() > 1e-6 {
+                axis
+            } else {
+                Vec3::X * impulse_world.length()
+            };
+            let parent_rot = skeleton.joints[idx]
+                .parent
+                .and_then(|p| world_mats.get(p))
+                .map(|m| m.to_scale_rotation_translation().1.normalize())
+                .unwrap_or(Quat::IDENTITY);
+            let local_vel = parent_rot.conjugate() * (axis * atten);
+            self.joint_vels[idx] += local_vel;
+            atten *= 0.55;
+            cur = skeleton.joints[idx].parent;
+        }
+    }
+
+    pub fn step_and_apply(&mut self, dt: f32, poses: &mut [JointPose]) {
+        if dt <= 0.0 {
+            return;
+        }
+        let n = poses.len();
+        if self.joint_offsets.len() != n {
+            self.joint_offsets.resize(n, Vec3::ZERO);
+            self.joint_vels.resize(n, Vec3::ZERO);
+        }
+        let sub_dt = dt.min(0.033);
+        for (i, pose) in poses.iter_mut().enumerate().take(n) {
+            let acc = -self.stiffness * self.joint_offsets[i] - self.damping * self.joint_vels[i];
+            self.joint_vels[i] += acc * sub_dt;
+            self.joint_offsets[i] += self.joint_vels[i] * sub_dt;
+            let ang = self.joint_offsets[i].length();
+            if ang > self.max_angle_rad {
+                self.joint_offsets[i] = self.joint_offsets[i] / ang * self.max_angle_rad;
+            }
+            let cur_ang = self.joint_offsets[i].length();
+            if cur_ang > 1e-5 {
+                let q = Quat::from_scaled_axis(self.joint_offsets[i]);
+                pose.rotation = (q * pose.rotation.normalize()).normalize();
+            }
+        }
+    }
+
+    pub fn max_displacement_rad(&self) -> f32 {
+        self.joint_offsets
+            .iter()
+            .map(|v| v.length())
+            .fold(0.0f32, f32::max)
+    }
 }
 
 /// Verlet strand chain for photoreal strand hair, ponytails, ropes, and foliage stems.
@@ -655,5 +1152,301 @@ mod tests {
         let tip = cloth.positions[cloth.rows * cloth.cols - 1];
         assert!(tip.x > 1.3, "cloth should billow downwind: {tip:?}");
         assert!(tip.is_finite());
+    }
+
+    #[test]
+    fn motion_matcher_builds_from_clips_and_transitions_with_inertializer() {
+        use crate::animation::{AnimChannel, ChannelValues, Interpolation, Joint};
+        let skel = Skeleton {
+            joints: vec![
+                Joint {
+                    name: "Hips".into(),
+                    parent: None,
+                    rest_translation: Vec3::new(0.0, 0.9, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LeftFoot".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(-0.12, -0.85, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RightFoot".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(0.12, -0.85, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+            ],
+            inverse_bind_matrices: vec![Mat4::IDENTITY; 3],
+        };
+        let idle = AnimationClip {
+            name: "Idle".into(),
+            duration: 1.0,
+            channels: vec![],
+        };
+        let run = AnimationClip {
+            name: "Run".into(),
+            duration: 1.0,
+            channels: vec![AnimChannel {
+                joint_index: 0,
+                interpolation: Interpolation::Linear,
+                times: vec![0.0, 1.0],
+                values: ChannelValues::Translation(vec![
+                    Vec3::new(0.0, 0.9, 0.0),
+                    Vec3::new(0.0, 0.9, 4.0),
+                ]),
+            }],
+        };
+        let mut db = MotionDatabase::default();
+        db.build_from_clip(0, &idle, &skel, 0, 1, 2, 0.1);
+        db.build_from_clip(1, &run, &skel, 0, 1, 2, 0.1);
+        let mut mm = MotionMatcher::new(3, 0.12, db);
+        let run_query = MotionFeature {
+            clip_id: 0,
+            frame_time: 0.0,
+            future_pos_xz: [[0.0, 0.8], [0.0, 1.6], [0.0, 2.4]],
+            future_dir_xz: [[0.0, 1.0]; 3],
+            left_foot_pos: [-0.12, -0.85, 0.0],
+            right_foot_pos: [0.12, -0.85, 0.0],
+            hip_velocity: [0.0, 0.0, 4.0],
+        };
+        let poses = mm.step(&run_query, &skel, &[idle, run], 1.0 / 60.0);
+        assert_eq!(poses.len(), 3);
+        assert_eq!(mm.current_clip, 1);
+    }
+
+    #[test]
+    fn motion_matcher_looping_clip_wraps_current_time_without_false_retrigger() {
+        use crate::animation::{AnimChannel, ChannelValues, Interpolation, Joint};
+        let skel = Skeleton {
+            joints: vec![
+                Joint {
+                    name: "Hips".into(),
+                    parent: None,
+                    rest_translation: Vec3::new(0.0, 0.9, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LeftFoot".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(-0.12, -0.85, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RightFoot".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(0.12, -0.85, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+            ],
+            inverse_bind_matrices: vec![Mat4::IDENTITY; 3],
+        };
+        let walk = AnimationClip {
+            name: "WalkLoop".into(),
+            duration: 0.8,
+            channels: vec![AnimChannel {
+                joint_index: 0,
+                interpolation: Interpolation::Linear,
+                times: vec![0.0, 0.4, 0.8],
+                values: ChannelValues::Translation(vec![
+                    Vec3::new(0.0, 0.9, 0.0),
+                    Vec3::new(0.0, 0.92, 0.8),
+                    Vec3::new(0.0, 0.9, 1.6),
+                ]),
+            }],
+        };
+        let mut db = MotionDatabase::default();
+        db.build_from_clip(0, &walk, &skel, 0, 1, 2, 0.05);
+        let entry_count = db.entries.len();
+        assert!(entry_count > 4);
+        let mut mm = MotionMatcher::new(3, 0.12, db);
+        let clips = [walk];
+        let dt = 1.0 / 60.0;
+
+        let mut prev_switch_timer = mm.time_since_switch;
+        for f in 0..90 {
+            // Query matches the advancing phase of the 0.8s loop
+            let phase = (f as f32 * dt).rem_euclid(0.8);
+            let query = *mm
+                .db
+                .entries
+                .iter()
+                .min_by(|a, b| {
+                    (a.frame_time - phase)
+                        .abs()
+                        .total_cmp(&(b.frame_time - phase).abs())
+                })
+                .unwrap();
+
+            let poses = mm.step(&query, &skel, &clips, dt);
+            assert_eq!(poses.len(), 3);
+            assert_eq!(mm.current_clip, 0);
+            assert!(
+                mm.current_time >= 0.0 && mm.current_time < 0.8,
+                "frame {f}: current_time={} must stay wrapped in [0, 0.8)",
+                mm.current_time
+            );
+            assert!(
+                mm.time_since_switch > prev_switch_timer,
+                "frame {f}: spurious self-clip re-transition reset time_since_switch"
+            );
+            prev_switch_timer = mm.time_since_switch;
+        }
+    }
+
+    #[test]
+    fn biped_foot_ik_hand_weapon_ik_and_hit_reaction() {
+        use crate::animation::Joint;
+        let skel = Skeleton {
+            joints: vec![
+                Joint {
+                    name: "Hips".into(),
+                    parent: None,
+                    rest_translation: Vec3::new(0.0, 1.0, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LHip".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(-0.12, -0.05, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LKnee".into(),
+                    parent: Some(1),
+                    rest_translation: Vec3::new(0.0, -0.45, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LFoot".into(),
+                    parent: Some(2),
+                    rest_translation: Vec3::new(0.0, -0.45, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RHip".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(0.12, -0.05, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RKnee".into(),
+                    parent: Some(4),
+                    rest_translation: Vec3::new(0.0, -0.45, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RFoot".into(),
+                    parent: Some(5),
+                    rest_translation: Vec3::new(0.0, -0.45, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RShoulder".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(0.2, 0.4, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RElbow".into(),
+                    parent: Some(7),
+                    rest_translation: Vec3::new(0.0, -0.3, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "RHand".into(),
+                    parent: Some(8),
+                    rest_translation: Vec3::new(0.0, -0.28, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LShoulder".into(),
+                    parent: Some(0),
+                    rest_translation: Vec3::new(-0.2, 0.4, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LElbow".into(),
+                    parent: Some(10),
+                    rest_translation: Vec3::new(0.0, -0.3, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+                Joint {
+                    name: "LHand".into(),
+                    parent: Some(11),
+                    rest_translation: Vec3::new(0.0, -0.28, 0.0),
+                    rest_rotation: Quat::IDENTITY,
+                    rest_scale: Vec3::ONE,
+                },
+            ],
+            inverse_bind_matrices: vec![Mat4::IDENTITY; 13],
+        };
+        let mut poses = skel.rest_poses();
+        let mut wm = skel.compute_world_matrices(&poses);
+        let cfg = FootIkRigConfig {
+            hips_bone: 0,
+            left_leg: [1, 2, 3],
+            right_leg: [4, 5, 6],
+            foot_height_offset: 0.05,
+            max_pelvis_drop: 0.35,
+        };
+        // Left stair step at y = 0.25, right lower step at y = -0.15
+        solve_biped_foot_ik(&skel, &mut poses, &mut wm, &cfg, |p| {
+            if p.x < 0.0 {
+                Some((0.25, Vec3::Y))
+            } else {
+                Some((-0.15, Vec3::new(0.1, 1.0, 0.0).normalize()))
+            }
+        });
+        assert!(poses[0].translation.y < 1.0, "pelvis should drop for lower step");
+        let lf_y = wm[3].transform_point3(Vec3::ZERO).y;
+        let rf_y = wm[6].transform_point3(Vec3::ZERO).y;
+        assert!((lf_y - 0.30).abs() < 0.06, "lf_y={lf_y}");
+        assert!((rf_y - (-0.10)).abs() < 0.06, "rf_y={rf_y}");
+
+        let target = HandWeaponIkTarget {
+            right_shoulder: 7,
+            right_elbow: 8,
+            right_hand: 9,
+            left_shoulder: 10,
+            left_elbow: 11,
+            left_hand: 12,
+            weapon_grip_world: Vec3::new(0.1, 1.15, 0.35),
+            offhand_foregrip_world: Vec3::new(0.05, 1.16, 0.45),
+            right_pole: Vec3::new(0.4, 1.0, -0.2),
+            left_pole: Vec3::new(-0.4, 1.0, -0.2),
+            weight: 1.0,
+        };
+        let (r_arm, l_arm) = solve_hand_weapon_ik(&skel, &mut poses, &mut wm, &target);
+        assert!(r_arm.reached && l_arm.reached);
+        assert!((wm[9].transform_point3(Vec3::ZERO) - target.weapon_grip_world).length() < 0.05);
+
+        let mut hit = PhysicalHitReaction::new(skel.joints.len());
+        hit.apply_impulse(&skel, 7, Vec3::new(0.0, 0.0, -12.0), &wm, 1);
+        hit.step_and_apply(0.02, &mut poses);
+        assert!(hit.max_displacement_rad() > 0.01);
+        for _ in 0..90 {
+            hit.step_and_apply(1.0 / 60.0, &mut poses);
+        }
+        assert!(hit.max_displacement_rad() < 0.02);
     }
 }

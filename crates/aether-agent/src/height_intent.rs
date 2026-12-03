@@ -25,6 +25,7 @@ impl HeightIntent {
         self.last_field_hash = None;
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn stamp(
         &mut self,
         world: &World,

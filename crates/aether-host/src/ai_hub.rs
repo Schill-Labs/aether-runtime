@@ -1,20 +1,29 @@
 //! Unified AI Agent & 3D Asset Provider Hub (BYOK — Sign-In & Use User's Own Credits).
 //!
 //! - Stores provider credentials locally in `%LOCALAPPDATA%/AetherEngine/ai_accounts.json`
-//!   (or `~/.config/aether-engine/ai_accounts.json` on Unix).
-//! - NEVER emits raw API keys in JSON responses, tool outputs, or error messages.
-//! - Uses `std`, `serde_json`, and `curl`/`curl.exe` for zero-extra-crate HTTPS calls.
+//!   (or `~/.config/aether-engine/ai_accounts.json` on Unix), encrypted at rest via
+//!   Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) or a keyed non-Windows fallback.
+//! - NEVER writes plaintext API keys to disk and NEVER emits raw API keys in JSON responses,
+//!   tool outputs, or error messages.
+//! - Uses `std`, `serde_json`, `sha2`, and `curl`/`curl.exe` for zero-extra-crate HTTPS calls.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_FORGE3D_DIR: &str = r"C:\Users\mikes\Projects\forge3d";
 const HTTP_STATUS_MARKER: &str = "\n__AETHER_HTTP_STATUS__:";
+const DPAPI_ENTROPY: &[u8] = b"AetherEngine.AiHub.v1";
+
+static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// High-level provider category inside the AI Studio Hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,6 +207,202 @@ pub fn mask_key(k: &str) -> String {
     format!("{head}••••{tail}")
 }
 
+#[cfg(windows)]
+fn dpapi_protect(plaintext: &str) -> Result<String, String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    if plaintext.is_empty() {
+        return Ok(String::new());
+    }
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: u32::try_from(plaintext.len()).map_err(|_| "API key too long".to_string())?,
+        pbData: plaintext.as_ptr() as *mut u8,
+    };
+    let entropy_blob = CRYPT_INTEGER_BLOB {
+        cbData: DPAPI_ENTROPY.len() as u32,
+        pbData: DPAPI_ENTROPY.as_ptr() as *mut u8,
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    // SAFETY: `in_blob` and `entropy_blob` point to valid immutable byte slices for the
+    // duration of the Win32 DPAPI call, and `out_blob` is freed via `LocalFree` on success.
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            std::ptr::null(),
+            &entropy_blob,
+            std::ptr::null(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pbData.is_null() {
+        return Err(format!(
+            "Windows DPAPI CryptProtectData failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) };
+    let encoded = b64_encode(bytes);
+    unsafe {
+        LocalFree(out_blob.pbData as _);
+    }
+    Ok(encoded)
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(encoded: &str) -> Result<String, String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let trimmed = encoded.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let raw = b64_decode(trimmed)?;
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: u32::try_from(raw.len()).map_err(|_| "DPAPI blob too large".to_string())?,
+        pbData: raw.as_ptr() as *mut u8,
+    };
+    let entropy_blob = CRYPT_INTEGER_BLOB {
+        cbData: DPAPI_ENTROPY.len() as u32,
+        pbData: DPAPI_ENTROPY.as_ptr() as *mut u8,
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    // SAFETY: `in_blob` and `entropy_blob` reference valid slices; `out_blob.pbData` is freed with `LocalFree`.
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            std::ptr::null_mut(),
+            &entropy_blob,
+            std::ptr::null(),
+            std::ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 || out_blob.pbData.is_null() {
+        return Err(format!(
+            "Windows DPAPI CryptUnprotectData failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let plain_bytes =
+        unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) }.to_vec();
+    unsafe {
+        LocalFree(out_blob.pbData as _);
+    }
+    String::from_utf8(plain_bytes).map_err(|e| format!("DPAPI decrypted non-UTF8 secret: {e}"))
+}
+
+fn fallback_vault_key() -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"AetherEngine.AiHub.NonWindowsFallback.v1");
+    for var in ["USER", "USERNAME", "HOME", "USERPROFILE", "XDG_CONFIG_HOME"] {
+        if let Ok(v) = std::env::var(var) {
+            hasher.update(var.as_bytes());
+            hasher.update(b"=");
+            hasher.update(v.as_bytes());
+            hasher.update(b"\n");
+        }
+    }
+    hasher.finalize().into()
+}
+
+#[cfg(any(not(windows), test))]
+fn fallback_protect(plaintext: &str) -> String {
+    if plaintext.is_empty() {
+        return String::new();
+    }
+    let key = fallback_vault_key();
+    let seq = NONCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut nonce_h = Sha256::new();
+    nonce_h.update(nanos.to_le_bytes());
+    nonce_h.update(std::process::id().to_le_bytes());
+    nonce_h.update(seq.to_le_bytes());
+    let nonce_digest: [u8; 32] = nonce_h.finalize().into();
+    let nonce = &nonce_digest[..16];
+
+    let pt = plaintext.as_bytes();
+    let mut ct = vec![0u8; pt.len()];
+    for (chunk_idx, chunk) in pt.chunks(32).enumerate() {
+        let mut ks = Sha256::new();
+        ks.update(key);
+        ks.update(nonce);
+        ks.update((chunk_idx as u32).to_le_bytes());
+        let block: [u8; 32] = ks.finalize().into();
+        for (i, &b) in chunk.iter().enumerate() {
+            ct[chunk_idx * 32 + i] = b ^ block[i];
+        }
+    }
+
+    let mut mac_h = Sha256::new();
+    mac_h.update(key);
+    mac_h.update(b"mac");
+    mac_h.update(nonce);
+    mac_h.update(&ct);
+    let mac: [u8; 32] = mac_h.finalize().into();
+
+    let mut out = Vec::with_capacity(16 + ct.len() + 16);
+    out.extend_from_slice(nonce);
+    out.extend_from_slice(&ct);
+    out.extend_from_slice(&mac[..16]);
+    b64_encode(&out)
+}
+
+fn fallback_unprotect(encoded: &str) -> Result<String, String> {
+    let trimmed = encoded.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let raw = b64_decode(trimmed)?;
+    if raw.len() < 32 {
+        return Err("encrypted vault blob too short".to_string());
+    }
+    let key = fallback_vault_key();
+    let nonce = &raw[..16];
+    let ct = &raw[16..raw.len() - 16];
+    let mac_stored = &raw[raw.len() - 16..];
+
+    let mut mac_h = Sha256::new();
+    mac_h.update(key);
+    mac_h.update(b"mac");
+    mac_h.update(nonce);
+    mac_h.update(ct);
+    let mac_expected: [u8; 32] = mac_h.finalize().into();
+    if mac_stored != &mac_expected[..16] {
+        return Err("vault secret MAC verification failed".to_string());
+    }
+
+    let mut pt = vec![0u8; ct.len()];
+    for (chunk_idx, chunk) in ct.chunks(32).enumerate() {
+        let mut ks = Sha256::new();
+        ks.update(key);
+        ks.update(nonce);
+        ks.update((chunk_idx as u32).to_le_bytes());
+        let block: [u8; 32] = ks.finalize().into();
+        for (i, &b) in chunk.iter().enumerate() {
+            pt[chunk_idx * 32 + i] = b ^ block[i];
+        }
+    }
+    String::from_utf8(pt).map_err(|e| format!("decrypted non-UTF8 secret: {e}"))
+}
+
 #[derive(Debug, Clone)]
 struct StoredAccount {
     api_key: String,
@@ -210,25 +415,51 @@ struct StoredAccount {
 }
 
 impl StoredAccount {
-    fn to_vault_json(&self) -> Value {
-        json!({
-            "api_key": self.api_key,
-            "endpoint": self.endpoint,
-            "model": self.model,
-            "verified": self.verified,
-            "credit_balance": self.credit_balance,
-            "note": self.note,
-            "updated_at_unix": self.updated_at_unix,
-        })
+    fn to_vault_json(&self) -> Result<Value, String> {
+        let mut obj = Map::new();
+        #[cfg(windows)]
+        {
+            let encrypted = dpapi_protect(&self.api_key)?;
+            obj.insert("api_key_dpapi".into(), json!(encrypted));
+            obj.insert("key_protection".into(), json!("windows_dpapi_v1"));
+        }
+        #[cfg(not(windows))]
+        {
+            // Non-Windows fallback: keyed SHA-256 CTR + MAC envelope (never plaintext on disk).
+            let encrypted = fallback_protect(&self.api_key);
+            obj.insert("api_key_enc".into(), json!(encrypted));
+            obj.insert("key_protection".into(), json!("non_windows_fallback_v1"));
+        }
+        obj.insert("endpoint".into(), json!(self.endpoint));
+        obj.insert("model".into(), json!(self.model));
+        obj.insert("verified".into(), json!(self.verified));
+        obj.insert("credit_balance".into(), json!(self.credit_balance));
+        obj.insert("note".into(), json!(self.note));
+        obj.insert("updated_at_unix".into(), json!(self.updated_at_unix));
+        Ok(Value::Object(obj))
     }
 
     fn from_vault_json(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
-        let api_key = obj
-            .get("api_key")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let api_key = if let Some(dpapi) = obj.get("api_key_dpapi").and_then(Value::as_str) {
+            #[cfg(windows)]
+            {
+                dpapi_unprotect(dpapi).unwrap_or_default()
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = dpapi;
+                String::new()
+            }
+        } else if let Some(enc) = obj.get("api_key_enc").and_then(Value::as_str) {
+            fallback_unprotect(enc).unwrap_or_default()
+        } else {
+            // Migrate legacy plaintext `"api_key"` in memory (next save upgrades to encrypted at rest).
+            obj.get("api_key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         Some(Self {
             api_key,
             endpoint: obj
@@ -263,6 +494,7 @@ impl StoredAccount {
 #[derive(Debug, Clone)]
 pub struct AiHub {
     vault_path: PathBuf,
+    cache_dir: PathBuf,
     accounts: BTreeMap<String, StoredAccount>,
     allow_network: bool,
 }
@@ -275,8 +507,15 @@ impl AiHub {
 
     /// Construct an `AiHub` backed by a specific JSON vault file path.
     pub fn new_with_path(path: PathBuf) -> Self {
+        let cache_dir = default_ai_cache_dir_for_vault(&path);
+        Self::new_with_paths(path, cache_dir)
+    }
+
+    /// Construct an `AiHub` with explicit isolated vault path and generated-asset cache directory.
+    pub fn new_with_paths(vault_path: PathBuf, cache_dir: PathBuf) -> Self {
         let mut hub = Self {
-            vault_path: path,
+            vault_path,
+            cache_dir,
             accounts: BTreeMap::new(),
             allow_network: true,
         };
@@ -291,8 +530,41 @@ impl AiHub {
         hub
     }
 
+    /// Construct an offline-only `AiHub` with explicit isolated vault path and cache directory.
+    pub fn new_offline_with_paths(vault_path: PathBuf, cache_dir: PathBuf) -> Self {
+        let mut hub = Self::new_with_paths(vault_path, cache_dir);
+        hub.allow_network = false;
+        hub
+    }
+
     pub fn vault_path(&self) -> &Path {
         &self.vault_path
+    }
+
+    pub fn cache_dir(&self) -> &Path {
+        &self.cache_dir
+    }
+
+    pub fn set_cache_dir(&mut self, cache_dir: PathBuf) {
+        self.cache_dir = cache_dir;
+    }
+
+    pub fn allow_network(&self) -> bool {
+        self.allow_network
+    }
+
+    /// Returns `true` if the on-disk vault file contains a legacy `"api_key"` field or any
+    /// stored account's plaintext secret.
+    pub fn has_plaintext_keys_on_disk(&self) -> bool {
+        let Ok(raw) = fs::read_to_string(&self.vault_path) else {
+            return false;
+        };
+        if raw.contains("\"api_key\"") {
+            return true;
+        }
+        self.accounts
+            .values()
+            .any(|a| !a.api_key.is_empty() && raw.contains(&a.api_key))
     }
 
     /// Sign in / save credentials for a provider and run a quick non-destructive live probe.
@@ -463,6 +735,19 @@ impl AiHub {
         prompt: &str,
         mode: &str,
         image_url: Option<&str>,
+    ) -> Result<Value, String> {
+        self.generate_asset_with_options(provider, prompt, mode, image_url, None, false)
+    }
+
+    /// Submit an asset generation request with optional cache dir override and binary WAV download.
+    pub fn generate_asset_with_options(
+        &self,
+        provider: &str,
+        prompt: &str,
+        mode: &str,
+        image_url: Option<&str>,
+        cache_dir_override: Option<&Path>,
+        download_wav_binary: bool,
     ) -> Result<Value, String> {
         let clean_prompt = prompt.trim();
         if clean_prompt.is_empty() {
@@ -683,14 +968,38 @@ impl AiHub {
                     "duration_seconds": 3.0
                 });
                 let headers = vec![("xi-api-key", key)];
-                let resp = curl_json("POST", &endpoint_url, &headers, Some(&body), 20)?;
-                Ok(json!({
-                    "ok": true,
-                    "provider": "elevenlabs",
-                    "mode": "sfx",
-                    "status": "completed",
-                    "response": resp,
-                }))
+                if download_wav_binary {
+                    let (status_code, bytes) =
+                        curl_bytes("POST", &endpoint_url, &headers, Some(&body), 30)?;
+                    let cache_root = cache_dir_override.unwrap_or(&self.cache_dir);
+                    fs::create_dir_all(cache_root)
+                        .map_err(|e| format!("failed to create cache dir: {e}"))?;
+                    let slug = sanitize_filename(clean_prompt);
+                    let seq = NONCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+                    let file_name = format!("elevenlabs_{}_{}_{}.wav", unix_now(), seq, slug);
+                    let out_path = cache_root.join(file_name);
+                    fs::write(&out_path, &bytes)
+                        .map_err(|e| format!("failed to write downloaded WAV: {e}"))?;
+                    Ok(json!({
+                        "ok": true,
+                        "provider": "elevenlabs",
+                        "mode": "sfx",
+                        "status": "completed",
+                        "http_status": status_code,
+                        "asset_kind": "wav",
+                        "downloaded_path": out_path.to_string_lossy(),
+                        "bytes_len": bytes.len(),
+                    }))
+                } else {
+                    let resp = curl_json("POST", &endpoint_url, &headers, Some(&body), 20)?;
+                    Ok(json!({
+                        "ok": true,
+                        "provider": "elevenlabs",
+                        "mode": "sfx",
+                        "status": "completed",
+                        "response": resp,
+                    }))
+                }
             }
             "skybox" => {
                 let endpoint_url = format!("{base}/skybox");
@@ -702,7 +1011,10 @@ impl AiHub {
                 let resp = curl_json("POST", &endpoint_url, &headers, Some(&body), 20)?;
                 let task_id = resp
                     .get("id")
-                    .map(|v| v.to_string())
+                    .map(|v| match v {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    })
                     .unwrap_or_default();
                 Ok(json!({
                     "ok": true,
@@ -720,6 +1032,179 @@ impl AiHub {
         }
     }
 
+    /// Poll a submitted cloud asset task until completion (when `wait == true`) and download the
+    /// resulting binary asset (`.glb`, `.hdr`) into `cache_dir`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll_and_download_asset(
+        &self,
+        provider: &str,
+        task_id: &str,
+        poll_url: Option<&str>,
+        cache_dir_override: Option<&Path>,
+        wait: bool,
+        timeout_s: u32,
+    ) -> Result<Value, String> {
+        let provider_lc = provider.trim().to_ascii_lowercase();
+        if provider_lc == "local_procedural" || provider_lc == "forge3d_local" {
+            return Ok(json!({
+                "ok": true,
+                "provider": provider_lc,
+                "task_id": task_id,
+                "status": "ready_local",
+                "asset_kind": "local_procedural",
+            }));
+        }
+
+        let spec = find_provider(&provider_lc)
+            .ok_or_else(|| format!("unknown asset provider '{provider}'"))?;
+        let (key, _src) = self.resolve_key(spec);
+        if spec.requires_key && key.is_empty() {
+            return Ok(json!({
+                "ok": false,
+                "needs_signin": true,
+                "provider": spec.id,
+                "signin_url": spec.signin_url,
+            }));
+        }
+        if !self.allow_network {
+            return Ok(json!({
+                "ok": false,
+                "offline": true,
+                "provider": spec.id,
+                "message": "Offline mode enabled; cannot poll asset job.",
+            }));
+        }
+
+        let base = self
+            .accounts
+            .get(spec.id)
+            .and_then(|a| a.endpoint.as_deref())
+            .unwrap_or(spec.default_base_url)
+            .trim_end_matches('/');
+
+        let safe_task = sanitize_filename(task_id);
+        let default_poll_url = match spec.id {
+            "meshy" => format!("{base}/text-to-3d/{safe_task}"),
+            "tripo" => format!("{base}/task/{safe_task}"),
+            "rodin" => format!("{base}/status"),
+            "skybox" => format!("{base}/imagine/requests/{safe_task}"),
+            other => {
+                return Err(format!(
+                    "provider '{other}' does not support async task polling"
+                ))
+            }
+        };
+        let target_poll_url = poll_url
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&default_poll_url);
+        let target_poll_url = validate_http_url(target_poll_url)?;
+
+        let headers: Vec<(&str, String)> = match spec.id {
+            "meshy" | "tripo" | "rodin" => vec![("Authorization", format!("Bearer {key}"))],
+            "skybox" => vec![("x-api-key", key.clone())],
+            _ => Vec::new(),
+        };
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout_s.max(1) as u64);
+        let mut attempts: u32 = 0;
+
+        loop {
+            attempts += 1;
+            let poll_resp = if spec.id == "rodin" {
+                let body = json!({
+                    "subscription_key": task_id,
+                    "uuid": task_id,
+                });
+                curl_json("POST", target_poll_url, &headers, Some(&body), 15)?
+            } else {
+                curl_json("GET", target_poll_url, &headers, None, 15)?
+            };
+
+            let remote_status = extract_remote_status(spec.id, &poll_resp);
+            let status_lc = remote_status.to_ascii_lowercase();
+
+            if matches!(
+                status_lc.as_str(),
+                "failed" | "error" | "cancelled" | "canceled" | "expired"
+            ) {
+                return Err(format!(
+                    "{} job '{task_id}' failed with status '{remote_status}': {poll_resp}",
+                    spec.id
+                ));
+            }
+
+            let is_complete = matches!(
+                status_lc.as_str(),
+                "succeeded" | "success" | "done" | "complete" | "completed"
+            );
+
+            if is_complete {
+                let (download_url, ext, kind) =
+                    extract_download_info(spec.id, base, task_id, &poll_resp, &headers);
+                let mut downloaded_path: Option<String> = None;
+                let mut bytes_len: usize = 0;
+
+                if let Some(url) = download_url.as_deref() {
+                    let clean_dl_url = validate_http_url(url)?;
+                    let same_origin = clean_dl_url == base
+                        || clean_dl_url
+                            .strip_prefix(base)
+                            .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('?'));
+                    let dl_headers: Vec<(&str, String)> = if same_origin {
+                        headers.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    let (_code, bytes) = curl_bytes("GET", clean_dl_url, &dl_headers, None, 45)?;
+                    bytes_len = bytes.len();
+                    let cache_root = cache_dir_override.unwrap_or(&self.cache_dir);
+                    fs::create_dir_all(cache_root)
+                        .map_err(|e| format!("failed to create cache dir: {e}"))?;
+                    let file_name = format!(
+                        "{}_{}_{}.{}",
+                        spec.id,
+                        sanitize_filename(task_id),
+                        NONCE_COUNTER.fetch_add(1, Ordering::Relaxed),
+                        ext
+                    );
+                    let out_path = cache_root.join(file_name);
+                    fs::write(&out_path, &bytes)
+                        .map_err(|e| format!("failed to write downloaded asset: {e}"))?;
+                    downloaded_path = Some(out_path.to_string_lossy().to_string());
+                }
+
+                return Ok(json!({
+                    "ok": true,
+                    "provider": spec.id,
+                    "task_id": task_id,
+                    "status": remote_status,
+                    "attempts": attempts,
+                    "asset_kind": kind.as_str(),
+                    "download_url": download_url,
+                    "downloaded_path": downloaded_path,
+                    "bytes_len": bytes_len,
+                    "poll_response": poll_resp,
+                }));
+            }
+
+            if !wait || std::time::Instant::now() >= deadline {
+                return Ok(json!({
+                    "ok": true,
+                    "provider": spec.id,
+                    "task_id": task_id,
+                    "status": remote_status,
+                    "attempts": attempts,
+                    "pending": true,
+                    "poll_url": target_poll_url,
+                    "poll_response": poll_resp,
+                }));
+            }
+
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
+
     /// Plan an in-editor AI agent turn into `{ reply, tool_calls }`.
     ///
     /// Uses live cloud/local LLMs when signed in and online (`openai_codex`, `anthropic_claude`,
@@ -729,6 +1214,20 @@ impl AiHub {
         &self,
         provider: &str,
         user_prompt: &str,
+        engine_introspect: &Value,
+    ) -> Value {
+        let msg = ChatMessage::user(user_prompt);
+        self.plan_agent_turn_with_history(provider, None, None, &[msg], engine_introspect)
+    }
+
+    /// Multi-turn history-aware agent turn planner supporting `openai_codex`, `anthropic_claude`,
+    /// `google_gemini`, `local_ollama`, `antigravity`, and `builtin_planner`.
+    pub fn plan_agent_turn_with_history(
+        &self,
+        provider: &str,
+        model_override: Option<&str>,
+        system_prompt_override: Option<&str>,
+        history: &[ChatMessage],
         engine_introspect: &Value,
     ) -> Value {
         let provider_lc = provider.trim().to_ascii_lowercase();
@@ -748,33 +1247,36 @@ impl AiHub {
                         .and_then(|a| a.endpoint.as_deref())
                         .unwrap_or(spec.default_base_url)
                         .trim_end_matches('/');
-                    let model = self
-                        .accounts
-                        .get(spec.id)
-                        .and_then(|a| a.model.as_deref())
+                    let model = model_override
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| self.accounts.get(spec.id).and_then(|a| a.model.as_deref()))
                         .unwrap_or(spec.default_model);
 
-                    match self.call_live_agent_llm(
+                    match self.call_live_agent_llm_messages(
                         spec.id,
                         base,
                         model,
                         &key,
-                        user_prompt,
+                        system_prompt_override,
+                        history,
                         engine_introspect,
                     ) {
-                        Ok((reply, tool_calls)) => {
+                        Ok((reply, tool_calls, done)) => {
                             return json!({
                                 "ok": true,
                                 "provider": spec.id,
                                 "model": model,
                                 "mode": "live_llm",
                                 "fallback": false,
+                                "done": done,
                                 "reply": reply,
                                 "tool_calls": tool_calls,
                             });
                         }
                         Err(reason) => {
-                            let mut det = plan_deterministic(user_prompt, engine_introspect);
+                            let mut det =
+                                plan_deterministic_with_history(history, engine_introspect);
                             if let Some(obj) = det.as_object_mut() {
                                 obj.insert("requested_provider".into(), json!(spec.id));
                                 obj.insert("fallback".into(), json!(true));
@@ -787,7 +1289,7 @@ impl AiHub {
             }
         }
 
-        let mut det = plan_deterministic(user_prompt, engine_introspect);
+        let mut det = plan_deterministic_with_history(history, engine_introspect);
         if let Some(obj) = det.as_object_mut() {
             obj.insert(
                 "requested_provider".into(),
@@ -802,20 +1304,28 @@ impl AiHub {
         det
     }
 
-    fn call_live_agent_llm(
+    #[allow(clippy::too_many_arguments)]
+    fn call_live_agent_llm_messages(
         &self,
         provider_id: &str,
         base: &str,
         model: &str,
         api_key: &str,
-        user_prompt: &str,
+        system_prompt_override: Option<&str>,
+        history: &[ChatMessage],
         engine_introspect: &Value,
-    ) -> Result<(String, Vec<Value>), String> {
-        let compact_state = serde_json::to_string(engine_introspect).unwrap_or_else(|_| "{}".into());
+    ) -> Result<(String, Vec<Value>, bool), String> {
+        let compact_state =
+            serde_json::to_string(engine_introspect).unwrap_or_else(|_| "{}".into());
         let state_snippet: String = compact_state.chars().take(1800).collect();
+        let custom_prefix = system_prompt_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("{s}\n"))
+            .unwrap_or_default();
         let system_prompt = format!(
-            "You are Aether Studio's embedded AI engine copilot. Translate the user's request into valid Aether MCP tool calls.\n\
-             Return ONLY valid JSON of the form {{\"reply\": \"concise summary\", \"tool_calls\": [{{\"tool\": \"<tool_name>\", \"args\": {{...}}}}]}}.\n\
+            "{custom_prefix}You are Aether Studio's embedded AI engine copilot. Translate the user's request into valid Aether MCP tool calls.\n\
+             Return ONLY valid JSON of the form {{\"reply\": \"concise summary\", \"tool_calls\": [{{\"tool\": \"<tool_name>\", \"args\": {{...}}}}], \"done\": false}}.\n\
              Live engine state: {state_snippet}"
         );
 
@@ -826,13 +1336,31 @@ impl AiHub {
                 if !api_key.is_empty() {
                     headers.push(("Authorization", format!("Bearer {api_key}")));
                 }
+                let mut messages = vec![json!({ "role": "system", "content": system_prompt })];
+                for m in history {
+                    match m.role {
+                        ChatRole::System => {
+                            messages.push(json!({ "role": "system", "content": m.content }));
+                        }
+                        ChatRole::User => {
+                            messages.push(json!({ "role": "user", "content": m.content }));
+                        }
+                        ChatRole::Assistant => {
+                            messages.push(json!({ "role": "assistant", "content": m.content }));
+                        }
+                        ChatRole::Tool => {
+                            let tname = m.tool_name.as_deref().unwrap_or("tool");
+                            messages.push(json!({
+                                "role": "user",
+                                "content": format!("[Tool Result: {tname}]\n{}", m.content)
+                            }));
+                        }
+                    }
+                }
                 let body = json!({
                     "model": model,
                     "temperature": 0.2,
-                    "messages": [
-                        { "role": "system", "content": system_prompt },
-                        { "role": "user", "content": user_prompt }
-                    ]
+                    "messages": messages,
                 });
                 let resp = curl_json("POST", &url, &headers, Some(&body), 25)?;
                 resp.pointer("/choices/0/message/content")
@@ -846,13 +1374,38 @@ impl AiHub {
                     ("x-api-key", api_key.to_string()),
                     ("anthropic-version", "2023-06-01".to_string()),
                 ];
+                let mut claude_msgs: Vec<Value> = Vec::new();
+                for m in history {
+                    let (role_str, text) = match m.role {
+                        ChatRole::System => ("user", format!("[System Note]\n{}", m.content)),
+                        ChatRole::User => ("user", m.content.clone()),
+                        ChatRole::Assistant => ("assistant", m.content.clone()),
+                        ChatRole::Tool => {
+                            let tname = m.tool_name.as_deref().unwrap_or("tool");
+                            ("user", format!("[Tool Result: {tname}]\n{}", m.content))
+                        }
+                    };
+                    if let Some(last) = claude_msgs.last_mut() {
+                        if last.get("role").and_then(Value::as_str) == Some(role_str) {
+                            let prev = last
+                                .get("content")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            last["content"] = json!(format!("{prev}\n\n{text}"));
+                            continue;
+                        }
+                    }
+                    claude_msgs.push(json!({ "role": role_str, "content": text }));
+                }
+                if claude_msgs.is_empty() {
+                    claude_msgs.push(json!({ "role": "user", "content": "" }));
+                }
                 let body = json!({
                     "model": model,
                     "max_tokens": 1024,
                     "system": system_prompt,
-                    "messages": [
-                        { "role": "user", "content": user_prompt }
-                    ]
+                    "messages": claude_msgs,
                 });
                 let resp = curl_json("POST", &url, &headers, Some(&body), 25)?;
                 resp.pointer("/content/0/text")
@@ -863,9 +1416,28 @@ impl AiHub {
             "google_gemini" => {
                 let url = format!("{base}/models/{model}:generateContent");
                 let headers = vec![("x-goog-api-key", api_key.to_string())];
+                let mut contents: Vec<Value> = Vec::new();
+                for m in history {
+                    let (role_str, text) = match m.role {
+                        ChatRole::System => ("user", format!("[System Note]\n{}", m.content)),
+                        ChatRole::User => ("user", m.content.clone()),
+                        ChatRole::Assistant => ("model", m.content.clone()),
+                        ChatRole::Tool => {
+                            let tname = m.tool_name.as_deref().unwrap_or("tool");
+                            ("user", format!("[Tool Result: {tname}]\n{}", m.content))
+                        }
+                    };
+                    contents.push(json!({
+                        "role": role_str,
+                        "parts": [{ "text": text }]
+                    }));
+                }
+                if contents.is_empty() {
+                    contents.push(json!({ "role": "user", "parts": [{ "text": "" }] }));
+                }
                 let body = json!({
                     "systemInstruction": { "parts": [{ "text": system_prompt }] },
-                    "contents": [{ "role": "user", "parts": [{ "text": user_prompt }] }],
+                    "contents": contents,
                     "generationConfig": { "temperature": 0.2 }
                 });
                 let resp = curl_json("POST", &url, &headers, Some(&body), 25)?;
@@ -935,6 +1507,57 @@ impl AiHub {
                 let headers = vec![("Authorization", format!("Bearer {api_key}"))];
                 match curl_json("GET", &url, &headers, None, 6) {
                     Ok(_) => (true, None, Some("Verified via Meshy API".to_string())),
+                    Err(err) => (
+                        false,
+                        None,
+                        Some(format!("Key saved; live probe unavailable ({err})")),
+                    ),
+                }
+            }
+            "rodin" => {
+                let url = format!("{base}/status");
+                let headers = vec![("Authorization", format!("Bearer {api_key}"))];
+                let body = json!({});
+                match curl_json("POST", &url, &headers, Some(&body), 6) {
+                    Ok(v) => {
+                        let st = v.get("status").and_then(Value::as_str).unwrap_or("ok");
+                        (
+                            true,
+                            None,
+                            Some(format!("Verified via Hyper3D Rodin /status ({st})")),
+                        )
+                    }
+                    Err(err) => (
+                        false,
+                        None,
+                        Some(format!("Key saved; live probe unavailable ({err})")),
+                    ),
+                }
+            }
+            "skybox" => {
+                let styles_url = format!("{base}/skybox/styles");
+                let headers = vec![("x-api-key", api_key.to_string())];
+                match curl_json("GET", &styles_url, &headers, None, 6) {
+                    Ok(_) => (
+                        true,
+                        None,
+                        Some("Verified via Blockade Labs Skybox /skybox/styles".to_string()),
+                    ),
+                    Err(err) if err.starts_with("HTTP 404:") => {
+                        let fallback_url = format!("{base}/imagine/requests/0");
+                        match curl_json("GET", &fallback_url, &headers, None, 6) {
+                            Ok(_) => (
+                                true,
+                                None,
+                                Some("Verified via Skybox /imagine/requests/0".to_string()),
+                            ),
+                            Err(err2) => (
+                                false,
+                                None,
+                                Some(format!("Key saved; live probe unavailable ({err2})")),
+                            ),
+                        }
+                    }
                     Err(err) => (
                         false,
                         None,
@@ -1160,10 +1783,10 @@ impl AiHub {
         }
         let mut map = Map::new();
         for (k, acct) in &self.accounts {
-            map.insert(k.clone(), acct.to_vault_json());
+            map.insert(k.clone(), acct.to_vault_json()?);
         }
         let doc = json!({
-            "version": 1,
+            "version": 2,
             "updated_at_unix": unix_now(),
             "accounts": Value::Object(map),
         });
@@ -1181,19 +1804,44 @@ impl Default for AiHub {
     }
 }
 
-/// Zero-extra-crate HTTPS JSON bridge backed by `curl.exe` (Windows) or `curl` (Unix).
-pub fn curl_json(
+fn validate_http_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return Err("URL must not be empty".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(format!(
+            "unsupported URL scheme (only http:// and https:// are allowed): '{trimmed}'"
+        ));
+    }
+    if trimmed
+        .bytes()
+        .any(|b| b <= 0x1F || b == 0x7F || b.is_ascii_whitespace())
+    {
+        return Err("URL contains invalid control or whitespace characters".to_string());
+    }
+    Ok(trimmed)
+}
+
+/// Binary-safe HTTP/HTTPS client backed by `curl.exe` (Windows) or `curl` (Unix).
+pub fn curl_bytes(
     method: &str,
     url: &str,
     headers: &[(&str, String)],
     body: Option<&Value>,
     timeout_s: u32,
-) -> Result<Value, String> {
+) -> Result<(u16, Vec<u8>), String> {
+    let clean_url = validate_http_url(url)?;
     let bin = if cfg!(windows) { "curl.exe" } else { "curl" };
     let mut cmd = Command::new(bin);
     cmd.arg("--silent")
         .arg("--show-error")
         .arg("--location")
+        .arg("--proto")
+        .arg("=http,https")
+        .arg("--proto-redir")
+        .arg("=http,https")
         .arg("--max-time")
         .arg(timeout_s.max(1).to_string())
         .arg("-X")
@@ -1215,7 +1863,8 @@ pub fn curl_json(
         None
     };
 
-    cmd.arg(url)
+    cmd.arg("--")
+        .arg(clean_url)
         .stdin(if body_bytes.is_some() {
             Stdio::piped()
         } else {
@@ -1250,19 +1899,40 @@ pub fn curl_json(
         });
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let (resp_body, status_code) = match stdout.rsplit_once(HTTP_STATUS_MARKER) {
-        Some((body_part, code_part)) => (
-            body_part.trim(),
-            code_part.trim().parse::<u16>().unwrap_or(0),
-        ),
-        None => (stdout.trim(), 200),
+    let stdout = &output.stdout;
+    let marker = HTTP_STATUS_MARKER.as_bytes();
+    let (resp_bytes, status_code) = if let Some(pos) = stdout
+        .windows(marker.len())
+        .rposition(|window| window == marker)
+    {
+        let code_slice = &stdout[pos + marker.len()..];
+        let code_str = String::from_utf8_lossy(code_slice);
+        let code = code_str.trim().parse::<u16>().unwrap_or(0);
+        (&stdout[..pos], code)
+    } else {
+        (stdout.as_slice(), 200)
     };
 
     if status_code >= 400 || status_code == 0 {
-        let preview: String = resp_body.chars().take(200).collect();
+        let preview_lossy = String::from_utf8_lossy(resp_bytes);
+        let preview: String = preview_lossy.trim().chars().take(200).collect();
         return Err(format!("HTTP {status_code}: {preview}"));
     }
+
+    Ok((status_code, resp_bytes.to_vec()))
+}
+
+/// Zero-extra-crate HTTPS JSON bridge backed by `curl.exe` (Windows) or `curl` (Unix).
+pub fn curl_json(
+    method: &str,
+    url: &str,
+    headers: &[(&str, String)],
+    body: Option<&Value>,
+    timeout_s: u32,
+) -> Result<Value, String> {
+    let (status_code, raw_bytes) = curl_bytes(method, url, headers, body, timeout_s)?;
+    let stdout = String::from_utf8_lossy(&raw_bytes);
+    let resp_body = stdout.trim();
 
     if resp_body.is_empty() {
         return Ok(json!({ "ok": true, "status": status_code }));
@@ -1627,12 +2297,73 @@ pub fn plan_deterministic(user_prompt: &str, _engine_introspect: &Value) -> Valu
         "provider": "builtin_planner",
         "model": "aether-deterministic-v1",
         "mode": "deterministic_planner",
+        "done": true,
         "reply": reply,
         "tool_calls": tool_calls,
     })
 }
 
-fn parse_llm_plan_json(raw: &str) -> Result<(String, Vec<Value>), String> {
+fn plan_deterministic_with_history(history: &[ChatMessage], engine_introspect: &Value) -> Value {
+    let last_user_idx = history.iter().rposition(|m| m.role == ChatRole::User);
+    let has_tool_after_user = last_user_idx.is_some_and(|idx| {
+        history[idx + 1..].iter().any(|m| m.role == ChatRole::Tool)
+    });
+    if has_tool_after_user {
+        return json!({
+            "ok": true,
+            "provider": "builtin_planner",
+            "model": "aether-deterministic-v1",
+            "mode": "deterministic_planner",
+            "done": true,
+            "reply": "Completed planned Aether MCP tool calls for this turn.",
+            "tool_calls": [],
+        });
+    }
+
+    let latest_user = last_user_idx
+        .and_then(|idx| history.get(idx))
+        .map(|m| m.content.as_str())
+        .unwrap_or("");
+    if history.len() > 1 {
+        let lower = latest_user.to_ascii_lowercase();
+        let has_domain_kw = contains_any(
+            &lower,
+            &[
+                "biped", "animation", "sprint", "walk", "run", "character", "shooter", "ik",
+                "recoil", "fire weapon", "path trac", "pathtrac", "4-bounce", "bounce",
+                "ray trac", "rt gi", "golden hour", "god-ray", "godray", "god ray",
+                "ultra cinema", "aces", "bloom", "storm", "thunder", "rain", "snow",
+                "blizzard", "courtyard", "medieval", "castle", "dungeon", "forest",
+                "build a", "create a world", "cabin", "campfire", "hearth", "bunker",
+                "sandbag", "shelter", "port", "unity", "unreal", "godot", "bevy",
+                "migrate", "point light", "warm light", "dramatic", "torch", "lamp",
+                "lantern", "sponza", "openxr", "headset", "package", "cook", "export game",
+            ],
+        );
+        if !has_domain_kw
+            && (lower.contains("inspect")
+                || lower.contains("observe")
+                || lower.contains("check")
+                || lower.contains("status"))
+        {
+            return json!({
+                "ok": true,
+                "provider": "builtin_planner",
+                "model": "aether-deterministic-v1",
+                "mode": "deterministic_planner",
+                "done": true,
+                "reply": "Planned 2 Aether MCP tool call(s): inspected scene state and captured compact observation.",
+                "tool_calls": [
+                    { "tool": "native_engine_introspect", "args": {} },
+                    { "tool": "observe", "args": { "compact": true } }
+                ],
+            });
+        }
+    }
+    plan_deterministic(latest_user, engine_introspect)
+}
+
+fn parse_llm_plan_json(raw: &str) -> Result<(String, Vec<Value>, bool), String> {
     let trimmed = raw.trim();
     let candidate = if let Some(rest) = trimmed.strip_prefix("```") {
         let after_lang = rest
@@ -1661,7 +2392,768 @@ fn parse_llm_plan_json(raw: &str) -> Result<(String, Vec<Value>), String> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    Ok((reply, calls))
+    let done = parsed.get("done").and_then(Value::as_bool).unwrap_or(false);
+    Ok((reply, calls, done))
+}
+
+fn extract_remote_status(provider: &str, resp: &Value) -> String {
+    match provider {
+        "tripo" => resp
+            .pointer("/data/status")
+            .and_then(Value::as_str)
+            .or_else(|| resp.get("status").and_then(Value::as_str))
+            .unwrap_or("unknown")
+            .to_string(),
+        "skybox" => resp
+            .get("status")
+            .and_then(Value::as_str)
+            .or_else(|| resp.pointer("/request/status").and_then(Value::as_str))
+            .unwrap_or("unknown")
+            .to_string(),
+        _ => resp
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string(),
+    }
+}
+
+fn extract_download_info(
+    provider: &str,
+    base: &str,
+    task_id: &str,
+    resp: &Value,
+    headers: &[(&str, String)],
+) -> (Option<String>, &'static str, AssetKind) {
+    match provider {
+        "meshy" => {
+            let url = resp
+                .pointer("/model_urls/glb")
+                .and_then(Value::as_str)
+                .or_else(|| resp.get("model_url").and_then(Value::as_str))
+                .map(ToString::to_string);
+            (url, "glb", AssetKind::MeshGlb)
+        }
+        "tripo" => {
+            let url = resp
+                .pointer("/data/output/model")
+                .and_then(Value::as_str)
+                .or_else(|| resp.pointer("/data/output/pbr_model").and_then(Value::as_str))
+                .or_else(|| resp.pointer("/output/model").and_then(Value::as_str))
+                .map(ToString::to_string);
+            (url, "glb", AssetKind::MeshGlb)
+        }
+        "rodin" => {
+            let mut url = resp
+                .pointer("/list/0/url")
+                .and_then(Value::as_str)
+                .or_else(|| resp.pointer("/jobs/0/url").and_then(Value::as_str))
+                .or_else(|| resp.pointer("/model_urls/glb").and_then(Value::as_str))
+                .or_else(|| resp.pointer("/output/model").and_then(Value::as_str))
+                .or_else(|| resp.get("download_url").and_then(Value::as_str))
+                .or_else(|| resp.get("url").and_then(Value::as_str))
+                .map(ToString::to_string);
+            if url.is_none() && !task_id.is_empty() {
+                let dl_endpoint = format!("{base}/download");
+                if let Ok(dl_resp) = curl_json(
+                    "POST",
+                    &dl_endpoint,
+                    headers,
+                    Some(&json!({ "task_uuid": task_id })),
+                    8,
+                ) {
+                    url = dl_resp
+                        .pointer("/list/0/url")
+                        .and_then(Value::as_str)
+                        .or_else(|| dl_resp.get("url").and_then(Value::as_str))
+                        .map(ToString::to_string);
+                }
+            }
+            (url, "glb", AssetKind::MeshGlb)
+        }
+        "skybox" => {
+            let url = resp
+                .get("file_url")
+                .and_then(Value::as_str)
+                .or_else(|| resp.pointer("/request/file_url").and_then(Value::as_str))
+                .map(ToString::to_string);
+            (url, "hdr", AssetKind::HdriPanorama)
+        }
+        _ => (None, "bin", AssetKind::LocalProcedural),
+    }
+}
+
+/// Sanitize a filename / task id component by removing path separators, `..`, and unsafe characters.
+pub fn sanitize_filename(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(64));
+    for ch in raw.chars() {
+        if out.len() >= 64 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else if ch == '.' && !out.ends_with('.') {
+            out.push('.');
+        } else {
+            out.push('_');
+        }
+    }
+    let collapsed = out.replace("..", "_");
+    let trimmed = collapsed.trim_matches(|c| c == '.' || c == '_');
+    if trimmed.is_empty() {
+        "asset".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Pure-Rust RFC 4648 standard Base64 encoder.
+fn b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    let mut chunks = input.chunks_exact(3);
+    for chunk in &mut chunks {
+        let n = ((chunk[0] as u32) << 16) | ((chunk[1] as u32) << 8) | (chunk[2] as u32);
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        out.push(TABLE[(n & 0x3f) as usize] as char);
+    }
+    let rem = chunks.remainder();
+    match rem.len() {
+        1 => {
+            let n = (rem[0] as u32) << 16;
+            out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+            out.push('=');
+            out.push('=');
+        }
+        2 => {
+            let n = ((rem[0] as u32) << 16) | ((rem[1] as u32) << 8);
+            out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+            out.push('=');
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Pure-Rust RFC 4648 standard Base64 decoder.
+fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.len() % 4 != 0 {
+        return Err("invalid base64 length".to_string());
+    }
+    let val = |c: u8| -> Result<u8, String> {
+        match c {
+            b'A'..=b'Z' => Ok(c - b'A'),
+            b'a'..=b'z' => Ok(c - b'a' + 26),
+            b'0'..=b'9' => Ok(c - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(format!("invalid base64 byte '{}'", c as char)),
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks_exact(4) {
+        let pad = usize::from(chunk[2] == b'=') + usize::from(chunk[3] == b'=');
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
+        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
+        out.push((a << 2) | (b >> 4));
+        if pad < 2 {
+            out.push((b << 4) | (c >> 2));
+        }
+        if pad < 1 {
+            out.push((c << 6) | d);
+        }
+    }
+    Ok(out)
+}
+
+// ============================================================================
+// M3.3 Async BYOK Asset Generation Job Pipeline (`M3-F11`)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetKind {
+    MeshGlb,
+    AudioWav,
+    HdriPanorama,
+    LocalProcedural,
+}
+
+impl AssetKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::MeshGlb => "glb",
+            Self::AudioWav => "wav",
+            Self::HdriPanorama => "hdr",
+            Self::LocalProcedural => "local_procedural",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetGenRequest {
+    pub provider: String,
+    pub prompt: String,
+    pub mode: String,
+    pub image_url: Option<String>,
+    pub name: Option<String>,
+    pub pos: [f32; 3],
+    pub tags: Vec<String>,
+    pub auto_import: bool,
+    pub poll_timeout_s: u32,
+    pub cache_dir: Option<PathBuf>,
+}
+
+impl Default for AssetGenRequest {
+    fn default() -> Self {
+        Self {
+            provider: "local_procedural".to_string(),
+            prompt: String::new(),
+            mode: "text_to_3d".to_string(),
+            image_url: None,
+            name: None,
+            pos: [0.0, 0.0, 0.0],
+            tags: vec!["ai_generated".to_string()],
+            auto_import: true,
+            poll_timeout_s: 30,
+            cache_dir: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetGenJobStatus {
+    Queued,
+    Submitting,
+    Polling { attempts: u32, remote_status: String },
+    Downloading { download_url: String },
+    ReadyToImport { local_path: PathBuf, kind: AssetKind, bytes_len: usize },
+    Imported { local_path: PathBuf, kind: AssetKind, report: Value },
+    Failed { error: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssetGenJob {
+    pub job_id: String,
+    pub provider: String,
+    pub prompt: String,
+    pub mode: String,
+    pub task_id: Option<String>,
+    pub poll_url: Option<String>,
+    pub name: String,
+    pub pos: [f32; 3],
+    pub tags: Vec<String>,
+    pub auto_import: bool,
+    pub status: AssetGenJobStatus,
+    pub suggested_tool_call: Option<Value>,
+    pub created_at_unix: u64,
+    pub updated_at_unix: u64,
+}
+
+/// Non-blocking background asset job tracker used by `HostCore` & `/api/ai/assets/*`.
+#[derive(Debug, Clone, Default)]
+pub struct AssetGenManager {
+    jobs: Arc<Mutex<BTreeMap<String, AssetGenJob>>>,
+    next_seq: Arc<AtomicU64>,
+}
+
+impl AssetGenManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn start_job(&self, hub: &AiHub, req: AssetGenRequest) -> Result<String, String> {
+        let clean_prompt = req.prompt.trim().to_string();
+        if clean_prompt.is_empty() {
+            return Err("asset generation prompt must not be empty".to_string());
+        }
+        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let job_id = format!("job_{}_{}", sanitize_filename(&req.provider), seq);
+        let default_name = req.name.clone().unwrap_or_else(|| {
+            format!(
+                "AI_{}",
+                sanitize_filename(&clean_prompt.chars().take(24).collect::<String>())
+            )
+        });
+        let now = unix_now();
+        let initial_job = AssetGenJob {
+            job_id: job_id.clone(),
+            provider: req.provider.trim().to_ascii_lowercase(),
+            prompt: clean_prompt.clone(),
+            mode: if req.mode.trim().is_empty() {
+                "text_to_3d".to_string()
+            } else {
+                req.mode.trim().to_string()
+            },
+            task_id: None,
+            poll_url: None,
+            name: default_name,
+            pos: req.pos,
+            tags: req.tags.clone(),
+            auto_import: req.auto_import,
+            status: AssetGenJobStatus::Queued,
+            suggested_tool_call: None,
+            created_at_unix: now,
+            updated_at_unix: now,
+        };
+        if let Ok(mut map) = self.jobs.lock() {
+            map.insert(job_id.clone(), initial_job);
+        }
+
+        let hub_snap = hub.clone();
+        let jobs_ref = Arc::clone(&self.jobs);
+        let jid = job_id.clone();
+
+        std::thread::spawn(move || {
+            let update_job = |f: &dyn Fn(&mut AssetGenJob)| {
+                if let Ok(mut map) = jobs_ref.lock() {
+                    if let Some(job) = map.get_mut(&jid) {
+                        f(job);
+                        job.updated_at_unix = unix_now();
+                    }
+                }
+            };
+
+            update_job(&|j| j.status = AssetGenJobStatus::Submitting);
+
+            let prov = req.provider.trim().to_ascii_lowercase();
+            let cache_override = req.cache_dir.as_deref();
+            let submit_res = hub_snap.generate_asset_with_options(
+                &prov,
+                &clean_prompt,
+                &req.mode,
+                req.image_url.as_deref(),
+                cache_override,
+                true,
+            );
+
+            let submit = match submit_res {
+                Ok(v) => v,
+                Err(err) => {
+                    update_job(&|j| j.status = AssetGenJobStatus::Failed { error: err.clone() });
+                    return;
+                }
+            };
+
+            if !submit["ok"].as_bool().unwrap_or(false) {
+                let err = submit["message"]
+                    .as_str()
+                    .unwrap_or("asset submission failed")
+                    .to_string();
+                update_job(&|j| j.status = AssetGenJobStatus::Failed { error: err.clone() });
+                return;
+            }
+
+            if prov == "local_procedural" || prov == "forge3d_local" {
+                let suggested = submit.get("suggested_tool_call").cloned();
+                update_job(&|j| {
+                    j.suggested_tool_call = suggested.clone();
+                    j.status = AssetGenJobStatus::ReadyToImport {
+                        local_path: PathBuf::from(&prov),
+                        kind: AssetKind::LocalProcedural,
+                        bytes_len: 0,
+                    };
+                });
+                return;
+            }
+
+            if prov == "elevenlabs" {
+                if let Some(dl_path) = submit["downloaded_path"].as_str() {
+                    let bytes_len = submit["bytes_len"].as_u64().unwrap_or(0) as usize;
+                    update_job(&|j| {
+                        j.status = AssetGenJobStatus::ReadyToImport {
+                            local_path: PathBuf::from(dl_path),
+                            kind: AssetKind::AudioWav,
+                            bytes_len,
+                        };
+                    });
+                } else {
+                    update_job(&|j| {
+                        j.status = AssetGenJobStatus::Failed {
+                            error: "elevenlabs did not return a WAV path".to_string(),
+                        };
+                    });
+                }
+                return;
+            }
+
+            let task_id = submit["task_id"].as_str().unwrap_or("").to_string();
+            let poll_url = submit["poll_url"].as_str().map(ToString::to_string);
+            let remote_status = submit["status"].as_str().unwrap_or("pending").to_string();
+            update_job(&|j| {
+                j.task_id = Some(task_id.clone());
+                j.poll_url = poll_url.clone();
+                j.status = AssetGenJobStatus::Polling {
+                    attempts: 0,
+                    remote_status: remote_status.clone(),
+                };
+            });
+
+            match hub_snap.poll_and_download_asset(
+                &prov,
+                &task_id,
+                poll_url.as_deref(),
+                cache_override,
+                true,
+                req.poll_timeout_s.clamp(1, 300),
+            ) {
+                Ok(polled) => {
+                    if let Some(dl_path) = polled["downloaded_path"].as_str() {
+                        let bytes_len = polled["bytes_len"].as_u64().unwrap_or(0) as usize;
+                        let kind = match polled["asset_kind"].as_str().unwrap_or("glb") {
+                            "wav" => AssetKind::AudioWav,
+                            "hdr" => AssetKind::HdriPanorama,
+                            "local_procedural" => AssetKind::LocalProcedural,
+                            _ => AssetKind::MeshGlb,
+                        };
+                        update_job(&|j| {
+                            j.status = AssetGenJobStatus::ReadyToImport {
+                                local_path: PathBuf::from(dl_path),
+                                kind,
+                                bytes_len,
+                            };
+                        });
+                    } else if polled["pending"].as_bool().unwrap_or(false) {
+                        let remote_st = polled["status"].as_str().unwrap_or("pending");
+                        let attempts = polled["attempts"].as_u64().unwrap_or(0);
+                        update_job(&|j| {
+                            j.status = AssetGenJobStatus::Failed {
+                                error: format!(
+                                    "job '{}' timed out after {} poll attempt(s) (last status: '{}')",
+                                    task_id, attempts, remote_st
+                                ),
+                            };
+                        });
+                    } else {
+                        update_job(&|j| {
+                            j.status = AssetGenJobStatus::Failed {
+                                error: format!(
+                                    "job '{}' completed without downloadable asset URL",
+                                    task_id
+                                ),
+                            };
+                        });
+                    }
+                }
+                Err(err) => {
+                    update_job(&|j| j.status = AssetGenJobStatus::Failed { error: err.clone() });
+                }
+            }
+        });
+
+        Ok(job_id)
+    }
+
+    pub fn job(&self, job_id: &str) -> Option<AssetGenJob> {
+        self.jobs.lock().ok().and_then(|m| m.get(job_id).cloned())
+    }
+
+    pub fn list_jobs(&self) -> Vec<AssetGenJob> {
+        self.jobs
+            .lock()
+            .map(|m| m.values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn ready_auto_import_jobs(&self) -> Vec<AssetGenJob> {
+        self.jobs
+            .lock()
+            .map(|m| {
+                m.values()
+                    .filter(|j| {
+                        j.auto_import && matches!(j.status, AssetGenJobStatus::ReadyToImport { .. })
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn mark_imported(
+        &self,
+        job_id: &str,
+        local_path: PathBuf,
+        kind: AssetKind,
+        report: Value,
+    ) {
+        if let Ok(mut map) = self.jobs.lock() {
+            if let Some(job) = map.get_mut(job_id) {
+                job.status = AssetGenJobStatus::Imported {
+                    local_path,
+                    kind,
+                    report,
+                };
+                job.updated_at_unix = unix_now();
+            }
+        }
+    }
+
+    pub fn mark_failed(&self, job_id: &str, error: String) {
+        if let Ok(mut map) = self.jobs.lock() {
+            if let Some(job) = map.get_mut(job_id) {
+                job.status = AssetGenJobStatus::Failed { error };
+                job.updated_at_unix = unix_now();
+            }
+        }
+    }
+}
+
+// ============================================================================
+// M3.3 Multi-Turn Stateful Agentic Chat Session (`M3-F10`)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatRole {
+    System,
+    User,
+    Assistant,
+    Tool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatToolCall {
+    pub id: String,
+    pub tool: String,
+    pub args: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatToolResult {
+    pub call_id: String,
+    pub tool: String,
+    pub ok: bool,
+    pub output: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: ChatRole,
+    pub content: String,
+    pub tool_calls: Vec<ChatToolCall>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub timestamp_unix: u64,
+}
+
+impl ChatMessage {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: ChatRole::System,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            tool_name: None,
+            timestamp_unix: unix_now(),
+        }
+    }
+
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: ChatRole::User,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            tool_name: None,
+            timestamp_unix: unix_now(),
+        }
+    }
+
+    pub fn assistant(content: impl Into<String>, tool_calls: Vec<ChatToolCall>) -> Self {
+        Self {
+            role: ChatRole::Assistant,
+            content: content.into(),
+            tool_calls,
+            tool_call_id: None,
+            tool_name: None,
+            timestamp_unix: unix_now(),
+        }
+    }
+
+    pub fn tool_result(
+        call_id: impl Into<String>,
+        tool: impl Into<String>,
+        output: &Value,
+    ) -> Self {
+        Self {
+            role: ChatRole::Tool,
+            content: serde_json::to_string(output).unwrap_or_else(|_| "{}".to_string()),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call_id.into()),
+            tool_name: Some(tool.into()),
+            timestamp_unix: unix_now(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentChatSession {
+    pub session_id: String,
+    pub provider: String,
+    pub model: Option<String>,
+    pub system_prompt: String,
+    pub messages: Vec<ChatMessage>,
+    pub active_tx_id: Option<u64>,
+    pub last_committed_tx_id: Option<u64>,
+    pub aborted: bool,
+    pub created_at_unix: u64,
+    pub updated_at_unix: u64,
+}
+
+impl AgentChatSession {
+    pub fn new(
+        session_id: impl Into<String>,
+        provider: impl Into<String>,
+        model: Option<String>,
+        system_prompt: Option<String>,
+    ) -> Self {
+        let now = unix_now();
+        Self {
+            session_id: session_id.into(),
+            provider: provider.into(),
+            model,
+            system_prompt: system_prompt.unwrap_or_default(),
+            messages: Vec::new(),
+            active_tx_id: None,
+            last_committed_tx_id: None,
+            aborted: false,
+            created_at_unix: now,
+            updated_at_unix: now,
+        }
+    }
+
+    pub fn append_message(&mut self, msg: ChatMessage) {
+        self.messages.push(msg);
+        self.updated_at_unix = unix_now();
+    }
+
+    pub fn clear_messages(&mut self) {
+        self.messages.clear();
+        self.aborted = false;
+        self.updated_at_unix = unix_now();
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatTurnReport {
+    pub ok: bool,
+    pub session_id: String,
+    pub provider: String,
+    pub model: String,
+    pub mode: String,
+    pub fallback: bool,
+    pub fallback_reason: Option<String>,
+    pub reply: String,
+    pub tool_calls: Vec<Value>,
+    pub executed_tools: Vec<Value>,
+    pub rounds: usize,
+    pub message_count: usize,
+    pub tx_id: Option<u64>,
+    pub rolled_back: bool,
+    pub aborted: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AgentChatManager {
+    sessions: BTreeMap<String, AgentChatSession>,
+    next_seq: u64,
+}
+
+impl AgentChatManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn create_session(
+        &mut self,
+        session_id: Option<&str>,
+        provider: &str,
+        model: Option<&str>,
+        system_prompt: Option<&str>,
+    ) -> AgentChatSession {
+        let sid = session_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| {
+                self.next_seq += 1;
+                format!("chat_{}_{}", unix_now(), self.next_seq)
+            });
+        let prov = if provider.trim().is_empty() {
+            "builtin_planner".to_string()
+        } else {
+            provider.trim().to_ascii_lowercase()
+        };
+        let sess = AgentChatSession::new(
+            sid.clone(),
+            prov,
+            model.map(ToString::to_string),
+            system_prompt.map(ToString::to_string),
+        );
+        self.sessions.insert(sid, sess.clone());
+        sess
+    }
+
+    pub fn get_or_create_session(
+        &mut self,
+        session_id: &str,
+        provider: &str,
+        model: Option<&str>,
+        system_prompt: Option<&str>,
+    ) -> &mut AgentChatSession {
+        if !self.sessions.contains_key(session_id) {
+            self.create_session(Some(session_id), provider, model, system_prompt);
+        }
+        let sess = self.sessions.get_mut(session_id).expect("session inserted");
+        if !provider.trim().is_empty() {
+            sess.provider = provider.trim().to_ascii_lowercase();
+        }
+        if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) {
+            sess.model = Some(m.to_string());
+        }
+        if let Some(sp) = system_prompt.map(str::trim).filter(|s| !s.is_empty()) {
+            sess.system_prompt = sp.to_string();
+        }
+        sess
+    }
+
+    pub fn get_session(&self, session_id: &str) -> Option<&AgentChatSession> {
+        self.sessions.get(session_id)
+    }
+
+    pub fn get_session_mut(&mut self, session_id: &str) -> Option<&mut AgentChatSession> {
+        self.sessions.get_mut(session_id)
+    }
+
+    pub fn list_sessions(&self) -> Vec<&AgentChatSession> {
+        self.sessions.values().collect()
+    }
+
+    pub fn clear_session(&mut self, session_id: &str) -> bool {
+        if let Some(sess) = self.sessions.get_mut(session_id) {
+            sess.clear_messages();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn delete_session(&mut self, session_id: &str) -> bool {
+        self.sessions.remove(session_id).is_some()
+    }
 }
 
 fn contains_any(haystack: &str, needles: &[&str]) -> bool {
@@ -1703,6 +3195,19 @@ fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn default_ai_cache_dir_for_vault(vault_path: &Path) -> PathBuf {
+    if let Ok(env_dir) = std::env::var("AETHER_AI_CACHE_DIR") {
+        if !env_dir.trim().is_empty() {
+            return PathBuf::from(env_dir.trim());
+        }
+    }
+    vault_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("generated_assets")
 }
 
 /// Default local vault path for `ai_accounts.json`.
@@ -1773,6 +3278,14 @@ mod tests {
         assert!(serialized_resp.contains("msy_••••7788"));
         assert_eq!(signed["provider"]["signed_in"], true);
 
+        // Verify zero plaintext key bytes on disk
+        let disk_text = fs::read_to_string(&path).expect("vault file must exist");
+        assert!(!disk_text.contains(raw_secret));
+        assert!(!disk_text.contains("\"api_key\""));
+        assert!(!hub.has_plaintext_keys_on_disk());
+        #[cfg(windows)]
+        assert!(disk_text.contains("\"api_key_dpapi\""));
+
         let list = hub.list_accounts_json();
         assert_eq!(list["total_providers"], 11);
         assert!(!list.to_string().contains(raw_secret));
@@ -1795,6 +3308,22 @@ mod tests {
         let out = hub.sign_out("meshy").expect("sign_out must succeed");
         assert_eq!(out["removed_from_vault"], true);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn fallback_and_base64_roundtrip_and_sanitize() {
+        for sample in [b"".as_slice(), b"a", b"ab", b"abc", b"hello DPAPI!"] {
+            let enc = b64_encode(sample);
+            let dec = b64_decode(&enc).expect("b64 decode");
+            assert_eq!(dec, sample);
+        }
+        let secret = "sk-ant-secret-key-0123456789";
+        let enc = fallback_protect(secret);
+        assert!(!enc.contains(secret));
+        assert_eq!(fallback_unprotect(&enc).unwrap(), secret);
+
+        assert_eq!(sanitize_filename("../../etc/passwd\0.glb"), "etc_passwd_.glb");
+        assert_eq!(sanitize_filename("..///\\\\"), "asset");
     }
 
     #[test]

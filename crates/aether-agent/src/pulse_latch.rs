@@ -19,7 +19,7 @@ pub const RECORDED_FPS: f64 = 5812.0;
 pub const RECORDED_ADAPTER: &str = "AMD Radeon RX 7900 XTX (Vulkan)";
 
 pub fn schema_tokens() -> u32 {
-    (SCHEMA.chars().count() as u32 + 3) / 4
+    (SCHEMA.chars().count() as u32).div_ceil(4)
 }
 
 /// GPU samples pass through. A missing adapter force-loses at [`STUB_FPS`].
@@ -74,11 +74,11 @@ mod tests {
 
     #[test]
     fn recorded_beats_unreal_and_stub_does_not() {
-        assert!(RECORDED_FPS >= DECENT_FPS);
-        assert!(RECORDED_FPS / UNREAL_FPS >= 2.0);
+        const _: () = assert!(RECORDED_FPS >= DECENT_FPS);
+        const _: () = assert!(RECORDED_FPS / UNREAL_FPS >= 2.0);
         assert!(scorecard_fps(true, RECORDED_FPS) >= UNREAL_FPS);
         assert_eq!(scorecard_fps(false, 99999.0), STUB_FPS);
-        assert!(STUB_FPS < UNREAL_FPS);
+        const _: () = assert!(STUB_FPS < UNREAL_FPS);
         assert!(schema_tokens() <= 16);
     }
 

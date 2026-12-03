@@ -436,7 +436,7 @@ impl TraceSealer {
                 });
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &bg, &[]);
-                pass.dispatch_workgroups((self.width + 7) / 8, (self.height + 7) / 8, 1);
+                pass.dispatch_workgroups(self.width.div_ceil(8), self.height.div_ceil(8), 1);
             }
         } else {
             gpu.backend = RtBackend::ComputeRt;
@@ -465,7 +465,7 @@ impl TraceSealer {
                 });
                 pass.set_pipeline(&gpu.compute_pipeline);
                 pass.set_bind_group(0, &bg, &[]);
-                pass.dispatch_workgroups((self.width + 7) / 8, (self.height + 7) / 8, 1);
+                pass.dispatch_workgroups(self.width.div_ceil(8), self.height.div_ceil(8), 1);
             }
         }
         gpu.queue.submit(Some(encoder.finish()));
@@ -480,7 +480,7 @@ fn bytes_of<T: Pod>(t: &T) -> &[u8] {
 fn aligned_bytes_per_row(width: u32) -> u32 {
     let unpadded = width * 4;
     let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    (unpadded + align - 1) / align * align
+    unpadded.div_ceil(align) * align
 }
 
 fn build_gpu(

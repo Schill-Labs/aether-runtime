@@ -119,6 +119,7 @@ impl World {
         self.entities.values().filter(move |e| e.tags.contains(tag))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         &mut self,
         name: impl Into<String>,

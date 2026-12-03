@@ -215,6 +215,39 @@ impl LayerMask {
         }
     }
 
+    /// Build a hierarchical bone mask selecting `root_bone` and all of its descendants.
+    pub fn from_bone_branch(skeleton: &Skeleton, root_bone: usize, weight: f32) -> Self {
+        let n = skeleton.joints.len();
+        let mut weights = vec![0.0f32; n];
+        if root_bone >= n {
+            return Self {
+                joint_weights: weights,
+            };
+        }
+        let w = weight.clamp(0.0, 1.0);
+        weights[root_bone] = w;
+        // Propagate down hierarchy regardless of joint ordering
+        for _ in 0..n {
+            let mut changed = false;
+            for i in 0..n {
+                if weights[i] == 0.0 {
+                    if let Some(p) = skeleton.joints[i].parent {
+                        if p < n && weights[p] > 0.0 {
+                            weights[i] = w;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        Self {
+            joint_weights: weights,
+        }
+    }
+
     pub fn blend_poses(&self, base: &[JointPose], overlay: &[JointPose]) -> Vec<JointPose> {
         let n = base.len().min(overlay.len());
         let mut out = Vec::with_capacity(n);
@@ -392,6 +425,7 @@ pub enum BtNode {
     },
     Condition(String),
     Action(String),
+    Utility(UtilitySelector),
 }
 
 impl BtNode {
@@ -473,6 +507,15 @@ impl BtNode {
                 bb.executed_actions.push(name.clone());
                 BtStatus::Success
             }
+            BtNode::Utility(sel) => {
+                if let Some(action) = sel.select(bb) {
+                    bb.strings.insert("utility_action".into(), action.clone());
+                    bb.executed_actions.push(action);
+                    BtStatus::Success
+                } else {
+                    BtStatus::Failure
+                }
+            }
         }
     }
 }
@@ -549,6 +592,21 @@ impl AiPerception {
         sound_events: &[(u32, Vec3, f32)],
         dt: f32,
     ) {
+        self.update_with_los(observer_pos, observer_fwd, candidates, sound_events, dt, |_, _| true);
+    }
+
+    /// Update vision & hearing perception with a real line-of-sight occlusion callback.
+    pub fn update_with_los<F>(
+        &mut self,
+        observer_pos: Vec3,
+        observer_fwd: Vec3,
+        candidates: &[(u32, Vec3)],
+        sound_events: &[(u32, Vec3, f32)],
+        dt: f32,
+        mut has_los: F,
+    ) where
+        F: FnMut(Vec3, Vec3) -> bool,
+    {
         let fwd = observer_fwd.normalize_or_zero();
         let half_fov_cos = (self.config.fov_deg * 0.5).to_radians().cos();
 
@@ -558,13 +616,13 @@ impl AiPerception {
             target.heard = false;
         }
 
-        // Vision cone check
+        // Vision cone + LOS occlusion check
         for &(id, pos) in candidates {
             let delta = pos - observer_pos;
             let dist = delta.length();
             if dist <= self.config.view_dist && dist > 1e-5 {
                 let dir = delta / dist;
-                if dir.dot(fwd) >= half_fov_cos {
+                if dir.dot(fwd) >= half_fov_cos && has_los(observer_pos, pos) {
                     let entry = self.targets.entry(id).or_insert(PerceivedTarget {
                         entity_id: id,
                         last_known_pos: pos,
@@ -604,6 +662,260 @@ impl AiPerception {
         // Memory decay & eviction
         let mem = self.config.memory_sec.max(0.1);
         self.targets.retain(|_, t| t.time_since_seen <= mem);
+    }
+
+    /// Write highest-awareness target & acoustic cues into a [`Blackboard`] for BT / Utility AI.
+    pub fn sync_to_blackboard(&self, observer_pos: Vec3, bb: &mut Blackboard) {
+        let mut best_target: Option<&PerceivedTarget> = None;
+        let mut best_heard: Option<&PerceivedTarget> = None;
+        for t in self.targets.values() {
+            if best_target.is_none_or(|b| t.awareness > b.awareness) {
+                best_target = Some(t);
+            }
+            if t.heard && best_heard.is_none_or(|b| t.awareness > b.awareness) {
+                best_heard = Some(t);
+            }
+        }
+
+        if let Some(t) = best_target {
+            let dist = observer_pos.distance(t.last_known_pos);
+            bb.bools.insert("enemy_visible".into(), t.seen);
+            bb.bools.insert("has_target".into(), true);
+            bb.vec3s.insert("nearest_threat_pos".into(), t.last_known_pos);
+            bb.floats.insert("nearest_threat_dist".into(), dist);
+            bb.floats.insert("awareness".into(), t.awareness);
+        } else {
+            bb.bools.insert("enemy_visible".into(), false);
+            bb.bools.insert("has_target".into(), false);
+            bb.floats.insert("nearest_threat_dist".into(), 999.0);
+            bb.floats.insert("awareness".into(), 0.0);
+        }
+
+        if let Some(h) = best_heard {
+            bb.bools.insert("heard_sound".into(), true);
+            bb.vec3s.insert("last_sound_pos".into(), h.last_known_pos);
+        } else {
+            bb.bools.insert("heard_sound".into(), false);
+        }
+    }
+}
+
+// ============================================================================
+// 5. Utility AI & Unified Agent Brain Controller
+// ============================================================================
+
+#[derive(Clone, Copy, Debug)]
+pub enum ResponseCurve {
+    Linear,
+    Quadratic(f32),
+    Logistic { k: f32, mid: f32 },
+    Step(f32),
+}
+
+impl ResponseCurve {
+    pub fn eval(self, x: f32) -> f32 {
+        let xc = x.clamp(0.0, 1.0);
+        match self {
+            ResponseCurve::Linear => xc,
+            ResponseCurve::Quadratic(exp) => xc.powf(exp.max(0.01)),
+            ResponseCurve::Logistic { k, mid } => {
+                (1.0 / (1.0 + (-k * (xc - mid)).exp())).clamp(0.0, 1.0)
+            }
+            ResponseCurve::Step(thresh) => {
+                if xc >= thresh {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Consideration {
+    pub key: String,
+    pub min: f32,
+    pub max: f32,
+    pub curve: ResponseCurve,
+    pub invert: bool,
+}
+
+impl Consideration {
+    pub fn new(key: impl Into<String>, min: f32, max: f32, curve: ResponseCurve, invert: bool) -> Self {
+        Self {
+            key: key.into(),
+            min,
+            max,
+            curve,
+            invert,
+        }
+    }
+
+    pub fn score(&self, bb: &Blackboard) -> f32 {
+        let raw = bb
+            .floats
+            .get(&self.key)
+            .copied()
+            .unwrap_or_else(|| if bb.bools.get(&self.key).copied().unwrap_or(false) { 1.0 } else { 0.0 });
+        let span = self.max - self.min;
+        let norm = if span.abs() > 1e-6 {
+            ((raw - self.min) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let shaped = self.curve.eval(norm);
+        if self.invert {
+            (1.0 - shaped).clamp(0.0, 1.0)
+        } else {
+            shaped.clamp(0.0, 1.0)
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct UtilityAction {
+    pub name: String,
+    pub weight: f32,
+    pub cooldown_s: f32,
+    pub last_run_s: f32,
+    pub considerations: Vec<Consideration>,
+}
+
+impl UtilityAction {
+    pub fn new(name: impl Into<String>, weight: f32, considerations: Vec<Consideration>) -> Self {
+        Self {
+            name: name.into(),
+            weight,
+            cooldown_s: 0.0,
+            last_run_s: -1000.0,
+            considerations,
+        }
+    }
+
+    pub fn score(&self, bb: &Blackboard) -> f32 {
+        if self.cooldown_s > 0.0 && bb.clock - self.last_run_s < self.cooldown_s {
+            return 0.0;
+        }
+        if self.considerations.is_empty() {
+            return self.weight.max(0.0);
+        }
+        // Compensated geometric product (Dave Mark Utility AI formulation)
+        let mut prod = 1.0f32;
+        for c in &self.considerations {
+            let s = c.score(bb);
+            if s <= 1e-6 {
+                return 0.0;
+            }
+            prod *= s;
+        }
+        let n = self.considerations.len() as f32;
+        let mod_factor = 1.0 - (1.0 / n);
+        let makeup = (1.0 - prod) * mod_factor;
+        let compensated = prod + makeup * prod;
+        (compensated * self.weight).max(0.0)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UtilitySelector {
+    pub actions: Vec<UtilityAction>,
+}
+
+impl UtilitySelector {
+    pub fn new(actions: Vec<UtilityAction>) -> Self {
+        Self { actions }
+    }
+
+    pub fn score_all(&self, bb: &Blackboard) -> Vec<(&str, f32)> {
+        self.actions
+            .iter()
+            .map(|a| (a.name.as_str(), a.score(bb)))
+            .collect()
+    }
+
+    pub fn select(&mut self, bb: &Blackboard) -> Option<String> {
+        let mut best_idx: Option<usize> = None;
+        let mut best_score = 0.0f32;
+        for (i, a) in self.actions.iter().enumerate() {
+            let s = a.score(bb);
+            if s > best_score {
+                best_score = s;
+                best_idx = Some(i);
+            }
+        }
+        if let Some(idx) = best_idx {
+            self.actions[idx].last_run_s = bb.clock;
+            Some(self.actions[idx].name.clone())
+        } else {
+            None
+        }
+    }
+}
+
+/// Shared trait unifying perception, blackboards, Behavior Trees, Utility AI,
+/// human autonomy agents, and tactical squad agents.
+pub trait UnifiedAiAgent {
+    fn agent_id(&self) -> u32;
+    fn position(&self) -> Vec3;
+    fn forward(&self) -> Vec3;
+    fn write_blackboard(&self, bb: &mut Blackboard);
+    fn apply_decision(&mut self, action: &str, bb: &Blackboard);
+}
+
+#[derive(Clone, Debug)]
+pub struct UnifiedAiController {
+    pub perception: AiPerception,
+    pub blackboard: Blackboard,
+    pub behavior_tree: Option<BehaviorTree>,
+    pub utility: Option<UtilitySelector>,
+}
+
+impl UnifiedAiController {
+    pub fn new(sensor: SensorConfig) -> Self {
+        Self {
+            perception: AiPerception::new(sensor),
+            blackboard: Blackboard::default(),
+            behavior_tree: None,
+            utility: None,
+        }
+    }
+
+    pub fn tick(
+        &mut self,
+        dt: f32,
+        agent: &mut dyn UnifiedAiAgent,
+        candidates: &[(u32, Vec3)],
+        sounds: &[(u32, Vec3, f32)],
+        has_los: &mut dyn FnMut(Vec3, Vec3) -> bool,
+    ) -> Option<String> {
+        let pos = agent.position();
+        let fwd = agent.forward();
+        self.perception
+            .update_with_los(pos, fwd, candidates, sounds, dt, has_los);
+        self.perception.sync_to_blackboard(pos, &mut self.blackboard);
+        agent.write_blackboard(&mut self.blackboard);
+
+        self.blackboard.executed_actions.clear();
+        let mut chosen: Option<String> = None;
+
+        if let Some(bt) = &mut self.behavior_tree {
+            bt.tick(dt, &mut self.blackboard);
+            chosen = self.blackboard.executed_actions.last().cloned();
+        } else {
+            self.blackboard.clock += dt;
+        }
+
+        if chosen.is_none() {
+            if let Some(util) = &mut self.utility {
+                chosen = util.select(&self.blackboard);
+            }
+        }
+
+        if let Some(ref act) = chosen {
+            agent.apply_decision(act, &self.blackboard);
+        }
+        chosen
     }
 }
 
@@ -750,5 +1062,78 @@ mod tests {
         // Advance past memory_sec with no stimuli -> forgotten
         perc.update(Vec3::ZERO, Vec3::Z, &[], &[], 1.5);
         assert!(perc.targets.is_empty());
+    }
+
+    #[test]
+    fn utility_ai_los_perception_and_unified_controller() {
+        struct MockAgent {
+            id: u32,
+            pos: Vec3,
+            hp: f32,
+            last_action: String,
+        }
+        impl UnifiedAiAgent for MockAgent {
+            fn agent_id(&self) -> u32 {
+                self.id
+            }
+            fn position(&self) -> Vec3 {
+                self.pos
+            }
+            fn forward(&self) -> Vec3 {
+                Vec3::Z
+            }
+            fn write_blackboard(&self, bb: &mut Blackboard) {
+                bb.floats.insert("health".into(), self.hp);
+            }
+            fn apply_decision(&mut self, action: &str, _bb: &Blackboard) {
+                self.last_action = action.to_string();
+            }
+        }
+
+        let util = UtilitySelector::new(vec![
+            UtilityAction::new(
+                "retreat_heal",
+                1.2,
+                vec![Consideration::new("health", 0.0, 100.0, ResponseCurve::Linear, true)],
+            ),
+            UtilityAction::new(
+                "engage_enemy",
+                1.0,
+                vec![
+                    Consideration::new("enemy_visible", 0.0, 1.0, ResponseCurve::Step(0.5), false),
+                    Consideration::new("health", 0.0, 100.0, ResponseCurve::Linear, false),
+                ],
+            ),
+        ]);
+
+        let mut ctrl = UnifiedAiController::new(SensorConfig::default());
+        ctrl.behavior_tree = Some(BehaviorTree::new(BtNode::Utility(util)));
+
+        let mut healthy = MockAgent {
+            id: 1,
+            pos: Vec3::ZERO,
+            hp: 95.0,
+            last_action: String::new(),
+        };
+        // Blocked LOS -> enemy_visible stays false, so retreat_heal wins weakly over 0
+        let chosen_blocked = ctrl.tick(
+            0.2,
+            &mut healthy,
+            &[(99, Vec3::new(0.0, 0.0, 8.0))],
+            &[],
+            &mut |_, _| false,
+        );
+        assert_eq!(chosen_blocked.as_deref(), Some("retreat_heal"));
+
+        // Clear LOS -> enemy_visible = true, engage_enemy wins strongly
+        let chosen_clear = ctrl.tick(
+            0.2,
+            &mut healthy,
+            &[(99, Vec3::new(0.0, 0.0, 8.0))],
+            &[],
+            &mut |_, _| true,
+        );
+        assert_eq!(chosen_clear.as_deref(), Some("engage_enemy"));
+        assert_eq!(healthy.last_action, "engage_enemy");
     }
 }

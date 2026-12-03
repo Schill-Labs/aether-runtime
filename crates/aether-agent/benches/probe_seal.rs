@@ -35,7 +35,7 @@ fn main() {
         .call("observe", json!({ "compact": false, "limit": 64 }))
         .unwrap();
     let full_chars = serde_json::to_string(&full).unwrap().len();
-    let full_tokens = (full_chars + 3) / 4;
+    let full_tokens = full_chars.div_ceil(4);
 
     let branches = json!({
         "token_budget": 256,

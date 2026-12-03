@@ -75,11 +75,15 @@ fn main() {
     let p99 = percentile(&mut sorted99, 0.99);
     let mean = samples.iter().sum::<f64>() / samples.len().max(1) as f64;
     let maturity = ecs_maturity_index(p50, success);
-    let beats_compose = p50 <= BEVY_COMPOSE_MS
-        && p50 <= UNITY_COMPOSE_MS
-        && p50 <= UNREAL_COMPOSE_MS
-        && p50 <= GODOT_COMPOSE_MS
-        && success >= 1.0;
+    let best_compose_ms = [
+        BEVY_COMPOSE_MS,
+        UNITY_COMPOSE_MS,
+        UNREAL_COMPOSE_MS,
+        GODOT_COMPOSE_MS,
+    ]
+    .into_iter()
+    .fold(f64::INFINITY, f64::min);
+    let beats_compose = p50 <= best_compose_ms && success >= 1.0;
     let beats_maturity = maturity >= 1.15;
     let pass = beats_compose && beats_maturity && ECS_SKILLS.len() >= 7 && ECS_PACKS.len() >= 5;
 

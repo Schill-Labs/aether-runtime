@@ -6,7 +6,7 @@
 //! (JSON chars/4). Competitor totals are `steps_literature` × the same
 //! estimator on one editor-play payload (a lower bound: publish is extra).
 
-use crate::ease::{steps_literature, STEPS_TO_PLAYABLE_MEASURED};
+use crate::ease::steps_literature;
 use crate::probe::estimate_tokens;
 use serde_json::{json, Value};
 
@@ -85,6 +85,7 @@ pub fn phases(steps: &[Value]) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ease::STEPS_TO_PLAYABLE_MEASURED;
     use crate::{agent_scorecard, plan_goal, BenchMetrics, ToolRuntime};
     use serde_json::json;
     use std::fs;

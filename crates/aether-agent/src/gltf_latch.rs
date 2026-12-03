@@ -37,6 +37,7 @@ impl GltfLatch {
     }
 
     /// Latch a glTF URL into a mesh digest + optional spawn bind.
+    #[allow(clippy::too_many_arguments)]
     pub fn latch(
         &mut self,
         world: &mut World,

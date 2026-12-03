@@ -6,7 +6,14 @@
 //! skeletons smoothly every frame.
 
 use crate::animation::{JointPose, Skeleton};
+use crate::character_ai::{
+    AiPerception, Blackboard, Consideration, ResponseCurve, SensorConfig, UnifiedAiAgent,
+    UtilityAction, UtilitySelector,
+};
+use crate::nav::recast3d::NavMesh3D;
 use glam::{Quat, Vec3};
+use rayon::prelude::*;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HumanPhysiology {
@@ -245,10 +252,88 @@ impl HumanAgent {
     }
 }
 
+impl UnifiedAiAgent for HumanAgent {
+    fn agent_id(&self) -> u32 {
+        self.id
+    }
+
+    fn position(&self) -> Vec3 {
+        self.position
+    }
+
+    fn forward(&self) -> Vec3 {
+        Vec3::new(self.facing_yaw_rad.sin(), 0.0, self.facing_yaw_rad.cos())
+    }
+
+    fn write_blackboard(&self, bb: &mut Blackboard) {
+        bb.floats.insert("health".into(), self.physiology.health);
+        bb.floats.insert("adrenaline".into(), self.physiology.adrenaline);
+        bb.floats.insert("suppression".into(), self.physiology.suppression);
+        bb.floats.insert("flinch".into(), self.physiology.flinch_impulse);
+        bb.floats.insert("core_temp_c".into(), self.physiology.core_temp_c);
+    }
+
+    fn apply_decision(&mut self, action: &str, bb: &Blackboard) {
+        match action {
+            "wounded" => {
+                self.behavior = HumanBehaviorState::Wounded;
+                self.move_target = None;
+            }
+            "flinch" => {
+                self.behavior = HumanBehaviorState::Flinching;
+            }
+            "revive_ally" => {
+                self.behavior = HumanBehaviorState::RevivingAlly;
+                if let Some(&pos) = bb.vec3s.get("wounded_ally_pos") {
+                    self.move_target = Some(pos);
+                }
+            }
+            "take_cover" => {
+                self.behavior = HumanBehaviorState::TakingCover;
+                if let Some(&pos) = bb.vec3s.get("nearest_cover_pos") {
+                    self.move_target = Some(pos);
+                }
+            }
+            "corner_peek" => {
+                self.behavior = HumanBehaviorState::CornerPeeking;
+            }
+            "engage" => {
+                self.behavior = HumanBehaviorState::EngagingTarget;
+                if let Some(&pos) = bb.vec3s.get("nearest_threat_pos") {
+                    self.move_target = Some(pos);
+                }
+            }
+            "bound_overwatch" => {
+                self.behavior = HumanBehaviorState::BoundingOverwatch;
+                if let Some(&pos) = bb.vec3s.get("nearest_cover_pos") {
+                    self.move_target = Some(pos);
+                }
+            }
+            "seek_shelter" => {
+                self.behavior = HumanBehaviorState::SeekingShelter;
+                if let Some(&pos) = bb.vec3s.get("nearest_shelter_pos") {
+                    self.move_target = Some(pos);
+                }
+            }
+            "warm_at_fire" => {
+                self.behavior = HumanBehaviorState::WarmingAtFire;
+                if let Some(&pos) = bb.vec3s.get("nearest_fire_pos") {
+                    self.move_target = Some(pos);
+                }
+            }
+            _ => {
+                self.behavior = HumanBehaviorState::IdleObserving;
+                self.move_target = None;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct HumanAutonomySystem {
     pub agents: Vec<HumanAgent>,
     pub sim_time_s: f32,
+    perceptions: HashMap<u32, AiPerception>,
 }
 
 impl HumanAutonomySystem {
@@ -256,7 +341,12 @@ impl HumanAutonomySystem {
         Self {
             agents: Vec::new(),
             sim_time_s: 0.0,
+            perceptions: HashMap::new(),
         }
+    }
+
+    pub fn agent_perception(&self, agent_id: u32) -> Option<&AiPerception> {
+        self.perceptions.get(&agent_id)
     }
 
     pub fn add_agent(&mut self, agent: HumanAgent) -> usize {
@@ -307,7 +397,7 @@ impl HumanAutonomySystem {
                 let dist = agent.position.distance(s.position).max(0.25);
                 let perceived = s.loudness / (1.0 + dist * 0.14);
                 if perceived > 0.18 {
-                    let is_better = strongest_sound.map_or(true, |(best, _)| perceived > best);
+                    let is_better = strongest_sound.is_none_or(|(best, _)| perceived > best);
                     if is_better {
                         strongest_sound = Some((perceived, s));
                     }
@@ -650,6 +740,257 @@ impl HumanAutonomySystem {
 
         callouts
     }
+
+    /// Build the default Utility AI brain scoring combat cover, ally rescue, shelter, warmth, and engagement.
+    pub fn default_utility_brain() -> UtilitySelector {
+        UtilitySelector::new(vec![
+            UtilityAction::new(
+                "wounded",
+                2.5,
+                vec![Consideration::new("health", 30.0, 31.0, ResponseCurve::Step(0.5), true)],
+            ),
+            UtilityAction::new(
+                "flinch",
+                2.2,
+                vec![Consideration::new("flinch", 0.44, 0.45, ResponseCurve::Step(0.95), false)],
+            ),
+            UtilityAction::new(
+                "revive_ally",
+                1.8,
+                vec![
+                    Consideration::new("has_wounded_ally", 0.0, 1.0, ResponseCurve::Step(0.5), false),
+                    Consideration::new("wounded_ally_dist", 0.0, 25.0, ResponseCurve::Linear, true),
+                ],
+            ),
+            UtilityAction::new(
+                "take_cover",
+                1.6,
+                vec![
+                    Consideration::new("has_cover", 0.0, 1.0, ResponseCurve::Step(0.5), false),
+                    Consideration::new("suppression", 0.25, 0.9, ResponseCurve::Linear, false),
+                ],
+            ),
+            UtilityAction::new(
+                "engage",
+                1.35,
+                vec![
+                    Consideration::new("enemy_visible", 0.0, 1.0, ResponseCurve::Step(0.5), false),
+                    Consideration::new("suppression", 0.0, 0.85, ResponseCurve::Linear, true),
+                ],
+            ),
+            UtilityAction::new(
+                "seek_shelter",
+                1.25,
+                vec![
+                    Consideration::new("harsh_weather", 0.35, 1.0, ResponseCurve::Linear, false),
+                    Consideration::new("in_shelter", 0.0, 1.0, ResponseCurve::Step(0.5), true),
+                    Consideration::new("has_shelter", 0.0, 1.0, ResponseCurve::Step(0.5), false),
+                ],
+            ),
+            UtilityAction::new(
+                "warm_at_fire",
+                1.15,
+                vec![
+                    Consideration::new("temperature_c", -5.0, 18.0, ResponseCurve::Linear, true),
+                    Consideration::new("has_fire", 0.0, 1.0, ResponseCurve::Step(0.5), false),
+                ],
+            ),
+            UtilityAction::new("idle", 0.15, vec![]),
+        ])
+    }
+
+    /// Unified autonomy step wiring [`AiPerception`] (with optional LOS callback),
+    /// [`UtilitySelector`], and 3D [`NavMesh3D`] pathing (plus `rayon` physiology batching).
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_unified(
+        &mut self,
+        dt_s: f32,
+        weather_rain: f32,
+        weather_snow: f32,
+        ambient_temp_c: f32,
+        shelter_positions: &[Vec3],
+        campfire_positions: &[Vec3],
+        cover_positions: &[Vec3],
+        threats: &[Vec3],
+        sounds: &[SoundStimulus],
+        nav: Option<&NavMesh3D>,
+        los: Option<&dyn Fn(Vec3, Vec3) -> bool>,
+    ) -> Vec<SocialCallout> {
+        let dt = dt_s.clamp(1.0e-4, 0.25);
+        self.sim_time_s += dt;
+        let rain = weather_rain.clamp(0.0, 1.0);
+        let snow = weather_snow.clamp(0.0, 1.0);
+        let harsh_weather = (rain * 0.85 + snow).clamp(0.0, 1.0);
+        let sim_t = self.sim_time_s;
+
+        let wounded_allies: Vec<(u32, u8, Vec3)> = self
+            .agents
+            .iter()
+            .filter(|a| a.physiology.health > 0.0 && a.physiology.health <= 30.0)
+            .map(|a| (a.id, a.team, a.position))
+            .collect();
+
+        let threat_candidates: Vec<(u32, Vec3)> = threats
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (10_000 + i as u32, p))
+            .collect();
+        let sound_tuples: Vec<(u32, Vec3, f32)> = sounds
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (20_000 + i as u32, s.position, s.loudness))
+            .collect();
+
+        let mut callouts = Vec::new();
+        let mut brain = Self::default_utility_brain();
+
+        for agent in &mut self.agents {
+            agent.callout_cooldown_s = (agent.callout_cooldown_s - dt).max(0.0);
+            agent.peek_phase_s += dt;
+            agent.recoil_kick_rad *= (-dt * 12.0).exp();
+
+            let perc = self.perceptions.entry(agent.id).or_insert_with(|| {
+                AiPerception::new(SensorConfig {
+                    fov_deg: 130.0,
+                    view_dist: 35.0,
+                    hearing_dist: 24.0,
+                    memory_sec: 4.0,
+                })
+            });
+            let eye = agent.position + Vec3::new(0.0, 1.55, 0.0);
+            let fwd = agent.forward();
+            perc.update_with_los(eye, fwd, &threat_candidates, &sound_tuples, dt, |a, b| {
+                los.is_none_or(|f| f(a, b + Vec3::new(0.0, 1.2, 0.0)))
+            });
+
+            let mut bb = Blackboard {
+                clock: sim_t,
+                ..Default::default()
+            };
+            perc.sync_to_blackboard(agent.position, &mut bb);
+            agent.write_blackboard(&mut bb);
+            bb.floats.insert("harsh_weather".into(), harsh_weather);
+            bb.floats.insert("temperature_c".into(), ambient_temp_c);
+
+            let nearest_shelter = nearest_point(agent.position, shelter_positions);
+            let nearest_fire = nearest_point(agent.position, campfire_positions);
+            let nearest_cover = nearest_point(agent.position, cover_positions);
+            let in_shelter = nearest_shelter.is_some_and(|(_, d)| d <= 2.4);
+            let _near_fire = nearest_fire.is_some_and(|(_, d)| d <= 2.8);
+
+            bb.bools.insert("in_shelter".into(), in_shelter);
+            bb.bools.insert("has_shelter".into(), nearest_shelter.is_some());
+            bb.bools.insert("has_fire".into(), nearest_fire.is_some());
+            bb.bools.insert("has_cover".into(), nearest_cover.is_some());
+            if let Some((sp, _)) = nearest_shelter {
+                bb.vec3s.insert("nearest_shelter_pos".into(), sp);
+            }
+            if let Some((fp, _)) = nearest_fire {
+                bb.vec3s.insert("nearest_fire_pos".into(), fp);
+            }
+            if let Some((cp, _)) = nearest_cover {
+                bb.vec3s.insert("nearest_cover_pos".into(), cp);
+            }
+
+            if let Some((_, pos, dist)) = wounded_allies
+                .iter()
+                .filter(|&&(wid, team, _)| wid != agent.id && team == agent.team)
+                .min_by(|a, b| {
+                    agent
+                        .position
+                        .distance_squared(a.2)
+                        .total_cmp(&agent.position.distance_squared(b.2))
+                })
+                .map(|&(wid, _, pos)| (wid, pos, agent.position.distance(pos)))
+            {
+                bb.bools.insert("has_wounded_ally".into(), true);
+                bb.vec3s.insert("wounded_ally_pos".into(), pos);
+                bb.floats.insert("wounded_ally_dist".into(), dist);
+            } else {
+                bb.bools.insert("has_wounded_ally".into(), false);
+            }
+
+            let prev_behavior = agent.behavior;
+            if let Some(action) = brain.select(&bb) {
+                agent.apply_decision(&action, &bb);
+            }
+
+            if agent.behavior != prev_behavior && agent.callout_cooldown_s <= 0.0 {
+                let kind = match agent.behavior {
+                    HumanBehaviorState::Wounded => Some(SocialCalloutKind::MedicNeeded),
+                    HumanBehaviorState::EngagingTarget => Some(SocialCalloutKind::ContactBearing),
+                    HumanBehaviorState::TakingCover => Some(SocialCalloutKind::ReloadingCoverMe),
+                    HumanBehaviorState::RevivingAlly => Some(SocialCalloutKind::CoveringYou),
+                    HumanBehaviorState::SeekingShelter => Some(SocialCalloutKind::SeekingShelter),
+                    _ => None,
+                };
+                if let Some(k) = kind {
+                    callouts.push(SocialCallout {
+                        speaker_id: agent.id,
+                        kind: k,
+                        target_pos: agent.move_target,
+                        timestamp_s: sim_t,
+                    });
+                    agent.callout_cooldown_s = 3.5;
+                }
+            }
+
+            // Navigate via 3D Recast NavMesh when provided
+            let steer_goal = agent.move_target.map(|goal| {
+                if let Some(nav3d) = nav {
+                    if let Some(path) = nav3d.find_path(agent.position, goal, Vec3::new(2.0, 2.5, 2.0)) {
+                        for &wp in &path.waypoints {
+                            if agent.position.distance(wp) > 0.4 {
+                                return wp;
+                            }
+                        }
+                    }
+                }
+                goal
+            });
+
+            if let Some(target) = steer_goal {
+                let to_t = Vec3::new(target.x - agent.position.x, 0.0, target.z - agent.position.z);
+                let dist = to_t.length();
+                if dist > 0.35 {
+                    let speed = 3.2;
+                    let dir = to_t / dist;
+                    let step_len = (speed * dt).min(dist);
+                    agent.velocity = dir * (step_len / dt);
+                    agent.position += dir * step_len;
+                    if (target.y - agent.position.y).abs() < 2.0 {
+                        agent.position.y += (target.y - agent.position.y) * (dt * 6.0).clamp(0.0, 1.0);
+                    }
+                    let target_yaw = dir.x.atan2(dir.z);
+                    agent.facing_yaw_rad =
+                        lerp_angle(agent.facing_yaw_rad, target_yaw, (dt * 6.0).clamp(0.0, 1.0));
+                } else {
+                    agent.velocity = Vec3::ZERO;
+                }
+            } else {
+                agent.velocity = Vec3::ZERO;
+            }
+        }
+
+        // Parallel physiology update above batch threshold
+        let update_phys = |agent: &mut HumanAgent| {
+            let breaths_per_sec = 0.23 + ((agent.physiology.heart_rate_bpm - 65.0) / 120.0) * 0.40;
+            agent.physiology.breath_phase_rad =
+                (agent.physiology.breath_phase_rad + dt * breaths_per_sec * std::f32::consts::TAU)
+                    .rem_euclid(std::f32::consts::TAU);
+            agent.physiology.suppression = (agent.physiology.suppression - dt * 0.35).clamp(0.0, 1.0);
+            agent.physiology.flinch_impulse = (agent.physiology.flinch_impulse - dt * 2.4).clamp(0.0, 1.0);
+            agent.pose.chest_breath_scale =
+                1.0 + agent.physiology.breath_phase_rad.sin() * 0.032 * agent.physiology.breath_depth;
+        };
+        if self.agents.len() >= 64 {
+            self.agents.par_iter_mut().for_each(update_phys);
+        } else {
+            self.agents.iter_mut().for_each(update_phys);
+        }
+
+        callouts
+    }
 }
 
 /// Layer live `HumanPoseDriver` overrides (breathing, head look-at, crouch, recoil, shiver, aiming)
@@ -939,5 +1280,102 @@ mod tests {
             assert!((34.0..=39.5).contains(&a.physiology.core_temp_c));
             assert!(a.pose.head_yaw_rad.is_finite());
         }
+    }
+
+    #[test]
+    fn human_autonomy_unified_utility_los_and_navmesh3d() {
+        use crate::nav::recast3d::RecastConfig;
+        let floor = [
+            [Vec3::new(-10.0, 0.0, -10.0), Vec3::new(10.0, 0.0, 10.0), Vec3::new(10.0, 0.0, -10.0)],
+            [Vec3::new(-10.0, 0.0, -10.0), Vec3::new(-10.0, 0.0, 10.0), Vec3::new(10.0, 0.0, 10.0)],
+        ];
+        let nav = NavMesh3D::build(
+            RecastConfig {
+                bounds_min: Vec3::new(-10.0, -1.0, -10.0),
+                bounds_max: Vec3::new(10.0, 4.0, 10.0),
+                cell_size: 0.5,
+                cell_height: 0.2,
+                tile_size: 20,
+                ..RecastConfig::default()
+            },
+            &floor,
+        );
+
+        let mut sys = HumanAutonomySystem::new();
+        sys.add_agent(HumanAgent::new(1, "Scout", 0, Vec3::ZERO, 0.0));
+        let threat = [Vec3::new(0.0, 0.0, 8.0)];
+
+        // Blocked LOS -> does not engage
+        sys.step_unified(
+            0.1,
+            0.0,
+            0.0,
+            20.0,
+            &[],
+            &[],
+            &[],
+            &threat,
+            &[],
+            Some(&nav),
+            Some(&|_, _| false),
+        );
+        assert_ne!(sys.agents[0].behavior, HumanBehaviorState::EngagingTarget);
+
+        // Clear LOS -> engages threat and steers along NavMesh3D
+        let callouts = sys.step_unified(
+            0.1,
+            0.0,
+            0.0,
+            20.0,
+            &[],
+            &[],
+            &[],
+            &threat,
+            &[],
+            Some(&nav),
+            Some(&|_, _| true),
+        );
+        assert_eq!(sys.agents[0].behavior, HumanBehaviorState::EngagingTarget);
+        assert!(callouts.iter().any(|c| c.kind == SocialCalloutKind::ContactBearing));
+        assert!(sys.agents[0].position.z > 0.1);
+    }
+
+    #[test]
+    fn step_unified_persists_perception_awareness_and_memory_across_ticks() {
+        let mut sys = HumanAutonomySystem::new();
+        sys.add_agent(HumanAgent::new(7, "Watcher", 0, Vec3::ZERO, 0.0));
+        let threat = [Vec3::new(0.0, 0.0, 10.0)];
+
+        // Tick 1: initial awareness = dt * 2.0 = 0.2
+        sys.step_unified(0.1, 0.0, 0.0, 20.0, &[], &[], &[], &threat, &[], None, Some(&|_, _| true));
+        let a1 = sys.agent_perception(7).unwrap().targets[&10_000].awareness;
+        assert!((a1 - 0.2).abs() < 1e-4, "a1={a1}");
+
+        // Ticks 2..=5: awareness accumulates across ticks to 1.0
+        for _ in 0..4 {
+            sys.step_unified(0.1, 0.0, 0.0, 20.0, &[], &[], &[], &threat, &[], None, Some(&|_, _| true));
+        }
+        let p_seen = sys.agent_perception(7).unwrap();
+        assert!(p_seen.targets[&10_000].seen);
+        assert!((p_seen.targets[&10_000].awareness - 1.0).abs() < 1e-4);
+
+        // Occlude LOS for 1.5s (< memory_sec = 4.0s): target remains retained in memory
+        for _ in 0..15 {
+            sys.step_unified(0.1, 0.0, 0.0, 20.0, &[], &[], &[], &threat, &[], None, Some(&|_, _| false));
+        }
+        let p_mem = sys.agent_perception(7).unwrap();
+        let remembered = p_mem.targets.get(&10_000).expect("occluded target must persist in memory");
+        assert!(!remembered.seen);
+        assert!(remembered.time_since_seen >= 1.4 && remembered.time_since_seen <= 1.6);
+
+        // Occlude LOS for another 3.0s (total 4.5s > memory_sec = 4.0s): target expires
+        for _ in 0..30 {
+            sys.step_unified(0.1, 0.0, 0.0, 20.0, &[], &[], &[], &threat, &[], None, Some(&|_, _| false));
+        }
+        let p_expired = sys.agent_perception(7).unwrap();
+        assert!(
+            !p_expired.targets.contains_key(&10_000),
+            "target must expire after memory_sec elapses"
+        );
     }
 }

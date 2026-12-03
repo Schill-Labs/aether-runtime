@@ -5,11 +5,15 @@ use crate::asset_import::{
     import_asset, import_pack_directory, ChannelConvention, ImportOptions, ImportedScene,
 };
 use crate::game_port::PortedScene;
+use crate::mcp_schemas::McpDispatcher;
 use crate::studio::StudioScene;
+use crate::unified_bridge::{AuxStateSnapshot, MaterialPresetInfo, SceneSourceMode, UnifiedBridge};
 use aether_agent::{ToolRuntime, PROTOCOL};
+use aether_core::world_doc::{EntityId, MeshRef, PhysicsComponentRef, Transform};
 use aether_render::{
-    measure_capture_quality, AetherFrameGen, Camera, ClearColor, Light, MeshInstance, PointLight,
-    RenderBackend, Renderer, TemporalInstance, ToneMap,
+    measure_capture_quality, AetherFrameGen, Camera, ClearColor, DiagnosticMode, DynamicLightGpu,
+    Light, PointLight, RenderBackend, RenderCameraDef, Renderer, TemporalInstance,
+    ToneMap, VTexBudgetConfig,
 };
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
@@ -19,11 +23,13 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
-const FALLBACK_MATERIAL: &str = "metal_dark";
 const MATERIALS: &str = include_str!("../../../src/engine/render/materials.json");
 const STUDIO_UI_HTML: &str = include_str!("studio_ui.html");
+
+type HdrPanoramaData = (u32, u32, Vec<[f32; 3]>);
 
 #[derive(Clone, Copy, Debug)]
 struct Material {
@@ -58,13 +64,14 @@ pub struct NativeAgentSession {
     runtime: ToolRuntime,
     renderer: Renderer,
     adapter_info: Option<wgpu::AdapterInfo>,
-    materials: BTreeMap<String, Material>,
     studio: Option<StudioScene>,
     studio_mode: bool,
-    imported_scene: Option<(ImportedScene, Vec<TemporalInstance>)>,
+    imported_scene: Option<Arc<(ImportedScene, Vec<TemporalInstance>)>>,
     camera_override: Option<Camera>,
     active_light: Light,
+    ibl_intensity: f32,
     point_lights: Vec<PointLight>,
+    dynamic_lights: Vec<DynamicLightGpu>,
     last_gpu_ms: Option<(f64, f64)>,
     physics: aether_core::PhysicsWorld,
     audio: aether_core::AudioEngine,
@@ -73,12 +80,18 @@ pub struct NativeAgentSession {
     weather: aether_core::WeatherSystem,
     platform_target: aether_render::PlatformTarget,
     editor: crate::editor::EditorState,
+    unified: UnifiedBridge,
     shooter: aether_core::TacticalSandbox,
     survival: aether_core::SurvivalWorld,
     human_ai: aether_core::HumanAutonomySystem,
     vr: aether_core::VrSession,
     license: crate::license::LicenseManager,
     ai_hub: crate::ai_hub::AiHub,
+    chat_manager: crate::ai_hub::AgentChatManager,
+    asset_manager: crate::ai_hub::AssetGenManager,
+    custom_hdr_env: Option<HdrPanoramaData>,
+    legacy_indexed_meshes_active: bool,
+    aux_mutation_epoch: u64,
     path_tracer_cfg: aether_render::PathTracerConfig,
     volumetric_rt_cfg: aether_render::VolumetricRtConfig,
     rtao_cfg: aether_render::RtaoConfig,
@@ -123,6 +136,8 @@ impl NativeAgentSession {
                     let _ = renderer.set_ray_traced_skylight_samples(if config.taa { 4 } else { 32 });
                     let _ = renderer.set_ray_traced_reflections(1);
                 }
+                renderer.set_visbuffer_enabled(true);
+                let _ = renderer.configure_virtual_texturing(VTexBudgetConfig::default());
                 (renderer, Some(info))
             }
             None => (Renderer::stub(config.width, config.height), None),
@@ -137,17 +152,37 @@ impl NativeAgentSession {
                 offset: 0.0,
             },
         ));
-        Ok(Self {
+        let preset_map: BTreeMap<String, MaterialPresetInfo> = materials
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    MaterialPresetInfo {
+                        albedo: v.albedo,
+                        metallic: v.metallic,
+                        roughness: v.roughness,
+                    },
+                )
+            })
+            .collect();
+        let unified = UnifiedBridge::new(preset_map);
+        let initial_ibl = if renderer.backend() == RenderBackend::Wgpu {
+            1.15
+        } else {
+            1.0
+        };
+        let mut session = Self {
             runtime: ToolRuntime::new(),
             renderer,
             adapter_info,
-            materials,
             studio: None,
             studio_mode: false,
             imported_scene: None,
             camera_override: None,
             active_light: Light::default(),
+            ibl_intensity: initial_ibl,
             point_lights: Vec::new(),
+            dynamic_lights: Vec::new(),
             last_gpu_ms: None,
             physics,
             audio: aether_core::AudioEngine::new(48_000),
@@ -156,17 +191,25 @@ impl NativeAgentSession {
             weather: aether_core::WeatherSystem::default(),
             platform_target: aether_render::PlatformTarget::PcDx12Ultra,
             editor: crate::editor::EditorState::new(),
+            unified,
             shooter: aether_core::TacticalSandbox::default(),
             survival: aether_core::SurvivalWorld::default(),
             human_ai: default_human_camp(),
             vr: aether_core::VrSession::default(),
             license: crate::license::LicenseManager::new(),
             ai_hub: crate::ai_hub::AiHub::new(),
+            chat_manager: crate::ai_hub::AgentChatManager::new(),
+            asset_manager: crate::ai_hub::AssetGenManager::new(),
+            custom_hdr_env: None,
+            legacy_indexed_meshes_active: false,
+            aux_mutation_epoch: 0,
             path_tracer_cfg: aether_render::PathTracerConfig::default(),
             volumetric_rt_cfg: aether_render::VolumetricRtConfig::default(),
             rtao_cfg: aether_render::RtaoConfig::default(),
             cinema_post_cfg: aether_render::CinemaPostConfig::default(),
-        })
+        };
+        let _ = session.sync_scene();
+        Ok(session)
     }
 
     pub fn runtime(&self) -> &ToolRuntime {
@@ -177,8 +220,412 @@ impl NativeAgentSession {
         &self.renderer
     }
 
+    pub fn renderer_mut(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
+    pub fn unified_bridge(&self) -> &UnifiedBridge {
+        &self.unified
+    }
+
+    pub fn unified_bridge_mut(&mut self) -> &mut UnifiedBridge {
+        &mut self.unified
+    }
+
+    pub fn editor(&self) -> &crate::editor::EditorState {
+        &self.editor
+    }
+
+    pub fn editor_mut(&mut self) -> &mut crate::editor::EditorState {
+        &mut self.editor
+    }
+
+    pub fn ai_hub(&self) -> &crate::ai_hub::AiHub {
+        &self.ai_hub
+    }
+
+    pub fn ai_hub_mut(&mut self) -> &mut crate::ai_hub::AiHub {
+        &mut self.ai_hub
+    }
+
+    pub fn set_ai_hub_paths(&mut self, vault_path: std::path::PathBuf, cache_dir: std::path::PathBuf, allow_network: bool) {
+        self.ai_hub = if allow_network {
+            crate::ai_hub::AiHub::new_with_paths(vault_path, cache_dir)
+        } else {
+            crate::ai_hub::AiHub::new_offline_with_paths(vault_path, cache_dir)
+        };
+    }
+
+    pub fn license(&self) -> &crate::license::LicenseManager {
+        &self.license
+    }
+
+    pub fn license_mut(&mut self) -> &mut crate::license::LicenseManager {
+        &mut self.license
+    }
+
+    pub fn physics(&self) -> &aether_core::PhysicsWorld {
+        &self.physics
+    }
+
+    pub fn physics_mut(&mut self) -> &mut aether_core::PhysicsWorld {
+        &mut self.physics
+    }
+
+    pub fn audio(&self) -> &aether_core::AudioEngine {
+        &self.audio
+    }
+
+    pub fn audio_mut(&mut self) -> &mut aether_core::AudioEngine {
+        &mut self.audio
+    }
+
+    pub fn chat_manager(&self) -> &crate::ai_hub::AgentChatManager {
+        &self.chat_manager
+    }
+
+    pub fn chat_manager_mut(&mut self) -> &mut crate::ai_hub::AgentChatManager {
+        &mut self.chat_manager
+    }
+
+    pub fn asset_manager(&self) -> &crate::ai_hub::AssetGenManager {
+        &self.asset_manager
+    }
+
+    pub fn introspect_json(&mut self) -> Value {
+        self.engine_introspect_json()
+    }
+
+    pub fn sync_scene_to_gpu(&mut self) -> Result<(), String> {
+        self.sync_scene()
+    }
+
+    pub fn ibl_intensity(&self) -> f32 {
+        self.ibl_intensity
+    }
+
+    pub fn active_light(&self) -> Light {
+        self.active_light
+    }
+
+    pub fn weather(&self) -> &aether_core::WeatherSystem {
+        &self.weather
+    }
+
+    pub fn legacy_indexed_meshes_active(&self) -> bool {
+        self.legacy_indexed_meshes_active
+    }
+
+    pub fn custom_hdr_env(&self) -> Option<&HdrPanoramaData> {
+        self.custom_hdr_env.as_ref()
+    }
+
+    /// Strict schema-validated tool dispatch entrypoint for in-process callers (M3.3 `ai_hub` & M4 `aether-studio`).
+    pub fn call_tool(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        McpDispatcher::dispatch(self, tool, args)
+    }
+
+    /// Import a generated asset (`.glb`/`.gltf`/`.obj`/`.fbx`/`.stl`/`.ply` mesh, `.wav` spatial audio,
+    /// `.hdr` HDRI skybox panorama, or procedural mesh key) into `UnifiedScene` and sync to GPU/audio.
+    pub fn import_generated_asset_to_scene(
+        &mut self,
+        name: &str,
+        asset_path: &str,
+        pos: [f32; 3],
+        tags: Vec<String>,
+    ) -> Result<Value, String> {
+        let path = Path::new(asset_path);
+        let lower = asset_path.to_ascii_lowercase();
+        let is_mesh = path.exists()
+            && path.is_file()
+            && (lower.ends_with(".glb")
+                || lower.ends_with(".gltf")
+                || lower.ends_with(".obj")
+                || lower.ends_with(".fbx")
+                || lower.ends_with(".stl")
+                || lower.ends_with(".ply"));
+
+        if is_mesh {
+            let scene = import_asset(path, &ImportOptions::default())?;
+            let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                let aux = self.capture_aux_snapshot();
+                Some(self.unified.begin_tx("import_generated_mesh", aux))
+            } else {
+                None
+            };
+
+            let pre_ids: std::collections::BTreeSet<EntityId> =
+                self.unified.scene.entities.keys().copied().collect();
+
+            self.unified
+                .ingest_imported_with_mode(&scene, true, true, &mut self.renderer);
+            self.imported_scene = Some(Arc::new((scene, Vec::new())));
+
+            let new_ids: Vec<EntityId> = self
+                .unified
+                .scene
+                .entities
+                .keys()
+                .copied()
+                .filter(|id| !pre_ids.contains(id))
+                .collect();
+
+            let multi_part = new_ids.len() > 1;
+            for (idx, eid) in new_ids.iter().enumerate() {
+                if let Some(ent) = self.unified.scene.get_mut(*eid) {
+                    if !name.trim().is_empty() {
+                        ent.name = if multi_part {
+                            format!("{}_{}", name.trim(), idx)
+                        } else {
+                            name.trim().to_string()
+                        };
+                    }
+                    ent.transform.translation[0] += pos[0];
+                    ent.transform.translation[1] += pos[1];
+                    ent.transform.translation[2] += pos[2];
+                    ent.tags.insert("ai_generated".to_string());
+                    for t in &tags {
+                        if !t.trim().is_empty() {
+                            ent.tags.insert(t.trim().to_string());
+                        }
+                    }
+                }
+            }
+
+            self.unified.scene.propagate_transforms();
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.unified.sync_runtime_from_unified(&mut self.runtime);
+            if let Err(e) = self.sync_scene() {
+                if let Some(tx) = implicit_tx {
+                    if let Ok((aux, _)) = self.unified.rollback(tx) {
+                        self.apply_aux_snapshot(aux);
+                        let allowed = self.unified.registered_skinned_snapshot();
+                        self.unified
+                            .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                        self.unified.sync_editor_from_unified(&mut self.editor);
+                        self.unified.sync_runtime_from_unified(&mut self.runtime);
+                    }
+                }
+                return Err(e);
+            }
+            if let Some(tx) = implicit_tx {
+                let aux_after = self.capture_aux_snapshot();
+                let _ = self.unified.commit_with_aux(tx, aux_after);
+            }
+            return Ok(json!({
+                "ok": true,
+                "imported": true,
+                "asset_kind": "glb",
+                "name": name,
+                "pos": pos,
+                "asset_path": asset_path,
+                "spawned_ids": new_ids.iter().map(|e| e.0).collect::<Vec<u64>>(),
+                "entities": self.unified.scene.len(),
+                "world_hash": self.unified.deterministic_scene_hash(),
+            }));
+        }
+
+        if path.exists() && path.is_file() && lower.ends_with(".wav") {
+            let bytes = fs::read(path).map_err(|e| format!("read WAV {}: {e}", path.display()))?;
+            let (sample_rate, channels, raw_samples) =
+                aether_core::decode_wav(&bytes).map_err(|e| format!("decode WAV: {e}"))?;
+            let mono: Vec<f32> = if channels <= 1 {
+                raw_samples
+            } else {
+                let ch = channels as usize;
+                raw_samples
+                    .chunks_exact(ch)
+                    .map(|frame| frame.iter().sum::<f32>() / (ch as f32))
+                    .collect()
+            };
+            let sample_count = mono.len();
+            let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                let aux = self.capture_aux_snapshot();
+                Some(self.unified.begin_tx("import_generated_wav", aux))
+            } else {
+                None
+            };
+            let src_id = self
+                .audio
+                .sources()
+                .iter()
+                .map(|s| s.id)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1);
+            self.audio.add_source(aether_core::AudioSource::new(
+                src_id,
+                pos,
+                mono,
+                sample_rate,
+            ));
+            self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
+
+            let ent_name = if name.trim().is_empty() {
+                "GeneratedAudio"
+            } else {
+                name.trim()
+            };
+            let eid = self.unified.scene.spawn(ent_name);
+            if let Some(ent) = self.unified.scene.get_mut(eid) {
+                ent.transform = Transform::from_trs(Vec3::from_array(pos), Quat::IDENTITY, Vec3::ONE);
+                ent.tags.insert("ai_generated".to_string());
+                ent.tags.insert("audio".to_string());
+                for t in &tags {
+                    if !t.trim().is_empty() {
+                        ent.tags.insert(t.trim().to_string());
+                    }
+                }
+                ent.audio = Some(aether_core::world_doc::AudioSourceRef {
+                    clip_or_preset: asset_path.to_string(),
+                    volume: 1.0,
+                    pitch: 1.0,
+                    min_dist: 1.0,
+                    max_dist: 35.0,
+                    looping: false,
+                    spatialized: true,
+                });
+            }
+            let root_id = self.unified.root_entity_id;
+            self.unified.scene.reparent(eid, Some(root_id));
+            self.unified.scene.propagate_transforms();
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.unified.sync_runtime_from_unified(&mut self.runtime);
+            if let Err(e) = self.sync_scene() {
+                if let Some(tx) = implicit_tx {
+                    if let Ok((aux, _)) = self.unified.rollback(tx) {
+                        self.apply_aux_snapshot(aux);
+                        self.unified.sync_editor_from_unified(&mut self.editor);
+                        self.unified.sync_runtime_from_unified(&mut self.runtime);
+                    }
+                }
+                return Err(e);
+            }
+            if let Some(tx) = implicit_tx {
+                let aux_after = self.capture_aux_snapshot();
+                let _ = self.unified.commit_with_aux(tx, aux_after);
+            }
+            return Ok(json!({
+                "ok": true,
+                "imported": true,
+                "asset_kind": "wav",
+                "name": ent_name,
+                "entity_id": eid.0,
+                "audio_source_id": src_id,
+                "active_audio_sources": self.audio.sources().len(),
+                "sample_rate": sample_rate,
+                "channels": channels,
+                "samples": sample_count,
+                "asset_path": asset_path,
+                "entities": self.unified.scene.len(),
+                "world_hash": self.unified.deterministic_scene_hash(),
+            }));
+        }
+
+        if path.exists() && path.is_file() && lower.ends_with(".hdr") {
+            use image::{codecs::hdr::HdrDecoder, ColorType, ImageDecoder};
+            let bytes = fs::read(path).map_err(|e| format!("read HDR {}: {e}", path.display()))?;
+            let decoder = HdrDecoder::new(std::io::Cursor::new(&bytes))
+                .map_err(|e| format!("decode HDR header: {e}"))?;
+            let (width, height) = decoder.dimensions();
+            if width < 2
+                || height == 0
+                || width > 8192
+                || height > 8192
+                || decoder.color_type() != ColorType::Rgb32F
+            {
+                return Err(format!(
+                    "unsupported HDR panorama dimensions/format ({width}x{height}, {:?})",
+                    decoder.color_type()
+                ));
+            }
+            let mut rgb = vec![[0.0f32; 3]; width as usize * height as usize];
+            decoder
+                .read_image(bytemuck::cast_slice_mut(&mut rgb))
+                .map_err(|e| format!("decode HDR pixels: {e}"))?;
+            for px in &mut rgb {
+                for ch in px.iter_mut() {
+                    if !ch.is_finite() || *ch < 0.0 {
+                        *ch = 0.0;
+                    } else if *ch > 65504.0 {
+                        *ch = 65504.0;
+                    }
+                }
+            }
+            let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                let aux = self.capture_aux_snapshot();
+                Some(self.unified.begin_tx("import_generated_hdr", aux))
+            } else {
+                None
+            };
+            if self.renderer.backend() == RenderBackend::Wgpu {
+                if let Err(e) = self
+                    .renderer
+                    .set_hdr_environment(Some(aether_render::HdrEnvironment {
+                        width,
+                        height,
+                        rgb: &rgb,
+                    }))
+                {
+                    if let Some(tx) = implicit_tx {
+                        if let Ok((aux, _)) = self.unified.rollback(tx) {
+                            self.apply_aux_snapshot(aux);
+                        }
+                    }
+                    return Err(e.to_string());
+                }
+            }
+            self.renderer.reset_temporal_history();
+            self.custom_hdr_env = Some((width, height, rgb));
+            self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
+            if let Err(e) = self.sync_scene() {
+                if let Some(tx) = implicit_tx {
+                    if let Ok((aux, _)) = self.unified.rollback(tx) {
+                        self.apply_aux_snapshot(aux);
+                    }
+                }
+                return Err(e);
+            }
+            if let Some(tx) = implicit_tx {
+                let aux_after = self.capture_aux_snapshot();
+                let _ = self.unified.commit_with_aux(tx, aux_after);
+            }
+            return Ok(json!({
+                "ok": true,
+                "imported": true,
+                "asset_kind": "hdr",
+                "name": name,
+                "width": width,
+                "height": height,
+                "asset_path": asset_path,
+                "entities": self.unified.scene.len(),
+                "world_hash": self.unified.deterministic_scene_hash(),
+            }));
+        }
+
+        let mut spawn_args = json!({
+            "action": "spawn",
+            "name": name,
+            "pos": pos,
+            "tags": tags,
+        });
+        if !asset_path.is_empty() {
+            spawn_args["kind"] = json!(asset_path);
+        }
+        let res = self
+            .unified
+            .handle_scene_graph(&spawn_args, &mut self.editor)?;
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        self.sync_scene()?;
+        Ok(res)
+    }
+
     /// Dispatch either a native GPU/host tool (`native_*`) or any `aether.agent.v1` tool.
     pub fn call(&mut self, tool: &str, args: Value) -> Result<Value, String> {
+        McpDispatcher::dispatch(self, tool, args)
+    }
+
+    pub(crate) fn call_validated(&mut self, tool: &str, args: Value) -> Result<Value, String> {
         match tool {
             "native_list_tools" => Ok(json!({
                 "protocol": PROTOCOL,
@@ -200,6 +647,8 @@ impl NativeAgentSession {
                     "native_port_game",
                     "native_save_project",
                     "native_load_project",
+                    "native_save_aether",
+                    "native_load_aether",
                     "native_set_atmosphere",
                     "native_set_spot_lights",
                     "native_physics_step",
@@ -240,9 +689,31 @@ impl NativeAgentSession {
                     "native_port_project",
                     "native_ai_accounts",
                     "native_ai_generate_asset",
+                    "native_ai_poll_asset",
                     "native_ai_agent_chat",
+                    "native_ai_chat_session",
                     "native_license"
                 ],
+                "m3_tools": [
+                    "begin_tx",
+                    "commit",
+                    "rollback",
+                    "capture_diagnostic",
+                    "native_save_aether",
+                    "native_load_aether",
+                    "save_aether_scene",
+                    "load_aether_scene",
+                    "unified_undo",
+                    "unified_redo",
+                    "place_on_ground",
+                    "snap_against_wall",
+                    "fill_room_layout",
+                    "keep_walkable_clearance",
+                    "frame_camera_on_actor",
+                    "audit_overlaps",
+                    "playtest_critic"
+                ],
+                "total_mcp_tools": McpDispatcher::tool_definitions().len(),
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
             })),
             "native_list_providers" => Ok(self.providers_json()),
@@ -253,6 +724,7 @@ impl NativeAgentSession {
             "native_fly_camera" => self.fly_camera_cmd(&args),
             "native_render_frame" => self.render_frame(&args),
             "native_capture_png" => self.capture_png(&args),
+            "capture_diagnostic" => self.capture_diagnostic_cmd(&args),
             "native_profile_gpu" => self.profile_gpu(&args),
             "native_framegen_benchmark" => self.framegen_benchmark_cmd(&args),
             "native_load_sponza" => self.load_sponza_cmd(&args),
@@ -261,6 +733,20 @@ impl NativeAgentSession {
             "native_port_game" => self.port_game_cmd(&args),
             "native_save_project" => self.save_project_cmd(&args),
             "native_load_project" => self.load_project_cmd(&args),
+            "native_save_aether" | "save_aether_scene" => self.save_aether_cmd(&args),
+            "native_load_aether" | "load_aether_scene" => self.load_aether_cmd(&args),
+            "unified_undo" => self.unified_undo_cmd(),
+            "unified_redo" => self.unified_redo_cmd(),
+            "begin_tx" => self.begin_tx_cmd(&args),
+            "commit" => self.commit_cmd(&args),
+            "rollback" => self.rollback_cmd(&args),
+            "place_on_ground" => self.place_on_ground_cmd(&args),
+            "snap_against_wall" => self.snap_against_wall_cmd(&args),
+            "fill_room_layout" => self.fill_room_layout_cmd(&args),
+            "keep_walkable_clearance" => self.keep_walkable_clearance_cmd(&args),
+            "frame_camera_on_actor" => self.frame_camera_on_actor_cmd(&args),
+            "audit_overlaps" => self.audit_overlaps_cmd(&args),
+            "playtest_critic" => self.playtest_critic_cmd(&args),
             "native_set_atmosphere" => self.set_atmosphere_cmd(&args),
             "native_set_spot_lights" => self.set_spot_lights_cmd(&args),
             "native_physics_step" => self.physics_step_cmd(&args),
@@ -272,7 +758,46 @@ impl NativeAgentSession {
             "native_set_cinematic_post" => self.set_cinematic_post_cmd(&args),
             "native_set_platform_target" => self.set_platform_target_cmd(&args),
             "native_solve_ik_and_motion" => self.solve_ik_and_motion_cmd(&args),
-            "native_scene_graph" => self.editor.handle_scene_graph(&args),
+            "native_scene_graph" => {
+                let action = args["action"].as_str().unwrap_or("inspect");
+                let mutating = !matches!(action, "inspect" | "select" | "undo" | "redo");
+                let implicit_tx = if mutating && self.unified.scene.active_tx_depth() == 0 {
+                    let aux = self.capture_aux_snapshot();
+                    Some(self.unified.begin_tx(&format!("scene_graph:{action}"), aux))
+                } else {
+                    None
+                };
+                let mut res = match self.unified.handle_scene_graph(&args, &mut self.editor) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if let Some(tx) = implicit_tx {
+                            let _ = self.unified.rollback(tx);
+                        }
+                        return Err(e);
+                    }
+                };
+                if let Some(aux) = self.unified.take_pending_aux_restore() {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                } else if mutating {
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, None);
+                }
+                self.unified.sync_runtime_from_unified(&mut self.runtime);
+                if let Some(tx) = implicit_tx {
+                    let aux_after = self.capture_aux_snapshot();
+                    let _ = self.unified.commit_with_aux(tx, aux_after);
+                }
+                if let Some(obj) = res.as_object_mut() {
+                    obj.insert("undo_depth".into(), json!(self.unified.total_undo_len()));
+                    obj.insert("redo_depth".into(), json!(self.unified.total_redo_len()));
+                }
+                let _ = self.sync_scene();
+                Ok(res)
+            }
             "native_blueprint_graph" => self.editor.handle_blueprint_graph(&args),
             "native_sequencer" => self.sequencer_cmd(&args),
             "native_terrain_foliage" => self.editor.handle_terrain_foliage(&args, &mut self.renderer),
@@ -297,33 +822,124 @@ impl NativeAgentSession {
             "native_vr_render_stereo" => self.vr_render_stereo_cmd(&args),
             "native_engine_introspect" => Ok(self.engine_introspect_json()),
             "native_ultra_render_config" => self.ultra_render_config_cmd(&args),
-            "native_anim_editor" => self.editor.handle_anim_editor(&args),
+            "native_anim_editor" => {
+                let res = self.editor.handle_anim_editor(&args)?;
+                self.unified.sync_anim_editor_pose(&mut self.editor);
+                let _ = self.sync_scene();
+                Ok(res)
+            }
             "native_port_project" => self.port_project_cmd(&args),
             "native_ai_accounts" => self.ai_accounts_cmd(&args),
             "native_ai_generate_asset" => self.ai_generate_asset_cmd(&args),
+            "native_ai_poll_asset" => self.ai_poll_asset_cmd(&args),
             "native_ai_agent_chat" => self.ai_agent_chat_cmd(&args),
+            "native_ai_chat_session" => self.ai_chat_session_cmd(&args),
             "native_license" => self.license_cmd(&args),
             "boot_playable" => {
+                let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                    let aux = self.capture_aux_snapshot();
+                    Some(self.unified.begin_tx("runtime:boot_playable", aux))
+                } else {
+                    None
+                };
                 if self.studio_mode || self.imported_scene.is_some() {
                     self.imported_scene = None;
                     self.studio_mode = false;
                     self.camera_override = None;
-                    let _ = self.renderer.set_indexed_meshes(&[]);
+                    self.custom_hdr_env = None;
+                    self.unified.clear_studio(&mut self.renderer);
+                    self.unified.clear_imported(&mut self.renderer);
+                    let _ = self.renderer.set_hdr_environment(None);
                 }
-                self.runtime.call(tool, args)
+                let res = match self.runtime.call(tool, args) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if let Some(tx) = implicit_tx {
+                            if let Ok((aux, _)) = self.unified.rollback(tx) {
+                                self.apply_aux_snapshot(aux);
+                            }
+                        }
+                        return Err(e);
+                    }
+                };
+                self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+                self.unified.sync_editor_from_unified(&mut self.editor);
+                let _ = self.sync_scene();
+                if let Some(tx) = implicit_tx {
+                    let aux_after = self.capture_aux_snapshot();
+                    let _ = self.unified.commit_with_aux(tx, aux_after);
+                }
+                Ok(res)
             }
-            _ => self.runtime.call(tool, args),
+            "world_hash" => {
+                let mut res = self.runtime.call(tool, args)?;
+                if let Some(obj) = res.as_object_mut() {
+                    let combined = format!(
+                        "{}:{}",
+                        obj.get("hash").and_then(Value::as_str).unwrap_or("0"),
+                        self.unified.deterministic_scene_hash()
+                    );
+                    obj.insert("hash".into(), json!(combined));
+                }
+                Ok(res)
+            }
+            _ => {
+                let mutates = matches!(
+                    tool,
+                    "spawn"
+                        | "set_transform"
+                        | "despawn"
+                        | "clear"
+                        | "set_material"
+                        | "undo"
+                        | "load_scene"
+                        | "load_world"
+                        | "sim_step"
+                        | "burst_spawn"
+                        | "set_camera"
+                        | "run_plan"
+                        | "ship_playable"
+                        | "plan_play"
+                        | "build_win"
+                        | "lane_win"
+                        | "ecs_compose"
+                        | "possess"
+                );
+                let implicit_tx = if mutates && self.unified.scene.active_tx_depth() == 0 {
+                    let aux = self.capture_aux_snapshot();
+                    Some(self.unified.begin_tx(&format!("runtime:{tool}"), aux))
+                } else {
+                    None
+                };
+                let res = match self.runtime.call(tool, args) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if let Some(tx) = implicit_tx {
+                            if let Ok((aux, _)) = self.unified.rollback(tx) {
+                                self.apply_aux_snapshot(aux);
+                            }
+                        }
+                        return Err(e);
+                    }
+                };
+                if mutates {
+                    self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    let _ = self.sync_scene();
+                    if let Some(tx) = implicit_tx {
+                        let aux_after = self.capture_aux_snapshot();
+                        let _ = self.unified.commit_with_aux(tx, aux_after);
+                    }
+                }
+                Ok(res)
+            }
         }
     }
 
     fn status_json(&mut self) -> Value {
         let (width, height) = self.renderer.size();
         let (rw, rh) = self.renderer.render_size();
-        let hash = self
-            .runtime
-            .call("world_hash", json!({}))
-            .ok()
-            .and_then(|v| v["hash"].as_str().map(str::to_owned));
+        let hash = Some(self.unified.deterministic_scene_hash());
         let (adapter, backend, driver) = match &self.adapter_info {
             Some(info) => (
                 info.name.clone(),
@@ -332,6 +948,19 @@ impl NativeAgentSession {
             ),
             None => ("Stub".into(), "Stub".into(), String::new()),
         };
+        let bindless_active = self.renderer.is_bindless_active();
+        let visbuffer_active = self.renderer.visbuffer_enabled();
+        let hiz_culled_meshlets = self
+            .renderer
+            .visbuffer_stats()
+            .map_or(0, |s| s.occlusion_culled);
+        let vtex_budget_bytes = self
+            .renderer
+            .vtex_stats()
+            .map(|s| s.budget_vram_bytes)
+            .filter(|&b| b > 0)
+            .unwrap_or(64 * 1024 * 1024);
+        let blas_refit_ms = self.renderer.skinning_stats().blas_refit_ms;
         json!({
             "protocol": PROTOCOL,
             "adapter": adapter,
@@ -355,18 +984,23 @@ impl NativeAgentSession {
             },
             "exposure": self.renderer.exposure(),
             "studio_mode": self.studio_mode,
-            "imported_asset": self.imported_scene.as_ref().map(|(s, _)| json!({
+            "imported_asset": self.imported_scene.as_deref().map(|(s, _)| json!({
                 "source_path": s.source_path,
                 "format": s.format,
                 "parts": s.parts.len(),
                 "triangles": s.total_triangles,
             })),
             "world_scene": self.runtime.world.scene,
-            "entity_count": self.runtime.world.size() + self.editor.scene.len(),
-            "scene_graph_entities": self.editor.scene.len(),
+            "entity_count": self.unified.scene.len(),
+            "scene_graph_entities": self.unified.scene.len(),
             "foliage_count": self.editor.foliage.len(),
             "gpu_particles": self.editor.gpu_particles_count,
             "world_hash": hash,
+            "bindless_active": bindless_active,
+            "visbuffer_active": visbuffer_active,
+            "hiz_culled_meshlets": hiz_culled_meshlets,
+            "vtex_budget_bytes": vtex_budget_bytes,
+            "blas_refit_ms": blas_refit_ms,
             "last_gpu_ms": self.last_gpu_ms.map(|(pbr, total)| json!({ "pbr_ms": pbr, "total_ms": total })),
         })
     }
@@ -427,7 +1061,7 @@ impl NativeAgentSession {
             self.renderer.set_bounce_field(bounce);
         }
         if let Some(ibl) = args["ibl_intensity"].as_f64() {
-            self.renderer.set_ibl_intensity(ibl as f32);
+            self.set_ibl_intensity(ibl as f32);
         }
         if let Some(light) = args["light"].as_object() {
             let mut l = Light::default();
@@ -476,92 +1110,108 @@ impl NativeAgentSession {
                 };
                 self.studio = Some(StudioScene::load(&root).map_err(|e| e.to_string())?);
             }
-            let studio = self.studio.as_ref().unwrap();
-            let use_baked = !self.renderer.ray_traced_skylight();
-            self.renderer
-                .set_indexed_materials(
-                    &[studio.geometry.clone(), studio.floor.geometry.clone()],
-                    &[
-                        Some(studio.indexed_material()),
-                        Some(studio.floor.material(use_baked).into()),
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            self.renderer.set_clear(studio.clear);
-            self.renderer.set_light(Light {
-                intensity: 0.0,
-                ..Light::default()
-            });
-            self.renderer
-                .set_hdr_environment(Some(studio.hdr_environment()))
-                .map_err(|e| e.to_string())?;
-            self.renderer.set_ibl_intensity(studio.environment_intensity);
+            let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                let aux = self.capture_aux_snapshot();
+                Some(self.unified.begin_tx("studio_mode:on", aux))
+            } else {
+                None
+            };
+            let studio_ibl = {
+                let studio = self.studio.as_ref().unwrap();
+                self.renderer.set_clear(studio.clear);
+                let zero_light = Light {
+                    intensity: 0.0,
+                    ..Light::default()
+                };
+                self.active_light = zero_light;
+                self.renderer.set_light(zero_light);
+                self.renderer
+                    .set_hdr_environment(Some(studio.hdr_environment()))
+                    .map_err(|e| e.to_string())?;
+                studio.environment_intensity
+            };
+            self.set_ibl_intensity(studio_ibl);
             self.renderer.set_ssr(false);
             self.renderer.set_bounce_field(false);
             self.renderer.set_terrain(None);
             self.renderer.set_foliage(&[]);
             self.renderer.configure_gpu_particles(None);
             self.point_lights.clear();
+            self.dynamic_lights.clear();
             self.renderer.set_point_lights(&[]);
             self.camera_override = None;
             self.renderer.reset_temporal_history();
             self.imported_scene = None;
             self.studio_mode = true;
+            let studio_ref = self.studio.as_ref().unwrap();
+            self.unified.ingest_studio(studio_ref, &mut self.renderer);
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.sync_scene()?;
+            if let Some(tx) = implicit_tx {
+                let aux_after = self.capture_aux_snapshot();
+                let _ = self.unified.commit_with_aux(tx, aux_after);
+            }
         } else if self.studio_mode {
-            self.renderer
-                .set_indexed_meshes(&[])
-                .map_err(|e| e.to_string())?;
+            let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                let aux = self.capture_aux_snapshot();
+                Some(self.unified.begin_tx("studio_mode:off", aux))
+            } else {
+                None
+            };
+            self.unified.clear_studio(&mut self.renderer);
+            self.unified.sync_editor_from_unified(&mut self.editor);
             self.renderer
                 .set_hdr_environment(None)
                 .map_err(|e| e.to_string())?;
-            self.renderer.set_light(Light::default());
-            self.renderer.set_ibl_intensity(1.15);
+            self.active_light = Light::default();
+            self.renderer.set_light(self.active_light);
+            self.set_ibl_intensity(1.15);
             self.renderer.reset_temporal_history();
             self.studio_mode = false;
+            self.sync_scene()?;
+            if let Some(tx) = implicit_tx {
+                let aux_after = self.capture_aux_snapshot();
+                let _ = self.unified.commit_with_aux(tx, aux_after);
+            }
         }
         Ok(())
     }
 
+    fn effective_camera(&self) -> Camera {
+        self.camera_override
+            .or_else(|| {
+                if self.studio_mode {
+                    self.studio.as_ref().map(|s| s.camera)
+                } else if let Some((scene, _)) = self.imported_scene.as_deref() {
+                    Some(scene.suggested_camera())
+                } else {
+                    self.unified.active_camera_def()
+                }
+            })
+            .unwrap_or_else(|| self.world_camera())
+    }
+
     fn sync_scene(&mut self) -> Result<(), String> {
-        if self.studio_mode {
-            let studio = self.studio.as_ref().ok_or("studio not loaded")?;
-            let camera = self.camera_override.unwrap_or(studio.camera);
-            let instances = [studio.instance, studio.floor.instance];
-            if self.renderer.temporal_aa() {
-                self.renderer
-                    .set_temporal_scene(camera, &instances)
-                    .map_err(|e| e.to_string())?;
+        let cam = self.camera_override.or_else(|| {
+            if self.studio_mode {
+                self.studio.as_ref().map(|s| s.camera)
+            } else if let Some((scene, _)) = self.imported_scene.as_deref() {
+                Some(scene.suggested_camera())
             } else {
-                self.renderer.set_camera(camera);
-                self.renderer
-                    .set_instances(&[studio.instance.mesh, studio.floor.instance.mesh]);
+                None
             }
-            return Ok(());
-        }
-        if let Some((scene, instances)) = &self.imported_scene {
-            let camera = self.camera_override.unwrap_or_else(|| scene.suggested_camera());
-            if self.renderer.temporal_aa() {
-                self.renderer
-                    .set_temporal_scene(camera, instances)
-                    .map_err(|e| e.to_string())?;
-            } else {
-                let meshes: Vec<_> = instances.iter().map(|i| i.mesh).collect();
-                self.renderer.set_camera(camera);
-                self.renderer.set_instances(&meshes);
-            }
-            return Ok(());
-        }
-        let camera = self.camera_override.unwrap_or_else(|| self.world_camera());
-        let instances = self.world_temporal_instances();
-        if self.renderer.temporal_aa() {
-            self.renderer
-                .set_temporal_scene(camera, &instances)
-                .map_err(|e| e.to_string())?;
-        } else {
-            let meshes: Vec<_> = instances.iter().map(|i| i.mesh).collect();
-            self.renderer.set_camera(camera);
-            self.renderer.set_instances(&meshes);
-        }
+        });
+        self.unified
+            .sync_to_renderer(
+                &mut self.renderer,
+                cam,
+                self.active_light,
+                &self.point_lights,
+                &self.dynamic_lights,
+                &self.weather,
+            )
+            .map_err(|e| e.to_string())?;
+        self.legacy_indexed_meshes_active = false;
         Ok(())
     }
 
@@ -577,8 +1227,7 @@ impl NativeAgentSession {
         let wall_ms = started.elapsed().as_secs_f64() * 1000.0;
         let stats = stats.unwrap();
         let hash = self
-            .runtime
-            .call("world_hash", json!({}))
+            .call_validated("world_hash", json!({}))
             .ok()
             .and_then(|v| v["hash"].as_str().map(str::to_owned));
         Ok(json!({
@@ -732,23 +1381,29 @@ impl NativeAgentSession {
         scene: ImportedScene,
         keep_camera: bool,
     ) -> Result<Value, String> {
-        let (meshes, materials, instances) = scene.gpu_materials();
-        self.renderer
-            .set_indexed_materials(&meshes, &materials)
-            .map_err(|e| e.to_string())?;
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("ingest_imported", aux))
+        } else {
+            None
+        };
+        let (_, _, instances) = scene.gpu_materials();
         self.renderer.set_clear(ClearColor {
             r: 0.14,
             g: 0.20,
             b: 0.28,
             a: 1.0,
         });
-        self.renderer.set_light(Light {
+        let imp_light = Light {
             direction: [0.18, 0.94, 0.28],
             color: [1.0, 0.91, 0.76],
             intensity: 6.5,
-        });
+        };
+        self.active_light = imp_light;
+        self.renderer.set_light(imp_light);
+        self.custom_hdr_env = None;
         let _ = self.renderer.set_hdr_environment(None);
-        self.renderer.set_ibl_intensity(0.95);
+        self.set_ibl_intensity(0.95);
         self.renderer.set_tone_map(ToneMap::AcesFilmic);
         let _ = self.renderer.set_exposure(1.0);
         self.renderer.set_terrain(None);
@@ -761,12 +1416,19 @@ impl NativeAgentSession {
             self.camera_override = Some(camera);
         }
         let summary = scene.summary_json();
-        self.imported_scene = Some((scene, instances));
+        let uploaded_maps = scene.images.len();
+        self.unified.ingest_imported(&scene, keep_camera, &mut self.renderer);
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.imported_scene = Some(Arc::new((scene, instances)));
         self.sync_scene()?;
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
         Ok(json!({
             "imported": summary,
             "camera": { "eye": camera.eye, "target": camera.target, "fovy_deg": camera.fovy_deg },
-            "uploaded_maps": self.renderer.indexed_texture_count(),
+            "uploaded_maps": uploaded_maps.max(self.renderer.indexed_texture_count()),
         }))
     }
 
@@ -799,9 +1461,27 @@ impl NativeAgentSession {
         let source = args["source"].as_str();
         let engine = args["engine"].as_str();
         let scene = PortedScene::from_path_or_source(path, source, engine)?;
-        let mut report = scene.ingest_into_runtime(&mut self.runtime)?;
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("port_game", aux))
+        } else {
+            None
+        };
+        let mut report = match scene.ingest_into_runtime(&mut self.runtime) {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(tx) = implicit_tx {
+                    if let Ok((aux, _)) = self.unified.rollback(tx) {
+                        self.apply_aux_snapshot(aux);
+                    }
+                }
+                return Err(e);
+            }
+        };
         self.studio_mode = false;
         self.imported_scene = None;
+        self.custom_hdr_env = None;
+        self.legacy_indexed_meshes_active = false;
         let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.renderer.set_clear(ClearColor {
@@ -828,12 +1508,21 @@ impl NativeAgentSession {
         self.renderer.set_light(dir_light);
         self.point_lights = scene.gpu_point_lights();
         self.renderer.set_point_lights(&self.point_lights);
-        self.renderer.set_ibl_intensity(1.25);
+        self.set_ibl_intensity(1.25);
         self.renderer.set_tone_map(ToneMap::AcesFilmic);
         let _ = self.renderer.set_exposure(1.0);
         self.camera_override = Some(scene.suggested_camera());
         self.renderer.reset_temporal_history();
+        self.unified.clear_studio(&mut self.renderer);
+        self.unified.clear_imported(&mut self.renderer);
+        self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.renderer.reset_temporal_history();
         self.sync_scene()?;
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
 
         // Resolve optional sibling mesh files referenced by ported entities when path is on disk.
         let mut resolved_meshes = Vec::new();
@@ -898,6 +1587,7 @@ impl NativeAgentSession {
             }
         }
         self.renderer.set_point_lights(&self.point_lights);
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         Ok(json!({
             "ok": true,
             "point_light_count": self.renderer.point_lights().len(),
@@ -937,7 +1627,7 @@ impl NativeAgentSession {
             self.sync_scene()?;
             let cam = if self.studio_mode {
                 self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
-            } else if let Some((scene, _)) = &self.imported_scene {
+            } else if let Some((scene, _)) = self.imported_scene.as_deref() {
                 scene.suggested_camera()
             } else {
                 self.world_camera()
@@ -952,7 +1642,7 @@ impl NativeAgentSession {
         let mut cam = self.camera_override.unwrap_or_else(|| {
             if self.studio_mode {
                 self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
-            } else if let Some((scene, _)) = &self.imported_scene {
+            } else if let Some((scene, _)) = self.imported_scene.as_deref() {
                 scene.suggested_camera()
             } else {
                 self.world_camera()
@@ -1050,7 +1740,7 @@ impl NativeAgentSession {
         let base_cam = orig_cam.unwrap_or_else(|| {
             if self.studio_mode {
                 self.studio.as_ref().map_or_else(|| self.world_camera(), |s| s.camera)
-            } else if let Some((scene, _)) = &self.imported_scene {
+            } else if let Some((scene, _)) = self.imported_scene.as_deref() {
                 scene.suggested_camera()
             } else {
                 self.world_camera()
@@ -1111,6 +1801,16 @@ impl NativeAgentSession {
         let path = args["path"]
             .as_str()
             .ok_or("native_save_project requires string 'path'")?;
+        let p = Path::new(path);
+        if p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("aether"))
+        {
+            self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+            self.unified.scene.weather =
+                aether_core::world_doc::WeatherState::from_weather_system(&self.weather);
+            return self.unified.save_aether_file(p);
+        }
         let entities: Vec<Value> = self
             .runtime
             .world
@@ -1168,12 +1868,11 @@ impl NativeAgentSession {
                 },
                 "exposure": self.renderer.exposure(),
             },
-            "imported_asset": self.imported_scene.as_ref().map(|(s, _)| json!({
+            "imported_asset": self.imported_scene.as_deref().map(|(s, _)| json!({
                 "path": s.source_path,
                 "convention": s.convention.as_str(),
             })),
         });
-        let p = Path::new(path);
         if let Some(parent) = p.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -1181,11 +1880,8 @@ impl NativeAgentSession {
         }
         let text = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
         fs::write(p, &text).map_err(|e| format!("write project {}: {e}", p.display()))?;
-        let hash = self
-            .runtime
-            .call("world_hash", json!({}))
-            .ok()
-            .and_then(|v| v["hash"].as_str().map(str::to_owned));
+        self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+        let hash = Some(self.unified.deterministic_scene_hash());
         Ok(json!({
             "ok": true,
             "path": path,
@@ -1199,7 +1895,44 @@ impl NativeAgentSession {
         let path = args["path"]
             .as_str()
             .ok_or("native_load_project requires string 'path'")?;
-        let text = fs::read_to_string(path).map_err(|e| format!("read project {path}: {e}"))?;
+        let p = Path::new(path);
+        let text = fs::read_to_string(p).map_err(|e| format!("read project {path}: {e}"))?;
+        if p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("aether"))
+            || text.trim_start().starts_with("aether_scene ")
+        {
+            let res = self.unified.load_aether_file(p, &mut self.renderer)?;
+            self.runtime = ToolRuntime::new();
+            self.studio_mode = false;
+            self.imported_scene = None;
+            self.point_lights.clear();
+            self.dynamic_lights.clear();
+            self.renderer.set_point_lights(&[]);
+            self.renderer.set_dynamic_lights(&[]);
+            self.custom_hdr_env = None;
+            let _ = self.renderer.set_hdr_environment(None);
+            self.renderer.reset_temporal_history();
+            self.particles.clear();
+            self.weather = self.unified.scene.weather.to_weather_system();
+            self.camera_override = self.unified.active_camera_def();
+            if let Some(cam) = self.camera_override {
+                self.renderer.set_camera(cam);
+            }
+            self.apply_weather_to_renderer(0.0);
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.sync_scene()?;
+            let mut status = self.status_json();
+            if let Some(obj) = status.as_object_mut() {
+                obj.insert("ok".into(), json!(true));
+                obj.insert("format".into(), json!("aether_scene_v1"));
+                obj.insert("path".into(), json!(path));
+                if let Some(h) = res.get("world_hash") {
+                    obj.insert("unified_hash".into(), h.clone());
+                }
+            }
+            return Ok(status);
+        }
         let project: Value =
             serde_json::from_str(&text).map_err(|e| format!("parse project {path}: {e}"))?;
         if project["version"].as_str() != Some("aether.project.v1") {
@@ -1209,6 +1942,16 @@ impl NativeAgentSession {
         self.runtime = ToolRuntime::new();
         self.studio_mode = false;
         self.imported_scene = None;
+        self.point_lights.clear();
+        self.dynamic_lights.clear();
+        self.camera_override = None;
+        self.renderer.set_point_lights(&[]);
+        self.renderer.set_dynamic_lights(&[]);
+        self.custom_hdr_env = None;
+        let _ = self.renderer.set_hdr_environment(None);
+        self.renderer.reset_temporal_history();
+        self.unified.reset_to_empty(&mut self.renderer);
+        self.legacy_indexed_meshes_active = false;
         let _ = self.renderer.set_indexed_meshes(&[]);
 
         if let Some(entities) = project["entities"].as_array() {
@@ -1241,6 +1984,10 @@ impl NativeAgentSession {
                 }
             }
         }
+
+        self.unified
+            .reconcile_runtime(&self.runtime, &mut self.renderer);
+        self.unified.sync_editor_from_unified(&mut self.editor);
 
         if let Some(asset) = project["imported_asset"].as_object() {
             if let Some(asset_path) = asset.get("path").and_then(Value::as_str) {
@@ -1293,6 +2040,7 @@ impl NativeAgentSession {
             bloom_intensity,
             godray_strength,
         );
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         Ok(json!({
             "fog_density": fog_density,
             "fog_height_falloff": fog_height_falloff,
@@ -1327,6 +2075,7 @@ impl NativeAgentSession {
         }
         self.point_lights = spots;
         self.renderer.set_point_lights(&self.point_lights);
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         Ok(json!({ "spot_light_count": self.point_lights.len() }))
     }
 
@@ -1474,19 +2223,40 @@ impl NativeAgentSession {
 
     fn generate_lod_cmd(&mut self, args: &Value) -> Result<Value, String> {
         let ratio = args["target_ratio"].as_f64().unwrap_or(0.4) as f32;
-        let (scene, _) = self
-            .imported_scene
-            .as_ref()
-            .ok_or("no imported scene is currently loaded; import an asset or load Sponza first")?;
-        let before = scene.total_triangles;
-        let lod = crate::asset_import::generate_lod_for_scene(scene, ratio);
-        let after = lod.total_triangles;
-        let (meshes, materials, instances) = lod.gpu_materials();
-        self.renderer
-            .set_indexed_materials(&meshes, &materials)
-            .map_err(|e| format!("set_indexed_materials: {e}"))?;
-        self.imported_scene = Some((lod, instances));
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("generate_lod", aux))
+        } else {
+            None
+        };
+        let (before, after, lod, instances) = {
+            let (scene, _) = self
+                .imported_scene
+                .as_deref()
+                .ok_or("no imported scene is currently loaded; import an asset or load Sponza first")?;
+            let before = scene.total_triangles;
+            let lod = crate::asset_import::generate_lod_for_scene(scene, ratio);
+            let after = lod.total_triangles;
+            let (_, _, instances) = lod.gpu_materials();
+            (before, after, lod, instances)
+        };
+        let (meshes, materials, _) = lod.gpu_materials();
+        if let Err(e) = self.renderer.set_indexed_materials(&meshes, &materials) {
+            if let Some(tx) = implicit_tx {
+                if let Ok((aux, _)) = self.unified.rollback(tx) {
+                    self.apply_aux_snapshot(aux);
+                }
+            }
+            return Err(format!("set_indexed_materials: {e}"));
+        }
+        self.unified.ingest_imported(&lod, true, &mut self.renderer);
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.imported_scene = Some(Arc::new((lod, instances)));
         self.sync_scene()?;
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
         let reduction_pct = if before > 0 {
             100.0 * (1.0 - (after as f64 / before as f64))
         } else {
@@ -1500,37 +2270,19 @@ impl NativeAgentSession {
         }))
     }
 
-    fn set_weather_cmd(&mut self, args: &Value) -> Result<Value, String> {
-        if let Some(name) = args["preset"].as_str() {
-            let preset = aether_core::WeatherPreset::from_name(name)
-                .ok_or_else(|| format!("unknown weather preset: {name}"))?;
-            let transition = args["transition_seconds"].as_f64().unwrap_or(0.0) as f32;
-            self.weather.set_target_preset(preset, transition);
-            if transition <= 0.0 {
-                self.weather = aether_core::WeatherSystem::from_preset(preset);
-            }
-        }
-        if let Some(hour) = args["hour"].as_f64() {
-            self.weather.time_of_day.hour = (hour as f32).rem_euclid(24.0);
-        }
-        if let Some(lat) = args["latitude_deg"].as_f64() {
-            self.weather.time_of_day.latitude_deg = (lat as f32).clamp(-89.0, 89.0);
-        }
-        let step_dt = args["step_dt"].as_f64().unwrap_or(0.1) as f32;
-        let cam_pos = self
-            .camera_override
-            .map(|c| glam::Vec3::from_array(c.eye))
-            .unwrap_or(glam::Vec3::new(0.0, 2.0, 6.0));
-        let solar = self.weather.step(step_dt, cam_pos);
+    fn set_ibl_intensity(&mut self, intensity: f32) {
+        self.ibl_intensity = intensity.max(0.0);
+        self.renderer.set_ibl_intensity(self.ibl_intensity);
+    }
 
-        // Apply live weather outputs directly to renderer sun, atmosphere, volumetric clouds, and material wetness/snow.
-        self.active_light = Light {
-            direction: solar.sun_direction,
-            color: solar.sun_color,
-            intensity: solar.sun_intensity,
-        };
-        self.renderer.set_light(self.active_light);
-        self.renderer.set_ibl_intensity(solar.ibl_intensity);
+    fn weather_cam_pos(&self) -> glam::Vec3 {
+        self.camera_override
+            .or_else(|| self.unified.active_camera_def())
+            .map(|c| glam::Vec3::from_array(c.eye))
+            .unwrap_or(glam::Vec3::new(0.0, 2.0, 6.0))
+    }
+
+    fn apply_weather_effects_to_renderer(&mut self, cam_pos: glam::Vec3) {
         self.renderer.set_atmosphere(
             self.weather.current.fog_density,
             self.weather.current.fog_height_falloff,
@@ -1552,8 +2304,22 @@ impl NativeAgentSession {
         });
         let wu = self.weather.gpu_uniforms();
         self.renderer.set_weather_params(wu[0], wu[1], wu[2], wu[3]);
+        self.unified.scene.weather =
+            aether_core::world_doc::WeatherState::from_weather_system(&self.weather);
+        let ws = &self.unified.scene.weather;
+        self.renderer.set_weather_state(aether_render::WeatherShaderState {
+            time_sec: self.weather.time_s,
+            rain_intensity: ws.rain_intensity,
+            wetness: ws.surface_wetness,
+            puddle_coverage: ws.puddle_level,
+            snow_accumulation: ws.snow_coverage,
+            snow_height_min: -1.0e5,
+            wind_strength: ws.wind_speed,
+            wind_direction: ws.wind_direction_xz,
+            gust_strength: ws.gust_strength,
+            ripple_scale: 1.0,
+        });
 
-        // Upload live rain/snow streaks when precipitating.
         let precip = self.weather.generate_precipitation_particles(cam_pos, 512);
         if !precip.is_empty() {
             let gpu_p: Vec<aether_render::ParticleGpu> = precip
@@ -1564,7 +2330,44 @@ impl NativeAgentSession {
                 })
                 .collect();
             self.renderer.set_particles(&gpu_p);
+        } else {
+            self.renderer.set_particles(self.particles.gpu_particles());
         }
+    }
+
+    fn apply_weather_to_renderer(&mut self, step_dt: f32) -> aether_core::SolarState {
+        let cam_pos = self.weather_cam_pos();
+        let solar = self.weather.step(step_dt, cam_pos);
+        self.active_light = Light {
+            direction: solar.sun_direction,
+            color: solar.sun_color,
+            intensity: solar.sun_intensity,
+        };
+        self.renderer.set_light(self.active_light);
+        self.set_ibl_intensity(solar.ibl_intensity);
+        self.apply_weather_effects_to_renderer(cam_pos);
+        solar
+    }
+
+    fn set_weather_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        if let Some(name) = args["preset"].as_str() {
+            let preset = aether_core::WeatherPreset::from_name(name)
+                .ok_or_else(|| format!("unknown weather preset: {name}"))?;
+            let transition = args["transition_seconds"].as_f64().unwrap_or(0.0) as f32;
+            self.weather.set_target_preset(preset, transition);
+            if transition <= 0.0 {
+                self.weather = aether_core::WeatherSystem::from_preset(preset);
+            }
+        }
+        if let Some(hour) = args["hour"].as_f64() {
+            self.weather.time_of_day.hour = (hour as f32).rem_euclid(24.0);
+        }
+        if let Some(lat) = args["latitude_deg"].as_f64() {
+            self.weather.time_of_day.latitude_deg = (lat as f32).clamp(-89.0, 89.0);
+        }
+        let step_dt = args["step_dt"].as_f64().unwrap_or(0.1) as f32;
+        let solar = self.apply_weather_to_renderer(step_dt);
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
 
         Ok(json!({
             "time_s": self.weather.time_s,
@@ -1618,6 +2421,7 @@ impl NativeAgentSession {
             }
             self.renderer.set_decals(&decs);
         }
+        self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         Ok(json!({
             "dof_focus_distance": cfg.dof_focus_distance,
             "dof_aperture": cfg.dof_aperture,
@@ -1721,13 +2525,41 @@ impl NativeAgentSession {
             Some(info) => (info.name.as_str(), format!("{:?}", info.backend)),
             None => ("Stub", "Stub".to_string()),
         };
-        self.editor.handle_live_profiler(
+        let mut prof = self.editor.handle_live_profiler(
             self.last_gpu_ms,
             self.point_lights.len(),
             self.platform_target,
             &backend,
             adapter,
-        )
+        );
+        if let Some(obj) = prof.as_object_mut() {
+            let vtex_budget_bytes = self
+                .renderer
+                .vtex_stats()
+                .map(|s| s.budget_vram_bytes)
+                .filter(|&b| b > 0)
+                .unwrap_or(64 * 1024 * 1024);
+            let hiz_culled_meshlets = self
+                .renderer
+                .visbuffer_stats()
+                .map_or(0, |s| s.occlusion_culled);
+            obj.insert("entity_count".into(), json!(self.unified.scene.len()));
+            obj.insert(
+                "bindless_active".into(),
+                json!(self.renderer.is_bindless_active()),
+            );
+            obj.insert(
+                "visbuffer_active".into(),
+                json!(self.renderer.visbuffer_enabled()),
+            );
+            obj.insert("hiz_culled_meshlets".into(), json!(hiz_culled_meshlets));
+            obj.insert("vtex_budget_bytes".into(), json!(vtex_budget_bytes));
+            obj.insert(
+                "blas_refit_ms".into(),
+                json!(self.renderer.skinning_stats().blas_refit_ms),
+            );
+        }
+        prof
     }
 
     /// Flagship AI-Agent-First One-Shot Game Builder (`native_agent_build_game`).
@@ -1820,8 +2652,16 @@ impl NativeAgentSession {
         self.editor.foliage = foliage;
 
         // 2) Populate SceneGraph + runtime world with Hero, Patrol Guards, Props & Lights
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("agent_build_game", aux))
+        } else {
+            None
+        };
         self.studio_mode = false;
         self.imported_scene = None;
+        self.custom_hdr_env = None;
+        self.legacy_indexed_meshes_active = false;
         let _ = self.renderer.set_indexed_meshes(&[]);
         let _ = self.renderer.set_hdr_environment(None);
         self.renderer.reset_temporal_history();
@@ -1926,6 +2766,7 @@ impl NativeAgentSession {
             );
         }
         self.point_lights = pts.clone();
+        self.dynamic_lights = dyn_lights.clone();
         self.renderer.set_point_lights(&pts);
         self.renderer.set_dynamic_lights(&dyn_lights);
 
@@ -1994,13 +2835,19 @@ impl NativeAgentSession {
         self.editor.ui_hud.locale.insert("en", "hud.title", &prompt);
 
         // 5) Configure GPU particles + weather + atmosphere + hero camera -> render a frame
-        let mut p_cfg = aether_render::GpuParticleConfig::default();
-        p_cfg.count = particle_count;
-        p_cfg.emitter_origin = [0.0, 2.0, -2.0];
-        if biome == "scifi_neon" {
-            p_cfg.color_start = [0.1, 0.9, 1.0, 1.0];
-            p_cfg.color_end = [0.8, 0.2, 1.0, 0.0];
-        }
+        let (color_start, color_end) = if biome == "scifi_neon" {
+            ([0.1, 0.9, 1.0, 1.0], [0.8, 0.2, 1.0, 0.0])
+        } else {
+            let def = aether_render::GpuParticleConfig::default();
+            (def.color_start, def.color_end)
+        };
+        let p_cfg = aether_render::GpuParticleConfig {
+            count: particle_count,
+            emitter_origin: [0.0, 2.0, -2.0],
+            color_start,
+            color_end,
+            ..aether_render::GpuParticleConfig::default()
+        };
         self.renderer.configure_gpu_particles(Some(p_cfg));
         self.editor.gpu_particles_count = particle_count;
 
@@ -2022,7 +2869,17 @@ impl NativeAgentSession {
         self.camera_override = Some(hero_cam);
         self.renderer.set_camera(hero_cam);
 
+        self.unified.clear_studio(&mut self.renderer);
+        self.unified.clear_imported(&mut self.renderer);
+        self.unified.ingest_from_editor(&self.editor);
+        self.unified.reconcile_runtime(&self.runtime, &mut self.renderer);
+        self.unified.sync_editor_from_unified(&mut self.editor);
+
         let frame = self.render_frame(&json!({ "frames": 1 }))?;
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
         let build_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.editor.last_cpu_tick_ms = build_ms;
 
@@ -2442,6 +3299,8 @@ impl NativeAgentSession {
             let _ = self
                 .renderer
                 .set_indexed_materials_with_extras(&meshes, &mats, &extras);
+            self.legacy_indexed_meshes_active = true;
+            self.aux_mutation_epoch = self.aux_mutation_epoch.wrapping_add(1);
         }
         Ok(json!({
             "ok": true,
@@ -2780,18 +3639,27 @@ impl NativeAgentSession {
     fn engine_introspect_json(&mut self) -> Value {
         let status = self.status_json();
         let scene_graph = self
-            .editor
-            .handle_scene_graph(&json!({ "action": "inspect" }))
+            .unified
+            .handle_scene_graph(&json!({ "action": "inspect" }), &mut self.editor)
             .unwrap_or_else(|_| json!({}));
         let anim = self.editor.anim_editor_inspect_json();
         let accounts = self.ai_accounts_list_json();
         let license = self.license.status_json();
+        let cam = self.effective_camera();
         json!({
             "ok": true,
             "engine": "Aether Engine",
             "version": env!("CARGO_PKG_VERSION"),
             "protocol": PROTOCOL,
             "coordinate_system": "Right-Handed Y-up meters (-Z forward)",
+            "camera": {
+                "eye": cam.eye,
+                "target": cam.target,
+                "up": cam.up,
+                "fovy_deg": cam.fovy_deg,
+                "znear": cam.znear,
+                "zfar": cam.zfar,
+            },
             "renderer": status,
             "ultra_pipeline": {
                 "path_tracer": self.path_tracer_cfg.enabled,
@@ -2807,6 +3675,14 @@ impl NativeAgentSession {
                 "bloom_intensity": self.cinema_post_cfg.bloom_intensity,
             },
             "scene": scene_graph,
+            "unified_scene": {
+                "name": self.unified.scene.name,
+                "entities": self.unified.scene.len(),
+                "active_tx_depth": self.unified.scene.active_tx_depth(),
+                "undo_len": self.unified.scene.undo_len(),
+                "redo_len": self.unified.scene.redo_len(),
+                "world_hash": self.unified.deterministic_scene_hash(),
+            },
             "animation_editor": {
                 "preset": anim["preset"],
                 "active_state": anim["active_state"],
@@ -2950,8 +3826,16 @@ impl NativeAgentSession {
                 });
                 let apply = args["apply_to_scene"].as_bool().unwrap_or(true);
                 if apply {
+                    let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                        let aux = self.capture_aux_snapshot();
+                        Some(self.unified.begin_tx("port_project", aux))
+                    } else {
+                        None
+                    };
                     self.imported_scene = None;
                     self.studio_mode = false;
+                    self.unified.clear_studio(&mut self.renderer);
+                    self.unified.clear_imported(&mut self.renderer);
                     let applied = crate::project_porter::apply_report_to_session_state(
                         &report,
                         &mut self.runtime,
@@ -2967,6 +3851,14 @@ impl NativeAgentSession {
                     self.renderer.set_point_lights(&self.point_lights);
                     if let Some(preset) = report.recommended_anim_preset() {
                         let _ = self.editor.anim_editor.load_preset(preset);
+                    }
+                    self.unified
+                        .reconcile_runtime(&self.runtime, &mut self.renderer);
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    let _ = self.sync_scene();
+                    if let Some(tx) = implicit_tx {
+                        let aux_after = self.capture_aux_snapshot();
+                        let _ = self.unified.commit_with_aux(tx, aux_after);
                     }
                     out["applied"] = applied;
                 }
@@ -3030,51 +3922,767 @@ impl NativeAgentSession {
         let prompt = args["prompt"].as_str().unwrap_or("tactical prop");
         let mode = args["mode"].as_str().unwrap_or("text_to_3d");
         let image_url = args["image_url"].as_str();
-        let mut res = self.ai_hub.generate_asset(provider, prompt, mode, image_url)?;
+        let wait_and_import = args["wait_and_import"].as_bool().unwrap_or(false)
+            || args["download_and_import"].as_bool().unwrap_or(false);
+        let cache_dir_buf = args["cache_dir"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from);
+        let timeout_s = args["poll_timeout_s"].as_u64().unwrap_or(30).clamp(1, 300) as u32;
+        let pos = Self::parse_vec3_finite(&args["position"], "position")
+            .ok()
+            .flatten()
+            .or_else(|| Self::parse_vec3_finite(&args["pos"], "pos").ok().flatten())
+            .unwrap_or([0.0, 0.5, 0.0]);
+        let name = args["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "AI_{}",
+                    crate::ai_hub::sanitize_filename(&prompt.chars().take(24).collect::<String>())
+                )
+            });
+        let mut tags: Vec<String> = args["tags"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !tags.iter().any(|t| t == "ai_generated") {
+            tags.push("ai_generated".to_string());
+        }
+        if !tags.iter().any(|t| t == provider) {
+            tags.push(provider.to_string());
+        }
+
+        let mut res = self.ai_hub.generate_asset_with_options(
+            provider,
+            prompt,
+            mode,
+            image_url,
+            cache_dir_buf.as_deref(),
+            wait_and_import,
+        )?;
+
+        if wait_and_import
+            && res["ok"].as_bool().unwrap_or(false)
+            && !res["needs_signin"].as_bool().unwrap_or(false)
+        {
+            let prov_lc = provider.trim().to_ascii_lowercase();
+            if prov_lc == "local_procedural" || prov_lc == "forge3d_local" {
+                if let Some(tc) = res.get("suggested_tool_call").cloned() {
+                    if let (Some(tool), Some(targs)) =
+                        (tc["tool"].as_str(), tc.get("args").cloned())
+                    {
+                        let report = self.call(tool, targs)?;
+                        res["imported"] = json!(true);
+                        res["import_report"] = report;
+                    }
+                }
+            } else if prov_lc == "elevenlabs" {
+                if let Some(dl_path) = res["downloaded_path"].as_str().map(ToString::to_string) {
+                    let report =
+                        self.import_generated_asset_to_scene(&name, &dl_path, pos, tags.clone())?;
+                    res["imported"] = json!(true);
+                    res["import_report"] = report;
+                } else {
+                    res["imported"] = json!(false);
+                }
+            } else {
+                let task_id = res["task_id"].as_str().unwrap_or("").to_string();
+                let poll_url = res["poll_url"].as_str().map(ToString::to_string);
+                let polled = self.ai_hub.poll_and_download_asset(
+                    &prov_lc,
+                    &task_id,
+                    poll_url.as_deref(),
+                    cache_dir_buf.as_deref(),
+                    true,
+                    timeout_s,
+                )?;
+                if let Some(st) = polled.get("status").cloned() {
+                    res["status"] = st;
+                }
+                if let Some(kind) = polled.get("asset_kind").cloned() {
+                    res["asset_kind"] = kind;
+                }
+                if let Some(bl) = polled.get("bytes_len").cloned() {
+                    res["bytes_len"] = bl;
+                }
+                if let Some(dl_path) = polled["downloaded_path"].as_str().map(ToString::to_string) {
+                    res["downloaded_path"] = json!(dl_path);
+                    let report =
+                        self.import_generated_asset_to_scene(&name, &dl_path, pos, tags.clone())?;
+                    res["imported"] = json!(true);
+                    res["import_report"] = report;
+                } else {
+                    res["imported"] = json!(false);
+                    if polled["pending"].as_bool().unwrap_or(false) {
+                        res["pending"] = json!(true);
+                    }
+                }
+            }
+            return Ok(res);
+        }
+
         if args["auto_spawn"].as_bool().unwrap_or(true)
             && res["ok"].as_bool().unwrap_or(false)
             && !res["needs_signin"].as_bool().unwrap_or(false)
         {
             let spawned = self
-                .editor
-                .handle_scene_graph(&json!({
-                    "action": "spawn",
-                    "name": format!("AI_{}", prompt.chars().take(18).collect::<String>().replace(' ', "_")),
-                    "pos": [0.0, 0.5, 0.0],
-                    "tags": ["ai_generated", provider],
-                }))
+                .unified
+                .handle_scene_graph(
+                    &json!({
+                        "action": "spawn",
+                        "name": format!("AI_{}", prompt.chars().take(18).collect::<String>().replace(' ', "_")),
+                        "pos": pos,
+                        "tags": tags,
+                    }),
+                    &mut self.editor,
+                )
                 .ok();
             if let Some(sp) = spawned {
+                self.unified.sync_runtime_from_unified(&mut self.runtime);
+                let _ = self.sync_scene();
                 res["spawned"] = sp;
             }
         }
         Ok(res)
     }
 
-    fn ai_agent_chat_cmd(&mut self, args: &Value) -> Result<Value, String> {
-        let provider = args["provider"].as_str().unwrap_or("builtin_planner");
-        let prompt = args["prompt"].as_str().unwrap_or("");
-        let auto_execute = args["auto_execute"].as_bool().unwrap_or(true);
-        let introspect = self.engine_introspect_json();
-        let mut plan = self.ai_hub.plan_agent_turn(provider, prompt, &introspect);
-        let mut executed = Vec::new();
-        if auto_execute {
-            if let Some(calls) = plan["tool_calls"].as_array().cloned() {
-                for tc in calls {
-                    let tool = tc["tool"].as_str().unwrap_or("");
-                    if tool.is_empty() || tool == "native_ai_agent_chat" {
-                        continue;
+    fn ai_poll_asset_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let import_gpu = args["import_gpu"].as_bool().unwrap_or(true);
+        let pos = Self::parse_vec3_finite(&args["position"], "position")
+            .ok()
+            .flatten()
+            .or_else(|| Self::parse_vec3_finite(&args["pos"], "pos").ok().flatten())
+            .unwrap_or([0.0, 0.0, 0.0]);
+        let name_arg = args["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        let tags: Vec<String> = args["tags"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_else(|| vec!["ai_generated".to_string()]);
+
+        if let Some(job_id) = args["job_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            let job = self
+                .asset_manager
+                .job(job_id)
+                .ok_or_else(|| format!("unknown asset job '{job_id}'"))?;
+            let mut out = serde_json::to_value(&job).map_err(|e| e.to_string())?;
+            match job.status {
+                crate::ai_hub::AssetGenJobStatus::ReadyToImport {
+                    ref local_path,
+                    kind,
+                    ..
+                } => {
+                    if import_gpu {
+                        let report = if kind == crate::ai_hub::AssetKind::LocalProcedural {
+                            if let Some(tc) = &job.suggested_tool_call {
+                                if let (Some(t), Some(a)) =
+                                    (tc["tool"].as_str(), tc.get("args").cloned())
+                                {
+                                    self.call(t, a)?
+                                } else {
+                                    json!({ "ok": true })
+                                }
+                            } else {
+                                json!({ "ok": true })
+                            }
+                        } else {
+                            let import_name = name_arg.as_deref().unwrap_or(&job.name);
+                            self.import_generated_asset_to_scene(
+                                import_name,
+                                &local_path.to_string_lossy(),
+                                job.pos,
+                                job.tags.clone(),
+                            )?
+                        };
+                        self.asset_manager.mark_imported(
+                            job_id,
+                            local_path.clone(),
+                            kind,
+                            report.clone(),
+                        );
+                        out["imported"] = json!(true);
+                        out["downloaded_path"] = json!(local_path.to_string_lossy());
+                        out["import_report"] = report;
+                    } else {
+                        out["imported"] = json!(false);
+                        out["downloaded_path"] = json!(local_path.to_string_lossy());
                     }
-                    let targs = tc.get("args").cloned().unwrap_or_else(|| json!({}));
-                    match self.call(tool, targs.clone()) {
-                        Ok(result) => executed.push(json!({ "tool": tool, "args": targs, "ok": true, "result": result })),
-                        Err(err) => executed.push(json!({ "tool": tool, "args": targs, "ok": false, "error": err })),
+                    out["ok"] = json!(true);
+                }
+                crate::ai_hub::AssetGenJobStatus::Imported {
+                    ref local_path,
+                    ref report,
+                    ..
+                } => {
+                    out["ok"] = json!(true);
+                    out["imported"] = json!(true);
+                    out["already_imported"] = json!(true);
+                    out["downloaded_path"] = json!(local_path.to_string_lossy());
+                    out["import_report"] = report.clone();
+                }
+                crate::ai_hub::AssetGenJobStatus::Failed { ref error } => {
+                    if import_gpu {
+                        return Err(error.clone());
                     }
+                    out["ok"] = json!(false);
+                    out["imported"] = json!(false);
+                    out["error"] = json!(error);
+                }
+                crate::ai_hub::AssetGenJobStatus::Queued
+                | crate::ai_hub::AssetGenJobStatus::Submitting
+                | crate::ai_hub::AssetGenJobStatus::Polling { .. }
+                | crate::ai_hub::AssetGenJobStatus::Downloading { .. } => {
+                    out["ok"] = json!(true);
+                    out["pending"] = json!(true);
+                    out["imported"] = json!(false);
+                }
+            }
+            return Ok(out);
+        }
+
+        let provider = args["provider"]
+            .as_str()
+            .ok_or("native_ai_poll_asset requires 'provider' (or 'job_id')")?;
+        let task_id = args["task_id"].as_str().unwrap_or("");
+        let poll_url = args["poll_url"].as_str();
+        let wait = args["wait"].as_bool().unwrap_or(true);
+        let timeout_s = args["timeout_s"].as_u64().unwrap_or(30).clamp(1, 300) as u32;
+        let cache_dir_buf = args["cache_dir"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from);
+
+        let mut polled = self.ai_hub.poll_and_download_asset(
+            provider,
+            task_id,
+            poll_url,
+            cache_dir_buf.as_deref(),
+            wait,
+            timeout_s,
+        )?;
+        if import_gpu && polled["ok"].as_bool().unwrap_or(false) {
+            if let Some(dl_path) = polled["downloaded_path"].as_str().map(ToString::to_string) {
+                let import_name = name_arg.unwrap_or_else(|| {
+                    format!("AI_{}_{}", provider, crate::ai_hub::sanitize_filename(task_id))
+                });
+                let mut full_tags = tags;
+                if !full_tags.iter().any(|t| t == provider) {
+                    full_tags.push(provider.to_string());
+                }
+                let report =
+                    self.import_generated_asset_to_scene(&import_name, &dl_path, pos, full_tags)?;
+                polled["imported"] = json!(true);
+                polled["import_report"] = report;
+            } else {
+                polled["imported"] = json!(false);
+            }
+        } else {
+            polled["imported"] = json!(false);
+        }
+        Ok(polled)
+    }
+
+    pub fn import_completed_asset_job(&mut self, job_id: &str) -> Result<Value, String> {
+        let job = self
+            .asset_manager
+            .job(job_id)
+            .ok_or_else(|| format!("unknown asset job '{job_id}'"))?;
+        match job.status {
+            crate::ai_hub::AssetGenJobStatus::ReadyToImport { .. }
+            | crate::ai_hub::AssetGenJobStatus::Imported { .. } => {
+                self.ai_poll_asset_cmd(&json!({ "job_id": job_id, "import_gpu": true }))
+            }
+            crate::ai_hub::AssetGenJobStatus::Failed { error } => Err(error),
+            crate::ai_hub::AssetGenJobStatus::Queued
+            | crate::ai_hub::AssetGenJobStatus::Submitting
+            | crate::ai_hub::AssetGenJobStatus::Polling { .. }
+            | crate::ai_hub::AssetGenJobStatus::Downloading { .. } => {
+                Err(format!("asset job '{job_id}' is not ready for import (pending)"))
+            }
+        }
+    }
+
+    pub fn tick_asset_jobs(&mut self) -> Vec<Value> {
+        let ready = self.asset_manager.ready_auto_import_jobs();
+        let mut results = Vec::with_capacity(ready.len());
+        for job in ready {
+            match self.import_completed_asset_job(&job.job_id) {
+                Ok(v) => results.push(v),
+                Err(err) => {
+                    self.asset_manager.mark_failed(&job.job_id, err.clone());
+                    results.push(json!({ "ok": false, "job_id": job.job_id, "error": err }));
                 }
             }
         }
-        plan["executed_tools"] = Value::Array(executed);
-        Ok(plan)
+        results
+    }
+
+    fn parse_external_chat_history(items: &[Value]) -> Vec<crate::ai_hub::ChatMessage> {
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let role = match item
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or("user")
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "system" => crate::ai_hub::ChatRole::System,
+                "assistant" | "model" => crate::ai_hub::ChatRole::Assistant,
+                "tool" => crate::ai_hub::ChatRole::Tool,
+                _ => crate::ai_hub::ChatRole::User,
+            };
+            let content = item
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut msg = match role {
+                crate::ai_hub::ChatRole::System => crate::ai_hub::ChatMessage::system(content),
+                crate::ai_hub::ChatRole::Assistant => {
+                    crate::ai_hub::ChatMessage::assistant(content, Vec::new())
+                }
+                crate::ai_hub::ChatRole::Tool => crate::ai_hub::ChatMessage::tool_result(
+                    item.get("tool_call_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("ext_call"),
+                    item.get("tool_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("tool"),
+                    &Value::String(content),
+                ),
+                crate::ai_hub::ChatRole::User => crate::ai_hub::ChatMessage::user(content),
+            };
+            msg.tool_name = item
+                .get("tool_name")
+                .and_then(Value::as_str)
+                .map(ToString::to_string);
+            out.push(msg);
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_agent_chat_turn(
+        &mut self,
+        session_id: Option<&str>,
+        provider: Option<&str>,
+        model: Option<&str>,
+        system_prompt: Option<&str>,
+        prompt: &str,
+        extra_history: Option<&[Value]>,
+        auto_execute: bool,
+        max_tool_rounds: usize,
+        transactional: bool,
+        rollback_on_error: bool,
+    ) -> Result<Value, String> {
+        let sid_clean = session_id.map(str::trim).filter(|s| !s.is_empty());
+        let mut prov_effective = provider
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string();
+        let mut model_effective = model
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        let mut sys_effective = system_prompt
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+
+        let mut history_for_llm: Vec<crate::ai_hub::ChatMessage> = if let Some(sid) = sid_clean {
+            let sess = self.chat_manager.get_or_create_session(
+                sid,
+                &prov_effective,
+                model_effective.as_deref(),
+                sys_effective.as_deref(),
+            );
+            sess.aborted = false;
+            if prov_effective.is_empty() {
+                prov_effective = sess.provider.clone();
+            }
+            if model_effective.is_none() {
+                model_effective = sess.model.clone();
+            }
+            if sys_effective.is_none() && !sess.system_prompt.is_empty() {
+                sys_effective = Some(sess.system_prompt.clone());
+            }
+            if sess.messages.is_empty() {
+                if let Some(ext) = extra_history {
+                    for m in Self::parse_external_chat_history(ext) {
+                        sess.append_message(m);
+                    }
+                }
+            }
+            sess.append_message(crate::ai_hub::ChatMessage::user(prompt));
+            sess.messages.clone()
+        } else {
+            if prov_effective.is_empty() {
+                prov_effective = "builtin_planner".to_string();
+            }
+            let mut msgs = extra_history
+                .map(Self::parse_external_chat_history)
+                .unwrap_or_default();
+            msgs.push(crate::ai_hub::ChatMessage::user(prompt));
+            msgs
+        };
+
+        let tx_id = if transactional && auto_execute && self.unified.scene.active_tx_depth() == 0 {
+            let label = format!("ai_chat:{}", sid_clean.unwrap_or("ephemeral"));
+            let tx_res = self.begin_tx_cmd(&json!({ "label": label }))?;
+            tx_res["tx_id"].as_u64()
+        } else {
+            None
+        };
+        if let (Some(sid), Some(tx)) = (sid_clean, tx_id) {
+            if let Some(sess) = self.chat_manager.get_session_mut(sid) {
+                sess.active_tx_id = Some(tx);
+            }
+        }
+
+        let rounds_limit = max_tool_rounds.clamp(1, 16);
+        let mut rounds_executed = 0usize;
+        let mut all_tool_calls: Vec<Value> = Vec::new();
+        let mut all_executed: Vec<Value> = Vec::new();
+        let mut last_plan = json!({});
+        let mut had_error: Option<String> = None;
+
+        for round in 0..rounds_limit {
+            rounds_executed += 1;
+            let introspect = self.engine_introspect_json();
+            let plan = self.ai_hub.plan_agent_turn_with_history(
+                &prov_effective,
+                model_effective.as_deref(),
+                sys_effective.as_deref(),
+                &history_for_llm,
+                &introspect,
+            );
+            let reply = plan["reply"]
+                .as_str()
+                .unwrap_or("Planned tool calls.")
+                .to_string();
+            let done = plan["done"].as_bool().unwrap_or(false);
+            let calls = plan["tool_calls"].as_array().cloned().unwrap_or_default();
+
+            let parsed_calls: Vec<crate::ai_hub::ChatToolCall> = calls
+                .iter()
+                .enumerate()
+                .map(|(i, c)| crate::ai_hub::ChatToolCall {
+                    id: format!("call_{round}_{i}"),
+                    tool: c["tool"].as_str().unwrap_or("").to_string(),
+                    args: c.get("args").cloned().unwrap_or_else(|| json!({})),
+                })
+                .collect();
+
+            let assistant_msg = crate::ai_hub::ChatMessage::assistant(reply, parsed_calls.clone());
+            history_for_llm.push(assistant_msg.clone());
+            if let Some(sid) = sid_clean {
+                if let Some(sess) = self.chat_manager.get_session_mut(sid) {
+                    sess.append_message(assistant_msg);
+                }
+            }
+
+            all_tool_calls.extend(calls.clone());
+            last_plan = plan;
+
+            if !auto_execute || parsed_calls.is_empty() {
+                break;
+            }
+
+            for tc in &parsed_calls {
+                if tc.tool.is_empty()
+                    || tc.tool == "native_ai_agent_chat"
+                    || tc.tool == "native_ai_chat_session"
+                {
+                    continue;
+                }
+                match self.call(&tc.tool, tc.args.clone()) {
+                    Ok(result) => {
+                        all_executed.push(json!({
+                            "tool": tc.tool,
+                            "args": tc.args,
+                            "ok": true,
+                            "result": result
+                        }));
+                        let tmsg = crate::ai_hub::ChatMessage::tool_result(
+                            &tc.id,
+                            &tc.tool,
+                            &result,
+                        );
+                        history_for_llm.push(tmsg.clone());
+                        if let Some(sid) = sid_clean {
+                            if let Some(sess) = self.chat_manager.get_session_mut(sid) {
+                                sess.append_message(tmsg);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        all_executed.push(json!({
+                            "tool": tc.tool,
+                            "args": tc.args,
+                            "ok": false,
+                            "error": err
+                        }));
+                        let err_val = json!({ "ok": false, "error": err });
+                        let tmsg = crate::ai_hub::ChatMessage::tool_result(
+                            &tc.id,
+                            &tc.tool,
+                            &err_val,
+                        );
+                        history_for_llm.push(tmsg.clone());
+                        if let Some(sid) = sid_clean {
+                            if let Some(sess) = self.chat_manager.get_session_mut(sid) {
+                                sess.append_message(tmsg);
+                            }
+                        }
+                        if rollback_on_error {
+                            had_error = Some(err);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if had_error.is_some() || done || round + 1 >= rounds_limit {
+                break;
+            }
+        }
+
+        let mut rolled_back = false;
+        if let Some(err) = had_error {
+            if let Some(tx) = tx_id {
+                let _ = self.rollback_cmd(&json!({ "tx_id": tx }));
+                rolled_back = true;
+            }
+            if let Some(sid) = sid_clean {
+                if let Some(sess) = self.chat_manager.get_session_mut(sid) {
+                    sess.active_tx_id = None;
+                }
+            }
+            return Ok(json!({
+                "ok": false,
+                "error": err,
+                "session_id": sid_clean,
+                "provider": last_plan["provider"],
+                "model": last_plan["model"],
+                "mode": last_plan["mode"],
+                "fallback": last_plan["fallback"],
+                "reply": last_plan["reply"],
+                "tool_calls": all_tool_calls,
+                "executed_tools": all_executed,
+                "rounds": rounds_executed,
+                "message_count": history_for_llm.len(),
+                "tx_id": tx_id,
+                "rolled_back": rolled_back,
+                "world_hash": self.unified.deterministic_scene_hash(),
+            }));
+        }
+
+        if let Some(tx) = tx_id {
+            let _ = self.commit_cmd(&json!({ "tx_id": tx }));
+            let committed_top = (self.unified.top_undo_tx_id() == Some(tx)).then_some(tx);
+            if let Some(sid) = sid_clean {
+                if let Some(sess) = self.chat_manager.get_session_mut(sid) {
+                    sess.active_tx_id = None;
+                    sess.last_committed_tx_id = committed_top;
+                }
+            }
+        }
+
+        let mut out = last_plan;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("session_id".into(), json!(sid_clean));
+            obj.insert("tool_calls".into(), Value::Array(all_tool_calls));
+            obj.insert("executed_tools".into(), Value::Array(all_executed));
+            obj.insert("rounds".into(), json!(rounds_executed));
+            obj.insert("message_count".into(), json!(history_for_llm.len()));
+            obj.insert("tx_id".into(), json!(tx_id));
+            obj.insert("rolled_back".into(), json!(false));
+            obj.insert("aborted".into(), json!(false));
+            obj.insert(
+                "world_hash".into(),
+                json!(self.unified.deterministic_scene_hash()),
+            );
+        }
+        Ok(out)
+    }
+
+    pub fn abort_or_rollback_chat_session(&mut self, session_id: &str, abort: bool) -> Result<Value, String> {
+        let mut active_tx = None;
+        let mut committed_tx = None;
+        if let Some(sess) = self.chat_manager.get_session_mut(session_id) {
+            if abort {
+                sess.aborted = true;
+            }
+            active_tx = sess.active_tx_id.take();
+            committed_tx = sess.last_committed_tx_id;
+        }
+        let mut rolled_back = false;
+        if let Some(tx) = active_tx {
+            if let Some(sess) = self.chat_manager.get_session_mut(session_id) {
+                sess.last_committed_tx_id = None;
+            }
+            let _ = self.rollback_cmd(&json!({ "tx_id": tx }))?;
+            rolled_back = true;
+        } else if let Some(tx) = committed_tx {
+            if self.unified.top_undo_tx_id() == Some(tx) {
+                if let Some(sess) = self.chat_manager.get_session_mut(session_id) {
+                    sess.last_committed_tx_id = None;
+                }
+                let undo_res = self.unified_undo_cmd()?;
+                rolled_back = undo_res["applied"].as_bool().unwrap_or(false);
+            } else if !abort {
+                return Err(format!(
+                    "cannot rollback session '{session_id}' tx {tx}: newer edits exist on the undo stack or it was already undone"
+                ));
+            } else if let Some(sess) = self.chat_manager.get_session_mut(session_id) {
+                sess.last_committed_tx_id = None;
+            }
+        }
+        Ok(json!({
+            "ok": true,
+            "session_id": session_id,
+            "aborted": abort,
+            "rolled_back": rolled_back,
+            "entities": self.unified.scene.len(),
+            "world_hash": self.unified.deterministic_scene_hash(),
+        }))
+    }
+
+    fn ai_agent_chat_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let session_id = args["session_id"]
+            .as_str()
+            .or_else(|| args["conversation_id"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let action = args["action"].as_str().unwrap_or("");
+        if args["abort"].as_bool().unwrap_or(false) || action == "abort" {
+            let sid = session_id.unwrap_or("default");
+            return self.abort_or_rollback_chat_session(sid, true);
+        }
+        if action == "rollback" {
+            let sid = session_id.unwrap_or("default");
+            return self.abort_or_rollback_chat_session(sid, false);
+        }
+
+        let provider = args["provider"].as_str();
+        let model = args["model"].as_str();
+        let system_prompt = args["system_prompt"].as_str();
+        let prompt = args["prompt"].as_str().unwrap_or("");
+        let auto_execute = args["auto_execute"].as_bool().unwrap_or(true);
+        let max_tool_rounds = args["max_tool_rounds"].as_u64().unwrap_or(1) as usize;
+        let transactional = args["transactional"].as_bool().unwrap_or(true);
+        let rollback_on_error = args["rollback_on_error"].as_bool().unwrap_or(true);
+        let extra_history = args["history"]
+            .as_array()
+            .or_else(|| args["messages"].as_array())
+            .map(Vec::as_slice);
+
+        self.run_agent_chat_turn(
+            session_id,
+            provider,
+            model,
+            system_prompt,
+            prompt,
+            extra_history,
+            auto_execute,
+            max_tool_rounds,
+            transactional,
+            rollback_on_error,
+        )
+    }
+
+    fn ai_chat_session_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"].as_str().unwrap_or("list");
+        match action {
+            "create" => {
+                let sid = args["session_id"].as_str();
+                let provider = args["provider"].as_str().unwrap_or("builtin_planner");
+                let model = args["model"].as_str();
+                let sys = args["system_prompt"].as_str();
+                let sess = self.chat_manager.create_session(sid, provider, model, sys);
+                Ok(json!({ "ok": true, "session": sess }))
+            }
+            "list" => {
+                let sessions: Vec<Value> = self
+                    .chat_manager
+                    .list_sessions()
+                    .into_iter()
+                    .map(|s| {
+                        json!({
+                            "session_id": s.session_id,
+                            "provider": s.provider,
+                            "model": s.model,
+                            "message_count": s.messages.len(),
+                            "aborted": s.aborted,
+                            "created_at_unix": s.created_at_unix,
+                            "updated_at_unix": s.updated_at_unix,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "ok": true, "count": sessions.len(), "sessions": sessions }))
+            }
+            "get" => {
+                let sid = args["session_id"]
+                    .as_str()
+                    .ok_or("get requires 'session_id'")?;
+                let sess = self
+                    .chat_manager
+                    .get_session(sid)
+                    .ok_or_else(|| format!("chat session '{sid}' not found"))?;
+                Ok(json!({ "ok": true, "session": sess }))
+            }
+            "clear" => {
+                let sid = args["session_id"]
+                    .as_str()
+                    .ok_or("clear requires 'session_id'")?;
+                let cleared = self.chat_manager.clear_session(sid);
+                Ok(json!({ "ok": cleared, "session_id": sid, "cleared": cleared }))
+            }
+            "delete" => {
+                let sid = args["session_id"]
+                    .as_str()
+                    .ok_or("delete requires 'session_id'")?;
+                let deleted = self.chat_manager.delete_session(sid);
+                Ok(json!({ "ok": deleted, "session_id": sid, "deleted": deleted }))
+            }
+            "abort" => {
+                let sid = args["session_id"]
+                    .as_str()
+                    .ok_or("abort requires 'session_id'")?;
+                self.abort_or_rollback_chat_session(sid, true)
+            }
+            "rollback" => {
+                let sid = args["session_id"]
+                    .as_str()
+                    .ok_or("rollback requires 'session_id'")?;
+                self.abort_or_rollback_chat_session(sid, false)
+            }
+            other => Err(format!(
+                "unknown native_ai_chat_session action '{other}' (expected create|list|get|clear|delete|abort|rollback)"
+            )),
+        }
     }
 
     fn license_cmd(&mut self, args: &Value) -> Result<Value, String> {
@@ -3095,6 +4703,1063 @@ impl NativeAgentSession {
         }
     }
 
+    fn parse_vec3_finite(val: &Value, label: &str) -> Result<Option<[f32; 3]>, String> {
+        let Some(arr) = val.as_array() else {
+            return Ok(None);
+        };
+        if arr.len() != 3 {
+            return Err(format!("{label} must be a 3-element float array"));
+        }
+        let mut out = [0.0f32; 3];
+        for (i, v) in arr.iter().enumerate() {
+            let f = v
+                .as_f64()
+                .ok_or_else(|| format!("{label}[{i}] must be a finite number"))? as f32;
+            if !f.is_finite() {
+                return Err(format!("{label}[{i}] must be finite"));
+            }
+            out[i] = f;
+        }
+        Ok(Some(out))
+    }
+
+    fn parse_camera_obj(obj: &serde_json::Map<String, Value>, fallback: Camera) -> Result<Camera, String> {
+        let eye = obj
+            .get("eye")
+            .or_else(|| obj.get("pos"))
+            .or_else(|| obj.get("position"))
+            .map(|v| Self::parse_vec3_finite(v, "camera.eye"))
+            .transpose()?
+            .flatten()
+            .unwrap_or(fallback.eye);
+        let target = obj
+            .get("target")
+            .or_else(|| obj.get("look_at"))
+            .map(|v| Self::parse_vec3_finite(v, "camera.target"))
+            .transpose()?
+            .flatten()
+            .unwrap_or(fallback.target);
+        let up = obj
+            .get("up")
+            .map(|v| Self::parse_vec3_finite(v, "camera.up"))
+            .transpose()?
+            .flatten()
+            .unwrap_or(fallback.up);
+        let fovy_deg = obj
+            .get("fovy_deg")
+            .or_else(|| obj.get("fov_deg"))
+            .and_then(Value::as_f64)
+            .map(|v| v as f32)
+            .unwrap_or(fallback.fovy_deg);
+        if !fovy_deg.is_finite() || fovy_deg <= 1.0 || fovy_deg >= 179.0 {
+            return Err("camera.fovy_deg must be finite and in (1, 179)".into());
+        }
+        Ok(Camera {
+            eye,
+            target,
+            up,
+            fovy_deg,
+            znear: fallback.znear,
+            zfar: fallback.zfar,
+        })
+    }
+
+    fn capture_diagnostic_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let mode_str = args["mode"].as_str().unwrap_or("beauty");
+        let diag_mode = match mode_str.to_ascii_lowercase().as_str() {
+            "beauty" => DiagnosticMode::Beauty,
+            "albedo" => DiagnosticMode::Albedo,
+            "lighting_heatmap" | "heatmap" | "lighting" => DiagnosticMode::LightingHeatmap,
+            "depth" => DiagnosticMode::Depth,
+            "wireframe" => DiagnosticMode::Wireframe,
+            other => {
+                return Err(format!(
+                    "unknown diagnostic mode '{other}' (expected beauty|albedo|lighting_heatmap|depth|wireframe)"
+                ));
+            }
+        };
+
+        let (orig_w, orig_h) = self.renderer.size();
+        let req_w = args["width"].as_u64();
+        let req_h = args["height"].as_u64();
+        if req_w == Some(0) || req_h == Some(0) {
+            return Err("capture_diagnostic width and height must be > 0".into());
+        }
+        let target_w = req_w.unwrap_or(orig_w as u64).clamp(1, 4096) as u32;
+        let target_h = req_h.unwrap_or(orig_h as u64).clamp(1, 4096) as u32;
+
+        // Snapshot camera state so diagnostic capture NEVER mutates live camera
+        let saved_override = self.camera_override;
+        let saved_unified_cam = self.unified.active_camera_def();
+        let base_cam = self.effective_camera();
+
+        // Resolve single camera arg (object or named scene camera)
+        let primary_cam = match args.get("camera") {
+            Some(Value::String(name)) => {
+                if name.eq_ignore_ascii_case("active") || name.eq_ignore_ascii_case("default") {
+                    base_cam
+                } else {
+                    let cam_ent = self
+                        .unified
+                        .scene
+                        .entities
+                        .values()
+                        .find(|e| e.camera.is_some() && e.name.eq_ignore_ascii_case(name))
+                        .ok_or_else(|| format!("unknown camera entity '{name}'"))?;
+                    let cdef = cam_ent.camera.as_ref().unwrap();
+                    let m = glam::Mat4::from_cols_array_2d(&cam_ent.world_matrix);
+                    let eye = m.col(3).truncate();
+                    let (_, rot, _) = m.to_scale_rotation_translation();
+                    let fwd = (rot * Vec3::NEG_Z).normalize_or_zero();
+                    let up = (rot * Vec3::Y).normalize_or_zero();
+                    Camera {
+                        eye: eye.to_array(),
+                        target: (eye + fwd * 5.0).to_array(),
+                        up: up.to_array(),
+                        fovy_deg: cdef.fov_deg,
+                        znear: cdef.znear,
+                        zfar: cdef.zfar,
+                    }
+                }
+            }
+            Some(Value::Object(obj)) => Self::parse_camera_obj(obj, base_cam)?,
+            Some(Value::Null) | None => match args.as_object() {
+                Some(obj) => Self::parse_camera_obj(obj, base_cam)?,
+                None => base_cam,
+            },
+            _ => return Err("capture_diagnostic 'camera' must be a string or object".into()),
+        };
+
+        let mut cameras_to_capture: Vec<(String, Camera)> = Vec::new();
+        let view_arr = args
+            .get("views")
+            .and_then(Value::as_array)
+            .or_else(|| args.get("angles").and_then(Value::as_array));
+        if let Some(arr) = view_arr {
+            for (idx, item) in arr.iter().enumerate() {
+                let obj = item
+                    .as_object()
+                    .ok_or_else(|| format!("views[{idx}] must be an object"))?;
+                let label = obj
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("view_{idx}"));
+                let cam = Self::parse_camera_obj(obj, primary_cam)?;
+                cameras_to_capture.push((label, cam));
+            }
+        }
+        if cameras_to_capture.is_empty() {
+            cameras_to_capture.push(("primary".to_string(), primary_cam));
+        }
+
+        let capture_result: Result<Value, String> = (|| {
+            self.sync_scene()?;
+            let out_dir = args["out_dir"].as_str();
+            let single_path = args["path"].as_str();
+            let mut view_reports = Vec::with_capacity(cameras_to_capture.len());
+
+            for (idx, (label, cam)) in cameras_to_capture.iter().enumerate() {
+                let cam_def = RenderCameraDef {
+                    eye: cam.eye,
+                    target: cam.target,
+                    up: cam.up,
+                    fovy_deg: cam.fovy_deg,
+                    znear: cam.znear,
+                    zfar: cam.zfar,
+                };
+                let frame = self
+                    .renderer
+                    .try_capture_diagnostic(diag_mode, cam_def)
+                    .map_err(|e| format!("{e}"))?;
+                let (pixels, cap_w, cap_h) = if target_w != frame.width || target_h != frame.height {
+                    (
+                        resample_rgba8_bilinear(&frame.pixels, frame.width, frame.height, target_w, target_h),
+                        target_w,
+                        target_h,
+                    )
+                } else {
+                    (frame.pixels, frame.width, frame.height)
+                };
+                let quality = measure_capture_quality(&pixels, cap_w, cap_h);
+                let png_bytes = encode_png(&pixels, cap_w, cap_h)?;
+                let sha256 = hex_sha256(&png_bytes);
+
+                let written_path: Option<String> = if cameras_to_capture.len() == 1 && single_path.is_some() {
+                    let p = Path::new(single_path.unwrap());
+                    if let Some(parent) = p.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        }
+                    }
+                    fs::write(p, &png_bytes).map_err(|e| e.to_string())?;
+                    Some(p.display().to_string())
+                } else if let Some(dir) = out_dir {
+                    let p = Path::new(dir).join(format!("{idx}_{label}_{mode_str}.png"));
+                    if let Some(parent) = p.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        }
+                    }
+                    fs::write(&p, &png_bytes).map_err(|e| e.to_string())?;
+                    Some(p.display().to_string())
+                } else if let Some(p_str) = single_path {
+                    let base = Path::new(p_str);
+                    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("diag");
+                    let ext = base.extension().and_then(|s| s.to_str()).unwrap_or("png");
+                    let parent = base.parent().unwrap_or_else(|| Path::new(""));
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    let p = parent.join(format!("{stem}_{idx}_{label}.{ext}"));
+                    fs::write(&p, &png_bytes).map_err(|e| e.to_string())?;
+                    Some(p.display().to_string())
+                } else {
+                    None
+                };
+
+                view_reports.push(json!({
+                    "label": label,
+                    "camera": {
+                        "eye": cam.eye,
+                        "target": cam.target,
+                        "up": cam.up,
+                        "fovy_deg": cam.fovy_deg,
+                    },
+                    "width": cap_w,
+                    "height": cap_h,
+                    "png_bytes": png_bytes.len(),
+                    "sha256": sha256,
+                    "path": written_path,
+                    "gpu_frame_ms": frame.gpu_frame_ms,
+                    "cpu_frame_ms": frame.cpu_frame_ms,
+                    "vram_bytes": frame.vram_bytes,
+                    "quality": {
+                        "unique_rgb_bins": quality.unique_rgb_bins,
+                        "mean_luma": quality.mean_luma,
+                        "luma_variance": quality.luma_variance,
+                        "specular_hotspot_ratio": quality.specular_hotspot_ratio,
+                        "edge_energy": quality.edge_energy,
+                        "gates_pass": quality.gates_pass,
+                    }
+                }));
+            }
+
+            let first = view_reports.first().cloned().unwrap_or(json!({}));
+            Ok(json!({
+                "ok": true,
+                "mode": mode_str,
+                "width": first["width"],
+                "height": first["height"],
+                "png_bytes": first["png_bytes"],
+                "sha256": first["sha256"],
+                "path": first["path"],
+                "gpu_frame_ms": first["gpu_frame_ms"],
+                "cpu_frame_ms": first["cpu_frame_ms"],
+                "vram_bytes": first["vram_bytes"],
+                "quality": first["quality"],
+                "view_count": view_reports.len(),
+                "views": view_reports.clone(),
+                "captures": view_reports,
+            }))
+        })();
+
+        // Always restore live camera state
+        self.camera_override = saved_override;
+        if let Some(c) = saved_unified_cam {
+            self.unified.set_active_camera(c);
+        }
+        let _ = self.sync_scene();
+
+        capture_result
+    }
+
+    fn save_aether_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .ok_or("native_save_aether requires string 'path'")?;
+        self.unified
+            .reconcile_runtime(&self.runtime, &mut self.renderer);
+        self.unified.scene.weather =
+            aether_core::world_doc::WeatherState::from_weather_system(&self.weather);
+        self.unified.save_aether_file(Path::new(path))
+    }
+
+    fn load_aether_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path = args["path"]
+            .as_str()
+            .ok_or("native_load_aether requires string 'path'")?;
+        let res = self
+            .unified
+            .load_aether_file(Path::new(path), &mut self.renderer)?;
+        self.runtime = ToolRuntime::new();
+        self.studio_mode = false;
+        self.imported_scene = None;
+        self.point_lights.clear();
+        self.dynamic_lights.clear();
+        self.renderer.set_point_lights(&[]);
+        self.renderer.set_dynamic_lights(&[]);
+        self.custom_hdr_env = None;
+        let _ = self.renderer.set_hdr_environment(None);
+        self.renderer.reset_temporal_history();
+        self.particles.clear();
+        self.weather = self.unified.scene.weather.to_weather_system();
+        self.camera_override = self.unified.active_camera_def();
+        if let Some(cam) = self.camera_override {
+            self.renderer.set_camera(cam);
+        }
+        self.apply_weather_to_renderer(0.0);
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.sync_scene()?;
+        Ok(res)
+    }
+
+    fn unified_undo_cmd(&mut self) -> Result<Value, String> {
+        let applied = if let Some(aux) = self.unified.undo_with_aux() {
+            self.apply_aux_snapshot(aux);
+            let allowed = self.unified.registered_skinned_snapshot();
+            self.unified
+                .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.unified.sync_runtime_from_unified(&mut self.runtime);
+            self.renderer.reset_temporal_history();
+            self.sync_scene()?;
+            true
+        } else {
+            false
+        };
+        Ok(json!({
+            "ok": true,
+            "applied": applied,
+            "undo_len": self.unified.total_undo_len(),
+            "redo_len": self.unified.total_redo_len(),
+            "entities": self.unified.scene.len(),
+            "world_hash": self.unified.deterministic_scene_hash(),
+        }))
+    }
+
+    fn unified_redo_cmd(&mut self) -> Result<Value, String> {
+        let applied = if let Some(aux) = self.unified.redo_with_aux() {
+            self.apply_aux_snapshot(aux);
+            let allowed = self.unified.registered_skinned_snapshot();
+            self.unified
+                .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+            self.unified.sync_editor_from_unified(&mut self.editor);
+            self.unified.sync_runtime_from_unified(&mut self.runtime);
+            self.renderer.reset_temporal_history();
+            self.sync_scene()?;
+            true
+        } else {
+            false
+        };
+        Ok(json!({
+            "ok": true,
+            "applied": applied,
+            "undo_len": self.unified.total_undo_len(),
+            "redo_len": self.unified.total_redo_len(),
+            "entities": self.unified.scene.len(),
+            "world_hash": self.unified.deterministic_scene_hash(),
+        }))
+    }
+
+    fn capture_aux_snapshot(&self) -> AuxStateSnapshot {
+        AuxStateSnapshot {
+            mode: self.unified.source_mode,
+            studio_mode: self.studio_mode,
+            camera_override: self.camera_override,
+            active_light: self.active_light,
+            ibl_intensity: self.ibl_intensity,
+            point_lights: self.point_lights.clone(),
+            dynamic_lights: self.dynamic_lights.clone(),
+            runtime_world_snap: Some(self.runtime.world.snapshot(0.0)),
+            editor_selected_entity: self.editor.selected_entity,
+            weather: self.weather.clone(),
+            imported_scene: self.imported_scene.clone(),
+            runtime_to_unified: BTreeMap::new(),
+            studio_entity_ids: Vec::new(),
+            imported_entity_ids: Vec::new(),
+            registered_skinned_entities: self.unified.registered_skinned_snapshot(),
+            last_reconciled_rt_pose: BTreeMap::new(),
+            last_reconciled_rt_material: BTreeMap::new(),
+            selected_entity: self.unified.selected_entity,
+            custom_hdr_env: Some(self.custom_hdr_env.clone()),
+            audio_sources: Some(self.audio.sources().to_vec()),
+            legacy_indexed_meshes_active: self.legacy_indexed_meshes_active,
+            aux_mutation_epoch: self.aux_mutation_epoch,
+        }
+    }
+
+    fn apply_aux_snapshot(&mut self, aux: AuxStateSnapshot) {
+        self.studio_mode = aux.studio_mode;
+        self.camera_override = aux.camera_override;
+        self.active_light = aux.active_light;
+        self.point_lights = aux.point_lights;
+        self.dynamic_lights = aux.dynamic_lights;
+        if let Some(snap) = aux.runtime_world_snap {
+            self.runtime.world.restore(snap);
+        }
+        self.editor.selected_entity = aux.editor_selected_entity;
+        self.weather = aux.weather;
+        if aux.mode == SceneSourceMode::Imported {
+            if aux.imported_scene.is_some() {
+                self.imported_scene = aux.imported_scene;
+            }
+        } else {
+            self.imported_scene = None;
+        }
+        if let Some(hdr_opt) = aux.custom_hdr_env {
+            self.custom_hdr_env = hdr_opt;
+        }
+        if let Some(sources) = aux.audio_sources {
+            self.audio.clear();
+            for src in sources {
+                self.audio.add_source(src);
+            }
+        }
+        if self.legacy_indexed_meshes_active && !aux.legacy_indexed_meshes_active {
+            let _ = self.renderer.set_indexed_meshes(&[]);
+        }
+        self.legacy_indexed_meshes_active = aux.legacy_indexed_meshes_active;
+        self.aux_mutation_epoch = aux.aux_mutation_epoch;
+
+        self.renderer.set_light(self.active_light);
+        self.set_ibl_intensity(aux.ibl_intensity);
+        self.renderer.set_point_lights(&self.point_lights);
+        self.renderer.set_dynamic_lights(&self.dynamic_lights);
+        if !self.studio_mode {
+            if let Some((w, h, ref rgb)) = self.custom_hdr_env {
+                let _ = self
+                    .renderer
+                    .set_hdr_environment(Some(aether_render::HdrEnvironment {
+                        width: w,
+                        height: h,
+                        rgb,
+                    }));
+            } else {
+                let _ = self.renderer.set_hdr_environment(None);
+            }
+        } else if let Some(studio) = &self.studio {
+            let _ = self.renderer.set_hdr_environment(Some(studio.hdr_environment()));
+        }
+        let cam_pos = self.weather_cam_pos();
+        self.apply_weather_effects_to_renderer(cam_pos);
+    }
+
+    fn begin_tx_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let label = args["label"].as_str().unwrap_or("ai_transaction");
+        let aux = self.capture_aux_snapshot();
+        let tx_id = self.unified.begin_tx(label, aux);
+        Ok(json!({
+            "ok": true,
+            "tx_id": tx_id,
+            "label": label,
+            "active_tx_depth": self.unified.scene.active_tx_depth(),
+        }))
+    }
+
+    fn commit_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let tx_id = args["tx_id"]
+            .as_u64()
+            .ok_or("commit requires integer 'tx_id'")?;
+        let aux_after = self.capture_aux_snapshot();
+        let (depth, undo_len) = self.unified.commit_with_aux(tx_id, aux_after)?;
+        Ok(json!({
+            "ok": true,
+            "tx_id": tx_id,
+            "committed": true,
+            "active_tx_depth": depth,
+            "undo_len": undo_len,
+            "world_hash": self.unified.deterministic_scene_hash(),
+        }))
+    }
+
+    fn rollback_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let tx_id = args["tx_id"]
+            .as_u64()
+            .ok_or("rollback requires integer 'tx_id'")?;
+        let (aux, depth) = self.unified.rollback(tx_id)?;
+        let allowed_skinned = aux.registered_skinned_entities.clone();
+        self.apply_aux_snapshot(aux);
+        self.unified
+            .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed_skinned));
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        self.renderer.reset_temporal_history();
+        self.sync_scene()?;
+        Ok(json!({
+            "ok": true,
+            "tx_id": tx_id,
+            "rolled_back": true,
+            "active_tx_depth": depth,
+            "entities": self.unified.scene.len(),
+            "world_hash": self.unified.deterministic_scene_hash(),
+        }))
+    }
+
+    fn resolve_entity_arg(&self, args: &Value, id_keys: &[&str]) -> Result<u64, String> {
+        let id_opt = id_keys.iter().find_map(|k| args[*k].as_u64());
+        let name_opt = id_keys
+            .iter()
+            .find_map(|k| args[*k].as_str())
+            .or_else(|| args["actor"].as_str())
+            .or_else(|| args["name"].as_str());
+        self.unified
+            .lookup_entity_by_name_or_id(id_opt, name_opt)
+            .map(|e| e.0)
+            .ok_or_else(|| {
+                format!(
+                    "target entity not found (checked keys {id_keys:?}, id={id_opt:?}, name={name_opt:?})"
+                )
+            })
+    }
+
+    fn place_on_ground_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let entity_id = self.resolve_entity_arg(args, &["entity_id", "actor_id", "target_id", "id"])?;
+        let ray_start_height = args["ray_start_height"].as_f64().map(|v| v as f32);
+        let max_ray_distance = args["max_ray_distance"]
+            .as_f64()
+            .or_else(|| args["search_radius"].as_f64())
+            .map(|v| v as f32);
+        let offset_y = args["offset_y"].as_f64().unwrap_or(0.0) as f32;
+        let align_to_normal = args["align_to_normal"].as_bool().unwrap_or(false);
+        let mut ignore_entities = Vec::new();
+        if let Some(arr) = args["ignore_entities"].as_array() {
+            for item in arr {
+                if let Some(n) = item.as_u64() {
+                    let resolved = self
+                        .unified
+                        .lookup_entity_by_name_or_id(Some(n), None)
+                        .map_or(n, |e| e.0);
+                    ignore_entities.push(resolved);
+                }
+            }
+        }
+        let req = aether_agent::PlaceOnGroundRequest {
+            entity_id,
+            ray_start_height,
+            max_ray_distance,
+            offset_y,
+            align_to_normal,
+            ignore_entities,
+        };
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("spatial:place_on_ground", aux))
+        } else {
+            None
+        };
+        let report = match aether_agent::spatial::place_on_ground(&mut self.unified.scene, req) {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(tx) = implicit_tx {
+                    let _ = self.unified.rollback(tx);
+                }
+                return Err(e);
+            }
+        };
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        self.sync_scene()?;
+        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("ok".into(), json!(report.applied));
+            obj.insert("placed".into(), json!(report.applied));
+            obj.insert("hit".into(), json!(report.support_entity_id.is_some()));
+        }
+        Ok(out)
+    }
+
+    fn snap_against_wall_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let entity_id = self.resolve_entity_arg(args, &["entity_id", "actor_id", "target_id", "id"])?;
+        let direction = args
+            .get("direction")
+            .or_else(|| args.get("dir"))
+            .map(|v| Self::parse_vec3_finite(v, "direction"))
+            .transpose()?
+            .flatten();
+        let wall_entity_id = if args["wall_entity_id"].is_null() && args["wall_id"].is_null() {
+            None
+        } else {
+            let wid_raw = args["wall_entity_id"].as_u64().or_else(|| args["wall_id"].as_u64());
+            let wname = args["wall_entity_id"].as_str().or_else(|| args["wall_id"].as_str());
+            if wid_raw.is_some() || wname.is_some() {
+                Some(
+                    self.unified
+                        .lookup_entity_by_name_or_id(wid_raw, wname)
+                        .map(|e| e.0)
+                        .ok_or_else(|| "wall_entity_id not found".to_string())?,
+                )
+            } else {
+                None
+            }
+        };
+        let req = aether_agent::SnapAgainstWallRequest {
+            entity_id,
+            direction,
+            wall_entity_id,
+            max_distance: args["max_distance"].as_f64().map(|v| v as f32),
+            gap: args["gap"].as_f64().unwrap_or(0.0) as f32,
+            align_to_wall_normal: args["align_to_wall_normal"].as_bool().unwrap_or(true),
+            keep_on_ground: args["keep_on_ground"].as_bool().unwrap_or(false),
+        };
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("spatial:snap_against_wall", aux))
+        } else {
+            None
+        };
+        let report = match aether_agent::spatial::snap_against_wall(&mut self.unified.scene, req) {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(tx) = implicit_tx {
+                    let _ = self.unified.rollback(tx);
+                }
+                return Err(e);
+            }
+        };
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        self.sync_scene()?;
+        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("ok".into(), json!(report.applied));
+            obj.insert("snapped".into(), json!(report.applied));
+        }
+        Ok(out)
+    }
+
+    fn fill_room_layout_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let mut bmin = args
+            .get("room_bounds_min")
+            .or_else(|| args.get("bounds_min"))
+            .or_else(|| args.get("min"))
+            .map(|v| Self::parse_vec3_finite(v, "room_bounds_min"))
+            .transpose()?
+            .flatten();
+        let mut bmax = args
+            .get("room_bounds_max")
+            .or_else(|| args.get("bounds_max"))
+            .or_else(|| args.get("max"))
+            .map(|v| Self::parse_vec3_finite(v, "room_bounds_max"))
+            .transpose()?
+            .flatten();
+        if (bmin.is_none() || bmax.is_none()) && args.get("center").is_some() {
+            if let Some(c) = Self::parse_vec3_finite(&args["center"], "center")? {
+                let sz = args
+                    .get("size")
+                    .map(|v| Self::parse_vec3_finite(v, "size"))
+                    .transpose()?
+                    .flatten()
+                    .unwrap_or([
+                        args["width"].as_f64().unwrap_or(8.0) as f32,
+                        3.0,
+                        args["depth"].as_f64().unwrap_or(8.0) as f32,
+                    ]);
+                bmin = Some([c[0] - sz[0] * 0.5, c[1], c[2] - sz[2] * 0.5]);
+                bmax = Some([c[0] + sz[0] * 0.5, c[1] + sz[1], c[2] + sz[2] * 0.5]);
+            }
+        }
+        if let (Some(mn), Some(mx)) = (bmin, bmax) {
+            if mx[0] <= mn[0] || mx[1] <= mn[1] || mx[2] <= mn[2] {
+                return Err(format!(
+                    "invalid room bounds: room_bounds_max {mx:?} must be strictly greater than room_bounds_min {mn:?}"
+                ));
+            }
+        }
+
+        let room_entity_id = if args["room_entity_id"].is_null() {
+            None
+        } else {
+            let rid = args["room_entity_id"].as_u64();
+            let rname = args["room_entity_id"].as_str();
+            if rid.is_some() || rname.is_some() {
+                Some(
+                    self.unified
+                        .lookup_entity_by_name_or_id(rid, rname)
+                        .map(|e| e.0)
+                        .ok_or_else(|| "room_entity_id not found".to_string())?,
+                )
+            } else {
+                None
+            }
+        };
+
+        let items: Vec<aether_agent::RoomLayoutItemSpec> = if let Some(arr) = args["items"].as_array() {
+            if arr.is_empty() {
+                return Err("fill_room_layout 'items' must not be empty".into());
+            }
+            serde_json::from_value(Value::Array(arr.clone()))
+                .map_err(|e| format!("invalid fill_room_layout items: {e}"))?
+        } else {
+            let count = args["count"].as_u64().ok_or_else(|| {
+                "fill_room_layout requires either 'items' array or theme/'count'".to_string()
+            })?;
+            if count == 0 || count > 256 {
+                return Err("fill_room_layout 'count' must be in 1..=256".into());
+            }
+            let theme = args["theme"]
+                .as_str()
+                .unwrap_or("prop")
+                .trim()
+                .replace(' ', "_");
+            vec![aether_agent::RoomLayoutItemSpec {
+                name: format!("{theme}_Prop"),
+                asset_path: Some("primitive:cube".into()),
+                prefab_name: None,
+                half_extents: [0.45, 0.45, 0.45],
+                count: count as u32,
+                placement_role: "perimeter".into(),
+                tag: Some(theme),
+            }]
+        };
+
+        for it in &items {
+            if it.count == 0 || it.count > 256 {
+                return Err(format!("item '{}' count must be in 1..=256", it.name));
+            }
+        }
+
+        let req = aether_agent::FillRoomLayoutRequest {
+            room_entity_id,
+            room_bounds_min: bmin,
+            room_bounds_max: bmax,
+            layout_style: args["layout_style"].as_str().unwrap_or("perimeter").into(),
+            items,
+            min_spacing: args["min_spacing"].as_f64().unwrap_or(0.4) as f32,
+            walkable_corridor_width: args["walkable_corridor_width"].as_f64().unwrap_or(1.2) as f32,
+            seed: args["seed"].as_u64().unwrap_or(1),
+        };
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("spatial:fill_room_layout", aux))
+        } else {
+            None
+        };
+        let report = match aether_agent::spatial::fill_room_layout(&mut self.unified.scene, req) {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(tx) = implicit_tx {
+                    let _ = self.unified.rollback(tx);
+                }
+                return Err(e);
+            }
+        };
+        for &eid in &report.spawned_entity_ids {
+            let needs_root = self
+                .unified
+                .scene
+                .get(EntityId(eid))
+                .is_some_and(|e| e.parent.is_none());
+            if needs_root {
+                self.unified
+                    .scene
+                    .reparent(EntityId(eid), Some(self.unified.root_entity_id));
+            }
+        }
+        self.unified.scene.propagate_transforms();
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        self.sync_scene()?;
+        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("ok".into(), json!(true));
+        }
+        Ok(out)
+    }
+
+    fn keep_walkable_clearance_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let start = args
+            .get("start")
+            .or_else(|| args.get("from"))
+            .map(|v| Self::parse_vec3_finite(v, "start"))
+            .transpose()?
+            .flatten()
+            .ok_or("keep_walkable_clearance requires [x,y,z] 'start'")?;
+        let goal = args
+            .get("goal")
+            .or_else(|| args.get("end"))
+            .or_else(|| args.get("to"))
+            .map(|v| Self::parse_vec3_finite(v, "goal"))
+            .transpose()?
+            .flatten()
+            .ok_or("keep_walkable_clearance requires [x,y,z] 'goal'")?;
+        let min_clearance_radius = args["min_clearance_radius"]
+            .as_f64()
+            .or_else(|| args["min_width"].as_f64().map(|w| w * 0.5))
+            .or_else(|| args["clearance"].as_f64())
+            .or_else(|| args["min_clearance"].as_f64())
+            .or_else(|| args["radius"].as_f64())
+            .unwrap_or(0.45) as f32;
+        if !min_clearance_radius.is_finite() || !(0.0..=100.0).contains(&min_clearance_radius) {
+            return Err("min_clearance_radius must be finite and in [0, 100]".into());
+        }
+        let mut movable_entity_ids = Vec::new();
+        if let Some(arr) = args["movable_entity_ids"].as_array() {
+            for item in arr {
+                if let Some(n) = item.as_u64() {
+                    let resolved = self
+                        .unified
+                        .lookup_entity_by_name_or_id(Some(n), None)
+                        .map_or(n, |e| e.0);
+                    movable_entity_ids.push(resolved);
+                }
+            }
+        }
+        let req = aether_agent::WalkableClearanceRequest {
+            start,
+            goal,
+            min_clearance_radius,
+            agent_height: args["agent_height"].as_f64().unwrap_or(1.8) as f32,
+            agent_climb: args["agent_climb"].as_f64().unwrap_or(0.45) as f32,
+            max_slope_deg: args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32,
+            movable_entity_ids,
+            auto_relocate: args["auto_relocate"].as_bool().unwrap_or(true),
+        };
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("spatial:keep_walkable_clearance", aux))
+        } else {
+            None
+        };
+        let report =
+            match aether_agent::spatial::keep_walkable_clearance(&mut self.unified.scene, req) {
+                Ok(r) => r,
+                Err(e) => {
+                    if let Some(tx) = implicit_tx {
+                        let _ = self.unified.rollback(tx);
+                    }
+                    return Err(e);
+                }
+            };
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        self.unified.sync_runtime_from_unified(&mut self.runtime);
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        self.sync_scene()?;
+        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("ok".into(), json!(report.clear));
+        }
+        Ok(out)
+    }
+
+    fn frame_camera_on_actor_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let target_entity_id =
+            self.resolve_entity_arg(args, &["target_entity_id", "entity_id", "actor_id", "id"])?;
+        let camera_entity_id = args["camera_entity_id"].as_u64().and_then(|n| {
+            self.unified
+                .lookup_entity_by_name_or_id(Some(n), None)
+                .map(|e| e.0)
+        });
+        let set_active = args["set_active"].as_bool().unwrap_or(true);
+        let req = aether_agent::FrameCameraRequest {
+            target_entity_id,
+            camera_entity_id,
+            azimuth_deg: args["azimuth_deg"].as_f64().unwrap_or(35.0) as f32,
+            elevation_deg: args["elevation_deg"].as_f64().unwrap_or(20.0) as f32,
+            fill_ratio: args["fill_ratio"].as_f64().unwrap_or(0.65) as f32,
+            fov_deg: args["fov_deg"].as_f64().map(|v| v as f32),
+            avoid_occlusion: args["avoid_occlusion"].as_bool().unwrap_or(true),
+            set_active,
+        };
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx("spatial:frame_camera_on_actor", aux))
+        } else {
+            None
+        };
+        let report = match aether_agent::spatial::frame_camera_on_actor(&mut self.unified.scene, req) {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(tx) = implicit_tx {
+                    let _ = self.unified.rollback(tx);
+                }
+                return Err(e);
+            }
+        };
+        if set_active {
+            if let Some(cam) = self.unified.active_camera_def() {
+                self.camera_override = Some(cam);
+                self.renderer.set_camera(cam);
+            }
+        }
+        self.unified.sync_editor_from_unified(&mut self.editor);
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        self.renderer.reset_temporal_history();
+        self.sync_scene()?;
+        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("ok".into(), json!(report.applied));
+            if let Some(cam) = self.unified.active_camera_def() {
+                obj.insert(
+                    "camera".into(),
+                    json!({
+                        "eye": cam.eye,
+                        "target": cam.target,
+                        "up": cam.up,
+                        "fovy_deg": cam.fovy_deg,
+                    }),
+                );
+            }
+        }
+        Ok(out)
+    }
+
+    fn audit_overlaps_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let entity_ids = args["entity_ids"].as_array().map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_u64)
+                .map(|n| {
+                    self.unified
+                        .lookup_entity_by_name_or_id(Some(n), None)
+                        .map_or(n, |e| e.0)
+                })
+                .collect::<Vec<_>>()
+        });
+        let tolerance = args["tolerance"].as_f64().unwrap_or(0.005) as f32;
+        if !tolerance.is_finite() || tolerance < 0.0 {
+            return Err("audit_overlaps tolerance must be finite and >= 0".into());
+        }
+        let req = aether_agent::AuditOverlapsRequest {
+            entity_ids,
+            ignore_parent_child: args["ignore_parent_child"].as_bool().unwrap_or(true),
+            tolerance,
+            check_triggers: args["check_triggers"].as_bool().unwrap_or(false),
+        };
+        let report = aether_agent::spatial::audit_overlaps(&self.unified.scene, req)?;
+        serde_json::to_value(&report).map_err(|e| e.to_string())
+    }
+
+    fn playtest_critic_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let has_unified_flags = args.get("check_navmesh").is_some()
+            || args.get("check_physics").is_some()
+            || args.get("spawn").is_some()
+            || args.get("spawn_point").is_some()
+            || args.get("goal").is_some()
+            || args.get("goal_points").is_some()
+            || args.get("audit_scene").is_some()
+            || args["mode"].as_str() == Some("unified");
+
+        if !has_unified_flags {
+            if let Some(arr) = args["failures"].as_array() {
+                if !arr.is_empty() {
+                    return Ok(aether_agent::playtest_critic(arr));
+                }
+            }
+        }
+
+        let spawn_point = args
+            .get("spawn_point")
+            .or_else(|| args.get("spawn"))
+            .map(|v| Self::parse_vec3_finite(v, "spawn_point"))
+            .transpose()?
+            .flatten();
+        let mut goal_points = Vec::new();
+        if let Some(arr) = args["goal_points"].as_array() {
+            for (i, v) in arr.iter().enumerate() {
+                if let Some(pt) = Self::parse_vec3_finite(v, &format!("goal_points[{i}]"))? {
+                    goal_points.push(pt);
+                }
+            }
+        } else if let Some(pt) = Self::parse_vec3_finite(&args["goal"], "goal")? {
+            goal_points.push(pt);
+        }
+
+        let req = aether_agent::PlaytestCriticRequest {
+            spawn_point,
+            goal_points,
+            agent_radius: args["agent_radius"].as_f64().unwrap_or(0.35) as f32,
+            agent_height: args["agent_height"].as_f64().unwrap_or(1.8) as f32,
+            step_height: args["step_height"].as_f64().unwrap_or(0.45) as f32,
+            max_slope_deg: args["max_slope_deg"].as_f64().unwrap_or(46.0) as f32,
+            check_crouch_clearance: args["check_crouch_clearance"].as_bool().unwrap_or(true),
+            check_overlaps: args["check_overlaps"].as_bool().unwrap_or(true),
+            fall_kill_y: args["fall_kill_y"].as_f64().map(|v| v as f32),
+        };
+
+        let check_navmesh = args["check_navmesh"].as_bool().unwrap_or(true);
+        let check_physics = args["check_physics"].as_bool().unwrap_or(true);
+
+        // If `boot_playable` loaded a demo world with an implicit ground plane (no explicit floor entity)
+        // and the scene is non-empty, supply a ground slab on a cloned eval scene so NavMesh3D + PhysicsWorld evaluate faithfully.
+        let has_explicit_floor = self.unified.scene.entities.values().any(|e| {
+            let low = e.name.to_ascii_lowercase();
+            e.tags.contains("floor")
+                || e.tags.contains("ground")
+                || e.tags.contains("terrain")
+                || low.contains("floor")
+                || low.contains("ground")
+                || low.contains("terrain")
+                || low.contains("courtyard")
+                || low.contains("platform")
+                || low.contains("slab")
+        });
+        let report = if !has_explicit_floor
+            && !self.runtime.world.scene.is_empty()
+            && self.runtime.world.scene != "empty"
+            && self.unified.non_root_entity_count() > 0
+            && self.runtime.world.size() > 0
+        {
+            let mut eval_scene = self.unified.scene.clone();
+            let fid = eval_scene.spawn("Runtime_Implicit_Floor");
+            if let Some(ent) = eval_scene.get_mut(fid) {
+                ent.transform = Transform::from_trs(Vec3::new(0.0, -1.11, 0.0), Quat::IDENTITY, Vec3::ONE);
+                ent.tags.insert("floor".into());
+                ent.mesh = Some(MeshRef {
+                    asset_path: "primitive:plane".into(),
+                    bounds_min: [-24.0, -0.5, -24.0],
+                    bounds_max: [24.0, 0.5, 24.0],
+                    ..Default::default()
+                });
+                ent.physics = Some(PhysicsComponentRef {
+                    body_type: "Static".into(),
+                    half_extents: [24.0, 0.5, 24.0],
+                    ..Default::default()
+                });
+            }
+            eval_scene.reparent(fid, Some(self.unified.root_entity_id));
+            eval_scene.propagate_transforms();
+            aether_agent::run_unified_playtest_critic(&eval_scene, req)
+        } else {
+            aether_agent::run_unified_playtest_critic(&self.unified.scene, req)
+        };
+
+        let fall_through_count = report
+            .issues
+            .iter()
+            .filter(|i| i.code.contains("FALL") || i.code.contains("UNSUPPORTED"))
+            .count();
+        let reachable = report.navmesh_polys > 0
+            && (report.paths_checked == 0 || report.paths_reachable == report.paths_checked);
+        let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("ok".into(), json!(report.passed));
+            obj.insert("navmesh_checked".into(), json!(check_navmesh));
+            obj.insert("physics_checked".into(), json!(check_physics));
+            obj.insert("reachable".into(), json!(reachable));
+            obj.insert("path_reachable".into(), json!(reachable));
+            obj.insert("fall_through_count".into(), json!(fall_through_count));
+        }
+        Ok(out)
+    }
+
     fn world_camera(&self) -> Camera {
         let view = self.runtime.world.camera;
         let eye = Vec3::new(view.x, view.y, view.z);
@@ -3108,835 +5773,11 @@ impl NativeAgentSession {
             zfar: 400.0,
         }
     }
-
-    fn world_temporal_instances(&self) -> Vec<TemporalInstance> {
-        let fallback = self.materials[FALLBACK_MATERIAL];
-        self.runtime
-            .world
-            .values()
-            .map(|entity| {
-                let material = self
-                    .runtime
-                    .entity_material(entity.id)
-                    .and_then(|name| self.materials.get(name))
-                    .copied()
-                    .unwrap_or(fallback);
-                TemporalInstance {
-                    id: entity.id as u64,
-                    mesh: MeshInstance {
-                        position: [entity.x, entity.y, entity.z],
-                        scale: entity.scale,
-                        yaw: entity.yaw,
-                        albedo: material.albedo,
-                        metallic: material.metallic,
-                        roughness: material.roughness,
-                    },
-                }
-            })
-            .collect()
-    }
 }
 
-/// Catalog of MCP-compatible tool definitions with JSON Schema parameters.
+/// Catalog of MCP-compatible tool definitions with strict Draft-07 JSON Schemas generated via `schemars`.
 pub fn mcp_tool_definitions() -> Vec<Value> {
-    vec![
-        json!({
-            "name": "native_render_status",
-            "description": "Inspect live native GPU adapter, resolution, TAA, ray-tracing GI/reflections, ACES exposure, and world state.",
-            "inputSchema": { "type": "object", "properties": {} }
-        }),
-        json!({
-            "name": "native_list_providers",
-            "description": "List compiled cross-platform and vendor upscaler/framegen providers (Aether TAA, Aether FrameGen 2x/3x/4x, DLSS, FSR, XeSS).",
-            "inputSchema": { "type": "object", "properties": {} }
-        }),
-        json!({
-            "name": "native_render_config",
-            "description": "Configure live TAA, HW RT skylight/reflections/GI, ACES Filmic or Reinhard tone mapping, exposure, HDRI Studio mode, light, or camera.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "taa": { "type": "boolean" },
-                    "skylight_samples": { "type": "integer", "minimum": 0 },
-                    "reflection_samples": { "type": "integer", "minimum": 0 },
-                    "rt_gi": { "type": "boolean" },
-                    "tone_map": { "type": "string", "enum": ["aces", "reinhard"] },
-                    "exposure": { "type": "number" },
-                    "studio_mode": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_render_frame",
-            "description": "Advance scene sync and render N GPU frames.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "frames": { "type": "integer", "minimum": 1, "maximum": 256 } }
-            }
-        }),
-        json!({
-            "name": "native_capture_png",
-            "description": "Render and capture an RGBA8 PNG screenshot plus automated image quality telemetry gates.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "frames": { "type": "integer" },
-                    "path": { "type": "string" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_profile_gpu",
-            "description": "Run hardware timestamp GPU frame profiling and report p50/p95 PBR and total pass timings.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "warmup": { "type": "integer" },
-                    "frames": { "type": "integer" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_import_asset",
-            "description": "Legally import glTF/GLB/OBJ assets (with Unity MetallicSmoothness or Unreal DX normal conversions) straight onto GPU.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "convention": { "type": "string", "enum": ["gltf", "unity", "unreal", "blender", "generic"] },
-                    "normalize_extent": { "type": "number" },
-                    "max_texture_dim": { "type": "integer" }
-                },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "native_import_pack",
-            "description": "Scan a legally exported asset pack directory, refuse DRM binaries, and load primary mesh + PBR textures onto GPU.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "engine": { "type": "string" }
-                },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "native_port_game",
-            "description": "Parse and ingest Godot (.tscn), Unity (.unity YAML), Unreal (.t3d), or Bevy (.scn.ron) scenes into Aether with exact coordinate conversion.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "source": { "type": "string" },
-                    "engine": { "type": "string", "enum": ["auto", "godot", "unity", "unreal", "bevy"] }
-                }
-            }
-        }),
-        json!({
-            "name": "boot_playable",
-            "description": "Boot a playable 3D Aether world in one call from a high-level goal prompt.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "goal": { "type": "string" } }
-            }
-        }),
-        json!({
-            "name": "spawn",
-            "description": "Spawn a 3D entity (monolith, crystal, orb, tower, knot, spire, arch, drone) in the live world.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "kind": { "type": "string" },
-                    "x": { "type": "number" },
-                    "y": { "type": "number" },
-                    "z": { "type": "number" },
-                    "yaw": { "type": "number" },
-                    "scale": { "type": "number" },
-                    "tag": { "type": "string" }
-                },
-                "required": ["kind"]
-            }
-        }),
-        json!({
-            "name": "observe",
-            "description": "Return compact token-minimal world entity state for agent reasoning.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "compact": { "type": "boolean" } }
-            }
-        }),
-        json!({
-            "name": "native_set_render_scale",
-            "description": "Configure AetherSR cross-platform temporal super-resolution render scale (0.5-1.0), RCAS sharpening (0.0-1.0), and edge-preserving bilateral RT denoiser (0.0-1.0).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "render_scale": { "type": "number", "minimum": 0.5, "maximum": 1.0 },
-                    "rcas_sharpness": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-                    "rt_denoise": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
-                }
-            }
-        }),
-        json!({
-            "name": "native_set_point_lights",
-            "description": "Configure dynamic GPU point lights (up to 32) with optional hardware ray-traced point shadows.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "lights": { "type": "array" },
-                    "add": { "type": "object" },
-                    "clear": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_fly_camera",
-            "description": "Orbit, zoom, or fly the live 3D camera by relative deltas.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "orbit_yaw": { "type": "number" },
-                    "orbit_pitch": { "type": "number" },
-                    "zoom_delta": { "type": "number" },
-                    "move_forward": { "type": "number" },
-                    "move_right": { "type": "number" },
-                    "move_up": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_load_sponza",
-            "description": "Load the 262k-triangle Khronos Sponza atrium with alpha-cutout foliage, double-sided curtains, ACES Filmic, and 4 warm RT-shadowed atrium point lights.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "with_lights": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_framegen_benchmark",
-            "description": "Benchmark Aether Compute Multi-FrameGen (2x and 4x) live on the active GPU and report measured pass milliseconds.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "frames": { "type": "integer", "minimum": 4, "maximum": 60 }
-                }
-            }
-        }),
-        json!({
-            "name": "native_save_project",
-            "description": "Save the current world entities, camera, lights, point lights, render settings, and imported asset reference to a portable .aether.json file.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "path": { "type": "string" } },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "native_load_project",
-            "description": "Load a portable .aether.json project file into the live engine session.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "path": { "type": "string" } },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "native_set_atmosphere",
-            "description": "Configure volumetric exponential height fog, Henyey-Greenstein sun god-rays, and thresholded HDR bloom.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "fog_density": { "type": "number" },
-                    "fog_height_falloff": { "type": "number" },
-                    "fog_color": { "type": "array", "items": { "type": "number" } },
-                    "bloom_intensity": { "type": "number" },
-                    "godray_strength": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_set_spot_lights",
-            "description": "Configure up to 128 dynamic Cook-Torrance GGX spotlights with cone falloff and ReSTIR-budget HW RT shadows.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "lights": { "type": "array" } },
-                "required": ["lights"]
-            }
-        }),
-        json!({
-            "name": "native_physics_step",
-            "description": "Step the pure-Rust 3D rigid-body physics world (sphere/box/capsule/plane, impulse restitution/friction) and World Partition streamer.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt": { "type": "number" },
-                    "steps": { "type": "integer" },
-                    "reset": { "type": "boolean" },
-                    "spawn_bodies": { "type": "array" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_raycast",
-            "description": "Cast an exact analytic 3D ray against the physics world and return the closest hit body, distance, point, and normal.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "origin": { "type": "array", "items": { "type": "number" } },
-                    "direction": { "type": "array", "items": { "type": "number" } },
-                    "max_dist": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_audio_mix",
-            "description": "Synthesize procedural 3D spatial SFX (impact/fire/chime/whoosh/footstep), mix equal-power panned Doppler stereo frames, and encode RIFF/WAV.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "preset": { "type": "string" },
-                    "source_pos": { "type": "array", "items": { "type": "number" } },
-                    "listener_pos": { "type": "array", "items": { "type": "number" } },
-                    "frames": { "type": "integer" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_spawn_particles",
-            "description": "Spawn and step GPU instanced emissive billboard particles (up to 4,096) with turbulence and upload them to the live renderer.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "origin": { "type": "array", "items": { "type": "number" } },
-                    "count": { "type": "integer" },
-                    "step_dt": { "type": "number" },
-                    "clear": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_generate_lod",
-            "description": "Generate a simplified mesh LOD of the currently loaded scene using pure-Rust spatial vertex clustering and upload to GPU.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "target_ratio": { "type": "number" } }
-            }
-        }),
-        json!({
-            "name": "native_set_weather",
-            "description": "Configure real-life dynamic weather (Clear/Rain/Thunderstorm/Snow/Blizzard/Fog/Sandstorm), astronomical time-of-day, volumetric clouds, surface wetness/snow, and 3D wind precipitation.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "preset": { "type": "string" },
-                    "hour": { "type": "number" },
-                    "latitude_deg": { "type": "number" },
-                    "transition_seconds": { "type": "number" },
-                    "step_dt": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_set_cinematic_post",
-            "description": "Configure physical Bokeh Depth of Field, camera Motion Blur, local 3D volumetric fog volumes, and world-space projected decals.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dof_focus_distance": { "type": "number" },
-                    "dof_aperture": { "type": "number" },
-                    "motion_blur_strength": { "type": "number" },
-                    "motion_blur_max_px": { "type": "number" },
-                    "local_fog_volumes": { "type": "array" },
-                    "decals": { "type": "array" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_set_platform_target",
-            "description": "Apply shipping AAA/AAAA hardware budgets & rendering profiles for PC (DX12/Vulkan), Mac (Apple Silicon), Xbox Series X|S, PlayStation 5 / Pro, and Nintendo Switch / Switch 2.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "target": { "type": "string" } },
-                "required": ["target"]
-            }
-        }),
-        json!({
-            "name": "native_solve_ik_and_motion",
-            "description": "Solve real-time two-bone analytical IK with pole vector and step Verlet hair/cloth secondary motion under live 3D weather wind.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "root": { "type": "array", "items": { "type": "number" } },
-                    "target": { "type": "array", "items": { "type": "number" } },
-                    "pole": { "type": "array", "items": { "type": "number" } },
-                    "upper_len": { "type": "number" },
-                    "lower_len": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_scene_graph",
-            "description": "Inspect, spawn, transform, reparent, delete, select, undo/redo, or instantiate prefabs in the live hierarchical SceneGraph.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["inspect", "spawn", "add", "transform", "set_transform", "reparent", "delete", "remove", "select", "set_material_preset", "undo", "redo", "spawn_prefab"] },
-                    "id": { "type": "integer" },
-                    "name": { "type": "string" },
-                    "parent": { "type": "integer" },
-                    "pos": { "type": "array", "items": { "type": "number" } },
-                    "rot": { "type": "array", "items": { "type": "number" } },
-                    "scale": { "type": "array", "items": { "type": "number" } },
-                    "material_preset": { "type": "string" },
-                    "prefab": { "type": "string" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_blueprint_graph",
-            "description": "Inspect, author, connect, hot-reload, compile, and tick the declarative LogicGraph visual scripting Blueprint system.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["inspect", "add_node", "connect", "hot_reload", "compile", "tick", "hot_reload_and_tick"] },
-                    "kind": { "type": "string" },
-                    "node_id": { "type": "integer" },
-                    "from": { "type": "integer" },
-                    "to": { "type": "integer" },
-                    "event": { "type": "string" },
-                    "dt": { "type": "number" },
-                    "vars": { "type": "object" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_sequencer",
-            "description": "Author camera keyframes, weather cues, and audio cues in the cinematic Sequencer and scrub or play cutscenes live.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["inspect", "add_camera_key", "add_weather_cue", "add_audio_cue", "add_keyframe", "scrub", "play"] },
-                    "time": { "type": "number" },
-                    "pos": { "type": "array", "items": { "type": "number" } },
-                    "target": { "type": "array", "items": { "type": "number" } },
-                    "fov_deg": { "type": "number" },
-                    "aperture": { "type": "number" },
-                    "preset": { "type": "string" },
-                    "sound": { "type": "string" },
-                    "duration": { "type": "number" },
-                    "fps": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_terrain_foliage",
-            "description": "Generate procedural mountain-valley heightmap terrain, sculpt with raise/flatten/smooth brushes, scatter instanced foliage, and upload live to GPU.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["generate", "sculpt", "scatter_foliage", "clear"] },
-                    "width": { "type": "integer" },
-                    "depth": { "type": "integer" },
-                    "seed": { "type": "integer" },
-                    "foliage_count": { "type": "integer" },
-                    "brush": { "type": "string", "enum": ["raise", "flatten", "smooth"] },
-                    "x": { "type": "number" },
-                    "z": { "type": "number" },
-                    "radius": { "type": "number" },
-                    "strength": { "type": "number" },
-                    "target_h": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_character_ai",
-            "description": "Drive 52-channel FACS morph targets + phoneme lip-sync, AnimStateMachine + foot locking IK, CharacterController move_and_slide, AiPerception, and BehaviorTree.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt": { "type": "number" },
-                    "speed": { "type": "number" },
-                    "facs": { "type": "object" },
-                    "desired_move": { "type": "array", "items": { "type": "number" } }
-                }
-            }
-        }),
-        json!({
-            "name": "native_physics_advanced",
-            "description": "Step JointSolver ragdoll/hinge constraints, 4-wheel VehicleRig suspension, analytic CCD sphere sweeps, and deterministic box fracture debris.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt": { "type": "number" },
-                    "steps": { "type": "integer" },
-                    "throttle": { "type": "number" },
-                    "steer_angle": { "type": "number" },
-                    "shard_count": { "type": "integer" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_gpu_particles",
-            "description": "Configure compute-driven GPU particles (up to 262,144) with curl turbulence and step WaterWakeSim ripples & Archimedes buoyancy.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "count": { "type": "integer", "minimum": 0, "maximum": 262144 },
-                    "emitter_origin": { "type": "array", "items": { "type": "number" } },
-                    "gravity": { "type": "number" },
-                    "curl_strength": { "type": "number" },
-                    "clear": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_audio_acoustics",
-            "description": "Run binaural HRTF ITD/ILD spatialization, AcousticWorld occlusion + Schroeder ReverbZone, AudioMixer VO ducking, and 4:1 IMA-ADPCM compression.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "samples": { "type": "integer" },
-                    "pan": { "type": "number" },
-                    "distance": { "type": "number" },
-                    "occlusion": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_netcode_sim",
-            "description": "Simulate authoritative server ticks, client-side prediction & rollback reconciliation, lag-compensation rewind, quantized deltas, and interest management.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "ticks": { "type": "integer" },
-                    "move_x": { "type": "number" },
-                    "move_z": { "type": "number" },
-                    "interest_radius": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_ui_hud",
-            "description": "Build and lay out anchored HUD widgets, navigate directional gamepad focus, switch LocaleTable languages, and apply ColorblindMode accessibility filters.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "locale": { "type": "string" },
-                    "colorblind_mode": { "type": "string", "enum": ["none", "protanopia", "deuteranopia", "tritanopia"] },
-                    "font_scale": { "type": "number" },
-                    "move_focus": { "type": "string", "enum": ["up", "down", "left", "right"] },
-                    "add_node": { "type": "object" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_cook_and_package",
-            "description": "Cook PBR RGBA textures to BC7 Mode 6 (4x VRAM savings), pack into a verified .apak bundle, and export a one-click standalone playable game package.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "output_dir": { "type": "string" },
-                    "output_path": { "type": "string" },
-                    "target": { "type": "string" },
-                    "texture_dim": { "type": "integer" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_live_profiler",
-            "description": "Return live CPU/GPU/VRAM telemetry, BC7 savings ratio, entity/foliage/particle counts, platform target, and GPU adapter info.",
-            "inputSchema": { "type": "object", "properties": {} }
-        }),
-        json!({
-            "name": "native_agent_build_game",
-            "description": "AI-Agent-First one-shot playable game builder: generates terrain, foliage, SceneGraph hero/NPCs/props, dynamic lights, LogicGraph Blueprint, Sequencer cutscene, BehaviorTree AI, HUD, GPU particles, weather, and renders a frame in one call.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "prompt": { "type": "string" },
-                    "genre": { "type": "string" },
-                    "biome": { "type": "string" },
-                    "weather": { "type": "string" },
-                    "time_of_day": { "type": "number" },
-                    "foliage_count": { "type": "integer" },
-                    "particle_count": { "type": "integer" },
-                    "light_count": { "type": "integer" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_shooter_step",
-            "description": "Step AAA tactical shooter ballistics (3D wind, drag, penetration, ricochet), 6-DOF recoil, 64-player lag-comp timeline, and tactical squad AI.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt_s": { "type": "number" },
-                    "steps": { "type": "integer" },
-                    "player_pos": { "type": "array", "items": { "type": "number" } },
-                    "ads": { "type": "boolean" },
-                    "grenade_pos": { "type": "array", "items": { "type": "number" } },
-                    "grenade_radius": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_fire_weapon",
-            "description": "Fire or reload the player's tactical weapon with physical ballistics, recoil impulse, and server-side lag-compensated hit-registration.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "muzzle_pos": { "type": "array", "items": { "type": "number" } },
-                    "aim_dir": { "type": "array", "items": { "type": "number" } },
-                    "rounds": { "type": "integer" },
-                    "reload": { "type": "boolean" },
-                    "rtt_s": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_survival_step",
-            "description": "Step AAA open-world survival simulation: weather-coupled thermoregulation, vitals, spoilage, crafting queue, wildlife AI, and resource regrowth.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt_s": { "type": "number" },
-                    "steps": { "type": "integer" },
-                    "player_pos": { "type": "array", "items": { "type": "number" } },
-                    "sprinting": { "type": "boolean" },
-                    "weather_preset": { "type": "string" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_survival_build",
-            "description": "Place or damage 3D socket-snapped base-building pieces with BFS structural stability & collapse cascades, or export binary ChunkDelta persistence.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["place", "damage", "chunk_delta"] },
-                    "cell": { "type": "array", "items": { "type": "integer" } },
-                    "kind": { "type": "string" },
-                    "tier": { "type": "string" },
-                    "rotation": { "type": "integer" },
-                    "damage": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_human_ai_step",
-            "description": "Step lifelike human autonomy: heart-rate/breathing physiology, acoustic sound localization, eye blinking, cold shivering, weather shelter-seeking, squad callouts, and live skeletal pose drivers.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt_s": { "type": "number" },
-                    "steps": { "type": "integer" },
-                    "weather_rain": { "type": "number" },
-                    "weather_snow": { "type": "number" },
-                    "ambient_temp_c": { "type": "number" },
-                    "sound_pos": { "type": "array", "items": { "type": "number" } },
-                    "sound_kind": { "type": "string" },
-                    "threat_pos": { "type": "array", "items": { "type": "number" } }
-                }
-            }
-        }),
-        json!({
-            "name": "native_generate_pbr_building",
-            "description": "Synthesize photorealistic multi-material PBR architecture (cabin shelter, sculpted burlap sandbag bunker, or masonry campfire hearth) with tileable Albedo+Normal+MR maps.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "kind": { "type": "string", "enum": ["cabin", "sandbag_bunker", "campfire_hearth"] },
-                    "origin": { "type": "array", "items": { "type": "number" } },
-                    "yaw": { "type": "number" },
-                    "width": { "type": "number" },
-                    "depth": { "type": "number" },
-                    "height": { "type": "number" },
-                    "texture_dim": { "type": "integer" },
-                    "upload_gpu": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_spawn_photoreal_item",
-            "description": "Synthesize and inspect tileable photoreal PBR material texture sets (timber, stone, concrete, corrugated_steel, brushed_steel, ripstop, skin, burlap, wet_asphalt) with MaterialExtras.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "material": { "type": "string" },
-                    "texture_dim": { "type": "integer" },
-                    "seed": { "type": "integer" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_vr_configure",
-            "description": "Configure OpenXR 1.1 VR headset preset (pcvr_ultra, quest3, psvr2, vision_pro, index, beyond), IPD, eye-tracked foveated rendering, barrel distortion, and chromatic aberration, and probe live host OpenXR runtime.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "preset": { "type": "string" },
-                    "ipd_mm": { "type": "number" },
-                    "foveated_rendering": { "type": "boolean" },
-                    "barrel_distortion": { "type": "boolean" },
-                    "chromatic_aberration": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_vr_step",
-            "description": "Step 6-DOF VR HMD prediction, asymmetric stereo eyes, eye-tracked foveation gaze, 26-joint OpenXR hand skeletons, physical two-handed VR weapon grip, teleport arc, and comfort vignette.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "dt_s": { "type": "number" },
-                    "head_pos": { "type": "array", "items": { "type": "number" } },
-                    "head_yaw": { "type": "number" },
-                    "head_pitch": { "type": "number" },
-                    "gaze_ndc": { "type": "array", "items": { "type": "number" } },
-                    "left_hand_pos": { "type": "array", "items": { "type": "number" } },
-                    "right_hand_pos": { "type": "array", "items": { "type": "number" } },
-                    "trigger": { "type": "number" },
-                    "grip": { "type": "number" },
-                    "locomotion_speed": { "type": "number" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_vr_render_stereo",
-            "description": "Render a dual-eye asymmetric OpenXR stereo pair through the GPU VR Optics Compositor (sbs, hmd_optics with barrel+CA+HAM+ATW, or anaglyph).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "mode": { "type": "string", "enum": ["sbs", "hmd_optics", "anaglyph"] },
-                    "show_fovea_ring": { "type": "boolean" },
-                    "path": { "type": "string" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_engine_introspect",
-            "description": "Return a complete God-View snapshot of the live engine (renderer, Ultra RT config, scene hierarchy, AAA animation editor state, blueprints, AI accounts, license, and first-try tool guide).",
-            "inputSchema": { "type": "object", "properties": {} }
-        }),
-        json!({
-            "name": "native_ultra_render_config",
-            "description": "Configure Ultra-Photoreal DXR 1.1 Path Tracer (1..8 bounces), Volumetric RT God-Rays, 8-Ray RTAO, and 5-Mip Karis Bloom + Troy Sobotka AgX Cinema Post.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path_tracer": { "type": "boolean" },
-                    "pt_bounces": { "type": "integer" },
-                    "pt_spp": { "type": "integer" },
-                    "volumetric_rt": { "type": "boolean" },
-                    "vol_density": { "type": "number" },
-                    "vol_sun_boost": { "type": "number" },
-                    "rtao": { "type": "boolean" },
-                    "rtao_rays": { "type": "integer" },
-                    "cinema_post": { "type": "boolean" },
-                    "agx_punch": { "type": "number" },
-                    "bloom_intensity": { "type": "number" },
-                    "tone_map": { "type": "string", "enum": ["agx", "aces", "reinhard"] }
-                }
-            }
-        }),
-        json!({
-            "name": "native_anim_editor",
-            "description": "Control the full AAA Animation Editor: load 6 genre rig presets (biped_shooter, action_rpg_hero, open_world_survival, quadruped_creature, mech_biped, fps_arms_weapon), edit keyframes/curves, AnimNotifies, 2D blend spaces, state machines, IK, 52 FACS facial morphs, and retarget Mixamo/UE5/Unity skeletons.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["inspect", "load_preset", "create_clip", "set_keyframe", "delete_keyframe", "mirror_pose", "add_notify", "remove_notify", "add_state", "add_transition", "set_param", "set_blendspace", "set_ik", "set_facs", "retarget", "evaluate"] },
-                    "preset": { "type": "string" },
-                    "clip": { "type": "string" },
-                    "bone": { "type": "string" },
-                    "time": { "type": "number" },
-                    "pos": { "type": "array", "items": { "type": "number" } },
-                    "rot_deg": { "type": "array", "items": { "type": "number" } },
-                    "interp": { "type": "string", "enum": ["step", "linear", "cubic"] },
-                    "event": { "type": "string" },
-                    "params": { "type": "object" },
-                    "source_bones": { "type": "array", "items": { "type": "string" } }
-                }
-            }
-        }),
-        json!({
-            "name": "native_port_project",
-            "description": "Seamlessly port an entire Unity or Unreal Engine project directory or uploaded file bundle (.unity/.prefab/.mat/.anim/.cs/.uproject/.t3d/.cpp/JSON) into Aether with automatic PBR, Blueprint, Animation, and RT upgrades, or generate official Unity/Unreal companion export scripts.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["port_dir", "port_bundle", "companion_script"] },
-                    "path": { "type": "string" },
-                    "engine": { "type": "string", "enum": ["auto", "unity", "unreal", "godot", "bevy"] },
-                    "files": { "type": "object" },
-                    "apply_to_scene": { "type": "boolean" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_ai_accounts",
-            "description": "Manage user sign-in, masked local credentials, and live credit balances for coding AI agents (OpenAI/Codex, Claude, Gemini, Antigravity, Ollama) and 3D asset AIs (Meshy, Tripo3D, Rodin, ElevenLabs, Skybox, Forge3D).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["list", "sign_in", "sign_out", "check_balance"] },
-                    "provider": { "type": "string" },
-                    "api_key": { "type": "string" },
-                    "endpoint": { "type": "string" },
-                    "model": { "type": "string" }
-                }
-            }
-        }),
-        json!({
-            "name": "native_ai_generate_asset",
-            "description": "Generate 3D models, PBR textures, HDRI skyboxes, or SFX using the user's signed-in Meshy, Tripo3D, Rodin, ElevenLabs, Skybox, or local Forge3D account/credits and optionally spawn into the scene.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "provider": { "type": "string" },
-                    "prompt": { "type": "string" },
-                    "mode": { "type": "string", "enum": ["text_to_3d", "image_to_3d", "text_to_texture", "sfx", "hdri_skybox"] },
-                    "image_url": { "type": "string" },
-                    "auto_spawn": { "type": "boolean" }
-                },
-                "required": ["prompt"]
-            }
-        }),
-        json!({
-            "name": "native_ai_agent_chat",
-            "description": "Run an in-editor Codex/Antigravity-style AI Co-Pilot turn via OpenAI/Codex, Claude, Gemini, Ollama, or built-in planner with full engine introspection and automatic MCP tool execution.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "provider": { "type": "string" },
-                    "prompt": { "type": "string" },
-                    "auto_execute": { "type": "boolean" }
-                },
-                "required": ["prompt"]
-            }
-        }),
-        json!({
-            "name": "native_license",
-            "description": "Inspect or activate a signed proprietary Aether Engine offline license lease (Starter, Indie Pro, Studio, Enterprise — 0% royalty).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["status", "activate", "deactivate"] },
-                    "lease_token": { "type": "string" }
-                }
-            }
-        }),
-        json!({
-            "name": "world_hash",
-            "description": "Return deterministic world hash over entity transforms and materials.",
-            "inputSchema": { "type": "object", "properties": {} }
-        })
-    ]
+    McpDispatcher::tool_definitions()
 }
 
 /// Process a single standard MCP JSON-RPC 2.0 request/notification. Returns `None` for notifications.
@@ -4000,6 +5841,12 @@ pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Opti
                             "name": "First-Try AI Agent Tool Guide",
                             "description": "Coordinate conventions, valid enums, presets, and recommended tool call order for first-try accuracy.",
                             "mimeType": "application/json"
+                        },
+                        {
+                            "uri": "aether://engine/schemas",
+                            "name": "Strict MCP Tool JSON Schemas",
+                            "description": "Draft-07 strict JSON Schemas generated via schemars for all AetherEngine MCP tools.",
+                            "mimeType": "application/json"
                         }
                     ]
                 }
@@ -4013,6 +5860,7 @@ pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Opti
                 "aether://engine/scene" => session.call("native_scene_graph", json!({ "action": "inspect" })),
                 "aether://engine/animation" => session.call("native_anim_editor", json!({ "action": "inspect" })),
                 "aether://engine/tools-guide" => Ok(session.engine_introspect_json()["first_try_guide"].clone()),
+                "aether://engine/schemas" => Ok(McpDispatcher::schemas_resource_json()),
                 _ => Err(format!("unknown resource uri '{uri}'")),
             };
             match text_val {
@@ -4127,7 +5975,7 @@ pub fn handle_mcp_message(session: &mut NativeAgentSession, msg: &Value) -> Opti
                     true,
                 )
             } else {
-                match session.call(name, args) {
+                match session.call_tool(name, args) {
                     Ok(val) => (
                         json!({
                             "jsonrpc": "2.0",
@@ -4254,6 +6102,17 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
         let method = parts.next().unwrap_or("");
         let path = parts.next().unwrap_or("/");
         let path_only = path.split('?').next().unwrap_or(path);
+        let query_str = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let query_param = |key: &str| -> Option<String> {
+            query_str.split('&').find_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                if k == key {
+                    Some(v.to_string())
+                } else {
+                    None
+                }
+            })
+        };
         let mut content_length = 0usize;
         loop {
             let mut header = String::new();
@@ -4266,7 +6125,16 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
                 }
             }
         }
-        let mut body = vec![0u8; content_length.min(16 * 1024 * 1024)];
+        if content_length > 16 * 1024 * 1024 {
+            let payload = json!({
+                "ok": false,
+                "error": format!("request body {content_length} bytes exceeds 16 MiB limit")
+            })
+            .to_string();
+            let _ = write_http(&mut stream, "413 Payload Too Large", "application/json", payload.as_bytes());
+            continue;
+        }
+        let mut body = vec![0u8; content_length];
         if content_length > 0 {
             let _ = reader.read_exact(&mut body);
         }
@@ -4369,9 +6237,276 @@ pub fn serve_http(mut session: NativeAgentSession, bind_addr: &str) -> Result<()
                             let _ = write_http(&mut stream, "200 OK", "application/json", resp.as_bytes());
                             break;
                         }
-                        match session.call(tool, args) {
+                        match session.call_tool(tool, args) {
                             Ok(result) => ("200 OK", json!({ "ok": true, "result": result }).to_string()),
                             Err(error) => ("400 Bad Request", json!({ "ok": false, "error": error }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("GET", "/api/ai/accounts") => {
+                let payload = session.ai_accounts_list_json().to_string();
+                let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/accounts/sign_in") | ("POST", "/api/ai/accounts/signin") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(mut req) => {
+                        if let Some(obj) = req.as_object_mut() {
+                            obj.insert("action".into(), json!("sign_in"));
+                        }
+                        match session.ai_accounts_cmd(&req) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/accounts/sign_out") | ("POST", "/api/ai/accounts/signout") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(mut req) => {
+                        if let Some(obj) = req.as_object_mut() {
+                            obj.insert("action".into(), json!("sign_out"));
+                        }
+                        match session.ai_accounts_cmd(&req) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/accounts/check_balance") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(mut req) => {
+                        if let Some(obj) = req.as_object_mut() {
+                            obj.insert("action".into(), json!("check_balance"));
+                        }
+                        match session.ai_accounts_cmd(&req) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("GET", "/api/ai/chat/sessions") => {
+                let res = session
+                    .ai_chat_session_cmd(&json!({ "action": "list" }))
+                    .unwrap_or_else(|e| json!({ "ok": false, "error": e }));
+                let _ = write_http(&mut stream, "200 OK", "application/json", res.to_string().as_bytes());
+            }
+            ("POST", "/api/ai/chat/sessions") | ("POST", "/api/ai/chat/session") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(mut req) => {
+                        if req.get("action").is_none() {
+                            if let Some(obj) = req.as_object_mut() {
+                                obj.insert("action".into(), json!("create"));
+                            }
+                        }
+                        match session.ai_chat_session_cmd(&req) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("GET", "/api/ai/chat/session") => {
+                let sid = query_param("session_id").unwrap_or_else(|| "default".to_string());
+                let (status, payload) = match session.ai_chat_session_cmd(&json!({ "action": "get", "session_id": sid })) {
+                    Ok(res) => ("200 OK", res.to_string()),
+                    Err(err) => ("404 Not Found", json!({ "ok": false, "error": err }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/chat/turn") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(mut req) => {
+                        if let Some(obj) = req.as_object_mut() {
+                            if !obj.contains_key("max_tool_rounds") {
+                                obj.insert("max_tool_rounds".into(), json!(4));
+                            }
+                        }
+                        match session.ai_agent_chat_cmd(&req) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/chat/abort") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(req) => {
+                        let sid = req["session_id"]
+                            .as_str()
+                            .or_else(|| req["conversation_id"].as_str())
+                            .unwrap_or("default");
+                        match session.abort_or_rollback_chat_session(sid, true) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/chat/rollback") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(req) => {
+                        let sid = req["session_id"]
+                            .as_str()
+                            .or_else(|| req["conversation_id"].as_str())
+                            .unwrap_or("default");
+                        match session.abort_or_rollback_chat_session(sid, false) {
+                            Ok(res) => ("200 OK", res.to_string()),
+                            Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/generate") | ("POST", "/api/ai/assets/generate") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(req) => {
+                        let run_async = req["async"].as_bool().unwrap_or(
+                            path_only == "/api/ai/assets/generate"
+                                && !req["sync"].as_bool().unwrap_or(false)
+                                && !req["wait_and_import"].as_bool().unwrap_or(false)
+                                && !req["download_and_import"].as_bool().unwrap_or(false),
+                        );
+                        if run_async {
+                            let asset_req = crate::ai_hub::AssetGenRequest {
+                                provider: req["provider"].as_str().unwrap_or("local_procedural").to_string(),
+                                prompt: req["prompt"].as_str().unwrap_or("").to_string(),
+                                mode: req["mode"].as_str().unwrap_or("text_to_3d").to_string(),
+                                image_url: req["image_url"].as_str().map(ToString::to_string),
+                                name: req["name"].as_str().map(ToString::to_string),
+                                pos: NativeAgentSession::parse_vec3_finite(&req["pos"], "pos")
+                                    .ok()
+                                    .flatten()
+                                    .or_else(|| NativeAgentSession::parse_vec3_finite(&req["position"], "position").ok().flatten())
+                                    .unwrap_or([0.0, 0.0, 0.0]),
+                                tags: req["tags"]
+                                    .as_array()
+                                    .map(|arr| arr.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
+                                    .unwrap_or_else(|| vec!["ai_generated".to_string()]),
+                                auto_import: req["auto_import"].as_bool().unwrap_or(true),
+                                poll_timeout_s: req["poll_timeout_s"].as_u64().unwrap_or(30) as u32,
+                                cache_dir: req["cache_dir"].as_str().map(std::path::PathBuf::from),
+                            };
+                            match session.asset_manager.start_job(&session.ai_hub, asset_req) {
+                                Ok(job_id) => ("200 OK", json!({ "ok": true, "async": true, "job_id": job_id, "status": "queued" }).to_string()),
+                                Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                            }
+                        } else {
+                            match session.ai_generate_asset_cmd(&req) {
+                                Ok(res) => ("200 OK", res.to_string()),
+                                Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                            }
+                        }
+                    }
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("POST", "/api/ai/poll") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(req) => match session.ai_poll_asset_cmd(&req) {
+                        Ok(res) => ("200 OK", res.to_string()),
+                        Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                    },
+                    Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
+                };
+                let _ = write_http(&mut stream, status, "application/json", payload.as_bytes());
+            }
+            ("GET", "/api/ai/assets/status") => {
+                if let Some(jid) = query_param("job_id") {
+                    match session.asset_manager.job(&jid) {
+                        Some(job) => {
+                            let payload = json!({ "ok": true, "job": job }).to_string();
+                            let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+                        }
+                        None => {
+                            let payload = json!({ "ok": false, "error": format!("unknown job '{jid}'") }).to_string();
+                            let _ = write_http(&mut stream, "404 Not Found", "application/json", payload.as_bytes());
+                        }
+                    }
+                } else {
+                    let jobs = session.asset_manager.list_jobs();
+                    let payload = json!({ "ok": true, "count": jobs.len(), "jobs": jobs }).to_string();
+                    let _ = write_http(&mut stream, "200 OK", "application/json", payload.as_bytes());
+                }
+            }
+            ("POST", "/api/ai/assets/import") => {
+                let (status, payload) = match serde_json::from_slice::<Value>(&body) {
+                    Ok(req) => {
+                        if let Some(jid) = req["job_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                            match session.import_completed_asset_job(jid) {
+                                Ok(res) => ("200 OK", res.to_string()),
+                                Err(err) => {
+                                    if err.contains("is not ready for import") {
+                                        (
+                                            "409 Conflict",
+                                            json!({
+                                                "ok": false,
+                                                "pending": true,
+                                                "imported": false,
+                                                "job_id": jid,
+                                                "error": err
+                                            })
+                                            .to_string(),
+                                        )
+                                    } else if err.contains("unknown asset job") {
+                                        (
+                                            "404 Not Found",
+                                            json!({
+                                                "ok": false,
+                                                "imported": false,
+                                                "job_id": jid,
+                                                "error": err
+                                            })
+                                            .to_string(),
+                                        )
+                                    } else {
+                                        (
+                                            "400 Bad Request",
+                                            json!({
+                                                "ok": false,
+                                                "imported": false,
+                                                "job_id": jid,
+                                                "error": err
+                                            })
+                                            .to_string(),
+                                        )
+                                    }
+                                }
+                            }
+                        } else if let Some(asset_path) = req["asset_path"].as_str().or_else(|| req["path"].as_str()) {
+                            let name = req["name"].as_str().unwrap_or("ImportedAsset");
+                            let pos = NativeAgentSession::parse_vec3_finite(&req["pos"], "pos")
+                                .ok()
+                                .flatten()
+                                .unwrap_or([0.0, 0.0, 0.0]);
+                            let tags = req["tags"]
+                                .as_array()
+                                .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
+                                .unwrap_or_default();
+                            match session.import_generated_asset_to_scene(name, asset_path, pos, tags) {
+                                Ok(res) => ("200 OK", res.to_string()),
+                                Err(err) => ("400 Bad Request", json!({ "ok": false, "error": err }).to_string()),
+                            }
+                        } else {
+                            ("400 Bad Request", json!({ "ok": false, "error": "requires 'job_id' or 'asset_path'" }).to_string())
                         }
                     }
                     Err(e) => ("400 Bad Request", json!({ "ok": false, "error": e.to_string() }).to_string()),
@@ -4452,6 +6587,40 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
             .map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+fn resample_rgba8_bilinear(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 || src.len() < (sw as usize) * (sh as usize) * 4 {
+        return vec![0u8; (dw as usize) * (dh as usize) * 4];
+    }
+    let mut dst = vec![0u8; (dw as usize) * (dh as usize) * 4];
+    for y in 0..dh {
+        let sy = ((y as f32 + 0.5) * (sh as f32 / dh as f32) - 0.5).clamp(0.0, (sh - 1) as f32);
+        let y0 = sy.floor() as u32;
+        let y1 = (y0 + 1).min(sh - 1);
+        let fy = sy - y0 as f32;
+        for x in 0..dw {
+            let sx = ((x as f32 + 0.5) * (sw as f32 / dw as f32) - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = sx.floor() as u32;
+            let x1 = (x0 + 1).min(sw - 1);
+            let fx = sx - x0 as f32;
+            let i00 = ((y0 * sw + x0) * 4) as usize;
+            let i10 = ((y0 * sw + x1) * 4) as usize;
+            let i01 = ((y1 * sw + x0) * 4) as usize;
+            let i11 = ((y1 * sw + x1) * 4) as usize;
+            let out_idx = ((y * dw + x) * 4) as usize;
+            for c in 0..4 {
+                let p00 = src[i00 + c] as f32;
+                let p10 = src[i10 + c] as f32;
+                let p01 = src[i01 + c] as f32;
+                let p11 = src[i11 + c] as f32;
+                let top = p00 * (1.0 - fx) + p10 * fx;
+                let bot = p01 * (1.0 - fx) + p11 * fx;
+                dst[out_idx + c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    dst
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
@@ -4851,7 +7020,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 62, "expected 62 MCP tools");
+        assert!(tools.len() >= 550, "expected >= 550 strict MCP tools, got {}", tools.len());
 
         let atmo = session
             .call(
@@ -4978,7 +7147,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert_eq!(tools.len(), 62, "expected 62 MCP tools");
+        assert!(tools.len() >= 550, "expected >= 550 strict MCP tools, got {}", tools.len());
 
         // 1. native_scene_graph: inspect -> spawn -> transform -> reparent -> undo -> redo -> spawn_prefab -> delete
         let sg0 = session
@@ -5202,7 +7371,7 @@ End Actor"#,
     #[test]
     fn mcp_shooter_and_survival_tools_work_end_to_end() {
         let defs = mcp_tool_definitions();
-        assert_eq!(defs.len(), 62, "expected 62 MCP tool definitions, got {}", defs.len());
+        assert!(defs.len() >= 550, "expected >= 550 MCP tool definitions, got {}", defs.len());
 
         let mut session = NativeAgentSession::open(AppConfig {
             width: 160,
@@ -5368,13 +7537,17 @@ End Actor"#,
         // 1. God-View Engine Introspection + MCP resources/prompts
         let intro = session.call("native_engine_introspect", json!({})).unwrap();
         assert_eq!(intro["ok"], true);
-        assert_eq!(intro["first_try_guide"]["tool_count"], 62);
+        assert!(intro["first_try_guide"]["tool_count"].as_u64().unwrap() >= 550);
+        assert_eq!(
+            intro["first_try_guide"]["tool_count"].as_u64().unwrap() as usize,
+            mcp_tool_definitions().len()
+        );
         let (res_list, _) = handle_mcp_message(
             &mut session,
             &json!({ "jsonrpc": "2.0", "id": 1, "method": "resources/list", "params": {} }),
         )
         .unwrap();
-        assert_eq!(res_list["result"]["resources"].as_array().unwrap().len(), 4);
+        assert_eq!(res_list["result"]["resources"].as_array().unwrap().len(), 5);
         let (res_read, _) = handle_mcp_message(
             &mut session,
             &json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": { "uri": "aether://engine/animation" } }),
