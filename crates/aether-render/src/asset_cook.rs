@@ -3889,8 +3889,6 @@ fn try_ffmpeg_loudnorm_wav(
             "loudnorm=I=-20:TP=-1.5:LRA=11",
             "-ar",
             "48000",
-            "-ac",
-            "1",
             "-c:a",
             "pcm_s16le",
         ])
@@ -4044,31 +4042,7 @@ mod audio_cook_tests {
             cooked_stereo.lufs_estimated
         );
         if has_ffmpeg {
-            let tmp_dir = std::env::temp_dir().join(format!("aether_ebur128_test_{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&tmp_dir);
-            std::fs::create_dir_all(&tmp_dir).unwrap();
-            let tmp_wav = tmp_dir.join("stereo_pure.wav");
-            std::fs::write(&tmp_wav, &cooked_stereo.bytes).unwrap();
-            let out = std::process::Command::new("ffmpeg")
-                .args(["-nostats", "-i"])
-                .arg(&tmp_wav)
-                .args(["-af", "ebur128=peak=true", "-f", "null", "-"])
-                .output()
-                .expect("run ffmpeg ebur128");
-            let _ = std::fs::remove_dir_all(&tmp_dir);
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            let integrated = stderr
-                .lines()
-                .rev()
-                .find_map(|line| {
-                    let trimmed = line.trim();
-                    if let Some(rest) = trimmed.strip_prefix("I:") {
-                        rest.split_whitespace().next()?.parse::<f32>().ok()
-                    } else {
-                        None
-                    }
-                })
-                .expect("parse ffmpeg ebur128 integrated LUFS");
+            let (integrated, _peak) = measure_ffmpeg_ebur128(&cooked_stereo.bytes, "stereo_pure");
             assert!(
                 (-21.0..=-19.0).contains(&integrated),
                 "expected stereo pure-Rust ebur128 LUFS in [-21.0, -19.0], got {integrated}"
@@ -4089,5 +4063,147 @@ mod audio_cook_tests {
         reader.verify_all().expect("verify checksums");
         assert!(reader.get("audio/hero_vo.wav").unwrap().is_some());
         assert!(reader.get("audio/ambience.wav").unwrap().is_some());
+    }
+
+    fn measure_ffmpeg_ebur128(wav_bytes: &[u8], tag: &str) -> (f32, f32) {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "aether_ebur128_{tag}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let tmp_wav = tmp_dir.join(format!("{tag}.wav"));
+        std::fs::write(&tmp_wav, wav_bytes).unwrap();
+        let out = std::process::Command::new("ffmpeg")
+            .args(["-nostats", "-i"])
+            .arg(&tmp_wav)
+            .args(["-af", "ebur128=peak=true", "-f", "null", "-"])
+            .output()
+            .expect("run ffmpeg ebur128");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        assert!(
+            out.status.success(),
+            "ffmpeg ebur128 failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let integrated = stderr
+            .lines()
+            .rev()
+            .find_map(|line| {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("I:") {
+                    rest.split_whitespace().next()?.parse::<f32>().ok()
+                } else {
+                    None
+                }
+            })
+            .expect("parse ffmpeg ebur128 integrated LUFS");
+        let true_peak = stderr
+            .lines()
+            .rev()
+            .find_map(|line| {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("Peak:") {
+                    rest.split_whitespace().next()?.parse::<f32>().ok()
+                } else {
+                    None
+                }
+            })
+            .expect("parse ffmpeg ebur128 true peak");
+        (integrated, true_peak)
+    }
+
+    #[test]
+    fn audio_cook_preserves_stereo_channels_and_lufs_with_ffmpeg() {
+        let sr = 48_000u32;
+        let frames_4s = (sr as usize) * 4;
+        let mut stereo_4s = Vec::with_capacity(frames_4s * 2);
+        let mut hard_pan_4s = Vec::with_capacity(frames_4s * 2);
+        for i in 0..frames_4s {
+            let s = (2.0 * std::f32::consts::PI * 440.0 * (i as f32 / sr as f32)).sin();
+            stereo_4s.push(s * 0.8);
+            stereo_4s.push(s * 0.8);
+            hard_pan_4s.push(s * 0.5);
+            hard_pan_4s.push(0.0);
+        }
+
+        let stereo_wav = encode_pcm16_wav_generic(&stereo_4s, sr, 2);
+        let hard_pan_wav = encode_pcm16_wav_generic(&hard_pan_4s, sr, 2);
+
+        let cooked_stereo =
+            cook_audio_bytes("stereo_4s", Some(&stereo_wav), "wav", &stereo_4s, sr, 2)
+                .expect("cook 4s stereo wav");
+        assert_eq!(cooked_stereo.channels, 2);
+        assert_eq!(cooked_stereo.frame_count, frames_4s);
+        assert!(
+            (-24.0..=-16.0).contains(&cooked_stereo.lufs_estimated),
+            "expected stereo lufs_estimated in [-24.0, -16.0], got {}",
+            cooked_stereo.lufs_estimated
+        );
+        assert!(
+            cooked_stereo.peak_dbfs <= -1.4,
+            "expected stereo peak_dbfs <= -1.4, got {}",
+            cooked_stereo.peak_dbfs
+        );
+
+        let cooked_hard_pan = cook_audio_bytes(
+            "hard_pan_4s",
+            Some(&hard_pan_wav),
+            "wav",
+            &hard_pan_4s,
+            sr,
+            2,
+        )
+        .expect("cook 4s hard-panned stereo wav");
+        assert_eq!(cooked_hard_pan.channels, 2);
+        assert_eq!(cooked_hard_pan.frame_count, frames_4s);
+        assert!(
+            (-24.0..=-16.0).contains(&cooked_hard_pan.lufs_estimated),
+            "expected hard-pan lufs_estimated in [-24.0, -16.0], got {}",
+            cooked_hard_pan.lufs_estimated
+        );
+        assert!(
+            cooked_hard_pan.peak_dbfs <= -1.4,
+            "expected hard-pan peak_dbfs <= -1.4, got {}",
+            cooked_hard_pan.peak_dbfs
+        );
+
+        let has_ffmpeg = std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if has_ffmpeg {
+            assert!(
+                cooked_stereo.used_ffmpeg,
+                "expected 4s stereo clip to use ffmpeg loudnorm when ffmpeg is on PATH"
+            );
+            assert!(
+                cooked_hard_pan.used_ffmpeg,
+                "expected 4s hard-panned stereo clip to use ffmpeg loudnorm when ffmpeg is on PATH"
+            );
+
+            let (stereo_i, stereo_tp) =
+                measure_ffmpeg_ebur128(&cooked_stereo.bytes, "stereo_4s");
+            assert!(
+                (-21.5..=-18.5).contains(&stereo_i),
+                "expected 4s stereo ebur128 LUFS in [-21.5, -18.5], got {stereo_i}"
+            );
+            assert!(
+                stereo_tp <= -1.4,
+                "expected 4s stereo ebur128 true peak <= -1.4 dBTP, got {stereo_tp}"
+            );
+
+            let (pan_i, pan_tp) =
+                measure_ffmpeg_ebur128(&cooked_hard_pan.bytes, "hard_pan_4s");
+            assert!(
+                (-21.5..=-18.5).contains(&pan_i),
+                "expected 4s hard-panned stereo ebur128 LUFS in [-21.5, -18.5], got {pan_i}"
+            );
+            assert!(
+                pan_tp <= -1.4,
+                "expected 4s hard-panned stereo ebur128 true peak <= -1.4 dBTP, got {pan_tp}"
+            );
+        }
     }
 }
