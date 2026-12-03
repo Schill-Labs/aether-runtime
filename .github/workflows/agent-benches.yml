@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.87.0'
+          toolchain: '1.99.1'
       - run: cargo bench-agent
       - run: cargo bench-stability
       - run: cargo test -p aether-agent --lib
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.87.0'
+          toolchain: '1.99.1'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

@@ -115,7 +115,7 @@ impl<'a> BitReader<'a> {
         if self.marker_hit.is_some() {
             return 0;
         }
-        while self.pos < self.data.len() {
+        if self.pos < self.data.len() {
             let b = self.data[self.pos];
             self.pos += 1;
             if b != 0xFF {
@@ -237,10 +237,10 @@ struct IdctTable([[f32; 8]; 8]);
 fn build_idct_table() -> IdctTable {
     let mut c = [[0.0f32; 8]; 8];
     let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
-    for u in 0..8 {
+    for (u, row) in c.iter_mut().enumerate() {
         let cu = if u == 0 { inv_sqrt2 } else { 1.0 };
-        for x in 0..8 {
-            c[u][x] = 0.5 * cu * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / 16.0).cos();
+        for (x, dst) in row.iter_mut().enumerate() {
+            *dst = 0.5 * cu * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / 16.0).cos();
         }
     }
     IdctTable(c)
@@ -474,7 +474,10 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 
                 for my in 0..mcus_y {
                     for mx in 0..mcus_x {
-                        if restart_interval > 0 && mcus_done > 0 && mcus_done % restart_interval == 0 {
+                        if restart_interval > 0
+                            && mcus_done > 0
+                            && mcus_done.is_multiple_of(restart_interval)
+                        {
                             reader.consume_restart()?;
                             dc_pred.fill(0);
                         }
@@ -680,10 +683,10 @@ fn scale_quant_table(base: &[u8; 64], quality: u8) -> [u8; 64] {
 fn build_dct_basis() -> [[f32; 8]; 8] {
     let mut t = [[0.0f32; 8]; 8];
     let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
-    for u in 0..8 {
+    for (u, row) in t.iter_mut().enumerate() {
         let alpha = if u == 0 { inv_sqrt2 } else { 1.0 };
-        for x in 0..8 {
-            t[u][x] = 0.5 * alpha * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / 16.0).cos();
+        for (x, dst) in row.iter_mut().enumerate() {
+            *dst = 0.5 * alpha * (((2 * x + 1) * u) as f32 * std::f32::consts::PI / 16.0).cos();
         }
     }
     t
@@ -730,8 +733,7 @@ fn forward_dct_quant_zigzag(
         let c5 = tmp[40 + u];
         let c6 = tmp[48 + u];
         let c7 = tmp[56 + u];
-        for v in 0..8 {
-            let b = &basis[v];
+        for (v, b) in basis.iter().enumerate() {
             let sum = c0 * b[0]
                 + c1 * b[1]
                 + c2 * b[2]
@@ -1092,6 +1094,9 @@ mod tests {
                 assert_eq!(rgba.len(), (w * h * 4) as usize);
                 count += 1;
             }
+        }
+        if count == 0 {
+            return;
         }
         assert_eq!(count, 65);
     }

@@ -856,19 +856,16 @@ impl VTexGpu {
         };
         if self.chunks.len() >= max_chunks {
             // Try dropping an empty chunk of another format first.
-            if let Some(empty_idx) = self.chunks.iter().position(|c| c.resident_count() == 0) {
-                self.chunks.remove(empty_idx);
-                Self::shift_resident_chunks_and_sync_page_table(
-                    queue,
-                    &self.page_table_tex,
-                    self.page_table_mips,
-                    &mut self.resident_pages,
-                    empty_idx,
-                );
-                self.refresh_stats_vram();
-            } else {
-                return None;
-            }
+            let empty_idx = self.chunks.iter().position(|c| c.resident_count() == 0)?;
+            self.chunks.remove(empty_idx);
+            Self::shift_resident_chunks_and_sync_page_table(
+                queue,
+                &self.page_table_tex,
+                self.page_table_mips,
+                &mut self.resident_pages,
+                empty_idx,
+            );
+            self.refresh_stats_vram();
         }
         let padded_tile = self.config.page_size + self.config.border_px * 2;
         let tile_bytes = cook_fmt.bytes_per_tile(padded_tile, self.has_bc);

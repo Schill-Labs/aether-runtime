@@ -3,7 +3,7 @@
 
 use crate::scene::{EntityNode, SceneGraph};
 use crate::weather::{WeatherPreset, WeatherSystem};
-use glam::{Mat4, Quat, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -1717,6 +1717,9 @@ impl<'a> AetherParser<'a> {
         let (line_no, header) = self
             .next_line()
             .ok_or_else(|| self.err(1, "empty .aether document"))?;
+        if header.starts_with("scene ") && header.ends_with('{') {
+            return self.parse_legacy_scene(line_no, header);
+        }
         if !header.starts_with("aether_scene ") {
             return Err(self.err(line_no, "expected 'aether_scene v1 ...' header"));
         }
@@ -1793,6 +1796,251 @@ impl<'a> AetherParser<'a> {
         }
         scene.propagate_transforms();
         Ok(scene)
+    }
+
+    fn parse_legacy_scene(
+        &mut self,
+        header_line: usize,
+        header: &str,
+    ) -> Result<UnifiedScene, AetherTextError> {
+        let rest = header
+            .strip_prefix("scene ")
+            .and_then(|s| s.strip_suffix('{'))
+            .unwrap()
+            .trim();
+        let (name, trailing) = parse_quoted_prefix(rest, header_line)?;
+        if !trailing.is_empty() {
+            return Err(self.err(header_line, "unexpected trailing tokens on scene header"));
+        }
+        let mut scene = UnifiedScene::new(name);
+
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                let parent_links: Vec<(EntityId, EntityId)> = scene
+                    .entities
+                    .values()
+                    .filter_map(|e| e.parent.map(|p| (e.id, p)))
+                    .collect();
+                for ent in scene.entities.values_mut() {
+                    ent.children.clear();
+                }
+                for (cid, pid) in parent_links {
+                    if let Some(parent) = scene.entities.get_mut(&pid) {
+                        if !parent.children.contains(&cid) {
+                            parent.children.push(cid);
+                        }
+                    }
+                }
+                scene.propagate_transforms();
+                return Ok(scene);
+            }
+            if line == "weather {" {
+                scene.weather = self.parse_weather()?;
+            } else if line.starts_with("material ") && line.ends_with('{') {
+                let mat = self.parse_material(lno, line)?;
+                if mat.id.0 >= scene.next_material_id {
+                    scene.next_material_id = mat.id.0 + 1;
+                }
+                scene.materials.insert(mat.id, mat);
+            } else if line.starts_with("prefab ") && line.ends_with('{') {
+                let prefab = self.parse_prefab(lno, line)?;
+                scene.prefabs.insert(prefab.name.clone(), prefab);
+            } else if line.starts_with("entity ") && line.ends_with('{') {
+                let ent = self.parse_legacy_entity(lno, line, &mut scene)?;
+                if ent.id.0 >= scene.next_entity_id {
+                    scene.next_entity_id = ent.id.0 + 1;
+                }
+                scene.entities.insert(ent.id, ent);
+            } else if line.starts_with("light ") && line.ends_with('{') {
+                let ent = self.parse_legacy_light(lno, line, &mut scene)?;
+                if ent.id.0 >= scene.next_entity_id {
+                    scene.next_entity_id = ent.id.0 + 1;
+                }
+                scene.entities.insert(ent.id, ent);
+            } else if line == "camera {" {
+                let cam = self.parse_camera()?;
+                let id = EntityId(scene.next_entity_id);
+                scene.next_entity_id += 1;
+                let mut ent = UnifiedEntity::new(id, "MainCamera");
+                ent.camera = Some(cam);
+                scene.active_camera = Some(id);
+                scene.entities.insert(id, ent);
+            } else {
+                return Err(self.err(lno, format!("unexpected statement inside scene block: '{line}'")));
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed scene block"))
+    }
+
+    fn parse_legacy_entity(
+        &mut self,
+        header_line: usize,
+        header: &str,
+        scene: &mut UnifiedScene,
+    ) -> Result<UnifiedEntity, AetherTextError> {
+        let rest = header
+            .strip_prefix("entity ")
+            .and_then(|s| s.strip_suffix('{'))
+            .unwrap()
+            .trim();
+        let (id, name) = if rest.starts_with('"') {
+            let (name, trailing) = parse_quoted_prefix(rest, header_line)?;
+            if !trailing.is_empty() {
+                return Err(self.err(header_line, "unexpected tokens on entity header"));
+            }
+            let id = EntityId(scene.next_entity_id);
+            scene.next_entity_id += 1;
+            (id, name)
+        } else {
+            let (id_str, after_id) = split_token(rest, header_line)?;
+            let id = EntityId(parse_u64(id_str, header_line)?);
+            let (name, trailing) = parse_quoted_prefix(after_id, header_line)?;
+            if !trailing.is_empty() {
+                return Err(self.err(header_line, "unexpected tokens on entity header"));
+            }
+            (id, name)
+        };
+        let mut ent = UnifiedEntity::new(id, name);
+
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                return Ok(ent);
+            }
+            match line {
+                "mesh {" => ent.mesh = Some(self.parse_mesh()?),
+                "light {" => ent.light = Some(self.parse_light()?),
+                "camera {" => ent.camera = Some(self.parse_camera()?),
+                "skeleton_pose {" => ent.skeleton_pose = Some(self.parse_skeleton_pose()?),
+                "decal {" => ent.decal = Some(self.parse_decal()?),
+                "water {" => ent.water_volume = Some(self.parse_water()?),
+                "prefab_instance {" => ent.prefab_instance = Some(self.parse_prefab_instance()?),
+                "physics {" => ent.physics = Some(self.parse_physics()?),
+                "nav {" => ent.nav = Some(self.parse_nav()?),
+                "audio {" => ent.audio = Some(self.parse_audio()?),
+                "script {" => ent.script = Some(self.parse_script_comp()?),
+                _ => {
+                    let (k, v) = split_kv(line, lno)?;
+                    match k {
+                        "kind" => {
+                            let kind_name = if v.starts_with('"') {
+                                parse_quoted_exact(v, lno)?
+                            } else {
+                                v.to_string()
+                            };
+                            let m = ent.mesh.get_or_insert_with(MeshRef::default);
+                            m.asset_path = format!("primitive:{kind_name}");
+                        }
+                        "transform" => {
+                            ent.transform = parse_legacy_trs(v, lno)?;
+                        }
+                        "parent" => {
+                            ent.parent = if v == "none" {
+                                None
+                            } else {
+                                Some(EntityId(parse_u64(v, lno)?))
+                            };
+                        }
+                        "visible" => ent.visible = parse_bool(v, lno)?,
+                        "t" => ent.transform.translation = parse_vec3(v, lno)?,
+                        "r" => ent.transform.rotation = parse_vec4(v, lno)?,
+                        "s" => ent.transform.scale = parse_vec3(v, lno)?,
+                        "tags" => ent.tags = parse_string_list(v, lno)?.into_iter().collect(),
+                        "material" => {
+                            if v.starts_with('"') {
+                                let mat_name = parse_quoted_exact(v, lno)?;
+                                let existing = scene
+                                    .materials
+                                    .values()
+                                    .find(|m| m.name == mat_name)
+                                    .map(|m| m.id);
+                                let mid = if let Some(id) = existing {
+                                    id
+                                } else {
+                                    let id = MaterialId(scene.next_material_id);
+                                    scene.next_material_id += 1;
+                                    scene.materials.insert(
+                                        id,
+                                        MaterialGraphDef {
+                                            id,
+                                            name: mat_name.clone(),
+                                            preset: mat_name,
+                                            ..Default::default()
+                                        },
+                                    );
+                                    id
+                                };
+                                ent.material = Some(mid);
+                            } else {
+                                ent.material = Some(MaterialId(parse_u64(v, lno)?));
+                            }
+                        }
+                        other => return Err(self.err(lno, format!("unknown entity key '{other}'"))),
+                    }
+                }
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed entity block"))
+    }
+
+    fn parse_legacy_light(
+        &mut self,
+        header_line: usize,
+        header: &str,
+        scene: &mut UnifiedScene,
+    ) -> Result<UnifiedEntity, AetherTextError> {
+        let rest = header
+            .strip_prefix("light ")
+            .and_then(|s| s.strip_suffix('{'))
+            .unwrap()
+            .trim();
+        let (name, trailing) = parse_quoted_prefix(rest, header_line)?;
+        if !trailing.is_empty() {
+            return Err(self.err(header_line, "unexpected tokens on light header"));
+        }
+        let id = EntityId(scene.next_entity_id);
+        scene.next_entity_id += 1;
+        let mut ent = UnifiedEntity::new(id, name);
+        let mut light = LightDef::default();
+
+        while let Some((lno, line)) = self.next_line() {
+            if line == "}" {
+                ent.light = Some(light);
+                return Ok(ent);
+            }
+            let (k, v) = split_kv(line, lno)?;
+            match k {
+                "type" | "kind" => {
+                    let s = if v.starts_with('"') {
+                        parse_quoted_exact(v, lno)?
+                    } else {
+                        v.to_string()
+                    };
+                    light.kind = match s.to_ascii_lowercase().as_str() {
+                        "directional" => LightKind::Directional,
+                        "point" => LightKind::Point,
+                        "spot" => LightKind::Spot,
+                        "area" => LightKind::Area,
+                        _ => return Err(self.err(lno, format!("unknown light kind '{s}'"))),
+                    };
+                }
+                "direction" => {
+                    let dir = Vec3::from_array(parse_vec3(v, lno)?);
+                    if let Some(d) = dir.try_normalize() {
+                        ent.transform.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, d).to_array();
+                    }
+                }
+                "color" => light.color = parse_vec3(v, lno)?,
+                "intensity" => light.intensity = parse_f32(v, lno)?,
+                "radius" => light.radius = parse_f32(v, lno)?,
+                "inner_cone_deg" => light.inner_cone_deg = parse_f32(v, lno)?,
+                "outer_cone_deg" => light.outer_cone_deg = parse_f32(v, lno)?,
+                "cast_shadows" => light.cast_shadows = parse_bool(v, lno)?,
+                "temperature_kelvin" => light.temperature_kelvin = parse_f32(v, lno)?,
+                "area_extent" => light.area_extent = parse_vec2(v, lno)?,
+                other => return Err(self.err(lno, format!("unknown light key '{other}'"))),
+            }
+        }
+        Err(self.err(self.last_line_no(), "unclosed light block"))
     }
 
     fn parse_weather(&mut self) -> Result<WeatherState, AetherTextError> {
@@ -2622,6 +2870,44 @@ fn parse_u16(s: &str, line: usize) -> Result<u16, AetherTextError> {
     })
 }
 
+fn parse_legacy_trs(s: &str, line: usize) -> Result<Transform, AetherTextError> {
+    let Some(rot_idx) = s.find(" rot ") else {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected '[tx,ty,tz] rot [rx,ry,rz] scale [sx,sy,sz]', got '{s}'"),
+        });
+    };
+    let t_str = s[..rot_idx].trim();
+    let after_rot = &s[rot_idx + 5..];
+    let Some(scale_idx) = after_rot.find(" scale ") else {
+        return Err(AetherTextError {
+            line,
+            message: format!("expected 'scale [sx,sy,sz]' in transform, got '{s}'"),
+        });
+    };
+    let r_str = after_rot[..scale_idx].trim();
+    let s_str = after_rot[scale_idx + 7..].trim();
+    let translation = parse_vec3(t_str, line)?;
+    let rot_deg = parse_vec3(r_str, line)?;
+    let scale = parse_vec3(s_str, line)?;
+    let rotation = if rot_deg == [0.0, 0.0, 0.0] {
+        [0.0, 0.0, 0.0, 1.0]
+    } else {
+        Quat::from_euler(
+            EulerRot::XYZ,
+            rot_deg[0].to_radians(),
+            rot_deg[1].to_radians(),
+            rot_deg[2].to_radians(),
+        )
+        .to_array()
+    };
+    Ok(Transform {
+        translation,
+        rotation,
+        scale,
+    })
+}
+
 fn parse_bool(s: &str, line: usize) -> Result<bool, AetherTextError> {
     match s {
         "true" => Ok(true),
@@ -2989,5 +3275,43 @@ mod tests {
             dirty_after.contains(&spawned),
             "spawned-then-rolled-back entity must be marked dirty on rollback"
         );
+    }
+
+    #[test]
+    fn legacy_scene_text_v1_roundtrips_and_rejects_nan_or_unclosed() {
+        let src = r#"# AetherEngine Text Scene v1
+scene "BaselineAether" {
+  entity "Floor" {
+    kind = "plane"
+    transform = [0.0, 0.0, 0.0] rot [0.0, 0.0, 0.0] scale [12.0, 1.0, 12.0]
+    material = "concrete"
+  }
+  entity "HeroCrate" {
+    kind = "cube"
+    transform = [0.0, 0.5, -2.0] rot [0.0, 0.0, 0.0] scale [1.0, 1.0, 1.0]
+    material = "brushed_metal"
+    tags = ["prop", "cover"]
+  }
+  light "Sun" {
+    type = "directional"
+    direction = [-0.4, -0.85, -0.35]
+    color = [1.0, 0.95, 0.88]
+    intensity = 3.0
+  }
+}
+"#;
+        let scene = UnifiedScene::from_aether_text(src).expect("parse scene_text_v1");
+        assert_eq!(scene.name, "BaselineAether");
+        assert_eq!(scene.len(), 3);
+        let saved = scene.to_aether_text();
+        let reloaded = UnifiedScene::from_aether_text(&saved).expect("reload canonical text");
+        assert_eq!(reloaded.to_aether_text(), saved);
+        assert_eq!(reloaded, scene);
+
+        let nan_src = "scene \"Nan\" {\n  entity \"Bad\" {\n    transform = [NaN, inf, -inf] rot [0,0,0] scale [1,1,1]\n  }\n}\n";
+        assert!(UnifiedScene::from_aether_text(nan_src).is_err());
+
+        let unclosed_src = "scene \"Broken\" {\n  entity \"X\" {\n";
+        assert!(UnifiedScene::from_aether_text(unclosed_src).is_err());
     }
 }

@@ -12,8 +12,8 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-# wgpu 30 MSRV — see docs/msrv.md
-rust-version = "1.87"
+# Workspace MSRV >= 1.90 (Phase 1-3 pipeline crates) — see docs/msrv.md
+rust-version = "1.90"
 
 [workspace.dependencies]
 glam = "0.33"
@@ -26,7 +26,16 @@ bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 # MIT OR Apache-2.0 — Intent Weave parallel present rows
 rayon = "1.10"
-# Cargo.lock pins ordered-float 5.1.0 (5.5+ needs rustc≥1.90). See docs/msrv.md.
+# Cargo.lock pins ordered-float 5.1.0 (5.5+ requires rustc>=1.90, satisfied by workspace MSRV 1.90). See docs/msrv.md.
 aether-core = { path = "crates/aether-core" }
 aether-agent = { path = "crates/aether-agent" }
 aether-render = { path = "crates/aether-render" }
+
+[profile.dev.package.wgpu]
+opt-level = 2
+
+[profile.dev.package.wgpu-core]
+opt-level = 2
+
+[profile.dev.package.wgpu-hal]
+opt-level = 2

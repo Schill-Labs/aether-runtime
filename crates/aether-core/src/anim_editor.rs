@@ -114,7 +114,7 @@ impl BlendSpace2D {
             })
             .collect();
         let inv_sum = if sum > 1.0e-12 { 1.0 / sum } else { 0.0 };
-        for (s, w) in self.samples.iter().zip(weights.into_iter()) {
+        for (s, w) in self.samples.iter().zip(weights) {
             push_weight(&s.clip_name, w * inv_sum);
         }
         merged

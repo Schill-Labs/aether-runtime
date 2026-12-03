@@ -2565,13 +2565,11 @@ impl OpenXrLiveRuntime {
                             }
                         }
                     }
-                    XrSessionState::STOPPING => {
-                        if self.session_running {
-                            if let Some(end_fn) = self.dispatch.end_session {
-                                let _ = unsafe { end_fn(self.session) };
-                            }
-                            self.session_running = false;
+                    XrSessionState::STOPPING if self.session_running => {
+                        if let Some(end_fn) = self.dispatch.end_session {
+                            let _ = unsafe { end_fn(self.session) };
                         }
+                        self.session_running = false;
                     }
                     _ => {}
                 }

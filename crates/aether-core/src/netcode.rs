@@ -1256,7 +1256,7 @@ impl DedicatedServer {
             }
 
             let acked_input_tick = client.last_input_tick;
-            let send_keyframe = self.server_tick % self.keyframe_interval == 0;
+            let send_keyframe = self.server_tick.is_multiple_of(self.keyframe_interval);
             let can_delta = !send_keyframe
                 && client.confirmed_baseline().is_some_and(|(_, base_map)| {
                     visible_ids.iter().all(|id| {

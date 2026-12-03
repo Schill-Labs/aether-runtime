@@ -1539,6 +1539,8 @@
             <div class="menu-sep"></div>
             <button class="menu-item" onclick="menuRun(saveProject)">Save Project<span class="menu-shortcut">Ctrl+S</span></button>
             <button class="menu-item" onclick="menuRun(loadProject)">Load Project...</button>
+            <button class="menu-item" onclick="menuRun(saveAetherScene)">Save .aether Scene</button>
+            <button class="menu-item" onclick="menuRun(loadAetherScene)">Load .aether Scene...</button>
             <button class="menu-item" onclick="menuRun(openImportModal)">Import 3D Asset (glTF/FBX/OBJ)...</button>
             <div class="menu-sep"></div>
             <button class="menu-item" onclick="menuRun(() => switchWorkspace('port'))">Port Unity / Unreal Project...</button>
@@ -1551,6 +1553,8 @@
           <div class="menu-dropdown">
             <button class="menu-item" onclick="menuRun(sceneUndo)">Undo<span class="menu-shortcut">Ctrl+Z</span></button>
             <button class="menu-item" onclick="menuRun(sceneRedo)">Redo<span class="menu-shortcut">Ctrl+Y</span></button>
+            <button class="menu-item" onclick="menuRun(unifiedUndo)">Unified Undo (Tx)</button>
+            <button class="menu-item" onclick="menuRun(unifiedRedo)">Unified Redo (Tx)</button>
             <div class="menu-sep"></div>
             <button class="menu-item" onclick="menuRun(deleteSelectedActor)">Delete Selected Actor<span class="menu-shortcut">Del</span></button>
             <button class="menu-item" onclick="menuRun(openCommandPalette)">Command Palette...<span class="menu-shortcut">Ctrl+K</span></button>
@@ -1603,6 +1607,9 @@
             <button class="menu-item" onclick="menuRun(spawnTerrainFoliage)">Scatter Terrain Foliage</button>
             <button class="menu-item" onclick="menuRun(profileGpu)">Run 60-Frame GPU Profile</button>
             <button class="menu-item" onclick="menuRun(benchFrameGen)">Run FrameGen Benchmark</button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" onclick="menuRun(runAuditOverlaps)">Audit Collider Overlaps</button>
+            <button class="menu-item" onclick="menuRun(runPlaytestCritic)">Run Playtest Critic</button>
             <div class="menu-sep"></div>
             <button class="menu-item" onclick="menuRun(() => { switchWorkspace('ship'); cookAndPackage(); })">Cook &amp; Package Encrypted .apak</button>
           </div>
@@ -1677,6 +1684,12 @@
             </button>
             <button class="tb-btn" onclick="sceneRedo()" title="Redo (Ctrl+Y)">
               <svg class="ic" viewBox="0 0 16 16"><path d="M11 5.5h2.5V3M13.5 5.5A5.5 5.5 0 1 0 12 12.5"/></svg>
+            </button>
+            <button class="tb-btn" onclick="unifiedUndo()" title="Unified Undo (Tx)">
+              <span>Tx&#8630;</span>
+            </button>
+            <button class="tb-btn" onclick="unifiedRedo()" title="Unified Redo (Tx)">
+              <span>Tx&#8631;</span>
             </button>
           </div>
 
@@ -1840,6 +1853,20 @@
                     <button class="menu-item" onclick="closeAllMenus(); loadSponza()">Sponza 262k Courtyard</button>
                     <button class="menu-item" onclick="closeAllMenus(); loadStudio()">Photoreal Look-Dev Studio</button>
                     <button class="menu-item" onclick="closeAllMenus(); quickBuildDemo()">Stormy Medieval Courtyard</button>
+                  </div>
+                </div>
+
+                <div class="vp-cluster">
+                  <button class="vp-btn" onclick="toggleVpDrop('vp-drop-diag', event)">
+                    <span id="vp-diag-label">Diag: Beauty</span>
+                    <svg class="ic ic-sm" viewBox="0 0 16 16"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+                  </button>
+                  <div class="vp-drop" id="vp-drop-diag">
+                    <button class="menu-item" onclick="closeAllMenus(); captureDiagnosticMode('beauty')">Diagnostic: Beauty</button>
+                    <button class="menu-item" onclick="closeAllMenus(); captureDiagnosticMode('albedo')">Diagnostic: Albedo</button>
+                    <button class="menu-item" onclick="closeAllMenus(); captureDiagnosticMode('lighting_heatmap')">Diagnostic: Lighting Heatmap</button>
+                    <button class="menu-item" onclick="closeAllMenus(); captureDiagnosticMode('depth')">Diagnostic: Depth</button>
+                    <button class="menu-item" onclick="closeAllMenus(); captureDiagnosticMode('wireframe')">Diagnostic: Wireframe</button>
                   </div>
                 </div>
               </div>
@@ -2028,6 +2055,16 @@
                         <div class="axis-field"><span class="axis-tag x" data-scrub="tx-sx" data-step="0.02">X</span><input id="tx-sx" type="number" step="0.1" value="1.00" onchange="applyActorTransform()"></div>
                         <div class="axis-field"><span class="axis-tag y" data-scrub="tx-sy" data-step="0.02">Y</span><input id="tx-sy" type="number" step="0.1" value="1.00" onchange="applyActorTransform()"></div>
                         <div class="axis-field"><span class="axis-tag z" data-scrub="tx-sz" data-step="0.02">Z</span><input id="tx-sz" type="number" step="0.1" value="1.00" onchange="applyActorTransform()"></div>
+                      </div>
+                    </div>
+                    <div class="prop-row">
+                      <span class="prop-lbl">Spatial / QA</span>
+                      <div class="row" style="flex-wrap:wrap;gap:4px">
+                        <button class="xs" onclick="placeSelectedOnGround()" title="Drop selected actor flush onto ground">Ground</button>
+                        <button class="xs" onclick="snapSelectedAgainstWall()" title="Snap selected actor flush against nearest wall">Wall</button>
+                        <button class="xs" onclick="frameCameraOnSelected()" title="Frame active camera on selected actor">Frame</button>
+                        <button class="xs" onclick="runAuditOverlaps()" title="Audit collider overlaps">Overlaps</button>
+                        <button class="xs" onclick="runPlaytestCritic()" title="Run NavMesh + Physics Playtest Critic">Critic</button>
                       </div>
                     </div>
                   </div>
@@ -2648,7 +2685,7 @@
 
             <div class="chat-thread" id="ai-chat-thread">
               <div class="msg-row assistant">
-                <div class="row" style="justify-content:space-between"><strong>Aether Co-Pilot</strong><span class="tag accent">62 MCP Tools</span></div>
+                <div class="row" style="justify-content:space-between"><strong>Aether Co-Pilot</strong><span class="tag accent" id="ai-mcp-tools-badge">569 MCP Tools</span></div>
                 <div class="muted">Describe a scene, lighting setup, animation rig, or Blueprint graph. Every tool execution is logged and reversible with one click.</div>
               </div>
             </div>
@@ -2870,6 +2907,15 @@
           <div class="row">
             <button style="flex:1" onclick="saveProject(); closeImportModal();">Save Project</button>
             <button style="flex:1" onclick="loadProject(); closeImportModal();">Load Project</button>
+          </div>
+        </div>
+        <div class="menu-sep"></div>
+        <div class="col">
+          <span class="muted">Unified Scene Text Format (.aether)</span>
+          <input id="aether-path" class="mono-input" type="text" value="scene.aether">
+          <div class="row">
+            <button style="flex:1" onclick="saveAetherScene(); closeImportModal();">Save .aether</button>
+            <button style="flex:1" onclick="loadAetherScene(); closeImportModal();">Load .aether</button>
           </div>
         </div>
       </div>
@@ -3256,6 +3302,20 @@
       await refreshOutliner();
       requestViewportFrame(false);
       showToast('Redo', 'ok');
+    }
+    async function unifiedUndo() {
+      await callTool('unified_undo', {});
+      await refreshOutliner();
+      await refreshStatus();
+      requestViewportFrame(false);
+      showToast('Unified Undo', 'ok');
+    }
+    async function unifiedRedo() {
+      await callTool('unified_redo', {});
+      await refreshOutliner();
+      await refreshStatus();
+      requestViewportFrame(false);
+      showToast('Unified Redo', 'ok');
     }
 
     /* ======================================================================== */
@@ -3904,6 +3964,60 @@
       await refreshOutliner();
       requestViewportFrame(false);
       showToast('Loaded project', 'ok');
+    }
+    async function saveAetherScene() {
+      const pEl = document.getElementById('aether-path');
+      await callTool('native_save_aether', { path: (pEl && pEl.value.trim()) || 'scene.aether' });
+      showToast('Saved .aether scene', 'ok');
+    }
+    async function loadAetherScene() {
+      const pEl = document.getElementById('aether-path');
+      await callTool('native_load_aether', { path: (pEl && pEl.value.trim()) || 'scene.aether' });
+      await refreshOutliner();
+      await refreshStatus();
+      requestViewportFrame(false);
+      showToast('Loaded .aether scene', 'ok');
+    }
+    function selectedActorArgs() {
+      const actor = actorsState.find((a) => a.id === selectedActorId);
+      const numId = Number(selectedActorId);
+      if (Number.isInteger(numId) && numId > 0) return { entity_id: numId };
+      return { actor: (actor && actor.name) || 'HeroActor' };
+    }
+    async function placeSelectedOnGround() {
+      await callTool('place_on_ground', selectedActorArgs());
+      await refreshOutliner();
+      requestViewportFrame(false);
+      showToast('Placed actor on ground', 'ok');
+    }
+    async function snapSelectedAgainstWall() {
+      await callTool('snap_against_wall', selectedActorArgs());
+      await refreshOutliner();
+      requestViewportFrame(false);
+      showToast('Snapped actor against wall', 'ok');
+    }
+    async function frameCameraOnSelected() {
+      const a = selectedActorArgs();
+      const args = a.entity_id ? { target_entity_id: a.entity_id, set_active: true } : { actor: a.actor, set_active: true };
+      await callTool('frame_camera_on_actor', args);
+      requestViewportFrame(false);
+      showToast('Framed camera on actor', 'ok');
+    }
+    async function runAuditOverlaps() {
+      switchDrawer('mcp');
+      await callTool('audit_overlaps', {});
+      showToast('Overlap audit complete', 'ok');
+    }
+    async function runPlaytestCritic() {
+      switchDrawer('mcp');
+      await callTool('playtest_critic', { audit_scene: true, check_navmesh: true, check_physics: true, check_overlaps: true });
+      showToast('Playtest critic complete', 'ok');
+    }
+    async function captureDiagnosticMode(mode) {
+      const lbl = document.getElementById('vp-diag-label');
+      if (lbl) lbl.textContent = 'Diag: ' + mode.replace(/_/g, ' ');
+      await callTool('capture_diagnostic', { mode });
+      showToast('Diagnostic capture: ' + mode, 'ok');
     }
     async function generateLod40() { await callTool('native_generate_lod', { target_ratio: 0.4 }); requestViewportFrame(false); showToast('Generated 40% spatial LOD', 'ok'); }
     async function spawnTerrainFoliage() { await callTool('native_terrain_foliage', { density: 0.65, radius: 18 }); requestViewportFrame(false); showToast('Scattered foliage', 'ok'); }
@@ -5202,7 +5316,8 @@
       document.getElementById('hdr-tier-badge').textContent = tier;
       document.getElementById('lic-machine-id').textContent = r.machine_id || r.hardware_id || 'AETH-WIN64-LOCAL';
       document.getElementById('lic-expiry').textContent = r.offline_lease_expires || r.expires_at || 'Local Starter';
-      const features = Array.isArray(r.features) && r.features.length ? r.features : ['DX12 / Vulkan RT', 'Ultra Path Tracer', 'AAA Animation Studio', 'Unity & Unreal Porting', 'Encrypted .apak Shipping', '62 MCP Tools'];
+      const toolLabel = (window.__aetherToolCount || 569) + ' MCP Tools';
+      const features = Array.isArray(r.features) && r.features.length ? r.features : ['DX12 / Vulkan RT', 'Ultra Path Tracer', 'AAA Animation Studio', 'Unity & Unreal Porting', 'Encrypted .apak Shipping', toolLabel];
       document.getElementById('lic-features').innerHTML = features.map((f) => `<span class="tag ok">${escapeHtml(f)}</span>`).join('');
     }
 
@@ -5280,6 +5395,20 @@
     /* ======================================================================== */
     window.addEventListener('resize', () => { if (activeWorkspace === 'animation') resizeAnimCanvases(); });
 
+    async function syncMcpToolCount() {
+      try {
+        const r = await fetch('/api/introspect');
+        if (!r.ok) return;
+        const j = await r.json();
+        const cnt = j && j.first_try_guide && j.first_try_guide.tool_count;
+        if (typeof cnt === 'number' && cnt > 0) {
+          window.__aetherToolCount = cnt;
+          const badge = document.getElementById('ai-mcp-tools-badge');
+          if (badge) badge.textContent = cnt + ' MCP Tools';
+        }
+      } catch (_) {}
+    }
+
     (async function bootStudio() {
       seedRigData('biped_shooter');
       renderOutliner();
@@ -5290,6 +5419,7 @@
       renderProviderCards('agent-providers-grid', AGENT_PROVIDERS);
       refreshOutliner();
       refreshLicenseStatus();
+      syncMcpToolCount();
 
       const st = await refreshStatus();
       if (st && st.world_scene === 'empty' && !st.studio_mode && !st.imported_asset) {

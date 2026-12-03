@@ -121,7 +121,11 @@ impl BlenderConnect {
             scene.trim()
         };
 
-        let result = headless_export(source, scene)?;
+        let result = headless_export_with_format(
+            source,
+            scene,
+            if format.is_empty() { "gltf" } else { format.as_str() },
+        )?;
         let connect_hash = fnv_digest(&format!(
             "blender_export|{}|{}|{}|{}",
             source, scene, result.gltf_url, result.mesh_prep_hash
@@ -161,7 +165,17 @@ impl BlenderConnect {
 }
 
 /// Resolve blend/gltf/pack URI → glTF URL + content digest (headless-first).
+#[allow(dead_code)]
 pub fn headless_export(source: &str, scene: &str) -> Result<ExportResult, String> {
+    headless_export_with_format(source, scene, "gltf")
+}
+
+/// Resolve blend/gltf/pack URI → glTF/GLB URL + content digest (headless-first).
+pub fn headless_export_with_format(
+    source: &str,
+    scene: &str,
+    format: &str,
+) -> Result<ExportResult, String> {
     let lower = source.to_ascii_lowercase();
 
     // Already glTF / pack stub — no Blender needed.
@@ -193,7 +207,7 @@ pub fn headless_export(source: &str, scene: &str) -> Result<ExportResult, String
 
     // Optional real bpy: AETHER_BLENDER=1 or BLENDER_BIN set, source looks like .blend.
     if prefer_bpy() && (lower.ends_with(".blend") || lower.starts_with("file://")) {
-        if let Ok(out) = try_bpy_export(source, scene) {
+        if let Ok(out) = try_bpy_export(source, scene, format) {
             return Ok(out);
         }
         // fall through to fixture — still seals; do not claim bpy success
@@ -219,11 +233,25 @@ fn prefer_bpy() -> bool {
 fn blender_bin() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("BLENDER_BIN") {
         let pb = PathBuf::from(p);
-        if pb.exists() {
+        if pb.is_file() {
             return Some(pb);
         }
     }
-    which("blender")
+    #[cfg(windows)]
+    if let Some(p) = which("blender.exe") {
+        return Some(p);
+    }
+    if let Some(p) = which("blender") {
+        return Some(p);
+    }
+    #[cfg(windows)]
+    {
+        let std_52 = PathBuf::from(r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe");
+        if std_52.is_file() {
+            return Some(std_52);
+        }
+    }
+    None
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -239,9 +267,63 @@ fn which(name: &str) -> Option<PathBuf> {
     })
 }
 
+fn normalize_source_path(source: &str) -> String {
+    let mut s = source.trim();
+    if let Some(rest) = s.strip_prefix("file://localhost") {
+        s = rest;
+    } else if let Some(rest) = s.strip_prefix("file://") {
+        s = rest;
+    }
+    #[cfg(windows)]
+    if s.starts_with('/') && s.as_bytes().get(1).is_some_and(|b| b.is_ascii_alphabetic()) && s.as_bytes().get(2) == Some(&b':') {
+        s = &s[1..];
+    }
+    s.replace("%20", " ")
+}
+
+fn find_blender_export_script() -> Option<PathBuf> {
+    if let Some(env_path) = std::env::var_os("AETHER_BLENDER_EXPORT_SCRIPT") {
+        let p = PathBuf::from(env_path);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let cwd_rel = Path::new("scripts/blender_export_headless.py");
+    if cwd_rel.is_file() {
+        return Some(cwd_rel.to_path_buf());
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors() {
+            let direct = anc.join("scripts").join("blender_export_headless.py");
+            if direct.is_file() {
+                return Some(direct);
+            }
+            let engine_sub = anc.join("engine").join("scripts").join("blender_export_headless.py");
+            if engine_sub.is_file() {
+                return Some(engine_sub);
+            }
+        }
+    }
+    for anc in Path::new(env!("CARGO_MANIFEST_DIR")).ancestors() {
+        let candidate = anc.join("scripts").join("blender_export_headless.py");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn fnv_digest_bytes(prefix: &str, bytes: &[u8]) -> String {
+    let mut h: u32 = 2166136261;
+    for &b in prefix.as_bytes().iter().chain(bytes.iter()) {
+        h = (h ^ u32::from(b)).wrapping_mul(16777619);
+    }
+    format!("{h:08x}")
+}
+
 fn file_stem(source: &str) -> String {
-    let path = source.strip_prefix("file://").unwrap_or(source);
-    Path::new(path)
+    let path = normalize_source_path(source);
+    Path::new(&path)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("export")
@@ -249,44 +331,51 @@ fn file_stem(source: &str) -> String {
 }
 
 /// Best-effort headless Blender: `blender -b file.blend --python scripts/blender_export_headless.py`.
-fn try_bpy_export(source: &str, scene: &str) -> Result<ExportResult, String> {
-    let bin = blender_bin().ok_or_else(|| "blender not on PATH".to_string())?;
-    let blend = source.strip_prefix("file://").unwrap_or(source);
-    if !Path::new(blend).exists() {
+fn try_bpy_export(source: &str, scene: &str, format: &str) -> Result<ExportResult, String> {
+    let bin = blender_bin().ok_or_else(|| "blender not found".to_string())?;
+    let blend = normalize_source_path(source);
+    if !Path::new(&blend).is_file() {
         return Err(format!("blend missing: {blend}"));
     }
-    let script = Path::new("scripts/blender_export_headless.py");
-    if !script.exists() {
-        return Err("scripts/blender_export_headless.py missing".into());
-    }
-    let out_gltf = std::env::temp_dir().join(format!(
-        "aether_blender_{}.gltf",
-        fnv_digest(&format!("{blend}|{scene}"))
+    let script = find_blender_export_script()
+        .ok_or_else(|| "scripts/blender_export_headless.py missing".to_string())?;
+    let ext = if format.eq_ignore_ascii_case("glb") {
+        "glb"
+    } else {
+        "gltf"
+    };
+    let out_path = std::env::temp_dir().join(format!(
+        "aether_blender_{}.{ext}",
+        fnv_digest(&format!("{blend}|{scene}|{ext}"))
     ));
-    let status = Command::new(&bin)
+    let output = Command::new(&bin)
         .args([
             "-b",
-            blend,
+            "-noaudio",
+            &blend,
             "--python",
             script.to_str().unwrap_or(""),
             "--",
             "--scene",
             scene,
             "--out",
-            out_gltf.to_str().unwrap_or(""),
+            out_path.to_str().unwrap_or(""),
         ])
-        .status()
+        .output()
         .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(format!("blender exit {status}"));
+    if !output.status.success() {
+        return Err(format!("blender exit {}", output.status));
     }
-    let body = std::fs::read_to_string(&out_gltf).map_err(|e| e.to_string())?;
-    let url = format!("stub://blender_connect/{}", file_stem(blend));
-    let mesh_prep_hash = fnv_digest(&format!("blender_gltf|{url}|{body}"));
+    let bytes = std::fs::read(&out_path).map_err(|e| e.to_string())?;
+    if bytes.is_empty() || (ext == "glb" && !bytes.starts_with(b"glTF")) {
+        return Err("exported glTF/GLB invalid or empty".into());
+    }
+    let url = format!("stub://blender_connect/{}", file_stem(&blend));
+    let mesh_prep_hash = fnv_digest_bytes(&format!("blender_gltf|{url}|"), &bytes);
     Ok(ExportResult {
         gltf_url: url,
         mesh_prep_hash,
-        path: "bpy".into(),
+        path: out_path.display().to_string(),
         used_bpy: true,
         fixture: false,
     })
@@ -329,5 +418,36 @@ mod tests {
     fn reject_bad_source_kind() {
         let mut b = BlenderConnect::default();
         assert!(b.seal("x", "fbx", "export").is_err());
+    }
+
+    #[test]
+    fn normalize_file_uri_and_find_export_script() {
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                normalize_source_path("file:///C:/Users/demo/hero%20cube.blend"),
+                "C:/Users/demo/hero cube.blend"
+            );
+            assert_eq!(
+                normalize_source_path("file://C:/Users/demo/hero.blend"),
+                "C:/Users/demo/hero.blend"
+            );
+            assert_eq!(
+                normalize_source_path("file://localhost/D:/scene.blend"),
+                "D:/scene.blend"
+            );
+        }
+        let script = find_blender_export_script().expect("blender_export_headless.py");
+        assert!(script.is_file(), "missing {}", script.display());
+    }
+
+    #[test]
+    fn glb_format_accepted_in_export() {
+        let mut b = BlenderConnect::default();
+        let (_, val) = b.export("file://missing_demo.blend", "Scene", "glb").unwrap();
+        assert_eq!(val["ok"], true);
+        assert_eq!(val["format"], "glb");
+        let gltf_res = headless_export("file://missing_demo.blend", "Scene").unwrap();
+        assert!(gltf_res.fixture);
     }
 }

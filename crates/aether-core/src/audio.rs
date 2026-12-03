@@ -412,8 +412,9 @@ pub fn decode_wav(bytes: &[u8]) -> Result<(u32, u16, Vec<f32>), &'static str> {
     let data_len = u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]) as usize;
     let data = bytes.get(44..44 + data_len).ok_or("truncated WAV data")?;
     let mut samples = Vec::with_capacity(data.len() / 2);
-    for chunk in data.chunks_exact(2) {
-        let q = i16::from_le_bytes([chunk[0], chunk[1]]);
+    let (chunks, _) = data.as_chunks::<2>();
+    for chunk in chunks {
+        let q = i16::from_le_bytes(*chunk);
         samples.push(f32::from(q) / 32767.0);
     }
     Ok((sample_rate, channels, samples))

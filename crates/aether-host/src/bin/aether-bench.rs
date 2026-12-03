@@ -1284,13 +1284,13 @@ fn read_compare_png(path: &Path, mask: Option<&Mask2D>) -> Result<ImageRgb, Stri
     let mut rgb = Vec::with_capacity(w * h);
     match color_type {
         png::ColorType::Rgb => {
-            for px in data.chunks_exact(3) {
+            for px in data.as_chunks::<3>().0 {
                 rgb.push([px[0] as f32 / 255.0, px[1] as f32 / 255.0, px[2] as f32 / 255.0]);
             }
         }
         png::ColorType::Rgba => {
             let mut alpha = Vec::with_capacity(w * h);
-            for px in data.chunks_exact(4) {
+            for px in data.as_chunks::<4>().0 {
                 alpha.push(px[3]);
                 rgb.push([px[0] as f32 / 255.0, px[1] as f32 / 255.0, px[2] as f32 / 255.0]);
             }
@@ -1326,7 +1326,7 @@ fn read_compare_hdr(path: &Path, extent: Option<[usize; 2]>, mask: Option<&Mask2
     )?;
     let mut rgb = Vec::with_capacity(w * h);
     let mut alpha = Vec::with_capacity(w * h);
-    for chunk in data.chunks_exact(8) {
+    for chunk in data.as_chunks::<8>().0 {
         let r = f16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]]));
         let g = f16_to_f32(u16::from_le_bytes([chunk[2], chunk[3]]));
         let b = f16_to_f32(u16::from_le_bytes([chunk[4], chunk[5]]));
@@ -1368,10 +1368,10 @@ fn quantile_linear(mut vals: Vec<f64>, q: f64) -> f64 {
 fn gaussian_11_separable(src: &[f64], w: usize, h: usize) -> Vec<f64> {
     let mut k = [0.0f64; 11];
     let mut sum = 0.0;
-    for i in 0..11 {
+    for (i, slot) in k.iter_mut().enumerate() {
         let d = i as f64 - 5.0;
         let v = (-0.5 * (d * d) / (1.5 * 1.5)).exp();
-        k[i] = v;
+        *slot = v;
         sum += v;
     }
     for v in &mut k {
@@ -1401,9 +1401,9 @@ fn gaussian_11_separable(src: &[f64], w: usize, h: usize) -> Vec<f64> {
                     acc += src[row + x + t - 5] * k[t];
                 }
             } else {
-                for t in 0..11 {
+                for (t, &kv) in k.iter().enumerate() {
                     let sx = reflect(x as isize + t as isize - 5, w as isize);
-                    acc += src[row + sx] * k[t];
+                    acc += src[row + sx] * kv;
                 }
             }
             tmp[row + x] = acc;
@@ -1414,17 +1414,17 @@ fn gaussian_11_separable(src: &[f64], w: usize, h: usize) -> Vec<f64> {
         if y >= 5 && y + 5 < h {
             for x in 0..w {
                 let mut acc = 0.0;
-                for t in 0..11 {
-                    acc += tmp[(y + t - 5) * w + x] * k[t];
+                for (t, &kv) in k.iter().enumerate() {
+                    acc += tmp[(y + t - 5) * w + x] * kv;
                 }
                 dst[y * w + x] = acc;
             }
         } else {
             for x in 0..w {
                 let mut acc = 0.0;
-                for t in 0..11 {
+                for (t, &kv) in k.iter().enumerate() {
                     let sy = reflect(y as isize + t as isize - 5, h as isize);
-                    acc += tmp[sy * w + x] * k[t];
+                    acc += tmp[sy * w + x] * kv;
                 }
                 dst[y * w + x] = acc;
             }
@@ -1772,7 +1772,7 @@ fn read_fg_frame(path: &Path, width: usize, height: usize) -> Result<(Vec<[f32; 
     )?;
     let hash = sha256_bytes(&data);
     let mut rgb = Vec::with_capacity(width * height);
-    for chunk in data.chunks_exact(8) {
+    for chunk in data.as_chunks::<8>().0 {
         let r = f16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]]));
         let g = f16_to_f32(u16::from_le_bytes([chunk[2], chunk[3]]));
         let b = f16_to_f32(u16::from_le_bytes([chunk[4], chunk[5]]));

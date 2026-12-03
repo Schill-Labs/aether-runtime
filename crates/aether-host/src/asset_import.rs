@@ -334,7 +334,7 @@ pub fn check_drm_path(path: &Path) -> Result<(), String> {
 
 /// Convert Unity `MetallicSmoothness` (`R=Metallic, A=Smoothness`) in-place to glTF (`G=Roughness, B=Metallic`).
 pub fn convert_unity_metallic_smoothness(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let metallic = px[0];
         let roughness = 255u8.saturating_sub(px[3]);
         px[0] = 255;
@@ -346,7 +346,7 @@ pub fn convert_unity_metallic_smoothness(rgba: &mut [u8]) {
 
 /// Flip normal-map green channel (`G = 255 - G`) to convert DirectX (`-Y`) tangent normals to OpenGL (`+Y`).
 pub fn flip_normal_green(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px[1] = 255u8.saturating_sub(px[1]);
     }
 }
@@ -726,7 +726,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 continue;
             }
             if world.determinant() < 0.0 {
-                for tri in indices.chunks_exact_mut(3) {
+                for tri in indices.as_chunks_mut::<3>().0 {
                     tri.swap(1, 2);
                 }
             }
@@ -1153,7 +1153,8 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
     let mut normals_raw: Vec<[f32; 3]> = Vec::new();
     let mut materials: BTreeMap<String, MtlMaterial> = BTreeMap::new();
     let mut current_mat = String::from("default");
-    let mut groups: BTreeMap<String, Vec<[(i32, i32, i32); 3]>> = BTreeMap::new();
+    type ObjTriGroup = Vec<[(i32, i32, i32); 3]>;
+    let mut groups: BTreeMap<String, ObjTriGroup> = BTreeMap::new();
 
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -1572,8 +1573,8 @@ fn decode_png_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     buf.truncate(info.buffer_size());
     let rgba = match info.color_type {
         png::ColorType::Rgba => buf,
-        png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::Rgb => buf.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => buf.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
         png::ColorType::Grayscale => buf.into_iter().flat_map(|g| [g, g, g, 255]).collect(),
         other => return Err(format!("unsupported PNG color type: {other:?}")),
     };
@@ -1593,7 +1594,7 @@ fn decode_hdr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let mut raw = vec![0u8; decoder.total_bytes() as usize];
     decoder.read_image(&mut raw).map_err(|e| e.to_string())?;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for chunk in raw.chunks_exact(12) {
+    for chunk in raw.as_chunks::<12>().0 {
         let r = f32::from_le_bytes(chunk[0..4].try_into().unwrap());
         let g = f32::from_le_bytes(chunk[4..8].try_into().unwrap());
         let b = f32::from_le_bytes(chunk[8..12].try_into().unwrap());
@@ -1701,7 +1702,7 @@ pub fn decode_bmp_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let w = width as usize;
     let h = height_raw.unsigned_abs() as usize;
     let top_down = height_raw < 0;
-    let stride = ((w * bpp + 31) / 32) * 4;
+    let stride = (w * bpp).div_ceil(32) * 4;
     let bytes_per_px = bpp / 8;
     let mut rgba = vec![255u8; w * h * 4];
     for y in 0..h {
@@ -1755,7 +1756,7 @@ fn maybe_downsample(img: DecodedImage, max_dim: u32) -> DecodedImage {
 
 fn compute_smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
     let mut accum = vec![Vec3::ZERO; positions.len()];
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
         let p0 = Vec3::from_array(positions[i0]);
         let p1 = Vec3::from_array(positions[i1]);
@@ -1779,7 +1780,7 @@ fn compute_tangents(
 ) -> Vec<[f32; 4]> {
     let mut tan1 = vec![Vec3::ZERO; positions.len()];
     let mut tan2 = vec![Vec3::ZERO; positions.len()];
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
         let p0 = Vec3::from_array(positions[i0]);
         let p1 = Vec3::from_array(positions[i1]);
@@ -2078,7 +2079,9 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             continue;
         }
         let mut positions: Vec<[f32; 3]> = raw_verts
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|c| {
                 [
                     c[0] as f32 * unit_scale,

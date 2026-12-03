@@ -178,16 +178,17 @@ pub fn compose(prompt: &str, world: &mut World, accent: &mut String) -> Result<V
 
     *accent = accent_from_prompt(&p, accent);
 
-    if contains_any(
-        &p,
-        &["only mood", "just the lighting", "just lighting", "atmosphere only", "recolor"],
-    ) && mood.is_some()
-    {
-        return Ok(json!({
-            "message": format!("Mood set to {}.", mood.unwrap()),
-            "mood": mood,
-            "spawned": 0,
-        }));
+    if let Some(m) = mood {
+        if contains_any(
+            &p,
+            &["only mood", "just the lighting", "just lighting", "atmosphere only", "recolor"],
+        ) {
+            return Ok(json!({
+                "message": format!("Mood set to {m}."),
+                "mood": m,
+                "spawned": 0,
+            }));
+        }
     }
 
     let mut rng = Rng::from_seed(&p);

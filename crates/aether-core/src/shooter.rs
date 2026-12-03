@@ -784,7 +784,7 @@ impl WeaponInstance {
 
         // Apply deterministic recoil kick + bloom.
         let r_mult = self.attachments.recoil_multiplier() * (1.0 - 0.25 * self.ads_blend);
-        let yaw_sign = if self.shots_fired % 2 == 0 { 1.0 } else { -1.0 };
+        let yaw_sign = if self.shots_fired.is_multiple_of(2) { 1.0 } else { -1.0 };
         let pitch_kick = self.spec.recoil_pitch_rad * r_mult;
         let yaw_kick = self.spec.recoil_yaw_rad * r_mult * yaw_sign;
         self.recoil.apply_impulse(

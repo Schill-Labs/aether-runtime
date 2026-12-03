@@ -764,7 +764,7 @@ fn decimate_for_dag_level<V: MeshletVert>(
     let mut tris: Vec<[u32; 3]> = Vec::with_capacity(n_tris);
     let mut v_tris: Vec<Vec<u32>> = vec![Vec::new(); n_verts];
 
-    for (ti, tri) in indices.chunks_exact(3).enumerate() {
+    for (ti, tri) in indices.as_chunks::<3>().0.iter().enumerate() {
         let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
         if i0 == i1 || i1 == i2 || i2 == i0 {
             continue;
@@ -1234,7 +1234,7 @@ pub fn displace_mesh_micro(
         v.position = (Vec3::from_array(v.position) + n * disp).to_array();
     }
     let mut acc = vec![Vec3::ZERO; vertices.len()];
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let i0 = tri[0] as usize;
         let i1 = tri[1] as usize;
         let i2 = tri[2] as usize;

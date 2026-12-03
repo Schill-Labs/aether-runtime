@@ -4980,7 +4980,7 @@ fn eval_decal_core(in: DecalVsOut) -> DecalTempRestirOut {
     let gbuf_rough = gbuf_aux.w;
     let angle_cos = dot(gbuf_n, normalize(d.world_up_fade.xyz));
     let angle_fade = smoothstep(d.world_up_fade.w, d.world_up_fade.w + 0.15, angle_cos);
-    let y_fade = smoothstep(0.5, 0.36, abs(local_pos.y));
+    let y_fade = 1.0 - smoothstep(0.36, 0.5, abs(local_pos.y));
     let blend = clamp(d.base_color.a * angle_fade * y_fade, 0.0, 1.0);
     if blend <= 0.002 {
         discard;
@@ -5093,7 +5093,7 @@ fn eval_decal_graph_core(in: DecalVsOut) -> RestirTemporalOut {
     let g = eval_graph(decal_uv, world_pos, gbuf_n, decal_t, v);
     let angle_cos = dot(gbuf_n, decal_up);
     let angle_fade = smoothstep(d.world_up_fade.w, d.world_up_fade.w + 0.15, angle_cos);
-    let y_fade = smoothstep(0.5, 0.36, abs(local_pos.y));
+    let y_fade = 1.0 - smoothstep(0.36, 0.5, abs(local_pos.y));
     let blend = clamp(g.decal_blend * angle_fade * y_fade, 0.0, 1.0);
     if !valid_depth || !valid_box || blend <= 0.002 || (g.alpha_cutoff > 0.0 && g.opacity < g.alpha_cutoff) {
         discard;

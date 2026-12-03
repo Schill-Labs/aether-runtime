@@ -184,7 +184,8 @@ pub fn decimate_mesh_lod(
     }
 
     let mut out_indices = Vec::with_capacity(indices.len());
-    for tri in indices.chunks_exact(3) {
+    let (tris, _) = indices.as_chunks::<3>();
+    for tri in tris {
         let a = remap.get(tri[0] as usize).copied().unwrap_or(0);
         let b = remap.get(tri[1] as usize).copied().unwrap_or(0);
         let c = remap.get(tri[2] as usize).copied().unwrap_or(0);

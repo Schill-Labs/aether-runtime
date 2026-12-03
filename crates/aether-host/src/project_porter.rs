@@ -1430,10 +1430,8 @@ fn parse_unity_material(
                                 }
                                 "_Roughness" => roughness = val.clamp(0.04, 1.0),
                                 "_Cutoff" => alpha_cutoff = val.clamp(0.0, 1.0),
-                                "_Cull" => {
-                                    if val <= 0.5 {
-                                        double_sided = true;
-                                    }
+                                "_Cull" if val <= 0.5 => {
+                                    double_sided = true;
                                 }
                                 _ => {}
                             }
@@ -2282,12 +2280,12 @@ fn parse_companion_json_export(
 
                 let scale = item
                     .get("scale")
-                    .and_then(|s| {
+                    .map(|s| {
                         if let Some(f) = s.as_f64() {
-                            Some(f as f32)
+                            f as f32
                         } else {
                             let v = parse_json_vec3(Some(s), [1.0, 1.0, 1.0]);
-                            Some((v[0].abs() + v[1].abs() + v[2].abs()) / 3.0)
+                            (v[0].abs() + v[1].abs() + v[2].abs()) / 3.0
                         }
                     })
                     .unwrap_or(1.0)

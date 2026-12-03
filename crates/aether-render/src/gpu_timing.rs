@@ -96,7 +96,9 @@ impl Renderer {
         let ticks: &[u64] = bytemuck::cast_slice(&mapped);
         let ms = f64::from(queue.get_timestamp_period()) / 1_000_000.0;
         ticks
-            .chunks_exact(QUERIES_PER_FRAME as usize)
+            .as_chunks::<{ QUERIES_PER_FRAME as usize }>()
+            .0
+            .iter()
             .map(|t| {
                 let duration = |start: u64, end: u64| {
                     end.checked_sub(start)

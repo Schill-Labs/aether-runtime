@@ -2101,13 +2101,15 @@ impl PrecompiledShaderBundle {
         if entry.kind != ShaderBytecodeKind::SpirV {
             return Err("Shader entry is not SPIR-V".to_string());
         }
-        if entry.bytecode.len() % 4 != 0 || entry.bytecode.len() < 4 {
+        if !entry.bytecode.len().is_multiple_of(4) || entry.bytecode.len() < 4 {
             return Err("Invalid SPIR-V byte length".to_string());
         }
         let words: Vec<u32> = entry
             .bytecode
-            .chunks_exact(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
             .collect();
         if words.first().copied() != Some(0x0723_0203) {
             return Err("Corrupted SPIR-V magic word".to_string());

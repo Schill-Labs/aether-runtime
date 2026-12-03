@@ -2,7 +2,7 @@
 //!
 //! Agent-oriented GPU paths — photoreal capture gates, TraceSeal hybrid RT (labeled backends),
 //! 5k density bench, and Intent Weave presents (not DLSS/FSR FG). **Not** Lumen / Nanite.
-//! Stub fallback when no adapter. MSRV: rustc ≥1.87 (`docs/msrv.md`).
+//! Stub fallback when no adapter. MSRV: rustc ≥1.90 (`docs/msrv.md`).
 
 #[cfg(all(windows, feature = "amd-fsr-framegen"))]
 pub mod amd_framegen;
@@ -3831,7 +3831,7 @@ impl Renderer {
                 let mr_map = material.and_then(|m| m.textures.metallic_roughness);
                 let em_map = material.and_then(|m| m.textures.emissive);
                 let uvs = material.map(|m| m.textures.texcoords);
-                for tri in mesh.indices.chunks_exact(3) {
+                for tri in mesh.indices.as_chunks::<3>().0 {
                     let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
                     let v0 = glam::Vec3::from_array(mesh.vertices[i0].position);
                     let v1 = glam::Vec3::from_array(mesh.vertices[i1].position);
@@ -4195,22 +4195,24 @@ impl Renderer {
                     label: Some("aether-skinning-dispatch"),
                 });
         skin_rt.dispatch_upload(&gpu.queue, &mut skin_enc, upload)?;
-        skin_rt.flush_pending_copies(
-            &mut skin_enc,
-            self.snapshot_active,
-            gpu.bindless.as_ref(),
-            gpu.pbr.indexed.as_ref(),
-        );
         let indexed_draw_index = skin_rt
             .get(upload.entity_id)
             .and_then(|e| e.indexed_draw_index);
+        if self.snapshot_active || indexed_draw_index.is_some() {
+            skin_rt.flush_pending_copies(
+                &mut skin_enc,
+                self.snapshot_active,
+                gpu.bindless.as_ref(),
+                gpu.pbr.indexed.as_ref(),
+            );
+        }
 
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
             shadows.mark_skinned_dirty(upload.entity_id, indexed_draw_index);
             let (refit_cnt, refit_ms) = shadows.flush_refits_with_cmds(
                 &gpu.device,
                 &gpu.queue,
-                vec![skin_enc.finish()],
+                Some(skin_enc),
                 gpu.pbr.indexed.as_ref(),
                 gpu.skinning_rt.as_ref(),
             );
@@ -4260,8 +4262,7 @@ impl Renderer {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
-        let mut pre_cmds = Vec::new();
-        if let Some(sr) = gpu.skinning_rt.as_mut() {
+        let mut copy_enc = if let Some(sr) = gpu.skinning_rt.as_mut() {
             let mut copy_enc =
                 gpu.device
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -4273,13 +4274,15 @@ impl Renderer {
                 gpu.bindless.as_ref(),
                 gpu.pbr.indexed.as_ref(),
             );
-            pre_cmds.push(copy_enc.finish());
-        }
+            Some(copy_enc)
+        } else {
+            None
+        };
         if let Some(shadows) = &mut gpu.pbr.ray_shadows {
             let (refit_cnt, refit_ms) = shadows.flush_refits_with_cmds(
                 &gpu.device,
                 &gpu.queue,
-                pre_cmds,
+                copy_enc.take(),
                 gpu.pbr.indexed.as_ref(),
                 gpu.skinning_rt.as_ref(),
             );
@@ -4288,8 +4291,8 @@ impl Renderer {
                     sr.record_blas_refit(refit_cnt, refit_ms);
                 }
             }
-        } else if !pre_cmds.is_empty() {
-            gpu.queue.submit(pre_cmds);
+        } else if let Some(enc) = copy_enc {
+            gpu.queue.submit([enc.finish()]);
         }
     }
 
@@ -7915,7 +7918,7 @@ impl DiagnosticGpu {
             use_line_fallback = true;
             let mut line_indices: Vec<u32> = Vec::new();
             let push_tri_edges = |out: &mut Vec<u32>, tris: &[u32]| {
-                for tri in tris.chunks_exact(3) {
+                for tri in tris.as_chunks::<3>().0 {
                     out.extend_from_slice(&[tri[0], tri[1], tri[1], tri[2], tri[2], tri[0]]);
                 }
             };
@@ -8491,7 +8494,7 @@ fn fill_rgba(buf: &mut [u8], c: ClearColor) {
     let g = (c.g.clamp(0.0, 1.0) * 255.0) as u8;
     let b = (c.b.clamp(0.0, 1.0) * 255.0) as u8;
     let a = (c.a.clamp(0.0, 1.0) * 255.0) as u8;
-    for px in buf.chunks_exact_mut(4) {
+    for px in buf.as_chunks_mut::<4>().0 {
         px[0] = r;
         px[1] = g;
         px[2] = b;
@@ -8594,7 +8597,7 @@ fn mean_srgb_rgb(map: RgbaMap<'_>) -> [f32; 3] {
     let stride = (total / 2048).max(1);
     let mut sum = [0.0f64; 3];
     let mut count = 0u64;
-    for px in map.rgba.chunks_exact(4).step_by(stride) {
+    for px in map.rgba.as_chunks::<4>().0.iter().step_by(stride) {
         for c in 0..3 {
             let s = f64::from(px[c]) / 255.0;
             let lin = if s <= 0.04045 {
@@ -12527,6 +12530,9 @@ mod tests {
         assert_eq!(r.temporal_aa(), temporal, "{label}: TAA state preserved after all 5 diagnostics");
 
         // 5. set_dynamic_lights + set_restir_gi_enabled(true) + 2x frame() -> lit quad pixels
+        snapshot.point_lights.clear();
+        snapshot.scene_generation = 4;
+        r.sync_scene_snapshot(&snapshot);
         r.set_camera(cam);
         r.set_light(Light {
             direction: [0.0, 0.2, 1.0],
@@ -12551,12 +12557,14 @@ mod tests {
         r.frame();
         let restir_px = pollster::block_on(r.capture_rgba()).expect("capture RT ReSTIR");
         assert!(
-            restir_px[left_px] > 100 && restir_px[left_px] > restir_px[left_px + 2] + 40,
+            restir_px[left_px] > 100
+                && u16::from(restir_px[left_px]) > u16::from(restir_px[left_px + 2]) + 40,
             "{label}: ReSTIR + HW RT left red quad got {:?}",
             &restir_px[left_px..left_px + 4]
         );
         assert!(
-            restir_px[right_px + 2] > 100 && restir_px[right_px + 2] > restir_px[right_px] + 40,
+            restir_px[right_px + 2] > 100
+                && u16::from(restir_px[right_px + 2]) > u16::from(restir_px[right_px]) + 40,
             "{label}: ReSTIR + HW RT right blue quad got {:?}",
             &restir_px[right_px..right_px + 4]
         );
@@ -15112,7 +15120,7 @@ mod tests {
             scene_generation: 1,
             camera: Some(cam),
             directional_light: Some(Light {
-                direction: [0.0, 1.0, 0.0],
+                direction: [0.45, 0.8, 0.35],
                 color: [1.0, 1.0, 1.0],
                 intensity: 3.0,
             }),
@@ -15184,7 +15192,7 @@ mod tests {
 
         // Beauty inside OBB must be red, outside must stay neutral gray
         assert!(
-            beauty.pixels[inside] > beauty.pixels[inside + 1] + 60,
+            u16::from(beauty.pixels[inside]) > u16::from(beauty.pixels[inside + 1]) + 60,
             "{label}: decal inside OBB should render red in Beauty, got {:?}",
             &beauty.pixels[inside..inside + 4]
         );
@@ -15195,7 +15203,7 @@ mod tests {
         );
         // Albedo diagnostic inside OBB must be red
         assert!(
-            albedo.pixels[inside] > albedo.pixels[inside + 1] + 60,
+            u16::from(albedo.pixels[inside]) > u16::from(albedo.pixels[inside + 1]) + 60,
             "{label}: decal inside OBB should update scene_albedo, got {:?}",
             &albedo.pixels[inside..inside + 4]
         );

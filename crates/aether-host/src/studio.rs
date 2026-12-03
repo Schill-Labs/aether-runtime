@@ -204,7 +204,7 @@ impl StudioScene {
                     geometry.indices.push(index + offset);
                 }
                 if determinant < 0.0 {
-                    for triangle in geometry.indices[first_index..].chunks_exact_mut(3) {
+                    for triangle in geometry.indices[first_index..].as_chunks_mut::<3>().0 {
                         triangle.swap(1, 2);
                     }
                 }
@@ -415,7 +415,9 @@ fn decode_texture(texture: gltf::Texture<'_>, blob: &[u8]) -> Result<(Vec<u8>, [
     let rgba = match info.color_type {
         png::ColorType::Rgba => decoded,
         png::ColorType::Rgb => decoded
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect(),
         _ => return Err("expected RGB or RGBA Lantern base-color data".into()),
@@ -458,7 +460,9 @@ mod tests {
         assert!(normals
             .map
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|p| p[..3] != [128, 128, 255]));
         assert!(normals
             .tangents
@@ -476,7 +480,7 @@ mod tests {
         let maps = scene.material_textures();
         let base = maps.base_color.unwrap();
         assert_eq!([base.width, base.height], [2048, 2048]);
-        assert!(base.rgba.chunks_exact(4).any(|p| p[0] != p[1]));
+        assert!(base.rgba.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
         assert!(maps.metallic_roughness.is_some() && maps.emissive.is_some());
         assert_eq!(scene.geometry.emission, [1.0; 3]);
         for (vertex_offset, index_start, index_end, expected) in [

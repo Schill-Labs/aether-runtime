@@ -349,6 +349,7 @@ impl EditorState {
     }
 
     /// Spawn a node into the scene graph directly (helper for `native_agent_build_game`).
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn_scene_node(
         &mut self,
         name: &str,
@@ -793,6 +794,7 @@ impl EditorState {
     }
 
     /// 3. `native_sequencer`
+    ///
     /// Returns `(json, optional_camera, optional_weather_preset)` so `NativeAgentSession`
     /// can apply live camera/weather updates to the renderer.
     pub fn handle_sequencer(
@@ -888,7 +890,7 @@ impl EditorState {
             "play" => {
                 let duration = args["duration"].as_f64().unwrap_or(5.0).max(0.1) as f32;
                 let fps = args["fps"].as_f64().unwrap_or(30.0).clamp(1.0, 120.0) as f32;
-                let steps = ((duration * fps).ceil() as u32).max(1).min(600);
+                let steps = ((duration * fps).ceil() as u32).clamp(1, 600);
                 for i in 0..=steps {
                     let t = duration * (i as f32 / steps as f32);
                     let _ = self.sequencer.evaluate(t);
@@ -1226,8 +1228,10 @@ impl EditorState {
             renderer.configure_gpu_particles(None);
             self.gpu_particles_count = 0;
         } else {
-            let mut cfg = GpuParticleConfig::default();
-            cfg.count = count;
+            let mut cfg = GpuParticleConfig {
+                count,
+                ..GpuParticleConfig::default()
+            };
             if let Some(o) = read_vec3_any(args, &["emitter_origin", "origin"]) {
                 cfg.emitter_origin = o;
             }

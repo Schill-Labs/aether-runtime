@@ -37,19 +37,14 @@ impl RtBackend {
 }
 
 /// Agent-facing TraceSeal mode. Off = raster PBR only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RtMode {
+    #[default]
     Off,
     /// Primary hit + shadow rays (hybrid with directional light). Not GI.
     Shadows { soft_samples: u32 },
     /// Primary + shadow + one diffuse bounce.
     Bounce1 { spp: u32 },
-}
-
-impl Default for RtMode {
-    fn default() -> Self {
-        Self::Off
-    }
 }
 
 impl RtMode {

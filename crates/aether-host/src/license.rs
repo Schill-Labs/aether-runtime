@@ -500,11 +500,7 @@ impl LicenseManager {
                 Some(lease) if now_unix <= lease.hard_deadline_unix() => {
                     let in_grace = now_unix > lease.expires_at_unix;
                     let remaining_secs = lease.expires_at_unix.saturating_sub(now_unix);
-                    let days_rem = if remaining_secs == 0 {
-                        0
-                    } else {
-                        (remaining_secs + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY
-                    };
+                    let days_rem = remaining_secs.div_ceil(SECONDS_PER_DAY);
                     (
                         true,
                         in_grace,
@@ -678,12 +674,12 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 
 /// Hexadecimal decoder (case-insensitive).
 pub fn hex_decode(hex: &str) -> Result<Vec<u8>, String> {
-    if hex.len() % 2 != 0 {
+    if !hex.len().is_multiple_of(2) {
         return Err("odd hex string length".to_string());
     }
     let bytes = hex.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let hi = hex_nibble(pair[0])?;
         let lo = hex_nibble(pair[1])?;
         out.push((hi << 4) | lo);
@@ -704,16 +700,15 @@ fn hex_nibble(c: u8) -> Result<u8, String> {
 pub fn b64url_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity((input.len() * 4 + 2) / 3);
-    let mut chunks = input.chunks_exact(3);
-    for chunk in &mut chunks {
+    let mut out = String::with_capacity((input.len() * 4).div_ceil(3));
+    let (chunks, rem) = input.as_chunks::<3>();
+    for chunk in chunks {
         let n = ((chunk[0] as u32) << 16) | ((chunk[1] as u32) << 8) | (chunk[2] as u32);
         out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
         out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
         out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
         out.push(TABLE[(n & 0x3f) as usize] as char);
     }
-    let rem = chunks.remainder();
     match rem.len() {
         1 => {
             let n = (rem[0] as u32) << 16;
@@ -739,8 +734,8 @@ pub fn b64url_decode(input: &str) -> Result<Vec<u8>, String> {
         return Err("invalid base64url length".to_string());
     }
     let mut out = Vec::with_capacity((bytes.len() * 3) / 4);
-    let mut chunks = bytes.chunks_exact(4);
-    for chunk in &mut chunks {
+    let (chunks, rem) = bytes.as_chunks::<4>();
+    for chunk in chunks {
         let a = b64url_val(chunk[0])?;
         let b = b64url_val(chunk[1])?;
         let c = b64url_val(chunk[2])?;
@@ -749,7 +744,6 @@ pub fn b64url_decode(input: &str) -> Result<Vec<u8>, String> {
         out.push((b << 4) | (c >> 2));
         out.push((c << 6) | d);
     }
-    let rem = chunks.remainder();
     match rem.len() {
         2 => {
             let a = b64url_val(rem[0])?;

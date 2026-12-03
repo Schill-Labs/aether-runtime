@@ -1302,8 +1302,6 @@ impl RayShadows {
                 let (build_scratch_size, update_scratch_size) = if is_dynamic {
                     query_blas_build_sizes(&BlasSizeQueryArgs {
                         device,
-                        vertex_buf: &geometry.vertices,
-                        index_buf: &geometry.indices,
                         size_desc: &size_desc,
                         first_vertex: draw.vertices.start,
                         vertex_stride: std::mem::size_of::<DrawVertex>() as u64,
@@ -1387,7 +1385,7 @@ impl RayShadows {
                     let mut updated_tris: Vec<BounceTriangle> = Vec::with_capacity(tri_cnt as usize);
                     let albedo = self.mesh_albedos.get(draw_index).copied().unwrap_or([1.0; 3]);
                     let em = self.mesh_emissions.get(draw_index).copied().unwrap_or([0.0; 3]);
-                    for (t_idx, tri) in idx_slice.chunks_exact(3).enumerate() {
+                    for (t_idx, tri) in idx_slice.as_chunks::<3>().0.iter().enumerate() {
                         if t_idx >= tri_cnt as usize {
                             break;
                         }
@@ -1425,8 +1423,6 @@ impl RayShadows {
                 | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD;
             let (build_scratch_size, update_scratch_size) = query_blas_build_sizes(&BlasSizeQueryArgs {
                 device,
-                vertex_buf: &geometry.vertices,
-                index_buf: &geometry.indices,
                 size_desc: &entry.size_desc,
                 first_vertex: entry.first_vertex,
                 vertex_stride: entry.vertex_stride,
@@ -1519,8 +1515,6 @@ impl RayShadows {
             | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD;
         let (build_scratch_size, update_scratch_size) = query_blas_build_sizes(&BlasSizeQueryArgs {
             device,
-            vertex_buf: &skin.deformed_vertex_buf,
-            index_buf: &skin.index_buf,
             size_desc: &size_desc,
             first_vertex: 0,
             vertex_stride: size_of::<DrawVertex>() as u64,
@@ -1734,7 +1728,7 @@ impl RayShadows {
             let mut all_tris: Vec<BounceTriangle> = Vec::new();
             for m in &snapshot.meshes {
                 let start = all_tris.len() as u32;
-                for tri in m.indices.chunks_exact(3) {
+                for tri in m.indices.as_chunks::<3>().0 {
                     let i0 = tri[0] as usize;
                     let i1 = tri[1] as usize;
                     let i2 = tri[2] as usize;
@@ -2095,11 +2089,13 @@ impl RayShadows {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        mut pre_cmds: Vec<wgpu::CommandBuffer>,
+        pre_enc: Option<wgpu::CommandEncoder>,
         geometry: Option<&IndexedGeometry>,
         skinning: Option<&crate::skinning_rt::SkinningRtGpu>,
     ) -> (u64, f64) {
-        let mut targets: Vec<RefitTarget<'_>> = Vec::new();
+        let mut targets: Vec<RefitTarget<'_>> = Vec::with_capacity(
+            usize::from(geometry.is_some()) + usize::from(skinning.is_some()),
+        );
         if let Some(geom) = geometry {
             for entry in &mut self.meshes {
                 if entry.is_dynamic && entry.dirty_refit {
@@ -2130,16 +2126,20 @@ impl RayShadows {
         }
 
         if targets.is_empty() {
+            let mut cmds = Vec::with_capacity(2);
+            if let Some(enc) = pre_enc {
+                cmds.push(enc.finish());
+            }
             if self.tlas_dirty {
                 let mut tlas_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("aether-tlas-refresh"),
                 });
                 tlas_enc.build_acceleration_structures([], [&self.tlas]);
-                pre_cmds.push(tlas_enc.finish());
+                cmds.push(tlas_enc.finish());
                 self.tlas_dirty = false;
             }
-            if !pre_cmds.is_empty() {
-                queue.submit(pre_cmds);
+            if !cmds.is_empty() {
+                queue.submit(cmds);
             }
             return (0, 0.0);
         }
@@ -2147,59 +2147,97 @@ impl RayShadows {
         let t0 = std::time::Instant::now();
         let refit_count = targets.len() as u64;
 
-        let mut offsets = Vec::with_capacity(targets.len());
-        let mut total_scratch = 0u64;
-        for t in &targets {
-            let align = 256u64;
-            let aligned_off = total_scratch.next_multiple_of(align);
-            offsets.push(aligned_off);
-            let sz = t.entry.update_scratch_size.max(4096);
-            total_scratch = aligned_off + sz;
-        }
-        ensure_scratch_buf(
-            device,
-            &mut self.scratch_buf,
-            &mut self.scratch_size,
-            total_scratch,
-        );
+        let single_offset = [0u64; 1];
+        let mut multi_offsets = Vec::new();
+        let offsets: &[u64] = if targets.len() == 1 {
+            let sz = targets[0].entry.update_scratch_size.max(4096);
+            ensure_scratch_buf(device, &mut self.scratch_buf, &mut self.scratch_size, sz);
+            &single_offset
+        } else {
+            multi_offsets.reserve(targets.len());
+            let mut total_scratch = 0u64;
+            for t in &targets {
+                let align = 256u64;
+                let aligned_off = total_scratch.next_multiple_of(align);
+                multi_offsets.push(aligned_off);
+                let sz = t.entry.update_scratch_size.max(4096);
+                total_scratch = aligned_off + sz;
+            }
+            ensure_scratch_buf(
+                device,
+                &mut self.scratch_buf,
+                &mut self.scratch_size,
+                total_scratch,
+            );
+            &multi_offsets
+        };
 
-        let mut pre_barrier_enc =
+        let mut pre_barrier_enc = pre_enc.unwrap_or_else(|| {
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("aether-blas-refit-pre-barrier"),
-            });
+            })
+        });
         {
-            let mut seen = HashSet::new();
-            let mut transitions: Vec<wgpu::BufferTransition<&wgpu::Buffer>> = Vec::new();
-            for t in &targets {
-                let vp = t.vertex_buf as *const wgpu::Buffer as usize;
-                if seen.insert(vp) {
-                    transitions.push(wgpu::BufferTransition {
+            if targets.len() == 1 {
+                let t = &targets[0];
+                let mut transitions = [
+                    wgpu::BufferTransition {
                         buffer: t.vertex_buf,
                         state: wgpu::BufferUses::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT,
-                    });
-                }
-                let ip = t.index_buf as *const wgpu::Buffer as usize;
-                if seen.insert(ip) {
-                    transitions.push(wgpu::BufferTransition {
+                    },
+                    wgpu::BufferTransition {
                         buffer: t.index_buf,
                         state: wgpu::BufferUses::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT,
+                    },
+                    wgpu::BufferTransition {
+                        buffer: t.vertex_buf,
+                        state: wgpu::BufferUses::STORAGE_READ_WRITE,
+                    },
+                ];
+                let count = if let Some(scratch) = self.scratch_buf.as_ref() {
+                    transitions[2].buffer = scratch;
+                    3
+                } else {
+                    2
+                };
+                pre_barrier_enc
+                    .transition_resources(transitions[..count].iter().cloned(), std::iter::empty());
+            } else {
+                let mut seen = HashSet::with_capacity(targets.len() * 2);
+                let mut transitions: Vec<wgpu::BufferTransition<&wgpu::Buffer>> =
+                    Vec::with_capacity(targets.len() * 2 + 1);
+                for t in &targets {
+                    let vp = t.vertex_buf as *const wgpu::Buffer as usize;
+                    if seen.insert(vp) {
+                        transitions.push(wgpu::BufferTransition {
+                            buffer: t.vertex_buf,
+                            state: wgpu::BufferUses::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT,
+                        });
+                    }
+                    let ip = t.index_buf as *const wgpu::Buffer as usize;
+                    if seen.insert(ip) {
+                        transitions.push(wgpu::BufferTransition {
+                            buffer: t.index_buf,
+                            state: wgpu::BufferUses::BOTTOM_LEVEL_ACCELERATION_STRUCTURE_INPUT,
+                        });
+                    }
+                }
+                if let Some(scratch) = self.scratch_buf.as_ref() {
+                    transitions.push(wgpu::BufferTransition {
+                        buffer: scratch,
+                        state: wgpu::BufferUses::STORAGE_READ_WRITE,
                     });
                 }
+                pre_barrier_enc
+                    .transition_resources(transitions.into_iter(), std::iter::empty());
             }
-            if let Some(scratch) = self.scratch_buf.as_ref() {
-                transitions.push(wgpu::BufferTransition {
-                    buffer: scratch,
-                    state: wgpu::BufferUses::STORAGE_READ_WRITE,
-                });
-            }
-            pre_barrier_enc.transition_resources(transitions.into_iter(), std::iter::empty());
         }
 
         let mut refit_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("aether-blas-hal-refit"),
         });
         let used_hal = if let Some(scratch) = self.scratch_buf.as_ref() {
-            encode_hal_blas_refit(&mut refit_enc, scratch, &mut targets, &offsets)
+            encode_hal_blas_refit(&mut refit_enc, scratch, &mut targets, offsets)
         } else {
             false
         };
@@ -2209,10 +2247,11 @@ impl RayShadows {
                 label: Some("aether-blas-refit-tlas"),
             });
             tlas_enc.build_acceleration_structures([], [&self.tlas]);
-            pre_cmds.push(pre_barrier_enc.finish());
-            pre_cmds.push(refit_enc.finish());
-            pre_cmds.push(tlas_enc.finish());
-            queue.submit(pre_cmds);
+            queue.submit([
+                pre_barrier_enc.finish(),
+                refit_enc.finish(),
+                tlas_enc.finish(),
+            ]);
         } else {
             // Safe wgpu fallback if backend does not expose Dx12/Vulkan HAL.
             let mut fallback_enc =
@@ -2265,8 +2304,7 @@ impl RayShadows {
                 .collect();
             let refs: Vec<&wgpu::BlasBuildEntry<'_>> = entries.iter().collect();
             fallback_enc.build_acceleration_structures(refs, [&self.tlas]);
-            pre_cmds.push(fallback_enc.finish());
-            queue.submit(pre_cmds);
+            queue.submit([pre_barrier_enc.finish(), fallback_enc.finish()]);
         }
 
         for t in &mut targets {
@@ -2284,14 +2322,6 @@ struct RefitTarget<'a> {
     entry: &'a mut BlasEntry,
     vertex_buf: &'a wgpu::Buffer,
     index_buf: &'a wgpu::Buffer,
-}
-
-#[derive(Clone)]
-struct BlasRefitMeta {
-    size_desc: wgpu::BlasTriangleGeometrySizeDescriptor,
-    first_vertex: u32,
-    vertex_stride: u64,
-    first_index: u32,
 }
 
 fn mat4_cols_to_tlas_affine(m: [[f32; 4]; 4]) -> [f32; 12] {
@@ -2323,8 +2353,6 @@ fn ensure_scratch_buf(
 
 struct BlasSizeQueryArgs<'a> {
     device: &'a wgpu::Device,
-    vertex_buf: &'a wgpu::Buffer,
-    index_buf: &'a wgpu::Buffer,
     size_desc: &'a wgpu::BlasTriangleGeometrySizeDescriptor,
     first_vertex: u32,
     vertex_stride: u64,
@@ -2349,17 +2377,15 @@ fn query_blas_sizes_hal<A: wgpu::hal::Api>(args: &BlasSizeQueryArgs<'_>) -> Opti
     use wgpu::hal::Device as _;
     unsafe {
         let hal_dev = args.device.as_hal::<A>()?;
-        let v_raw = args.vertex_buf.as_hal::<A>()?;
-        let i_raw = args.index_buf.as_hal::<A>()?;
         let tris = wgpu::hal::AccelerationStructureTriangles::<A::Buffer> {
-            vertex_buffer: Some(&*v_raw),
+            vertex_buffer: None,
             vertex_format: args.size_desc.vertex_format,
             first_vertex: args.first_vertex,
             vertex_count: args.size_desc.vertex_count,
             vertex_stride: args.vertex_stride,
             indices: Some(wgpu::hal::AccelerationStructureTriangleIndices {
                 format: args.size_desc.index_format.unwrap_or(wgpu::IndexFormat::Uint32),
-                buffer: Some(&*i_raw),
+                buffer: None,
                 offset: args.first_index * 4,
                 count: args.size_desc.index_count.unwrap_or(0),
             }),
@@ -2412,65 +2438,169 @@ fn try_encode_hal_refit<A: wgpu::hal::Api>(
     is_vulkan: bool,
 ) -> bool {
     use wgpu::hal::CommandEncoder as _;
-    let metas: Vec<BlasRefitMeta> = targets
-        .iter()
-        .map(|t| BlasRefitMeta {
-            size_desc: t.entry.size_desc.clone(),
-            first_vertex: t.entry.first_vertex,
-            vertex_stride: t.entry.vertex_stride,
-            first_index: t.entry.first_index,
-        })
-        .collect();
 
     let encoded = unsafe {
-        let Some(scratch_raw) = scratch_buf.as_hal::<A>() else {
-            return false;
+        // Acquire and drop each `as_hal` guard one at a time so wgpu-core's debug
+        // `SnatchLock` trace never observes recursive read locks on the same thread.
+        let scratch_ptr: *const A::Buffer = {
+            let Some(scratch_raw) = scratch_buf.as_hal::<A>() else {
+                return false;
+            };
+            &*scratch_raw as *const A::Buffer
         };
-        let mut v_guards = Vec::with_capacity(targets.len());
-        let mut i_guards = Vec::with_capacity(targets.len());
+
+        if targets.len() == 1 {
+            let t = &mut targets[0];
+            let v_ptr: *const A::Buffer = {
+                let Some(vg) = t.vertex_buf.as_hal::<A>() else {
+                    return false;
+                };
+                &*vg as *const A::Buffer
+            };
+            let i_ptr: *const A::Buffer = {
+                let Some(ig) = t.index_buf.as_hal::<A>() else {
+                    return false;
+                };
+                &*ig as *const A::Buffer
+            };
+            let b_ptr: *const A::AccelerationStructure = {
+                let Some(bg) = t.entry.blas.as_hal::<A>() else {
+                    return false;
+                };
+                &*bg as *const A::AccelerationStructure
+            };
+            let size_desc = &t.entry.size_desc;
+            let first_vertex = t.entry.first_vertex;
+            let vertex_stride = t.entry.vertex_stride;
+            let first_index = t.entry.first_index;
+            let scratch_offset = offsets[0];
+
+            refit_enc.as_hal_mut::<A, _, _>(|opt_raw| {
+                let Some(raw_enc) = opt_raw else {
+                    return false;
+                };
+                let scratch_ref = &*scratch_ptr;
+                let tris = wgpu::hal::AccelerationStructureTriangles::<A::Buffer> {
+                    vertex_buffer: Some(&*v_ptr),
+                    vertex_format: size_desc.vertex_format,
+                    first_vertex,
+                    vertex_count: size_desc.vertex_count,
+                    vertex_stride,
+                    indices: Some(wgpu::hal::AccelerationStructureTriangleIndices {
+                        format: size_desc.index_format.unwrap_or(wgpu::IndexFormat::Uint32),
+                        buffer: Some(&*i_ptr),
+                        offset: first_index * 4,
+                        count: size_desc.index_count.unwrap_or(0),
+                    }),
+                    transform: None,
+                    flags: size_desc.flags,
+                };
+                let entries = wgpu::hal::AccelerationStructureEntries::Triangles(vec![tris]);
+                let desc = wgpu::hal::BuildAccelerationStructureDescriptor {
+                    entries: &entries,
+                    mode: wgpu::hal::AccelerationStructureBuildMode::Update,
+                    flags: wgpu::AccelerationStructureFlags::ALLOW_UPDATE
+                        | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD,
+                    source_acceleration_structure: Some(&*b_ptr),
+                    destination_acceleration_structure: &*b_ptr,
+                    scratch_buffer: scratch_ref,
+                    scratch_buffer_offset: scratch_offset,
+                };
+
+                if is_vulkan {
+                    raw_enc.transition_buffers(std::iter::once(wgpu::hal::BufferBarrier {
+                        buffer: scratch_ref,
+                        usage: wgpu::hal::StateTransition {
+                            from: wgpu::BufferUses::STORAGE_READ_WRITE,
+                            to: wgpu::BufferUses::ACCELERATION_STRUCTURE_SCRATCH,
+                        },
+                    }));
+                }
+                raw_enc.place_acceleration_structure_barrier(
+                    wgpu::hal::AccelerationStructureBarrier {
+                        usage: wgpu::hal::StateTransition {
+                            from: wgpu::hal::AccelerationStructureUses::BUILD_INPUT,
+                            to: wgpu::hal::AccelerationStructureUses::BUILD_OUTPUT,
+                        },
+                    },
+                );
+                raw_enc.build_acceleration_structures(1, std::iter::once(desc));
+                raw_enc.place_acceleration_structure_barrier(
+                    wgpu::hal::AccelerationStructureBarrier {
+                        usage: wgpu::hal::StateTransition {
+                            from: wgpu::hal::AccelerationStructureUses::BUILD_OUTPUT,
+                            to: wgpu::hal::AccelerationStructureUses::BUILD_INPUT,
+                        },
+                    },
+                );
+                if is_vulkan {
+                    raw_enc.transition_buffers(std::iter::once(wgpu::hal::BufferBarrier {
+                        buffer: scratch_ref,
+                        usage: wgpu::hal::StateTransition {
+                            from: wgpu::BufferUses::ACCELERATION_STRUCTURE_SCRATCH,
+                            to: wgpu::BufferUses::STORAGE_READ_WRITE,
+                        },
+                    }));
+                }
+                true
+            })
+        } else {
+        let mut v_ptrs: Vec<*const A::Buffer> = Vec::with_capacity(targets.len());
+        let mut i_ptrs: Vec<*const A::Buffer> = Vec::with_capacity(targets.len());
         for t in targets.iter() {
-            let Some(vg) = t.vertex_buf.as_hal::<A>() else {
-                return false;
+            let v_ptr: *const A::Buffer = {
+                let Some(vg) = t.vertex_buf.as_hal::<A>() else {
+                    return false;
+                };
+                &*vg as *const A::Buffer
             };
-            let Some(ig) = t.index_buf.as_hal::<A>() else {
-                return false;
+            let i_ptr: *const A::Buffer = {
+                let Some(ig) = t.index_buf.as_hal::<A>() else {
+                    return false;
+                };
+                &*ig as *const A::Buffer
             };
-            v_guards.push(vg);
-            i_guards.push(ig);
+            v_ptrs.push(v_ptr);
+            i_ptrs.push(i_ptr);
         }
-        let mut blas_guards = Vec::with_capacity(targets.len());
+        let mut blas_ptrs: Vec<*const A::AccelerationStructure> = Vec::with_capacity(targets.len());
         for t in targets.iter_mut() {
-            let Some(bg) = t.entry.blas.as_hal::<A>() else {
-                return false;
+            let b_ptr: *const A::AccelerationStructure = {
+                let Some(bg) = t.entry.blas.as_hal::<A>() else {
+                    return false;
+                };
+                &*bg as *const A::AccelerationStructure
             };
-            blas_guards.push(bg);
+            blas_ptrs.push(b_ptr);
         }
 
         let ok = refit_enc.as_hal_mut::<A, _, _>(|opt_raw| {
             let Some(raw_enc) = opt_raw else {
                 return false;
             };
-            let entries_storage: Vec<wgpu::hal::AccelerationStructureEntries<'_, A::Buffer>> = metas
+            let scratch_ref = &*scratch_ptr;
+            let entries_storage: Vec<wgpu::hal::AccelerationStructureEntries<'_, A::Buffer>> = targets
                 .iter()
                 .enumerate()
-                .map(|(idx, meta)| {
+                .map(|(idx, t)| {
                     let tris = wgpu::hal::AccelerationStructureTriangles::<A::Buffer> {
-                        vertex_buffer: Some(&*v_guards[idx]),
-                        vertex_format: meta.size_desc.vertex_format,
-                        first_vertex: meta.first_vertex,
-                        vertex_count: meta.size_desc.vertex_count,
-                        vertex_stride: meta.vertex_stride,
+                        vertex_buffer: Some(&*v_ptrs[idx]),
+                        vertex_format: t.entry.size_desc.vertex_format,
+                        first_vertex: t.entry.first_vertex,
+                        vertex_count: t.entry.size_desc.vertex_count,
+                        vertex_stride: t.entry.vertex_stride,
                         indices: Some(wgpu::hal::AccelerationStructureTriangleIndices {
-                            format: meta
+                            format: t
+                                .entry
                                 .size_desc
                                 .index_format
                                 .unwrap_or(wgpu::IndexFormat::Uint32),
-                            buffer: Some(&*i_guards[idx]),
-                            offset: meta.first_index * 4,
-                            count: meta.size_desc.index_count.unwrap_or(0),
+                            buffer: Some(&*i_ptrs[idx]),
+                            offset: t.entry.first_index * 4,
+                            count: t.entry.size_desc.index_count.unwrap_or(0),
                         }),
                         transform: None,
-                        flags: meta.size_desc.flags,
+                        flags: t.entry.size_desc.flags,
                     };
                     wgpu::hal::AccelerationStructureEntries::Triangles(vec![tris])
                 })
@@ -2490,16 +2620,16 @@ fn try_encode_hal_refit<A: wgpu::hal::Api>(
                     mode: wgpu::hal::AccelerationStructureBuildMode::Update,
                     flags: wgpu::AccelerationStructureFlags::ALLOW_UPDATE
                         | wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD,
-                    source_acceleration_structure: Some(&*blas_guards[idx]),
-                    destination_acceleration_structure: &*blas_guards[idx],
-                    scratch_buffer: &*scratch_raw,
+                    source_acceleration_structure: Some(&*blas_ptrs[idx]),
+                    destination_acceleration_structure: &*blas_ptrs[idx],
+                    scratch_buffer: scratch_ref,
                     scratch_buffer_offset: offsets[idx],
                 })
                 .collect();
 
             if is_vulkan {
                 raw_enc.transition_buffers(std::iter::once(wgpu::hal::BufferBarrier {
-                    buffer: &*scratch_raw,
+                    buffer: scratch_ref,
                     usage: wgpu::hal::StateTransition {
                         from: wgpu::BufferUses::STORAGE_READ_WRITE,
                         to: wgpu::BufferUses::ACCELERATION_STRUCTURE_SCRATCH,
@@ -2525,7 +2655,7 @@ fn try_encode_hal_refit<A: wgpu::hal::Api>(
             );
             if is_vulkan {
                 raw_enc.transition_buffers(std::iter::once(wgpu::hal::BufferBarrier {
-                    buffer: &*scratch_raw,
+                    buffer: scratch_ref,
                     usage: wgpu::hal::StateTransition {
                         from: wgpu::BufferUses::ACCELERATION_STRUCTURE_SCRATCH,
                         to: wgpu::BufferUses::STORAGE_READ_WRITE,
@@ -2534,11 +2664,8 @@ fn try_encode_hal_refit<A: wgpu::hal::Api>(
             }
             true
         });
-        drop(blas_guards);
-        drop(v_guards);
-        drop(i_guards);
-        drop(scratch_raw);
         ok
+        }
     };
 
     if encoded {

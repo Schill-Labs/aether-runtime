@@ -80,7 +80,7 @@ fn main() {
         return;
     }
     println!("protocol={PROTOCOL}");
-    println!("msrv_hint=rustc>=1.87 (wgpu)");
+    println!("msrv_hint=rustc>=1.90 (wgpu)");
 
     let mut store = SoaStore::new();
     for i in 0..64 {

@@ -1,16 +1,16 @@
-# Rust MSRV — Aether Track B
+# Rust MSRV — Aether Engine
 
 | Pin | Value | Why |
 |-----|-------|-----|
-| Workspace `rust-version` | **1.87** | Matches `wgpu` crate advertised MSRV (wgpu 29+/30) |
-| `rust-toolchain.toml` | **1.87.0** | Reproducible CI / agent hosts |
-| Transitive pin | `ordered-float = 5.1.0` | Latest 5.5.x wants rustc ≥1.90; pin keeps advertised wgpu MSRV |
-| Prior foundation | 1.83 | Pre-wgpu stub era (P0) |
+| Workspace `rust-version` | **1.90** | Minimum supported Rust version for Phase 1–3 pipeline crates (`wgpu` 30 + audio/asset/nav upgrades) |
+| `rust-toolchain.toml` | **1.99.1** | Reproducible CI / agent hosts (`>= 1.90`) |
+| Transitive pin | `ordered-float = 5.1.0` | Compatible with `rustc >= 1.90`; 5.5+ also requires `rustc >= 1.90` |
+| Prior foundation | 1.87 / 1.83 | Legacy `wgpu` 30 baseline (1.87) and pre-wgpu stub era (1.83) |
 
 ## wgpu gate
 
 - **License:** MIT OR Apache-2.0 (`wgpu`, `bytemuck`); `pollster` MIT OR Apache-2.0 (host/bench only)
-- **MSRV:** wgpu 30 → rustc ≥1.87 (crates.io); **effective** with current lockfile pins: 1.87
+- **MSRV:** Workspace minimum `1.90` (verified on `rustc 1.99.1`)
 - **Env was 1.83** during P0 → render stayed stub-only (see Project `docs/free-stack-research.md`)
 - **P2:** toolchain bumped; `aether-render` owns clear/readback + GGX MR PBR mesh/GPU instances ([`docs/pbr.md`](./pbr.md))
 
@@ -26,7 +26,7 @@
 ## Local / CI smoke
 
 ```bash
-rustc --version   # expect 1.87.x via rust-toolchain.toml
+rustc --version   # expect 1.99.1 (>= 1.90) via rust-toolchain.toml
 cargo test -p aether-render
 cargo bench -p aether-render --bench frame_smoke
 cargo bench -p aether-render --bench pbr_instances

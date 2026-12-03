@@ -106,8 +106,29 @@ struct MorphWeightsUniformGpu {
 impl MorphWeightsUniformGpu {
     fn from_weights(w: &[f32; MAX_ARKIT_MORPHS]) -> Self {
         let mut out = [[0.0f32; 4]; 13];
-        for (chunk_idx, chunk) in w.chunks_exact(4).enumerate() {
-            out[chunk_idx] = [chunk[0], chunk[1], chunk[2], chunk[3]];
+        for (chunk_idx, chunk) in w.as_chunks::<4>().0.iter().enumerate() {
+            out[chunk_idx] = *chunk;
+        }
+        Self {
+            weights: out,
+            _pad: [0; 12],
+        }
+    }
+
+    fn from_sanitized_weights(w: &[f32; MAX_ARKIT_MORPHS]) -> Self {
+        let mut out = [[0.0f32; 4]; 13];
+        let mut i = 0usize;
+        while i < 52 {
+            let dst = &mut out[i >> 2];
+            let a = w[i];
+            let b = w[i + 1];
+            let c = w[i + 2];
+            let d = w[i + 3];
+            dst[0] = if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 };
+            dst[1] = if b.is_finite() { b.clamp(0.0, 1.0) } else { 0.0 };
+            dst[2] = if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.0 };
+            dst[3] = if d.is_finite() { d.clamp(0.0, 1.0) } else { 0.0 };
+            i += 4;
         }
         Self {
             weights: out,
@@ -425,6 +446,7 @@ pub(crate) struct SkinnedMeshGpu {
     bind_group: wgpu::BindGroup,
     pub vram_bytes: u64,
     pub copy_pending: bool,
+    last_bone_count: u32,
 }
 
 pub(crate) struct SkinningRtGpu {
@@ -699,6 +721,7 @@ impl SkinningRtGpu {
                 bind_group,
                 vram_bytes,
                 copy_pending: false,
+                last_bone_count: 0,
             },
         );
         self.refresh_summary();
@@ -759,19 +782,31 @@ impl SkinningRtGpu {
             .ok_or(RenderError::Geometry("unknown skinned entity_id"))?;
 
         let t0 = std::time::Instant::now();
-        let clean_weights = sanitize_morph_weights(&upload.morph_weights);
-        let clean_bones = sanitize_bones(&upload.bones);
-        let params = SkinParamsGpu {
-            vertex_count: entry.vertex_count,
-            bone_count: clean_bones.len() as u32,
-            _pad0: 0,
-            _pad1: 0,
-        };
-        queue.write_buffer(&entry.params_buf, 0, bytes_of(&params));
-        if !clean_bones.is_empty() {
-            queue.write_buffer(&entry.bones_buf, 0, cast_slice(&clean_bones));
+        let bone_count = upload.bones.len() as u32;
+        if entry.last_bone_count != bone_count {
+            let params = SkinParamsGpu {
+                vertex_count: entry.vertex_count,
+                bone_count,
+                _pad0: 0,
+                _pad1: 0,
+            };
+            queue.write_buffer(&entry.params_buf, 0, bytes_of(&params));
+            entry.last_bone_count = bone_count;
         }
-        let weights_u = MorphWeightsUniformGpu::from_weights(&clean_weights);
+        if !upload.bones.is_empty() {
+            let floats: &[f32] = cast_slice(&upload.bones);
+            let mut all_bones_finite = true;
+            for &v in floats {
+                all_bones_finite &= v.is_finite();
+            }
+            if all_bones_finite {
+                queue.write_buffer(&entry.bones_buf, 0, cast_slice(&upload.bones));
+            } else {
+                let clean_bones = sanitize_bones(&upload.bones);
+                queue.write_buffer(&entry.bones_buf, 0, cast_slice(&clean_bones));
+            }
+        }
+        let weights_u = MorphWeightsUniformGpu::from_sanitized_weights(&upload.morph_weights);
         queue.write_buffer(&entry.morph_weights_buf, 0, bytes_of(&weights_u));
 
         {
