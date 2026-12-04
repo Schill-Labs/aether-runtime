@@ -115,6 +115,7 @@ pub struct ShipPorterPanel {
     pub game_name: String,
     pub encrypt_pak: bool,
     pub multiplayer_clients: u32,
+    pub plugins: aether_core::PluginRegistry,
     pub status: String,
 }
 
@@ -126,6 +127,7 @@ impl Default for ShipPorterPanel {
             game_name: "MyAetherGame".to_string(),
             encrypt_pak: true,
             multiplayer_clients: 2,
+            plugins: aether_core::PluginRegistry::new(),
             status: "Ready to Port, Export, or Launch Multiplayer PIE".to_string(),
         }
     }
@@ -284,6 +286,26 @@ impl ShipPorterPanel {
             self.status = format!(
                 "MP PIE ready: aether-player --dedicated-server 127.0.0.1:7777 + {} clients",
                 self.multiplayer_clients
+            );
+        }
+        ex += 156.0;
+        if ex + 130.0 <= bounds.right() - pad
+            && ui.button(
+                PanelId::Viewport,
+                "ship.plugins.reload",
+                Rect::new(ex, y, 130.0, 26.0),
+                &format!("Plugins ({})", self.plugins.len()),
+                false,
+            )
+        {
+            let api = aether_core::AetherHostApiV1::default();
+            let scanned = self.plugins.scan_directory("plugins", api);
+            let reloaded = self.plugins.poll_hot_reloads(api);
+            self.status = format!(
+                "Plugins: {} loaded ({} new, {} hot-reloaded)",
+                self.plugins.len(),
+                scanned.iter().filter(|r| r.is_ok()).count(),
+                reloaded.iter().filter(|r| r.is_ok()).count()
             );
         }
         y += 36.0;

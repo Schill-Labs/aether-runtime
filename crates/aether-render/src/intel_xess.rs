@@ -94,6 +94,8 @@ struct NativeXess {
     _library: Library,
 }
 
+unsafe impl Send for NativeXess {}
+
 impl Drop for NativeXess {
     fn drop(&mut self) {
         unsafe {
@@ -193,6 +195,7 @@ impl IntelXess {
             return Err("XeSS returned no context".into());
         }
 
+        #[allow(clippy::type_complexity)]
         let init_result: Result<(Xess2d, ComPtr, ComPtr, ComPtr, EventHandle), Box<dyn Error>> =
             (|| {
                 let options = XessD3d12InitParams {

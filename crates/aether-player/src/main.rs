@@ -48,13 +48,21 @@ fn run_player(cfg: &CliConfig) -> Result<(), String> {
     }
 
     if let Some(connect_addr) = cfg.connect_addr {
-        let ticks = cfg.smoke_frames.unwrap_or(5);
-        let sent = server::run_client_connect_smoke(connect_addr, &cfg.player_name, ticks)?;
-        println!(
-            "aether-player client-connect ok server={} player={} packets_sent={sent}",
-            connect_addr, cfg.player_name
-        );
-        return Ok(());
+        if let Some(ticks) = cfg.smoke_frames {
+            let report =
+                server::run_client_connect_session(connect_addr, &cfg.player_name, ticks)?;
+            println!(
+                "aether-player client-connect ok server={} player={} connected={} entity={} packets={} replicated={} pos={:?}",
+                connect_addr,
+                cfg.player_name,
+                report.connected,
+                report.assigned_entity_id,
+                report.packets_processed,
+                report.replicated_entities,
+                report.final_pos
+            );
+            return Ok(());
+        }
     }
 
     if let Some(frames) = cfg.smoke_frames {
@@ -286,6 +294,9 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
     .map_err(|e| format!("SurfaceRenderer initialization failed: {e}"))?;
 
     let mut runtime = RuntimeState::from_loaded_pak(pak);
+    if let Some(connect_addr) = cfg.connect_addr {
+        runtime.connect_multiplayer(connect_addr, &cfg.player_name)?;
+    }
     runtime.upload_static_resources(surface_renderer.renderer_mut(), pak);
     runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
@@ -339,7 +350,12 @@ fn run_interactive(cfg: &CliConfig, pak: Option<&LoadedPak>) -> Result<(), Strin
             - (if window.is_key_down(b'Q' as i32) { 1.0 } else { 0.0 });
         let sprint = window.is_key_down(0x10);
 
-        runtime.apply_camera_input(dt, fwd, right, up, sprint);
+        if runtime.net_session.is_some() {
+            let jump = window.is_key_down(0x20);
+            runtime.step_multiplayer(dt, right, fwd, jump);
+        } else {
+            runtime.apply_camera_input(dt, fwd, right, up, sprint);
+        }
         runtime.step(dt);
         runtime.sync_to_renderer(surface_renderer.renderer_mut());
 
@@ -625,5 +641,56 @@ mod tests {
         let _ = std::mem::size_of::<UnifiedEntity>();
         let _ = std::mem::size_of::<MaterialGraphDef>();
         let _ = std::mem::size_of::<SocketAddr>();
+    }
+
+    #[test]
+    fn runtime_state_spawns_and_interpolates_remote_multiplayer_avatars() {
+        use aether_core::netcode::{DedicatedServer, ReplicatedEntity};
+        use glam::Vec3;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let mut srv = DedicatedServer::bind(bind_addr, 60.0, 100.0).expect("bind server");
+        srv.spawn_entity(ReplicatedEntity {
+            id: 777,
+            pos: Vec3::new(3.5, 1.0, -2.0),
+            vel: Vec3::ZERO,
+            rot_yaw: 0.0,
+            health: 100.0,
+        });
+        let addr = srv.local_addr().expect("addr");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !stop_srv.load(Ordering::Relaxed) {
+                let _ = srv.tick_server();
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+            srv.shutdown();
+        });
+
+        let mut rt = RuntimeState::from_loaded_pak(None);
+        rt.connect_multiplayer(addr, "PlayerA").expect("connect");
+        for _ in 0..40 {
+            rt.step_multiplayer(1.0 / 60.0, 0.5, 0.0, false);
+            rt.step(1.0 / 60.0);
+            if rt.scene.entities.values().any(|e| e.name == "RemotePlayer_777") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        stop.store(true, Ordering::Relaxed);
+        handle.join().expect("join server");
+
+        let avatar = rt
+            .scene
+            .entities
+            .values()
+            .find(|e| e.name == "RemotePlayer_777")
+            .expect("remote multiplayer entity must auto-spawn as avatar");
+        assert!((avatar.transform.translation[0] - 3.5).abs() < 0.5);
     }
 }

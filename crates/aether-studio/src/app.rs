@@ -761,7 +761,10 @@ impl StudioApp {
         my: f32,
         shift: bool,
     ) -> Result<Option<EntityId>, String> {
-        if self.active_tab != StudioTab::SceneViewport || self.pie.active {
+        if self.active_tab != StudioTab::SceneViewport
+            || self.pie.active
+            || self.workspace_tool == WorkspaceTool::TerrainFoliage
+        {
             return Ok(None);
         }
         let (sw, sh) = self.viewport.current_size;
@@ -1088,11 +1091,44 @@ impl StudioApp {
                 }
                 WorkspaceTool::AnimSequencer => {
                     self.anim_sequencer.render_panel(&mut self.ui, tool_bounds);
+                    if self.anim_sequencer.playing
+                        || self.anim_sequencer.scrubbing_playhead
+                        || self.anim_sequencer.dragging_keyframe.is_some()
+                    {
+                        if let Some(root_y) = self.anim_sequencer.evaluate_root_y() {
+                            let target_id = self.outliner.primary_selection.or_else(|| {
+                                self.host
+                                    .unified()
+                                    .scene
+                                    .entities
+                                    .values()
+                                    .find(|e| e.name == "HeroCube")
+                                    .map(|e| e.id)
+                            });
+                            if let Some(eid) = target_id {
+                                if let Some(ent) = self.host.unified_mut().scene.get_mut(eid) {
+                                    ent.transform.translation[1] = root_y;
+                                    self.host.unified_mut().scene.propagate_transforms();
+                                    tool_changed = true;
+                                }
+                            }
+                        }
+                    }
                 }
                 WorkspaceTool::TerrainFoliage => {
-                    tool_changed = self
-                        .terrain_tools
-                        .render_panel(&mut self.ui, &mut self.host, tool_bounds);
+                    let cam = self.viewport.camera.to_render_camera();
+                    let sculpt_changed = self.terrain_tools.handle_viewport_sculpt(
+                        &mut self.host,
+                        &cam,
+                        [effective_input.mouse_x, effective_input.mouse_y],
+                        tool_bounds,
+                        (width, height),
+                        effective_input.left_down,
+                    );
+                    tool_changed = sculpt_changed
+                        | self
+                            .terrain_tools
+                            .render_panel(&mut self.ui, &mut self.host, tool_bounds);
                 }
                 WorkspaceTool::ShipAndPorter => {
                     tool_changed = self.ship_porter.render_panel(

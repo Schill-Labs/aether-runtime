@@ -525,6 +525,7 @@ pub struct NativeAgentSession {
     volumetric_rt_cfg: aether_render::VolumetricRtConfig,
     rtao_cfg: aether_render::RtaoConfig,
     cinema_post_cfg: aether_render::CinemaPostConfig,
+    plugin_registry: aether_core::PluginRegistry,
     nav_baked: Option<aether_core::NavMesh3D>,
     nav_carved_obstacles: BTreeMap<u64, aether_core::DynamicObstacle3D>,
     nav_next_obstacle_id: u64,
@@ -668,6 +669,7 @@ impl NativeAgentSession {
             volumetric_rt_cfg: aether_render::VolumetricRtConfig::default(),
             rtao_cfg: aether_render::RtaoConfig::default(),
             cinema_post_cfg: aether_render::CinemaPostConfig::default(),
+            plugin_registry: aether_core::PluginRegistry::new(),
             nav_baked: None,
             nav_carved_obstacles: BTreeMap::new(),
             nav_next_obstacle_id: 1,
@@ -1265,6 +1267,8 @@ impl NativeAgentSession {
                     "native_load_template",
                     "native_export_standalone",
                     "native_meshlet_streaming_stats",
+                    "native_plugins_list",
+                    "native_plugins_reload",
                     "native_anim_editor",
                     "native_port_project",
                     "native_ai_accounts",
@@ -1466,6 +1470,8 @@ impl NativeAgentSession {
             "native_load_template" => self.load_template_cmd(&args),
             "native_export_standalone" => self.export_standalone_cmd(&args),
             "native_meshlet_streaming_stats" => Ok(self.meshlet_streaming_stats_cmd(&args)),
+            "native_plugins_list" => Ok(self.plugins_list_cmd()),
+            "native_plugins_reload" => Ok(self.plugins_reload_cmd(&args)),
             "native_anim_editor" => {
                 let res = self.editor.handle_anim_editor(&args)?;
                 self.unified.sync_anim_editor_pose(&mut self.editor);
@@ -8190,6 +8196,9 @@ impl NativeAgentSession {
             "upscaler_telemetry": {
                 "active_backend": tel.active_backend,
                 "hardware_accelerated": tel.hardware_accelerated,
+                "dll_loaded": tel.dll_loaded,
+                "provider_version": tel.provider_version,
+                "dispatches_executed": tel.dispatches_executed,
                 "input_extent": tel.input_extent,
                 "output_extent": tel.output_extent,
                 "frame_gen_backend": tel.frame_gen_backend,
@@ -8396,6 +8405,65 @@ impl NativeAgentSession {
             "pages_streamed_total": s.pages_streamed_total,
             "evictions_total": s.evictions_total,
         })
+    }
+
+    fn plugins_list_cmd(&self) -> Value {
+        let items: Vec<Value> = self
+            .plugin_registry
+            .list()
+            .into_iter()
+            .map(|p| {
+                json!({
+                    "id": p.id,
+                    "version": p.version,
+                    "author": p.author,
+                    "abi_version": p.abi_version,
+                    "capabilities_mask": p.capabilities_mask,
+                    "enabled": p.enabled,
+                    "ticks_executed": p.ticks_executed,
+                    "source_path": p.source_path,
+                    "reload_count": p.reload_count,
+                    "status_text": p.status_text,
+                })
+            })
+            .collect();
+        json!({
+            "ok": true,
+            "abi_version": aether_core::AETHER_PLUGIN_ABI_VERSION,
+            "count": items.len(),
+            "plugins": items,
+        })
+    }
+
+    fn plugins_reload_cmd(&mut self, args: &Value) -> Value {
+        let api = aether_core::AetherHostApiV1::default();
+        let mut loaded = 0usize;
+        let mut errors = Vec::<String>::new();
+        if let Some(dll_path) = args["dll_path"].as_str() {
+            match self.plugin_registry.load_dynamic_library(dll_path, api) {
+                Ok(_) => loaded += 1,
+                Err(e) => errors.push(e),
+            }
+        }
+        let dir = args["dir"].as_str().unwrap_or("plugins");
+        for res in self.plugin_registry.scan_directory(dir, api) {
+            match res {
+                Ok(_) => loaded += 1,
+                Err(e) => errors.push(e),
+            }
+        }
+        let mut reloaded = 0usize;
+        for res in self.plugin_registry.poll_hot_reloads(api) {
+            match res {
+                Ok(_) => reloaded += 1,
+                Err(e) => errors.push(e),
+            }
+        }
+        let mut out = self.plugins_list_cmd();
+        out["newly_loaded"] = json!(loaded);
+        out["hot_reloaded"] = json!(reloaded);
+        out["errors"] = json!(errors);
+        out
     }
 
     fn port_project_cmd(&mut self, args: &Value) -> Result<Value, String> {

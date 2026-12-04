@@ -1,12 +1,14 @@
 use crate::pak_loader::{CookedHdrEnv, CookedMeshRecord, LoadedPak};
 use aether_core::audio::{synth_sfx, AudioEngine, AudioSource, SfxPreset};
+use aether_core::netcode::{ClientInput, NetSession};
 use aether_core::scene::{LogicAction, LogicContext, LogicTrigger};
 use aether_core::scripting::{CompiledScript, LogicContextHost};
 use aether_core::weather::WeatherPreset;
 use aether_core::world_doc::{
-    EntityId, LightKind, MaterialGraphDef, MaterialId, MaterialShaderModel, UnifiedScene,
+    EntityId, LightKind, MaterialGraphDef, MaterialId, MaterialShaderModel, MeshRef, UnifiedScene,
 };
 use aether_core::{BodyType, Collider, PhysicsWorld, RigidBody};
+use std::net::SocketAddr;
 use aether_render::{
     compile_material_graph, HdrEnvironment, Light, MaterialCompileTarget, MaterialEdge,
     MaterialGraph, MaterialGraphHandle, MaterialNode, MaterialNodeKind, MaterialParam,
@@ -37,6 +39,10 @@ pub struct RuntimeState {
     cam_yaw: f32,
     cam_pitch: f32,
     cam_fov_deg: f32,
+    pub net_session: Option<NetSession>,
+    net_input_tick: u32,
+    remote_avatars: BTreeMap<u32, EntityId>,
+    interp_states: HashMap<u32, Vec3>,
 }
 
 impl RuntimeState {
@@ -227,6 +233,104 @@ impl RuntimeState {
             cam_yaw,
             cam_pitch,
             cam_fov_deg,
+            net_session: None,
+            net_input_tick: 0,
+            remote_avatars: BTreeMap::new(),
+            interp_states: HashMap::new(),
+        }
+    }
+
+    pub fn connect_multiplayer(
+        &mut self,
+        server_addr: SocketAddr,
+        _player_name: &str,
+    ) -> Result<(), String> {
+        let mut session = NetSession::new(0, 60.0);
+        let bind_addr: SocketAddr = "0.0.0.0:0".parse().unwrap();
+        session
+            .connect_udp(bind_addr, server_addr)
+            .map_err(|e| format!("multiplayer UDP connect failed: {e}"))?;
+        self.net_session = Some(session);
+        self.net_input_tick = 0;
+        Ok(())
+    }
+
+    pub fn step_multiplayer(&mut self, dt: f32, move_x: f32, move_z: f32, jump: bool) {
+        let Some(session) = self.net_session.as_mut() else {
+            return;
+        };
+        let _ = session.poll_network();
+        if session.is_connected() {
+            self.net_input_tick = self.net_input_tick.wrapping_add(1).max(1);
+            let _ = session.send_input(ClientInput {
+                tick: self.net_input_tick,
+                move_x,
+                move_z,
+                jump,
+            });
+            let _ = session.poll_network();
+        }
+        let local_id = session.local_entity_id;
+        let snapshot: Vec<aether_core::ReplicatedEntity> =
+            session.entities.values().copied().collect();
+        let active_ids: BTreeSet<u32> = snapshot.iter().map(|e| e.id).collect();
+        let alpha = (dt * 12.0).clamp(0.05, 1.0);
+
+        // Despawn remote avatars that disconnected or left interest area.
+        let stale: Vec<u32> = self
+            .remote_avatars
+            .keys()
+            .copied()
+            .filter(|id| !active_ids.contains(id))
+            .collect();
+        for rid in stale {
+            if let Some(eid) = self.remote_avatars.remove(&rid) {
+                self.scene.delete(eid);
+            }
+            self.interp_states.remove(&rid);
+        }
+
+        for rep in snapshot {
+            if rep.id == local_id {
+                let target_eye = Vec3::new(rep.pos.x, rep.pos.y + 1.6, rep.pos.z + 4.0);
+                self.cam_eye = self.cam_eye.lerp(target_eye, alpha);
+                continue;
+            }
+            let smoothed = {
+                let cur = self.interp_states.entry(rep.id).or_insert(rep.pos);
+                *cur = cur.lerp(rep.pos, alpha);
+                *cur
+            };
+            let direct_eid = EntityId(u64::from(rep.id));
+            if let Some(ent) = self.scene.entities.get_mut(&direct_eid) {
+                ent.transform.translation = smoothed.to_array();
+                continue;
+            }
+            let avatar_eid = if let Some(&eid) = self.remote_avatars.get(&rep.id) {
+                eid
+            } else {
+                let mat_id = self.scene.alloc_material(format!("RemoteAvatarMat_{}", rep.id));
+                if let Some(m) = self.scene.materials.get_mut(&mat_id) {
+                    m.base_color = [0.18, 0.78, 0.96, 1.0];
+                    m.metallic = 0.25;
+                    m.roughness = 0.28;
+                    m.emissive = [0.15, 0.45, 0.65];
+                }
+                let eid = self.scene.spawn(format!("RemotePlayer_{}", rep.id));
+                if let Some(ent) = self.scene.entities.get_mut(&eid) {
+                    ent.transform.scale = [0.7, 1.7, 0.7];
+                    ent.mesh = Some(MeshRef {
+                        asset_path: "primitive:cube".to_string(),
+                        ..Default::default()
+                    });
+                    ent.material = Some(mat_id);
+                }
+                self.remote_avatars.insert(rep.id, eid);
+                eid
+            };
+            if let Some(ent) = self.scene.entities.get_mut(&avatar_eid) {
+                ent.transform.translation = smoothed.to_array();
+            }
         }
     }
 

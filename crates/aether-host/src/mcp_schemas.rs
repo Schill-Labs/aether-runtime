@@ -937,6 +937,13 @@ struct NativeMeshletStreamingStatsArgs {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NativePluginsReloadArgs {
+    dir: Option<String>,
+    dll_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum AnimEditorActionArg {
     Inspect,
@@ -2278,6 +2285,16 @@ impl McpDispatcher {
             "native_meshlet_streaming_stats",
             "Query or configure virtualized 64KB Meshlet DAG LRU page streaming VRAM budget and residency stats.",
             strict_schema_for::<NativeMeshletStreamingStatsArgs>(false),
+        );
+        push(
+            "native_plugins_list",
+            "List loaded native C-ABI v1 dynamic plugins, reload counts, and live status strings.",
+            strict_schema_for::<EmptyArgs>(false),
+        );
+        push(
+            "native_plugins_reload",
+            "Scan a directory or load a native .dll/.so plugin and hot-reload any modified plugins via shadow copy.",
+            strict_schema_for::<NativePluginsReloadArgs>(false),
         );
         push(
             "native_anim_editor",

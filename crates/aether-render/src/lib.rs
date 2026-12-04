@@ -15,30 +15,26 @@ pub mod atmosphere;
 pub mod bindless;
 pub mod cinema_post;
 mod density;
-#[cfg(all(windows, any(feature = "intel-xess", feature = "intel-xess-framegen")))]
+#[cfg(windows)]
 mod dx12_com;
-#[cfg(all(
-    windows,
-    any(
-        feature = "amd-fsr",
-        feature = "amd-fsr-framegen",
-        feature = "nvidia-dlss",
-        feature = "intel-xess"
-    )
-))]
+#[cfg(windows)]
 mod dx12_upscale;
 mod environment;
 pub mod gizmo;
 pub mod gpu_particles;
 mod gpu_timing;
 mod half_res_gi;
-#[cfg(all(windows, feature = "intel-xess"))]
+#[cfg(windows)]
 pub mod intel_xess;
 #[cfg(all(windows, feature = "intel-xess-framegen"))]
 pub mod intel_framegen;
 mod knee_frame;
 pub mod mat_graph;
 pub mod meshlet;
+#[cfg(windows)]
+pub mod native_dlss_dx12;
+#[cfg(windows)]
+pub mod native_fsr_dx12;
 #[cfg(all(windows, feature = "nvidia-dlss"))]
 pub mod nvidia_dlss;
 #[cfg(all(windows, feature = "nvidia-dlss-framegen"))]
@@ -460,6 +456,8 @@ struct GpuState {
     vr_compositor: Option<VrStereoCompositor>,
     vr_eye_targets: Option<[VrEyeTarget; 2]>,
     vr_eye_temporal: [VrEyeTemporal; 2],
+    #[cfg(windows)]
+    native_upscaler: Option<upscaler::ActiveNativeUpscaler>,
 }
 
 /// Offscreen renderer: wgpu when possible, CPU stub otherwise.
@@ -1820,6 +1818,8 @@ impl Renderer {
                 vr_compositor: None,
                 vr_eye_targets: None,
                 vr_eye_temporal: [VrEyeTemporal::default(), VrEyeTemporal::default()],
+                #[cfg(windows)]
+                native_upscaler: None,
             }),
             stub_rgba: None,
         })
@@ -3505,7 +3505,16 @@ impl Renderer {
         });
         let mut bridge = RuntimeUpscalerBridge::new(vendor_id, is_dx12);
         bridge.set_config(self.upscaler_cfg);
-        bridge.telemetry([self.render_width, self.render_height], [self.width, self.height])
+        let mut tel = bridge.telemetry([self.render_width, self.render_height], [self.width, self.height]);
+        #[cfg(windows)]
+        if let Some(native) = self.gpu.as_ref().and_then(|g| g.native_upscaler.as_ref()) {
+            tel.active_backend = native.backend_name;
+            tel.hardware_accelerated = native.is_native_dll();
+            tel.dll_loaded = native.is_native_dll();
+            tel.provider_version = native.provider_version.clone();
+            tel.dispatches_executed = native.dispatches_executed;
+        }
+        tel
     }
 
     /// Configure VRAM byte budget for the virtualized meshlet DAG LRU page streamer.
@@ -6907,7 +6916,86 @@ impl Renderer {
             }
         }
 
-        if self.taa_enabled && !use_path_tracer {
+        #[allow(unused_mut)]
+        let mut native_upscaler_dispatched = false;
+        #[cfg(windows)]
+        if self.taa_enabled
+            && !use_path_tracer
+            && draw_post
+            && use_cinema_post
+            && self.upscaler_cfg.mode != UpscalerMode::TsrNative
+            && gpu.device.adapter_info().backend == wgpu::Backend::Dx12
+            && self.render_width >= 32
+            && self.render_height >= 32
+            && self.render_width <= self.width
+            && self.render_height <= self.height
+        {
+            let desired_key = (
+                self.upscaler_cfg.mode,
+                self.upscaler_cfg.quality,
+                [self.render_width, self.render_height],
+                [self.width, self.height],
+            );
+            let needs_open = gpu
+                .native_upscaler
+                .as_ref()
+                .is_none_or(|n| n.key != desired_key);
+            if needs_open {
+                gpu.native_upscaler = Some(upscaler::ActiveNativeUpscaler::open_for(
+                    &gpu.device,
+                    &gpu.queue,
+                    self.upscaler_cfg,
+                    [self.render_width, self.render_height],
+                    [self.width, self.height],
+                ));
+            }
+            if gpu
+                .native_upscaler
+                .as_ref()
+                .is_some_and(upscaler::ActiveNativeUpscaler::is_native_dll)
+            {
+                gpu.queue.submit([encoder.finish()]);
+                if let (Some(native), Some(temporal)) =
+                    (gpu.native_upscaler.as_mut(), gpu.temporal.as_ref())
+                {
+                    let tf = TemporalFrame {
+                        device: &gpu.device,
+                        queue: &gpu.queue,
+                        color: &temporal.color,
+                        depth: &gpu.pbr.depth_tex,
+                        motion_vectors: &temporal.motion,
+                        width: self.render_width,
+                        height: self.render_height,
+                        camera: self.camera,
+                        jitter,
+                        reset: temporal.reset,
+                    };
+                    let (cur_vp, _) = self.camera.view_proj(
+                        self.width as f32 / self.height.max(1) as f32,
+                    );
+                    let prev_vp = temporal.previous_view_proj.unwrap_or(cur_vp);
+                    if native
+                        .dispatch(
+                            tf,
+                            prev_vp,
+                            cur_vp,
+                            16.6,
+                            self.upscaler_cfg.quality.rcas_sharpness(),
+                        )
+                        .is_ok()
+                    {
+                        native_upscaler_dispatched = true;
+                    }
+                }
+                encoder = gpu
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("aether-post-after-native-upscale"),
+                    });
+            }
+        }
+
+        if self.taa_enabled && !use_path_tracer && !native_upscaler_dispatched {
             if let Some(taa) = &mut gpu.taa {
                 taa.resolve(
                     &gpu.queue,
@@ -6929,7 +7017,18 @@ impl Renderer {
         // Provider composition owns the final image when requested by the surface.
         if draw_post && use_cinema_post {
             if let (Some(cinema), Some(temporal)) = (&mut gpu.cinema_post, &gpu.temporal) {
-                let (hdr_view, hdr_size) = if !use_path_tracer && self.taa_enabled {
+                #[cfg(windows)]
+                let native_view = if native_upscaler_dispatched {
+                    gpu.native_upscaler.as_ref().and_then(|n| n.output_view())
+                } else {
+                    None
+                };
+                #[cfg(not(windows))]
+                let native_view: Option<&wgpu::TextureView> = None;
+
+                let (hdr_view, hdr_size) = if let Some(nv) = native_view {
+                    (nv, (self.width, self.height))
+                } else if !use_path_tracer && self.taa_enabled {
                     if let Some(taa) = &gpu.taa {
                         (taa.history_color_views()[taa.read_slot()], (self.width, self.height))
                     } else {
