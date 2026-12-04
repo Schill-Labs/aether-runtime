@@ -2977,9 +2977,15 @@ impl UnifiedBridge {
             .count()
     }
 
-    /// Collect visible entity geometry from `UnifiedScene` + `mesh_cache` for offscreen agent perception passes.
-    pub(crate) fn collect_eyes_draws(&self) -> Vec<EyesDrawSource> {
+    /// Collect visible entity geometry from `UnifiedScene` + `mesh_cache` + `greybox_brushes`
+    /// for offscreen agent perception passes. Missing meshes are reported in `unrendered` rather
+    /// than silently substituted with a fallback cube.
+    pub(crate) fn collect_eyes_draws(
+        &self,
+        greybox_brushes: &[aether_core::GreyboxBrush],
+    ) -> EyesDrawCollection {
         let mut draws = Vec::new();
+        let mut unrendered = Vec::new();
         for ent in self.scene.entities.values() {
             if !ent.visible {
                 continue;
@@ -3031,13 +3037,22 @@ impl UnifiedBridge {
                     }
                 }
             }
-            if !self.mesh_cache.contains_key(&mesh_key) {
-                mesh_key = "primitive:cube".to_string();
-            }
             let Some(cm) = self.mesh_cache.get(&mesh_key) else {
+                unrendered.push(UnrenderedEntity {
+                    entity_id: ent.id.0,
+                    name: ent.name.clone(),
+                    mesh_path: mref.asset_path.clone(),
+                    reason: "mesh_not_in_cache".to_string(),
+                });
                 continue;
             };
             if cm.vertices.is_empty() || cm.indices.is_empty() {
+                unrendered.push(UnrenderedEntity {
+                    entity_id: ent.id.0,
+                    name: ent.name.clone(),
+                    mesh_path: mref.asset_path.clone(),
+                    reason: "empty_mesh_geometry".to_string(),
+                });
                 continue;
             }
             let double_sided = ent
@@ -3066,7 +3081,61 @@ impl UnifiedBridge {
                 indices: cm.indices.clone(),
             });
         }
-        draws
+
+        for (idx, brush) in greybox_brushes.iter().enumerate() {
+            let matched = self
+                .scene
+                .entities
+                .values()
+                .find(|e| e.name == brush.id);
+            if let Some(ent) = matched {
+                if !ent.visible {
+                    continue;
+                }
+            }
+            let entity_id = matched
+                .map(|e| e.id.0)
+                .unwrap_or_else(|| 0x00ff_0000_0000_0001u64.wrapping_add(idx as u64));
+            match aether_core::build_greybox_mesh(brush) {
+                Ok(gm) => {
+                    if gm.positions.is_empty() || gm.indices.is_empty() {
+                        unrendered.push(UnrenderedEntity {
+                            entity_id,
+                            name: brush.id.clone(),
+                            mesh_path: format!("greybox:{}", brush.id),
+                            reason: "empty_greybox_geometry".to_string(),
+                        });
+                        continue;
+                    }
+                    let vertices: Vec<[f32; 6]> = gm
+                        .positions
+                        .iter()
+                        .enumerate()
+                        .map(|(vi, p)| {
+                            let n = gm.normals.get(vi).copied().unwrap_or([0.0, 1.0, 0.0]);
+                            [p[0], p[1], p[2], n[0], n[1], n[2]]
+                        })
+                        .collect();
+                    draws.push(EyesDrawSource {
+                        entity_id,
+                        model: Mat4::IDENTITY.to_cols_array_2d(),
+                        double_sided: false,
+                        vertices,
+                        indices: gm.indices,
+                    });
+                }
+                Err(err) => {
+                    unrendered.push(UnrenderedEntity {
+                        entity_id,
+                        name: brush.id.clone(),
+                        mesh_path: format!("greybox:{}", brush.id),
+                        reason: format!("greybox_build_failed: {err}"),
+                    });
+                }
+            }
+        }
+
+        EyesDrawCollection { draws, unrendered }
     }
 
     /// Return structured material properties for an entity in `UnifiedScene`.
@@ -3097,6 +3166,21 @@ pub(crate) struct EyesDrawSource {
     pub double_sided: bool,
     pub vertices: Vec<[f32; 6]>,
     pub indices: Vec<u32>,
+}
+
+/// Visible entity that could not be rasterized into the perception G-buffer (missing/empty mesh).
+#[derive(Clone, Debug)]
+pub(crate) struct UnrenderedEntity {
+    pub entity_id: u64,
+    pub name: String,
+    pub mesh_path: String,
+    pub reason: String,
+}
+
+/// Output of [`UnifiedBridge::collect_eyes_draws`].
+pub(crate) struct EyesDrawCollection {
+    pub draws: Vec<EyesDrawSource>,
+    pub unrendered: Vec<UnrenderedEntity>,
 }
 
 pub fn _assert_tx_types_compile(_: Option<SceneTransaction>) {}

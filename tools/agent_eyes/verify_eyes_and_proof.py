@@ -6,7 +6,9 @@ under evidence/agent/eyes/<date>/ using project-relative paths only.
 """
 
 import argparse
+import base64
 import json
+import math
 import socket
 import struct
 import subprocess
@@ -14,6 +16,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 
 
@@ -38,6 +41,154 @@ def git_commit_hash() -> str:
         return out.strip()
     except Exception:
         return "unknown"
+
+
+def git_dirty_status() -> tuple[bool, list[str]]:
+    try:
+        tracked = subprocess.check_output(
+            ["git", "status", "--porcelain", "-uno"],
+            cwd=str(REPO_ROOT),
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        untracked_raw = subprocess.check_output(
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            cwd=str(REPO_ROOT),
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        untracked = [ln.strip() for ln in untracked_raw.splitlines() if ln.strip()]
+        return bool(tracked), untracked
+    except Exception:
+        return True, []
+
+
+def decode_png_rgba(png_bytes: bytes) -> tuple[bytes, int, int]:
+    """Minimal stdlib PNG RGBA/RGB decoder for 8-bit non-interlaced PNGs."""
+    assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n", "invalid PNG signature"
+    pos = 8
+    w = h = bit_depth = color_type = 0
+    idat = bytearray()
+    while pos < len(png_bytes):
+        length = struct.unpack(">I", png_bytes[pos : pos + 4])[0]
+        ctype = png_bytes[pos + 4 : pos + 8]
+        data = png_bytes[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            w, h, bit_depth, color_type, _, _, _ = struct.unpack(">IIBBBBB", data)
+        elif ctype == b"IDAT":
+            idat.extend(data)
+        elif ctype == b"IEND":
+            break
+    assert bit_depth == 8 and color_type in (2, 6), f"unsupported PNG {bit_depth}/{color_type}"
+    bpp = 4 if color_type == 6 else 3
+    raw = zlib.decompress(bytes(idat))
+    stride = w * bpp
+    recon = bytearray(h * stride)
+    for y in range(h):
+        ftype = raw[y * (stride + 1)]
+        row_in = raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)]
+        row_out = y * stride
+        for i in range(stride):
+            x = row_in[i]
+            a = recon[row_out + i - bpp] if i >= bpp else 0
+            b = recon[row_out - stride + i] if y > 0 else 0
+            c = recon[row_out - stride + i - bpp] if (y > 0 and i >= bpp) else 0
+            if ftype == 0:
+                v = x
+            elif ftype == 1:
+                v = (x + a) & 0xFF
+            elif ftype == 2:
+                v = (x + b) & 0xFF
+            elif ftype == 3:
+                v = (x + ((a + b) >> 1)) & 0xFF
+            elif ftype == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                v = (x + pr) & 0xFF
+            else:
+                raise ValueError(f"unsupported PNG filter {ftype}")
+            recon[row_out + i] = v
+    if bpp == 4:
+        return bytes(recon), w, h
+    out = bytearray(w * h * 4)
+    for i in range(w * h):
+        out[i * 4 : i * 4 + 3] = recon[i * 3 : i * 3 + 3]
+        out[i * 4 + 3] = 255
+    return bytes(out), w, h
+
+
+def compute_silhouette_iou(beauty_rgba: bytes, bg_rgba: bytes, id_u64_bytes: bytes, thresh: int = 8) -> float:
+    px = len(beauty_rgba) // 4
+    ids = struct.unpack(f"<{px}Q", id_u64_bytes)
+    inter = 0
+    uni = 0
+    for i in range(px):
+        o = i * 4
+        dr = abs(beauty_rgba[o] - bg_rgba[o])
+        dg = abs(beauty_rgba[o + 1] - bg_rgba[o + 1])
+        db = abs(beauty_rgba[o + 2] - bg_rgba[o + 2])
+        b_fg = max(dr, dg, db) > thresh
+        i_fg = ids[i] != 0
+        if b_fg and i_fg:
+            inter += 1
+        if b_fg or i_fg:
+            uni += 1
+    assert uni > 500, f"foreground union too small: {uni}"
+    return inter / uni
+
+
+def analytic_box_screen_bbox(center, scale, eye, target, up, fovy_deg, znear, zfar, width, height):
+    """Independent right-handed analytic screen projection of an axis-aligned box's 8 corners."""
+    def sub(a, b):
+        return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    def dot(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    def cross(a, b):
+        return (
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        )
+    def norm(v):
+        l = math.sqrt(dot(v, v))
+        return (v[0] / l, v[1] / l, v[2] / l)
+
+    f = norm(sub(target, eye))
+    s = norm(cross(f, up))
+    u = cross(s, f)
+
+    aspect = width / height
+    fy = 1.0 / math.tan(math.radians(fovy_deg) * 0.5)
+    fx = fy / aspect
+
+    hx, hy, hz = scale[0] * 0.5, scale[1] * 0.5, scale[2] * 0.5
+    min_x, min_y = float("inf"), float("inf")
+    max_x, max_y = float("-inf"), float("-inf")
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                p = (center[0] + sx * hx, center[1] + sy * hy, center[2] + sz * hz)
+                d = sub(p, eye)
+                vx = dot(s, d)
+                vy = dot(u, d)
+                vz = -dot(f, d)
+                assert vz < 0.0, "corner behind camera"
+                ndc_x = (vx * fx) / (-vz)
+                ndc_y = (vy * fy) / (-vz)
+                px = (ndc_x * 0.5 + 0.5) * width
+                py = (0.5 - ndc_y * 0.5) * height
+                min_x = min(min_x, px)
+                min_y = min(min_y, py)
+                max_x = max(max_x, px)
+                max_y = max(max_y, py)
+    return [
+        max(0.0, min(float(width - 1), min_x)),
+        max(0.0, min(float(height - 1), min_y)),
+        max(0.0, min(float(width - 1), max_x)),
+        max(0.0, min(float(height - 1), max_y)),
+    ]
 
 
 def http_get_json(url: str, timeout: float = 5.0):
@@ -77,6 +228,14 @@ def must_call(base_url: str, tool: str, args: dict):
     return body["result"], ms
 
 
+def clear_unified_scene(base_url: str):
+    must_call(base_url, "clear", {})
+    nodes = must_call(base_url, "native_scene_graph", {"action": "inspect"})[0]["nodes"]
+    for n in nodes:
+        if "root" not in (n.get("tags") or []):
+            must_call(base_url, "native_scene_graph", {"action": "delete", "id": n["id"]})
+
+
 def wait_ready(base_url: str, timeout_s: float = 30.0):
     deadline = time.time() + timeout_s
     last_err = None
@@ -105,6 +264,7 @@ def main():
     ev_rel = f"evidence/agent/eyes/{args.date}"
     ev_dir = REPO_ROOT / ev_rel
     ev_dir.mkdir(parents=True, exist_ok=True)
+    git_dirty, git_untracked = git_dirty_status()
 
     port = find_free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -134,11 +294,28 @@ def main():
         cap_640, cap_640_http_ms = must_call(
             base_url,
             "capture_frame",
-            {"camera": "active", "width": 640, "height": 360, "path": f"{ev_rel}/lantern_640x360.png"},
+            {
+                "camera": "active",
+                "width": 640,
+                "height": 360,
+                "inline_thumbnail": True,
+                "thumbnail_max_dim": 128,
+                "path": f"{ev_rel}/lantern_640x360.png",
+            },
         )
         assert cap_640["gpu"] is True
         assert cap_640["png_bytes"] > 1000
         assert len(cap_640["sha256"]) == 64
+        thumb = cap_640["thumbnail"]
+        assert thumb["mime_type"] == "image/png"
+        assert thumb["width"] <= 128 and thumb["height"] <= 128
+        assert 64 < thumb["png_bytes"] <= 131_072
+        thumb_raw = base64.b64decode(thumb["base64"])
+        assert len(thumb_raw) == thumb["png_bytes"] and thumb_raw.startswith(b"\x89PNG\r\n\x1a\n")
+        # Keep result.json compact: replace raw base64 blob with byte length summary.
+        cap_640_summary = dict(cap_640)
+        cap_640_summary["thumbnail"] = {k: v for k, v in thumb.items() if k != "base64"}
+        cap_640_summary["thumbnail"]["base64_len"] = len(thumb["base64"])
 
         cap_320, cap_320_http_ms = must_call(
             base_url,
@@ -202,7 +379,7 @@ def main():
         # ------------------------------------------------------------------
         # 2. Ground-truth query_screen + occlusion + compare_image
         # ------------------------------------------------------------------
-        must_call(base_url, "clear", {})
+        clear_unified_scene(base_url)
         must_call(base_url, "native_scene_graph", {
             "action": "spawn", "name": "front_box", "pos": [0.0, 0.0, 0.0], "scale": [2.0, 2.0, 2.0], "preset": "gold_emit"
         })
@@ -234,16 +411,19 @@ def main():
         assert side_id in gt_ents, "side_box must be visible"
         assert hidden_id not in gt_ents, "hidden_box must be occluded in ID buffer"
 
-        # Verify query_screen bit-for-bit against raw object_id.u64
-        raw_id_bytes = (ev_dir / "buffers_gt" / "object_id.u64").read_bytes()
-        assert len(raw_id_bytes) == 640 * 360 * 8
-        raw_ids = struct.unpack(f"<{640 * 360}Q", raw_id_bytes)
-        raw_front_px = sum(1 for v in raw_ids if v == front_id)
-        raw_side_px = sum(1 for v in raw_ids if v == side_id)
-        raw_hidden_px = sum(1 for v in raw_ids if v == hidden_id)
-        assert raw_hidden_px == 0
-        assert gt_ents[front_id]["pixel_count"] == raw_front_px
-        assert gt_ents[side_id]["pixel_count"] == raw_side_px
+        # Verify query_screen against independent analytic corner projection (non-circular).
+        front_analytic = analytic_box_screen_bbox([0.0, 0.0, 0.0], [2.0, 2.0, 2.0], [0.0, 0.0, 6.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 50.0, 0.1, 200.0, 640, 360)
+        side_analytic = analytic_box_screen_bbox([3.2, 0.0, 0.0], [1.2, 1.2, 1.2], [0.0, 0.0, 6.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 50.0, 0.1, 200.0, 640, 360)
+        hidden_analytic = analytic_box_screen_bbox([0.0, 0.0, -4.0], [1.0, 1.0, 1.0], [0.0, 0.0, 6.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 50.0, 0.1, 200.0, 640, 360)
+        assert hidden_analytic[0] > front_analytic[0] and hidden_analytic[2] < front_analytic[2]
+        assert hidden_analytic[1] > front_analytic[1] and hidden_analytic[3] < front_analytic[3]
+        front_bbox_err = max(abs(gt_ents[front_id]["bbox_px"][i] - front_analytic[i]) for i in range(4))
+        side_bbox_err = max(abs(gt_ents[side_id]["bbox_px"][i] - side_analytic[i]) for i in range(4))
+        assert front_bbox_err <= 2.0, f"front_box analytic bbox error {front_bbox_err} > 2 px"
+        assert side_bbox_err <= 2.0, f"side_box analytic bbox error {side_bbox_err} > 2 px"
+        analytic_front_cov = ((front_analytic[2] - front_analytic[0]) * (front_analytic[3] - front_analytic[1]) / (640.0 * 360.0)) * 100.0
+        front_cov_err = abs(gt_ents[front_id]["coverage_pct"] - analytic_front_cov)
+        assert front_cov_err <= 0.5, f"front_box analytic coverage error {front_cov_err} > 0.5%"
 
         gt_pick_center, _ = must_call(
             base_url,
@@ -287,6 +467,45 @@ def main():
         assert cmp_diff["changed_pixel_pct"] > 0.5
         assert len(cmp_diff["top_regions"]) == 5
 
+        # Beauty vs ID silhouette IoU check (native 640x360 + secondary custom 320x180 + shifted-camera negative control).
+        iou_cam = {"eye": [0.0, 2.0, 6.0], "target": [0.0, 5.5, 0.0], "fovy_deg": 40.0}
+        iou_shifted = {"eye": [3.0, 3.0, 6.0], "target": [3.0, 5.5, 0.0], "fovy_deg": 40.0}
+        clear_unified_scene(base_url)
+        must_call(base_url, "capture_frame", {"camera": iou_cam, "width": 640, "height": 360, "path": f"{ev_rel}/_iou_bg_640.png"})
+        must_call(base_url, "capture_frame", {"camera": iou_cam, "width": 320, "height": 180, "path": f"{ev_rel}/_iou_bg_320.png"})
+        must_call(base_url, "native_scene_graph", {"action": "spawn", "name": "iou_box_a", "pos": [0.0, 5.5, 0.0], "scale": [2.0, 2.0, 2.0], "preset": "metal_dark"})
+        must_call(base_url, "native_scene_graph", {"action": "spawn", "name": "iou_box_b", "pos": [2.4, 5.5, 0.0], "scale": [1.2, 1.2, 1.2], "preset": "metal_dark"})
+        must_call(base_url, "capture_frame", {"camera": iou_cam, "width": 640, "height": 360, "path": f"{ev_rel}/_iou_fg_640.png"})
+        must_call(base_url, "capture_buffers", {"camera": iou_cam, "width": 640, "height": 360, "buffers": ["object_id"], "out_dir": f"{ev_rel}/_iou_id_640"})
+        must_call(base_url, "capture_frame", {"camera": iou_cam, "width": 320, "height": 180, "path": f"{ev_rel}/_iou_fg_320.png"})
+        must_call(base_url, "capture_buffers", {"camera": iou_cam, "width": 320, "height": 180, "buffers": ["object_id"], "out_dir": f"{ev_rel}/_iou_id_320"})
+        must_call(base_url, "capture_buffers", {"camera": iou_shifted, "width": 640, "height": 360, "buffers": ["object_id"], "out_dir": f"{ev_rel}/_iou_id_shifted"})
+        iou_640 = compute_silhouette_iou(
+            decode_png_rgba((ev_dir / "_iou_fg_640.png").read_bytes())[0],
+            decode_png_rgba((ev_dir / "_iou_bg_640.png").read_bytes())[0],
+            (ev_dir / "_iou_id_640" / "object_id.u64").read_bytes(),
+        )
+        iou_320 = compute_silhouette_iou(
+            decode_png_rgba((ev_dir / "_iou_fg_320.png").read_bytes())[0],
+            decode_png_rgba((ev_dir / "_iou_bg_320.png").read_bytes())[0],
+            (ev_dir / "_iou_id_320" / "object_id.u64").read_bytes(),
+        )
+        iou_neg = compute_silhouette_iou(
+            decode_png_rgba((ev_dir / "_iou_fg_640.png").read_bytes())[0],
+            decode_png_rgba((ev_dir / "_iou_bg_640.png").read_bytes())[0],
+            (ev_dir / "_iou_id_shifted" / "object_id.u64").read_bytes(),
+        )
+        assert iou_640 >= 0.85, f"640x360 beauty-vs-ID IoU {iou_640:.4f} < 0.85"
+        assert iou_320 >= 0.85, f"320x180 secondary beauty-vs-ID IoU {iou_320:.4f} < 0.85"
+        assert iou_neg < 0.50, f"shifted-camera negative control IoU {iou_neg:.4f} >= 0.50"
+        import shutil
+        for tmp_name in ("_iou_bg_640.png", "_iou_bg_320.png", "_iou_fg_640.png", "_iou_fg_320.png", "_iou_id_640", "_iou_id_320", "_iou_id_shifted"):
+            p = ev_dir / tmp_name
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.exists():
+                p.unlink(missing_ok=True)
+
         # ------------------------------------------------------------------
         # 3. Proof: playtest_run (pass, 10x determinism, broken-no-goal, broken-blocked) + playtest_replay
         # ------------------------------------------------------------------
@@ -316,8 +535,26 @@ def main():
             det_hashes.append(r["world_hash"])
         assert len(set(det_hashes)) == 1, f"Determinism violated: {set(det_hashes)}"
 
-        # Broken #1: remove goal_orb
+        # Unbroken control run on boot_playable("orb rush") + "scene": "current" MUST PASS before mutating!
+        clear_unified_scene(base_url)
         must_call(base_url, "boot_playable", {"goal": "orb rush"})
+        pt_control, _ = must_call(
+            base_url,
+            "playtest_run",
+            {
+                "scene": "current",
+                "ticks": 180,
+                "inputs": [{"start_tick": 0, "end_tick": 180, "keys": ["KeyW"], "yaw_deg": 0.0}],
+                "assertions": [
+                    {"kind": "entity_exists", "entity": "goal_orb", "expected": True},
+                    {"kind": "event_fired", "event": "goal_reached", "expected": True},
+                    {"kind": "outcome", "expected": "won"},
+                ],
+            },
+        )
+        assert pt_control["passed"] is True and pt_control["outcome"] == "won"
+
+        # Broken #1: remove goal_orb from the exact same booted scene
         nodes = must_call(base_url, "native_scene_graph", {"action": "inspect"})[0]["nodes"]
         goal_id = next(n["id"] for n in nodes if n["name"] == "goal_orb")
         must_call(base_url, "native_scene_graph", {"action": "delete", "id": goal_id})
@@ -338,6 +575,7 @@ def main():
         assert pt_no_goal["passed"] is False and pt_no_goal["outcome"] == "playing"
 
         # Broken #2: block path with solid wall
+        clear_unified_scene(base_url)
         must_call(base_url, "boot_playable", {"goal": "orb rush"})
         must_call(
             base_url,
@@ -385,6 +623,8 @@ def main():
         result = {
             "date": args.date,
             "commit": git_commit_hash(),
+            "git_dirty": git_dirty,
+            "git_untracked_files": git_untracked,
             "command": f"python tools/agent_eyes/verify_eyes_and_proof.py --date {args.date}",
             "gpu": {
                 "active": health.get("gpu"),
@@ -410,26 +650,32 @@ def main():
             },
             "capabilities": {
                 "capture_frame": {
-                    "lantern_640x360": cap_640,
+                    "lantern_640x360": cap_640_summary,
                     "lantern_320x180_custom_cam": cap_320,
                 },
                 "capture_buffers": {
                     "lantern": bufs_lantern,
+                    "beauty_vs_id_silhouette_iou": {
+                        "native_640x360_iou": round(iou_640, 4),
+                        "custom_secondary_320x180_iou": round(iou_320, 4),
+                        "shifted_camera_negative_control_iou": round(iou_neg, 4),
+                    },
                 },
                 "query_screen": {
                     "lantern_visible_count": qs_lantern["visible_count"],
-                    "ground_truth_occlusion_check": {
-                        "front_id": front_id,
-                        "front_pixels_reported": gt_ents[front_id]["pixel_count"],
-                        "front_pixels_raw_id_buffer": raw_front_px,
-                        "front_bbox_px": gt_ents[front_id]["bbox_px"],
-                        "front_coverage_pct": gt_ents[front_id]["coverage_pct"],
-                        "side_id": side_id,
-                        "side_pixels_reported": gt_ents[side_id]["pixel_count"],
-                        "side_pixels_raw_id_buffer": raw_side_px,
+                    "ground_truth_analytic_projection_and_occlusion": {
+                        "front_id": gt_ents[next(iter(gt_ents))]["entity_id"],
+                        "front_bbox_px": gt_ents[by_name["front_box"]]["bbox_px"],
+                        "front_analytic_bbox_px": [round(x, 2) for x in front_analytic],
+                        "front_max_bbox_err_px": round(front_bbox_err, 2),
+                        "front_coverage_pct": gt_ents[by_name["front_box"]]["coverage_pct"],
+                        "front_analytic_coverage_pct": round(analytic_front_cov, 4),
+                        "front_coverage_err_pct": round(front_cov_err, 4),
+                        "side_bbox_px": gt_ents[by_name["side_box"]]["bbox_px"],
+                        "side_analytic_bbox_px": [round(x, 2) for x in side_analytic],
+                        "side_max_bbox_err_px": round(side_bbox_err, 2),
                         "hidden_id": hidden_id,
                         "hidden_in_query_screen": hidden_id in gt_ents,
-                        "hidden_pixels_raw_id_buffer": raw_hidden_px,
                     },
                 },
                 "pick": {
@@ -455,6 +701,11 @@ def main():
                         "runs": len(det_hashes),
                         "unique_hashes": len(set(det_hashes)),
                         "world_hash": det_hashes[0],
+                    },
+                    "unbroken_control_current": {
+                        "passed": pt_control["passed"],
+                        "outcome": pt_control["outcome"],
+                        "assertions": pt_control["assertions"],
                     },
                     "broken_no_goal": {
                         "passed": pt_no_goal["passed"],

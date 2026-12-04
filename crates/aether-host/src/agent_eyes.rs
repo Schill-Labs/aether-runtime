@@ -19,12 +19,19 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
 pub const MAX_CAPTURE_DIM: u32 = 4096;
 pub const MAX_CAPTURE_PIXELS: u64 = 16_777_216; // 4096 * 4096
+pub const MAX_BUFFER_DIM: u32 = 2048;
+pub const MAX_BUFFER_PIXELS: u64 = 4_194_304; // 2048 * 2048
 pub const MAX_CAPTURE_FRAMES: u32 = 64;
+pub const MAX_THUMBNAIL_DIM: u32 = 512;
+pub const MIN_THUMBNAIL_DIM: u32 = 16;
+pub const MAX_INLINE_THUMBNAIL_BYTES: usize = 131_072; // 128 KiB PNG cap
+pub const EYES_OUTPUT_ROOT_REL: &str = "evidence/agent/eyes";
 
 // ============================================================================
 // Typed Argument Schemas (`schemars` 0.8, Draft-07, strict additionalProperties=false)
@@ -57,8 +64,12 @@ pub struct CaptureFrameArgs {
     pub height: Option<u32>,
     /// Number of frames to render (`1..=64`). Defaults to `1`.
     pub frames: Option<u32>,
-    /// Output PNG path inside the project folder. Defaults to `target/agent_eyes/frame_<hash8>.png`.
+    /// Output `.png` path inside `evidence/agent/eyes/`. Defaults to `evidence/agent/eyes/_captures/frame_<hash8>.png`.
     pub path: Option<String>,
+    /// When `true`, embeds a downscaled base64 PNG thumbnail (capped at 128 KiB) for remote MCP clients.
+    pub inline_thumbnail: Option<bool>,
+    /// Maximum width/height of the optional inline thumbnail (`16..=512`, default `256`).
+    pub thumbnail_max_dim: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -270,42 +281,48 @@ pub(crate) fn register_eyes_and_proof_schemas(
         bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
         bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
         bound_prop(&mut s, "frames", Some(1.0), Some(f64::from(MAX_CAPTURE_FRAMES)));
+        bound_prop(
+            &mut s,
+            "thumbnail_max_dim",
+            Some(f64::from(MIN_THUMBNAIL_DIM)),
+            Some(f64::from(MAX_THUMBNAIL_DIM)),
+        );
         push(
             "capture_frame",
-            "Render the current scene from a named, active, or explicit camera to a PNG at a chosen resolution; returns path, size, sha256 hash, and frame time.",
+            "Render the current scene from a named, active, or explicit camera to a PNG at a chosen resolution; returns path, size, sha256 hash, frame time, and optional inline base64 thumbnail.",
             s,
         );
     }
     {
         let mut s = strict_eyes_schema::<CaptureBuffersArgs>();
-        bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
-        bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
+        bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_BUFFER_DIM)));
+        bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_BUFFER_DIM)));
         push(
             "capture_buffers",
-            "Render GPU depth, 64-bit object-ID, and world-normal buffers for the requested camera and resolution.",
+            "Render GPU depth, 64-bit object-ID, and world-normal buffers (up to 2048x2048) for the requested camera and resolution.",
             s,
         );
     }
     {
         let mut s = strict_eyes_schema::<QueryScreenArgs>();
-        bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
-        bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
+        bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_BUFFER_DIM)));
+        bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_BUFFER_DIM)));
         bound_prop(&mut s, "min_coverage_pct", Some(0.0), Some(100.0));
         push(
             "query_screen",
-            "Return visible entities with exact pixel bounding boxes and screen coverage percentage computed directly from the GPU object-ID buffer.",
+            "Return visible entities with exact pixel bounding boxes and screen coverage percentage computed directly from the GPU object-ID buffer (up to 2048x2048).",
             s,
         );
     }
     {
         let mut s = strict_eyes_schema::<PickArgs>();
-        bound_prop(&mut s, "x", Some(0.0), Some(f64::from(MAX_CAPTURE_DIM - 1)));
-        bound_prop(&mut s, "y", Some(0.0), Some(f64::from(MAX_CAPTURE_DIM - 1)));
-        bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
-        bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_CAPTURE_DIM)));
+        bound_prop(&mut s, "x", Some(0.0), Some(f64::from(MAX_BUFFER_DIM - 1)));
+        bound_prop(&mut s, "y", Some(0.0), Some(f64::from(MAX_BUFFER_DIM - 1)));
+        bound_prop(&mut s, "width", Some(1.0), Some(f64::from(MAX_BUFFER_DIM)));
+        bound_prop(&mut s, "height", Some(1.0), Some(f64::from(MAX_BUFFER_DIM)));
         push(
             "pick",
-            "Pick screen pixel (x, y) from the GPU G-buffer and return entity, unprojected 3D world position, world normal, metric depth, and material.",
+            "Pick screen pixel (x, y) from the GPU G-buffer (up to 2048x2048) and return entity, unprojected 3D world position, world normal, metric depth, and material.",
             s,
         );
     }
@@ -426,32 +443,53 @@ fn strip_windows_verbatim(p: &Path) -> PathBuf {
     }
 }
 
-/// Resolve the canonical project root directory for path sandboxing.
-pub(crate) fn project_root() -> PathBuf {
-    if let Ok(env_root) = std::env::var("AETHER_PROJECT_ROOT") {
-        let p = PathBuf::from(env_root.trim());
-        if p.is_dir() {
-            return strip_windows_verbatim(&fs::canonicalize(&p).unwrap_or(p));
+/// Pure project root resolver (no compile-time `CARGO_MANIFEST_DIR` fallback).
+/// Fails if `env_root` is invalid or no ancestor of `cwd` contains `Cargo.toml` and `crates/`.
+pub fn find_project_root(env_root: Option<&str>, cwd: &Path) -> Result<PathBuf, String> {
+    if let Some(raw_env) = env_root {
+        let trimmed = raw_env.trim();
+        if trimmed.is_empty() {
+            return Err(
+                "AETHER_PROJECT_ROOT is set to an empty string; unset it or point it to an Aether project directory"
+                    .to_string(),
+            );
+        }
+        let p = PathBuf::from(trimmed);
+        if !p.is_dir() {
+            return Err(format!(
+                "AETHER_PROJECT_ROOT '{trimmed}' does not point to an existing directory"
+            ));
+        }
+        return fs::canonicalize(&p)
+            .map(|c| strip_windows_verbatim(&c))
+            .map_err(|e| format!("failed to canonicalize AETHER_PROJECT_ROOT '{trimmed}': {e}"));
+    }
+
+    let mut cur = cwd;
+    loop {
+        if cur.join("Cargo.toml").is_file() && cur.join("crates").is_dir() {
+            return fs::canonicalize(cur)
+                .map(|c| strip_windows_verbatim(&c))
+                .map_err(|e| format!("failed to canonicalize project root: {e}"));
+        }
+        match cur.parent() {
+            Some(parent) => cur = parent,
+            None => break,
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut cur = cwd.as_path();
-        loop {
-            if cur.join("Cargo.toml").is_file() && cur.join("crates").is_dir() {
-                return strip_windows_verbatim(&fs::canonicalize(cur).unwrap_or_else(|_| cur.to_path_buf()));
-            }
-            match cur.parent() {
-                Some(parent) => cur = parent,
-                None => break,
-            }
-        }
-    }
-    let manifest_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
-    strip_windows_verbatim(&fs::canonicalize(&manifest_root).unwrap_or(manifest_root))
+
+    Err(
+        "project root not found: set AETHER_PROJECT_ROOT or run from inside an Aether project folder containing Cargo.toml and crates/"
+            .to_string(),
+    )
+}
+
+/// Resolve the canonical project root directory for path sandboxing (fails if no project root is found).
+pub(crate) fn project_root() -> Result<PathBuf, String> {
+    let env_root = std::env::var("AETHER_PROJECT_ROOT").ok();
+    let cwd = std::env::current_dir()
+        .map_err(|e| format!("failed to determine current working directory: {e}"))?;
+    find_project_root(env_root.as_deref(), &cwd)
 }
 
 fn normalize_lexical(path: &Path) -> Result<PathBuf, &'static str> {
@@ -472,7 +510,10 @@ fn normalize_lexical(path: &Path) -> Result<PathBuf, &'static str> {
     Ok(out)
 }
 
-/// Strictly resolve a caller-supplied path and guarantee it stays inside `project_root()`.
+/// Strictly resolve a caller-supplied path:
+/// - Reads (`must_exist == true`) must resolve strictly inside `project_root()`.
+/// - Writes (`must_exist == false`) must resolve strictly inside `<project_root>/evidence/agent/eyes/`
+///   and enforce `.png` / `.json` extensions on file outputs.
 pub(crate) fn resolve_project_path(
     raw: &str,
     field: &str,
@@ -500,12 +541,19 @@ pub(crate) fn resolve_project_path(
         return Err(format_eyes_error(
             tool,
             field,
-            "project-relative path inside the project folder (UNC/device paths are forbidden)",
+            "project-relative path (UNC/device paths are forbidden)",
             &format!("rejected UNC/device path '{trimmed}'"),
         ));
     }
 
-    let root = project_root();
+    let root = project_root().map_err(|e| {
+        format_eyes_error(
+            tool,
+            field,
+            "valid Aether project root (Cargo.toml + crates/ or AETHER_PROJECT_ROOT)",
+            &e,
+        )
+    })?;
     let raw_path = Path::new(trimmed);
     let combined = if raw_path.is_absolute() {
         raw_path.to_path_buf()
@@ -560,19 +608,70 @@ pub(crate) fn resolve_project_path(
         return Ok(canon);
     }
 
-    // Reject dangling or existing symlinks at target write path.
-    if let Ok(meta) = fs::symlink_metadata(&normalized) {
-        if meta.file_type().is_symlink() {
+    // Write sandbox: restrict ALL writes strictly to `<project_root>/evidence/agent/eyes/`.
+    let output_root = normalize_lexical(&root.join(EYES_OUTPUT_ROOT_REL))
+        .map_err(|e| format!("invalid output root: {e}"))?;
+    if !normalized.starts_with(&output_root) {
+        return Err(format_eyes_error(
+            tool,
+            field,
+            &format!(
+                "write path strictly under '{EYES_OUTPUT_ROOT_REL}/' (writes to Cargo.toml, source files, .git, or other directories are forbidden)"
+            ),
+            &format!("write path '{trimmed}' is outside '{EYES_OUTPUT_ROOT_REL}/'"),
+        ));
+    }
+
+    // Enforce file extensions on write file fields.
+    let required_ext: Option<&str> = match (tool, field) {
+        ("capture_frame", "path") | ("compare_image", "heatmap_path") => Some("png"),
+        ("playtest_run", "record_path") => Some("json"),
+        _ => None,
+    };
+    if let Some(req_ext) = required_ext {
+        let actual_ext = normalized
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        if actual_ext.as_deref() != Some(req_ext) {
             return Err(format_eyes_error(
                 tool,
                 field,
-                "regular file path inside the project folder (symlinks are forbidden)",
-                &format!("path '{trimmed}' is a symlink"),
+                &format!("file path under '{EYES_OUTPUT_ROOT_REL}/' ending with '.{req_ext}'"),
+                &format!(
+                    "disallowed extension for '{trimmed}' (expected '.{req_ext}')"
+                ),
             ));
+        }
+    } else if tool == "capture_buffers" && field == "out_dir" && normalized.is_file() {
+        return Err(format_eyes_error(
+            tool,
+            field,
+            &format!("directory path under '{EYES_OUTPUT_ROOT_REL}/'"),
+            &format!("'{trimmed}' is an existing file, not a directory"),
+        ));
+    }
+
+    // Reject symlinks on any segment of the write path inside root.
+    let mut check = normalized.as_path();
+    while check.starts_with(&root) && check != root {
+        if let Ok(meta) = fs::symlink_metadata(check) {
+            if meta.file_type().is_symlink() {
+                return Err(format_eyes_error(
+                    tool,
+                    field,
+                    &format!("non-symlink path under '{EYES_OUTPUT_ROOT_REL}/'"),
+                    &format!("path '{trimmed}' traverses or targets a symlink"),
+                ));
+            }
+        }
+        match check.parent() {
+            Some(p) => check = p,
+            None => break,
         }
     }
 
-    // For output paths that may not exist yet, verify the nearest existing ancestor is inside root.
+    // Verify nearest existing ancestor canonical path stays inside output_root (or root if output_root doesn't exist yet).
     let mut anc = normalized.as_path();
     while !anc.exists() {
         match anc.parent() {
@@ -586,17 +685,22 @@ pub(crate) fn resolve_project_path(
                 format_eyes_error(
                     tool,
                     field,
-                    "writable path inside the project folder",
+                    &format!("writable path under '{EYES_OUTPUT_ROOT_REL}/'"),
                     &format!("failed to canonicalize ancestor for '{trimmed}': {e}"),
                 )
             })?,
         );
-        if !canon_anc.starts_with(&root) {
+        let allowed_root = if output_root.exists() {
+            strip_windows_verbatim(&fs::canonicalize(&output_root).unwrap_or(output_root))
+        } else {
+            root
+        };
+        if !canon_anc.starts_with(&allowed_root) {
             return Err(format_eyes_error(
                 tool,
                 field,
-                "path inside the project folder",
-                &format!("parent directory of '{trimmed}' escapes the project folder"),
+                &format!("writable path under '{EYES_OUTPUT_ROOT_REL}/'"),
+                &format!("parent directory of '{trimmed}' escapes '{EYES_OUTPUT_ROOT_REL}/'"),
             ));
         }
     }
@@ -605,13 +709,13 @@ pub(crate) fn resolve_project_path(
 
 /// Format an absolute path inside `project_root()` as a clean forward-slash project-relative path.
 pub(crate) fn relative_display_path(path: &Path) -> String {
-    let root = project_root();
     let clean = strip_windows_verbatim(path);
-    clean
-        .strip_prefix(&root)
-        .unwrap_or(&clean)
-        .to_string_lossy()
-        .replace('\\', "/")
+    if let Ok(root) = project_root() {
+        if let Ok(rel) = clean.strip_prefix(&root) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+    }
+    clean.to_string_lossy().replace('\\', "/")
 }
 
 // ============================================================================
@@ -630,6 +734,23 @@ struct EyesVertexGpu {
 struct EyesInstanceGpu {
     model: [[f32; 4]; 4],
     entity_id_pad: [u32; 4],
+}
+
+struct EyesTargets {
+    id_tex: wgpu::Texture,
+    id_view: wgpu::TextureView,
+    nd_tex: wgpu::Texture,
+    nd_view: wgpu::TextureView,
+    depth_tex: wgpu::Texture,
+    depth_view: wgpu::TextureView,
+}
+
+struct EyesReadback {
+    entity_ids: Vec<u64>,
+    normals: Vec<[f32; 3]>,
+    depth_ndc: Vec<f32>,
+    depth_m: Vec<f32>,
+    inv_view_proj: Mat4,
 }
 
 struct EyesGbufferPass {
@@ -654,8 +775,14 @@ impl EyesGbufferPass {
     fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
         let width = width.max(1);
         let height = height.max(1);
-        let (id_tex, id_view, nd_tex, nd_view, depth_tex, depth_view) =
-            Self::create_targets(device, width, height);
+        let EyesTargets {
+            id_tex,
+            id_view,
+            nd_tex,
+            nd_view,
+            depth_tex,
+            depth_view,
+        } = Self::create_targets(device, width, height);
 
         let camera_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aether-eyes-camera"),
@@ -796,18 +923,7 @@ impl EyesGbufferPass {
         }
     }
 
-    fn create_targets(
-        device: &wgpu::Device,
-        width: u32,
-        height: u32,
-    ) -> (
-        wgpu::Texture,
-        wgpu::TextureView,
-        wgpu::Texture,
-        wgpu::TextureView,
-        wgpu::Texture,
-        wgpu::TextureView,
-    ) {
+    fn create_targets(device: &wgpu::Device, width: u32, height: u32) -> EyesTargets {
         let size = wgpu::Extent3d {
             width,
             height,
@@ -849,7 +965,14 @@ impl EyesGbufferPass {
         });
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        (id_tex, id_view, nd_tex, nd_view, depth_tex, depth_view)
+        EyesTargets {
+            id_tex,
+            id_view,
+            nd_tex,
+            nd_view,
+            depth_tex,
+            depth_view,
+        }
     }
 
     fn create_bind_group(
@@ -880,14 +1003,13 @@ impl EyesGbufferPass {
         if self.width == width && self.height == height {
             return;
         }
-        let (id_tex, id_view, nd_tex, nd_view, depth_tex, depth_view) =
-            Self::create_targets(device, width, height);
-        self.id_tex = id_tex;
-        self.id_view = id_view;
-        self.nd_tex = nd_tex;
-        self.nd_view = nd_view;
-        self.depth_tex = depth_tex;
-        self.depth_view = depth_view;
+        let targets = Self::create_targets(device, width, height);
+        self.id_tex = targets.id_tex;
+        self.id_view = targets.id_view;
+        self.nd_tex = targets.nd_tex;
+        self.nd_view = targets.nd_view;
+        self.depth_tex = targets.depth_tex;
+        self.depth_view = targets.depth_view;
         self.width = width;
         self.height = height;
     }
@@ -898,7 +1020,7 @@ impl EyesGbufferPass {
         queue: &wgpu::Queue,
         camera: Camera,
         draws: &[EyesDrawSource],
-    ) -> Result<(Vec<u64>, Vec<[f32; 3]>, Vec<f32>, Vec<f32>, Mat4, Mat4), String> {
+    ) -> Result<EyesReadback, String> {
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let (view_proj, _) = camera.view_proj(aspect);
         let inv_view_proj = view_proj.inverse();
@@ -1164,7 +1286,13 @@ impl EyesGbufferPass {
         id_readback.unmap();
         nd_readback.unmap();
 
-        Ok((entity_ids, normals, depth_ndc, depth_m, view_proj, inv_view_proj))
+        Ok(EyesReadback {
+            entity_ids,
+            normals,
+            depth_ndc,
+            depth_m,
+            inv_view_proj,
+        })
     }
 }
 
@@ -1235,10 +1363,10 @@ fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> FsOut {
 // Cached State on `NativeAgentSession`
 // ============================================================================
 
-#[derive(Clone)]
 struct CachedEyesBuffers {
     scene_revision: u64,
     scene_hash: String,
+    greybox_sig: u64,
     camera_key: [u32; 12],
     width: u32,
     height: u32,
@@ -1247,6 +1375,7 @@ struct CachedEyesBuffers {
     normals: Vec<[f32; 3]>,
     depth_ndc: Vec<f32>,
     depth_m: Vec<f32>,
+    unrendered_entities: Vec<Value>,
     render_ms: f64,
 }
 
@@ -1254,7 +1383,7 @@ struct CachedEyesBuffers {
 pub(crate) struct AgentEyesState {
     backend: wgpu::Backends,
     gbuffer: Option<EyesGbufferPass>,
-    cached: Option<CachedEyesBuffers>,
+    cached: Option<Arc<CachedEyesBuffers>>,
     custom_renderer: Option<((u32, u32), Box<Renderer>)>,
 }
 
@@ -1294,18 +1423,21 @@ fn parse_resolution(
     args: &Value,
     default_size: (u32, u32),
     tool: &str,
+    max_dim: u32,
+    max_pixels: u64,
 ) -> Result<(u32, u32), String> {
+    let dim_expect = format!("integer in 1..={max_dim}");
     let w = match args.get("width") {
         None | Some(Value::Null) => default_size.0,
         Some(v) => {
             let n = v.as_u64().ok_or_else(|| {
-                format_eyes_error(tool, "width", "integer in 1..=4096", &format!("got {v}"))
+                format_eyes_error(tool, "width", &dim_expect, &format!("got {v}"))
             })?;
-            if n == 0 || n > u64::from(MAX_CAPTURE_DIM) {
+            if n == 0 || n > u64::from(max_dim) {
                 return Err(format_eyes_error(
                     tool,
                     "width",
-                    "integer in 1..=4096",
+                    &dim_expect,
                     &format!("width {n} out of allowed range"),
                 ));
             }
@@ -1316,13 +1448,13 @@ fn parse_resolution(
         None | Some(Value::Null) => default_size.1,
         Some(v) => {
             let n = v.as_u64().ok_or_else(|| {
-                format_eyes_error(tool, "height", "integer in 1..=4096", &format!("got {v}"))
+                format_eyes_error(tool, "height", &dim_expect, &format!("got {v}"))
             })?;
-            if n == 0 || n > u64::from(MAX_CAPTURE_DIM) {
+            if n == 0 || n > u64::from(max_dim) {
                 return Err(format_eyes_error(
                     tool,
                     "height",
-                    "integer in 1..=4096",
+                    &dim_expect,
                     &format!("height {n} out of allowed range"),
                 ));
             }
@@ -1330,11 +1462,11 @@ fn parse_resolution(
         }
     };
     let pixels = u64::from(w) * u64::from(h);
-    if pixels > MAX_CAPTURE_PIXELS {
+    if pixels > max_pixels {
         return Err(format_eyes_error(
             tool,
             "width/height",
-            "width * height <= 16777216 pixels (4096x4096)",
+            &format!("width * height <= {max_pixels} pixels ({max_dim}x{max_dim})"),
             &format!("requested {w}x{h} ({pixels} pixels) exceeds budget"),
         ));
     }
@@ -1525,12 +1657,96 @@ fn camera_json(cam: Camera, label: &str) -> Value {
 // Tool 1: `capture_frame`
 // ============================================================================
 
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let (chunks, rem) = bytes.as_chunks::<3>();
+    for &[b0, b1, b2] in chunks {
+        let n = (u32::from(b0) << 16) | (u32::from(b1) << 8) | u32::from(b2);
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        out.push(TABLE[(n & 0x3f) as usize] as char);
+    }
+    match rem {
+        [b0] => {
+            let n = u32::from(*b0) << 16;
+            out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+            out.push('=');
+            out.push('=');
+        }
+        [b0, b1] => {
+            let n = (u32::from(*b0) << 16) | (u32::from(*b1) << 8);
+            out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+            out.push('=');
+        }
+        _ => {}
+    }
+    out
+}
+
+fn build_inline_thumbnail(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    requested_max_dim: u32,
+) -> Result<Value, String> {
+    let mut max_dim = requested_max_dim.clamp(MIN_THUMBNAIL_DIM, MAX_THUMBNAIL_DIM);
+    loop {
+        let long_side = width.max(height).max(1);
+        let (tw, th) = if long_side <= max_dim {
+            (width, height)
+        } else {
+            let scale = f64::from(max_dim) / f64::from(long_side);
+            (
+                ((f64::from(width) * scale).round() as u32).max(1),
+                ((f64::from(height) * scale).round() as u32).max(1),
+            )
+        };
+        let thumb_rgba = if tw == width && th == height {
+            pixels.to_vec()
+        } else {
+            resample_rgba_bilinear(pixels, width, height, tw, th)
+        };
+        let png = encode_png_pub(&thumb_rgba, tw, th)?;
+        if png.len() <= MAX_INLINE_THUMBNAIL_BYTES || max_dim <= MIN_THUMBNAIL_DIM {
+            if png.len() > MAX_INLINE_THUMBNAIL_BYTES {
+                return Err(format!(
+                    "inline thumbnail PNG ({} bytes) still exceeds cap of {} bytes at {}x{}",
+                    png.len(),
+                    MAX_INLINE_THUMBNAIL_BYTES,
+                    tw,
+                    th
+                ));
+            }
+            return Ok(json!({
+                "mime_type": "image/png",
+                "width": tw,
+                "height": th,
+                "png_bytes": png.len(),
+                "max_bytes_cap": MAX_INLINE_THUMBNAIL_BYTES,
+                "base64": encode_base64(&png),
+            }));
+        }
+        max_dim = (max_dim / 2).max(MIN_THUMBNAIL_DIM);
+    }
+}
+
 pub(crate) fn capture_frame_cmd(
     session: &mut NativeAgentSession,
     args: &Value,
 ) -> Result<Value, String> {
     const TOOL: &str = "capture_frame";
-    let (width, height) = parse_resolution(args, session.renderer().size(), TOOL)?;
+    let (width, height) = parse_resolution(
+        args,
+        session.renderer().size(),
+        TOOL,
+        MAX_CAPTURE_DIM,
+        MAX_CAPTURE_PIXELS,
+    )?;
     let frames = match args.get("frames") {
         None | Some(Value::Null) => 1u32,
         Some(v) => {
@@ -1548,6 +1764,40 @@ pub(crate) fn capture_frame_cmd(
             n as u32
         }
     };
+    let inline_thumbnail = match args.get("inline_thumbnail") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(other) => {
+            return Err(format_eyes_error(
+                TOOL,
+                "inline_thumbnail",
+                "boolean",
+                &format!("got {other}"),
+            ));
+        }
+    };
+    let thumbnail_max_dim = match args.get("thumbnail_max_dim") {
+        None | Some(Value::Null) => 256u32,
+        Some(v) => {
+            let n = v.as_u64().ok_or_else(|| {
+                format_eyes_error(
+                    TOOL,
+                    "thumbnail_max_dim",
+                    "integer in 16..=512",
+                    &format!("got {v}"),
+                )
+            })?;
+            if n < u64::from(MIN_THUMBNAIL_DIM) || n > u64::from(MAX_THUMBNAIL_DIM) {
+                return Err(format_eyes_error(
+                    TOOL,
+                    "thumbnail_max_dim",
+                    "integer in 16..=512",
+                    &format!("got {n}"),
+                ));
+            }
+            n as u32
+        }
+    };
     let explicit_out_path = match args.get("path") {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) => Some(resolve_project_path(s, "path", TOOL, false)?),
@@ -1555,7 +1805,7 @@ pub(crate) fn capture_frame_cmd(
             return Err(format_eyes_error(
                 TOOL,
                 "path",
-                "project-relative PNG path string",
+                "PNG path string under 'evidence/agent/eyes/'",
                 &format!("got {other}"),
             ));
         }
@@ -1608,8 +1858,16 @@ pub(crate) fn capture_frame_cmd(
     let out_path = match explicit_out_path {
         Some(p) => p,
         None => project_root()
-            .join("target")
-            .join("agent_eyes")
+            .map_err(|e| {
+                format_eyes_error(
+                    TOOL,
+                    "path",
+                    "valid project root containing Cargo.toml or .git",
+                    &e,
+                )
+            })?
+            .join(EYES_OUTPUT_ROOT_REL)
+            .join("_captures")
             .join(format!("frame_{}.png", &sha256[..8])),
     };
     if let Some(parent) = out_path.parent() {
@@ -1617,7 +1875,7 @@ pub(crate) fn capture_frame_cmd(
             format_eyes_error(
                 TOOL,
                 "path",
-                "writable path inside the project folder",
+                "writable path under 'evidence/agent/eyes/'",
                 &format!("failed to create directory: {e}"),
             )
         })?;
@@ -1626,12 +1884,12 @@ pub(crate) fn capture_frame_cmd(
         format_eyes_error(
             TOOL,
             "path",
-            "writable PNG file path inside the project folder",
+            "writable PNG file path under 'evidence/agent/eyes/'",
             &format!("failed to write PNG: {e}"),
         )
     })?;
 
-    Ok(json!({
+    let mut resp = json!({
         "ok": true,
         "path": relative_display_path(&out_path),
         "width": width,
@@ -1643,7 +1901,14 @@ pub(crate) fn capture_frame_cmd(
         "frames_rendered": frames,
         "gpu": true,
         "camera_used": camera_json(cam, &cam_label),
-    }))
+    });
+    if inline_thumbnail {
+        let thumb = build_inline_thumbnail(&pixels, width, height, thumbnail_max_dim)?;
+        resp.as_object_mut()
+            .expect("json object")
+            .insert("thumbnail".to_string(), thumb);
+    }
+    Ok(resp)
 }
 
 fn render_custom_resolution_beauty(
@@ -1669,11 +1934,10 @@ fn render_custom_resolution_beauty(
             apply_limit_buckets: false,
         }))
         .map_err(|e| format!("failed to request GPU adapter for {width}x{height} capture: {e}"))?;
-        let mut r = pollster::block_on(Renderer::open_offscreen_on_adapter(
+        let r = pollster::block_on(Renderer::open_offscreen_on_adapter(
             width, height, &adapter, false,
         ))
         .map_err(|e| format!("failed to open {width}x{height} offscreen GPU renderer: {e}"))?;
-        r.set_snapshot_default_ground(true);
         session.eyes_state_mut().custom_renderer = Some(((width, height), Box::new(r)));
     }
 
@@ -1698,11 +1962,21 @@ fn render_custom_resolution_beauty(
 // Shared G-Buffer Evaluation (cached by scene_revision + camera + resolution)
 // ============================================================================
 
+fn greybox_brushes_sig(brushes: &[aether_core::GreyboxBrush]) -> u64 {
+    let bytes = serde_json::to_vec(brushes).unwrap_or_default();
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
 fn ensure_eyes_buffers(
     session: &mut NativeAgentSession,
     args: &Value,
     tool: &str,
-) -> Result<(CachedEyesBuffers, Camera, String), String> {
+) -> Result<(Arc<CachedEyesBuffers>, Camera, String), String> {
     if session.renderer().backend() != RenderBackend::Wgpu {
         return Err(format_eyes_error(
             tool,
@@ -1712,55 +1986,79 @@ fn ensure_eyes_buffers(
         ));
     }
     session.sync_scene_pub()?;
-    let (width, height) = parse_resolution(args, session.renderer().size(), tool)?;
+    let (width, height) = parse_resolution(
+        args,
+        session.renderer().size(),
+        tool,
+        MAX_BUFFER_DIM,
+        MAX_BUFFER_PIXELS,
+    )?;
     let (cam, cam_label) = resolve_eyes_camera(session, args, tool)?;
     let cam_key = camera_cache_key(cam);
     let rev = session.unified_bridge().scene.revision();
     let scene_hash = session.unified_bridge().deterministic_scene_hash();
+    let greybox_sig = greybox_brushes_sig(session.greybox_brushes_pub());
 
     if let Some(cached) = session.eyes_state_mut().cached.as_ref() {
         if cached.scene_revision == rev
             && cached.scene_hash == scene_hash
+            && cached.greybox_sig == greybox_sig
             && cached.camera_key == cam_key
             && cached.width == width
             && cached.height == height
         {
-            return Ok((cached.clone(), cam, cam_label));
+            return Ok((Arc::clone(cached), cam, cam_label));
         }
     }
 
-    let draws = session.unified_bridge().collect_eyes_draws();
+    let collection = session
+        .unified_bridge()
+        .collect_eyes_draws(session.greybox_brushes_pub());
+    let unrendered_entities: Vec<Value> = collection
+        .unrendered
+        .into_iter()
+        .map(|u| {
+            json!({
+                "entity_id": u.entity_id,
+                "name": u.name,
+                "mesh_key": u.mesh_path,
+                "reason": u.reason,
+            })
+        })
+        .collect();
     let t0 = Instant::now();
 
     // Temporarily take `gbuffer` out of `eyes` so we can borrow `renderer.device_queue()` simultaneously.
     let mut gbuffer_opt = session.eyes_state_mut().gbuffer.take();
-    let render_res = (|| -> Result<_, String> {
+    let render_res = (|| -> Result<EyesReadback, String> {
         let (device, queue) = session
             .renderer()
             .device_queue()
             .ok_or_else(|| "GPU device_queue unavailable on Renderer".to_string())?;
         let gb = gbuffer_opt.get_or_insert_with(|| EyesGbufferPass::new(device, width, height));
         gb.resize(device, width, height);
-        gb.render_and_readback(device, queue, cam, &draws)
+        gb.render_and_readback(device, queue, cam, &collection.draws)
     })();
     session.eyes_state_mut().gbuffer = gbuffer_opt;
-    let (entity_ids, normals, depth_ndc, depth_m, _vp, inv_vp) = render_res?;
+    let readback = render_res?;
     let render_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
-    let buf = CachedEyesBuffers {
+    let buf = Arc::new(CachedEyesBuffers {
         scene_revision: rev,
         scene_hash,
+        greybox_sig,
         camera_key: cam_key,
         width,
         height,
-        inv_view_proj: inv_vp,
-        entity_ids,
-        normals,
-        depth_ndc,
-        depth_m,
+        inv_view_proj: readback.inv_view_proj,
+        entity_ids: readback.entity_ids,
+        normals: readback.normals,
+        depth_ndc: readback.depth_ndc,
+        depth_m: readback.depth_m,
+        unrendered_entities,
         render_ms,
-    };
-    session.eyes_state_mut().cached = Some(buf.clone());
+    });
+    session.eyes_state_mut().cached = Some(Arc::clone(&buf));
     Ok((buf, cam, cam_label))
 }
 
@@ -1790,7 +2088,18 @@ pub(crate) fn capture_buffers_cmd(
 ) -> Result<Value, String> {
     const TOOL: &str = "capture_buffers";
     let out_dir = match args.get("out_dir") {
-        None | Some(Value::Null) => project_root().join("target").join("agent_eyes").join("buffers"),
+        None | Some(Value::Null) => project_root()
+            .map_err(|e| {
+                format_eyes_error(
+                    TOOL,
+                    "out_dir",
+                    "valid project root containing Cargo.toml or .git",
+                    &e,
+                )
+            })?
+            .join(EYES_OUTPUT_ROOT_REL)
+            .join("_captures")
+            .join("buffers"),
         Some(Value::String(s)) => resolve_project_path(s, "out_dir", TOOL, false)?,
         Some(other) => {
             return Err(format_eyes_error(
@@ -1998,6 +2307,7 @@ pub(crate) fn capture_buffers_cmd(
         "frame_ms": round3(buf.render_ms),
         "gpu": true,
         "visible_entity_count": counts.len(),
+        "unrendered_entities": buf.unrendered_entities,
         "camera_used": camera_json(cam, &cam_label),
         "buffers": buffers_out,
     }))
@@ -2143,6 +2453,7 @@ pub(crate) fn query_screen_cmd(
         "background_coverage_pct": round4(bg_cov),
         "frame_ms": round3(buf.render_ms),
         "gpu": true,
+        "unrendered_entities": buf.unrendered_entities,
         "camera_used": camera_json(cam, &cam_label),
         "entities": entities_json,
     }))
@@ -2198,6 +2509,7 @@ pub(crate) fn pick_cmd(session: &mut NativeAgentSession, args: &Value) -> Result
             "material": Value::Null,
             "frame_ms": round3(buf.render_ms),
             "gpu": true,
+            "unrendered_entities": buf.unrendered_entities,
             "camera_used": camera_json(cam, &cam_label),
         }));
     }
@@ -2242,6 +2554,7 @@ pub(crate) fn pick_cmd(session: &mut NativeAgentSession, args: &Value) -> Result
         "material": material,
         "frame_ms": round3(buf.render_ms),
         "gpu": true,
+        "unrendered_entities": buf.unrendered_entities,
         "camera_used": camera_json(cam, &cam_label),
     }))
 }
@@ -2288,13 +2601,15 @@ fn decode_rgba8_image(path: &Path, field: &str, tool: &str) -> Result<(Vec<u8>, 
         match info.color_type {
             png::ColorType::Rgba => rgba.extend_from_slice(&raw[..px * 4]),
             png::ColorType::Rgb => {
-                for chunk in raw[..px * 3].chunks_exact(3) {
-                    rgba.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+                let (chunks, _) = raw[..px * 3].as_chunks::<3>();
+                for &[r, g, b] in chunks {
+                    rgba.extend_from_slice(&[r, g, b, 255]);
                 }
             }
             png::ColorType::GrayscaleAlpha => {
-                for chunk in raw[..px * 2].chunks_exact(2) {
-                    rgba.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
+                let (chunks, _) = raw[..px * 2].as_chunks::<2>();
+                for &[g, a] in chunks {
+                    rgba.extend_from_slice(&[g, g, g, a]);
                 }
             }
             png::ColorType::Grayscale => {
@@ -2458,8 +2773,16 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
 
     let heatmap_path = match args.get("heatmap_path") {
         None | Some(Value::Null) => project_root()
-            .join("target")
-            .join("agent_eyes")
+            .map_err(|e| {
+                format_eyes_error(
+                    TOOL,
+                    "heatmap_path",
+                    "valid project root containing Cargo.toml or .git",
+                    &e,
+                )
+            })?
+            .join(EYES_OUTPUT_ROOT_REL)
+            .join("_captures")
             .join("diff_heatmap.png"),
         Some(Value::String(s)) => resolve_project_path(s, "heatmap_path", TOOL, false)?,
         Some(other) => {
@@ -2550,9 +2873,9 @@ pub(crate) fn compare_image_cmd(args: &Value) -> Result<Value, String> {
 
     // Difference heat map PNG (scaled so 64/255 mean channel diff saturates hot).
     let mut heatmap_rgba = vec![0u8; px * 4];
-    for i in 0..px {
+    for (i, &diff_val) in per_px_diff.iter().enumerate().take(px) {
         let o = i * 4;
-        let t = (per_px_diff[i] / 64.0).clamp(0.0, 1.0);
+        let t = (diff_val / 64.0).clamp(0.0, 1.0);
         let c = heatmap_color(t);
         heatmap_rgba[o] = c[0];
         heatmap_rgba[o + 1] = c[1];

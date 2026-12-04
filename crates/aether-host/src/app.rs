@@ -758,14 +758,36 @@ impl NativeAgentSession {
         &mut self.eyes
     }
 
+    pub(crate) fn greybox_brushes_pub(&self) -> &[aether_core::GreyboxBrush] {
+        &self.greybox_brushes
+    }
+
     pub(crate) fn sync_secondary_renderer_pub(
         &mut self,
         target: &mut Renderer,
         cam: Camera,
     ) -> Result<(), String> {
+        let default_ground = !self.studio_mode && self.imported_scene.is_none();
+        target.set_snapshot_default_ground(default_ground);
+        if self.imported_scene.is_some() {
+            target.set_clear(ClearColor {
+                r: 0.14,
+                g: 0.20,
+                b: 0.28,
+                a: 1.0,
+            });
+        } else {
+            target.set_clear(ClearColor::NEON);
+        }
+        target.set_visbuffer_enabled(self.renderer.visbuffer_enabled());
         target.set_tone_map(self.renderer.tone_map());
         let _ = target.set_exposure(self.renderer.exposure());
         target.set_ibl_intensity(self.ibl_intensity);
+        target.set_vignette_intensity(self.renderer.vignette_intensity());
+        target.set_rcas_sharpness(self.renderer.rcas_sharpness());
+        target.set_rt_denoise(self.renderer.rt_denoise());
+        target.set_volumetric_clouds(self.renderer.volumetric_clouds());
+        target.set_cinematic_post(self.renderer.cinematic_post());
         target.set_atmosphere_config(self.renderer.atmosphere_config());
         if let Some((w, h, ref rgb)) = self.custom_hdr_env {
             let _ = target.set_hdr_environment(Some(aether_render::HdrEnvironment {
@@ -773,6 +795,8 @@ impl NativeAgentSession {
                 height: h,
                 rgb,
             }));
+        } else {
+            let _ = target.set_hdr_environment(None);
         }
         self.unified
             .sync_to_renderer(
@@ -784,6 +808,24 @@ impl NativeAgentSession {
                 &self.weather,
             )
             .map_err(|e| e.to_string())?;
+        if let Some(atmo) = self.atmosphere_override {
+            target.set_atmosphere_config(atmo);
+        }
+        if !self.post_local_fog_volumes.is_empty() {
+            target.set_local_fog_volumes(&self.post_local_fog_volumes);
+        } else {
+            target.set_local_fog_volumes(self.renderer.local_fog_volumes());
+        }
+        if !self.post_decals.is_empty() {
+            let mut merged = target.decals().to_vec();
+            for d in &self.post_decals {
+                if merged.len() >= aether_render::MAX_PROJECTED_DECALS {
+                    break;
+                }
+                merged.push(*d);
+            }
+            target.set_decals(&merged);
+        }
         Ok(())
     }
 
