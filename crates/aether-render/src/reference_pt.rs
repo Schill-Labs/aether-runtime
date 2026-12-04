@@ -521,6 +521,14 @@ struct RefPointLightGpu {
     direction_cone: [f32; 4],
 }
 
+const MAX_REF_POINT_LIGHTS: usize = 128;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct RefPointLightBlockGpu {
+    lights: [RefPointLightGpu; MAX_REF_POINT_LIGHTS],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct EmissiveEntryGpu {
@@ -689,8 +697,7 @@ const TWO_PI: f32 = 6.28318530718;
 const LUT_SIZE: u32 = 64u;
 const SAMPLES: u32 = 2048u;
 
-@group(0) @binding(0) var<storage, read_write> lut_2d: array<vec4<f32>>;
-@group(0) @binding(1) var<storage, read_write> lut_avg: array<vec4<f32>>;
+@group(0) @binding(0) var<storage, read_write> lut_buf: array<vec4<f32>>;
 
 fn lambda_ggx(cos_t: f32, a2: f32) -> f32 {
     let c2 = max(cos_t * cos_t, 1.0e-7);
@@ -747,7 +754,7 @@ fn cs_build_lut_2d(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let inv_n = 1.0 / f32(SAMPLES);
-    lut_2d[gid.y * LUT_SIZE + gid.x] = vec4<f32>(e_ss * inv_n, f_scale * inv_n, f_bias * inv_n, 0.0);
+    lut_buf[gid.y * LUT_SIZE + gid.x] = vec4<f32>(e_ss * inv_n, f_scale * inv_n, f_bias * inv_n, 0.0);
 }
 
 @compute @workgroup_size(64, 1, 1)
@@ -762,13 +769,13 @@ fn cs_build_lut_avg(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dmu = 1.0 / f32(LUT_SIZE);
     for (var x = 0u; x < LUT_SIZE; x += 1u) {
         let mu = (f32(x) + 0.5) * dmu;
-        let val = lut_2d[y * LUT_SIZE + x];
+        let val = lut_buf[y * LUT_SIZE + x];
         let w = 2.0 * mu * dmu;
         e_avg += val.x * w;
         s_avg += val.y * w;
         b_avg += val.z * w;
     }
-    lut_avg[y] = vec4<f32>(e_avg, s_avg, b_avg, 0.0);
+    lut_buf[LUT_SIZE * LUT_SIZE + y] = vec4<f32>(e_avg, s_avg, b_avg, 0.0);
 }
 "#;
 
@@ -821,6 +828,10 @@ struct RefPointLight {
     direction_cone: vec4<f32>,
 };
 
+struct RefPointLightBlock {
+    lights: array<RefPointLight, 128>,
+};
+
 struct EmissiveEntry {
     tri_idx: u32,
     cdf: f32,
@@ -833,7 +844,7 @@ struct EmissiveEntry {
 @group(0) @binding(2) var<storage, read> vertices: array<RefVertex>;
 @group(0) @binding(3) var<storage, read> triangles: array<RefTriangle>;
 @group(0) @binding(4) var<storage, read> materials: array<RefMaterial>;
-@group(0) @binding(5) var<storage, read> point_lights: array<RefPointLight>;
+@group(0) @binding(5) var<uniform> point_lights: RefPointLightBlock;
 @group(0) @binding(6) var<storage, read> emissive_entries: array<EmissiveEntry>;
 @group(0) @binding(7) var<storage, read_write> accum: array<vec4<f32>>;
 
@@ -842,12 +853,10 @@ struct EmissiveEntry {
 @group(1) @binding(2) var emissive_atlas: texture_2d<f32>;
 @group(1) @binding(3) var normal_atlas: texture_2d<f32>;
 @group(1) @binding(4) var atlas_sampler: sampler;
-@group(1) @binding(5) var<storage, read> lut_2d: array<vec4<f32>>;
-@group(1) @binding(6) var<storage, read> lut_avg: array<vec4<f32>>;
+@group(1) @binding(5) var<storage, read> lut_buf: array<vec4<f32>>;
 
 @group(2) @binding(0) var<storage, read> env_pano: array<vec4<f32>>;
-@group(2) @binding(1) var<storage, read> env_marginal_cdf: array<f32>;
-@group(2) @binding(2) var<storage, read> env_cond_cdf: array<f32>;
+@group(2) @binding(1) var<storage, read> env_cdf: array<f32>;
 
 fn pcg_u32(state: ptr<function, u32>) -> u32 {
     let old = *state;
@@ -950,25 +959,25 @@ fn env_pano_pdf(dir: vec3<f32>) -> f32 {
 fn sample_env_pano(u1: f32, u2: f32, u3: f32, u4: f32) -> vec4<f32> {
     let pw = u.counts.x;
     let ph = u.counts.y;
-    // Binary search marginal CDF for row y
+    // Binary search marginal CDF for row y (stored at env_cdf[0..ph])
     var lo = 0u;
     var hi = ph - 1u;
     while (lo < hi) {
         let mid = (lo + hi) >> 1u;
-        if env_marginal_cdf[mid] < u1 {
+        if env_cdf[mid] < u1 {
             lo = mid + 1u;
         } else {
             hi = mid;
         }
     }
     let y = lo;
-    let row_base = y * pw;
-    // Binary search conditional CDF for col x
+    let row_base = ph + y * pw;
+    // Binary search conditional CDF for col x (stored at env_cdf[ph + y*pw ..])
     lo = 0u;
     hi = pw - 1u;
     while (lo < hi) {
         let mid = (lo + hi) >> 1u;
-        if env_cond_cdf[row_base + mid] < u2 {
+        if env_cdf[row_base + mid] < u2 {
             lo = mid + 1u;
         } else {
             hi = mid;
@@ -1000,10 +1009,10 @@ fn sample_lut_2d(nov: f32, roughness: f32) -> vec3<f32> {
     let y1 = min(y0 + 1u, LUT_SIZE - 1u);
     let tx = fx - f32(x0);
     let ty = fy - f32(y0);
-    let c00 = lut_2d[y0 * LUT_SIZE + x0].xyz;
-    let c10 = lut_2d[y0 * LUT_SIZE + x1].xyz;
-    let c01 = lut_2d[y1 * LUT_SIZE + x0].xyz;
-    let c11 = lut_2d[y1 * LUT_SIZE + x1].xyz;
+    let c00 = lut_buf[y0 * LUT_SIZE + x0].xyz;
+    let c10 = lut_buf[y0 * LUT_SIZE + x1].xyz;
+    let c01 = lut_buf[y1 * LUT_SIZE + x0].xyz;
+    let c11 = lut_buf[y1 * LUT_SIZE + x1].xyz;
     return mix(mix(c00, c10, tx), mix(c01, c11, tx), ty);
 }
 
@@ -1012,7 +1021,8 @@ fn sample_lut_avg(roughness: f32) -> vec3<f32> {
     let y0 = u32(floor(fy));
     let y1 = min(y0 + 1u, LUT_SIZE - 1u);
     let ty = fy - f32(y0);
-    return mix(lut_avg[y0].xyz, lut_avg[y1].xyz, ty);
+    let base = LUT_SIZE * LUT_SIZE;
+    return mix(lut_buf[base + y0].xyz, lut_buf[base + y1].xyz, ty);
 }
 
 fn lambda_ggx(cos_t: f32, a2: f32) -> f32 {
@@ -1369,9 +1379,9 @@ fn eval_direct_lights(hit: HitInfo, v: vec3<f32>, rng: ptr<function, u32>) -> ve
     }
 
     // 2. Point / Spot lights (exact pbr.rs windowed inverse-square attenuation)
-    let pcount = u.counts.z;
+    let pcount = min(u.counts.z, 128u);
     for (var li = 0u; li < pcount; li += 1u) {
-        let pl = point_lights[li];
+        let pl = point_lights.lights[li];
         let to_l = pl.position_radius.xyz - hit.pos;
         let dist_sq = dot(to_l, to_l);
         let radius = pl.position_radius.w;
@@ -1501,7 +1511,7 @@ fn cs_reference_pt(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var s = 0u; s < count_s; s += 1u) {
         let sample_idx = start_s + s;
         var rng = (px_idx * 747796405u) ^ ((sample_idx + 1u) * 2654435761u) ^ (u.params.y * 2246822519u + 3266489917u);
-        let _ = pcg_u32(&rng);
+        _ = pcg_u32(&rng);
 
         // Subpixel jitter matching wgpu pixel convention
         let jx = rand01(&rng);
@@ -1671,16 +1681,10 @@ pub fn render_reference_scene_on_device(
     let total_spp = cfg.spp.max(1);
     let batch_size = cfg.samples_per_batch.clamp(1, total_spp);
 
-    // 1. Precompute Kulla-Conty 64x64 LUT + 64-entry average table on GPU
-    let lut_2d_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("aether-refpt-lut2d"),
-        size: (LUT_SIZE * LUT_SIZE) as u64 * 16,
-        usage: wgpu::BufferUsages::STORAGE,
-        mapped_at_creation: false,
-    });
-    let lut_avg_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("aether-refpt-lutavg"),
-        size: LUT_SIZE as u64 * 16,
+    // 1. Precompute Kulla-Conty 64x64 LUT + 64-entry average table on GPU in one combined buffer
+    let lut_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("aether-refpt-lut"),
+        size: (LUT_SIZE * LUT_SIZE + LUT_SIZE) as u64 * 16,
         usage: wgpu::BufferUsages::STORAGE,
         mapped_at_creation: false,
     });
@@ -1691,28 +1695,16 @@ pub fn render_reference_scene_on_device(
         });
         let lut_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aether-refpt-lut-bgl"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: false },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: false },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
+                count: None,
+            }],
         });
         let lut_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aether-refpt-lut-pl"),
@@ -1738,16 +1730,10 @@ pub fn render_reference_scene_on_device(
         let lut_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aether-refpt-lut-bg"),
             layout: &lut_bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: lut_2d_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: lut_avg_buf.as_entire_binding(),
-                },
-            ],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: lut_buf.as_entire_binding(),
+            }],
         });
         let mut enc = device.create_command_encoder(&Default::default());
         {
@@ -2177,33 +2163,32 @@ pub fn render_reference_scene_on_device(
         contents: cast_slice(&gpu_materials),
         usage: wgpu::BufferUsages::STORAGE,
     });
-    let gpu_pl: Vec<RefPointLightGpu> = if scene.point_lights.is_empty() {
-        vec![RefPointLightGpu::zeroed()]
-    } else {
-        scene
-            .point_lights
-            .iter()
-            .map(|p| RefPointLightGpu {
-                position_radius: [p.position[0], p.position[1], p.position[2], p.radius.max(0.05)],
-                color_intensity: [
-                    p.color[0].max(0.0),
-                    p.color[1].max(0.0),
-                    p.color[2].max(0.0),
-                    p.intensity.max(0.0),
-                ],
-                direction_cone: [
-                    p.direction[0],
-                    p.direction[1],
-                    p.direction[2],
-                    p.outer_cone_cos,
-                ],
-            })
-            .collect()
-    };
+    let mut pl_block = RefPointLightBlockGpu::zeroed();
+    for (dst, p) in pl_block
+        .lights
+        .iter_mut()
+        .zip(scene.point_lights.iter().take(MAX_REF_POINT_LIGHTS))
+    {
+        *dst = RefPointLightGpu {
+            position_radius: [p.position[0], p.position[1], p.position[2], p.radius.max(0.05)],
+            color_intensity: [
+                p.color[0].max(0.0),
+                p.color[1].max(0.0),
+                p.color[2].max(0.0),
+                p.intensity.max(0.0),
+            ],
+            direction_cone: [
+                p.direction[0],
+                p.direction[1],
+                p.direction[2],
+                p.outer_cone_cos,
+            ],
+        };
+    }
     let pl_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("aether-refpt-pl"),
-        contents: cast_slice(&gpu_pl),
-        usage: wgpu::BufferUsages::STORAGE,
+        contents: bytes_of(&pl_block),
+        usage: wgpu::BufferUsages::UNIFORM,
     });
     let em_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("aether-refpt-emissive"),
@@ -2229,14 +2214,12 @@ pub fn render_reference_scene_on_device(
         contents: cast_slice(&pano_data),
         usage: wgpu::BufferUsages::STORAGE,
     });
-    let env_marg_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("aether-refpt-env-marg"),
-        contents: cast_slice(&marginal_cdf),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
-    let env_cond_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("aether-refpt-env-cond"),
-        contents: cast_slice(&cond_cdf),
+    let mut combined_cdf = Vec::with_capacity(marginal_cdf.len() + cond_cdf.len());
+    combined_cdf.extend_from_slice(&marginal_cdf);
+    combined_cdf.extend_from_slice(&cond_cdf);
+    let env_cdf_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("aether-refpt-env-cdf"),
+        contents: cast_slice(&combined_cdf),
         usage: wgpu::BufferUsages::STORAGE,
     });
 
@@ -2282,7 +2265,16 @@ pub fn render_reference_scene_on_device(
             ro_storage(2),
             ro_storage(3),
             ro_storage(4),
-            ro_storage(5),
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
             ro_storage(6),
             wgpu::BindGroupLayoutEntry {
                 binding: 7,
@@ -2320,12 +2312,11 @@ pub fn render_reference_scene_on_device(
                 count: None,
             },
             ro_storage(5),
-            ro_storage(6),
         ],
     });
     let bgl2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("aether-refpt-bgl2"),
-        entries: &[ro_storage(0), ro_storage(1), ro_storage(2)],
+        entries: &[ro_storage(0), ro_storage(1)],
     });
 
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2410,11 +2401,7 @@ pub fn render_reference_scene_on_device(
             },
             wgpu::BindGroupEntry {
                 binding: 5,
-                resource: lut_2d_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: lut_avg_buf.as_entire_binding(),
+                resource: lut_buf.as_entire_binding(),
             },
         ],
     });
@@ -2428,11 +2415,7 @@ pub fn render_reference_scene_on_device(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: env_marg_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: env_cond_buf.as_entire_binding(),
+                resource: env_cdf_buf.as_entire_binding(),
             },
         ],
     });
