@@ -2,7 +2,7 @@
 
 **Native AAA 3D game engine, desktop Studio IDE, standalone Player, and AI-agent MCP host in Rust + wgpu (DX12 / Vulkan / Metal).**
 
-~35 MB native executable · 0% royalty · Hardware Ray Tracing & ReSTIR-PT · Pure-Rust DLSS 3.10 / FSR 3.1 / XeSS 2.0 FFI · Authoritative Binary UDP Multiplayer · Hot-Reloadable C-ABI v1 Plugins.
+~35 MB native executable · 0% royalty · Hardware Ray Tracing & ReSTIR DI/GI · Pure-Rust DLSS 3.10 / FSR 3.1 / XeSS 2.0 FFI · Authoritative Binary UDP Multiplayer · Hot-Reloadable C-ABI v1 Plugins.
 
 ---
 
@@ -31,12 +31,13 @@ cargo run --release --bin aether-studio -- --dx12 --ray-shadows --ultra
 
 #### Launch Browser Studio & AI-Agent MCP Server (`http://127.0.0.1:8088`)
 ```powershell
-cargo run --release --bin aether-host -- --http 0.0.0.0:8088 --dx12 --ray-shadows --taa
+cargo run --release --bin aether-host -- --http 127.0.0.1:8088 --dx12 --ray-shadows --taa
 ```
+The control plane has no login on loopback. To expose it on a LAN, bind a non-loopback address and set `AETHER_HOST_TOKEN` (e.g. `$env:AETHER_HOST_TOKEN="<long random string>"` then `--http 0.0.0.0:8088`); clients must send `Authorization: Bearer <token>` on every route except `GET /health` and `GET /agent/tools.json`. If no token is set on a non-loopback bind, the host generates one and prints it once to stderr.
 
 #### Run Standalone Games & Local Binary UDP Multiplayer
 ```powershell
-# Terminal 1 — Authoritative 60Hz UDP Dedicated Server
+# Terminal 1 — Authoritative UDP Dedicated Server (ETAS v11, tickless)
 cargo run --release --bin aether-player -- --dedicated-server 127.0.0.1:7777
 
 # Terminal 2 & 3 — Connected Players (WASD + Space, live remote avatars & interpolation)
@@ -77,13 +78,13 @@ powershell -ExecutionPolicy Bypass -File .\pipeline\build_windows_suite.ps1
 
 | Subsystem | Highlights |
 |-----------|------------|
-| **Ultra Cinema Rendering** (`aether-render`) | Hardware RT Shadows, Multi-Bounce RT GI, RT Glossy Reflections (SVGF), RTAO, Volumetric RT God-Rays, ReSTIR-PT + SVGF real-time denoised Path Tracer, Bruneton Physical Sky + 8-step Volumetric Cumulus Clouds, Beer-Lambert OIT Glass, Shoreline Water Foam, CinemaPost (Auto-Exposure, Karis Bloom, Anamorphic, DoF, Motion Blur, SSSS, AgX) |
-| **Pure-Rust Hardware Upscaling** | Runtime zero-C++ DX12 FFI for **NVIDIA DLSS 3.10** (`sl.interposer.dll` / `nvngx_dlss.dll`), **AMD FSR 3.1** (`amd_fidelityfx_loader_dx12.dll`), and **Intel XeSS 2.0** (`libxess.dll`), with built-in zero-DLL **Aether TSR + RCAS** fallback on every DX12 / Vulkan / Metal GPU |
-| **Virtualized Geometry** | 64 KB Meshlet Cluster DAG with continuous screen-space error LOD cut, GPU compute culling (`DrawIndexedIndirect`), and strict VRAM LRU `.apak` page streaming |
+| **Ultra Cinema Rendering** (`aether-render`) | Hardware RT Shadows, Multi-Bounce RT GI, RT Glossy Reflections (SVGF), RTAO, Volumetric RT God-Rays, ReSTIR DI/GI (reservoir resampling) + a progressive multi-bounce Path Tracer with temporal reprojection and an SVGF-style bilateral denoiser, Bruneton Physical Sky + 8-step Volumetric Cumulus Clouds, Beer-Lambert OIT Glass, Shoreline Water Foam, CinemaPost (Auto-Exposure, Karis Bloom, Anamorphic, DoF, Motion Blur, SSSS, AgX) |
+| **Pure-Rust Hardware Upscaling** | Runtime DLL-loading DX12 FFI written in Rust (no C++ build step; the optional `amd-fsr` / `nvidia-dlss` / frame-generation cargo features instead compile C++ shims against the vendor SDKs) for **NVIDIA DLSS 3.10** (`sl.interposer.dll` / `nvngx_dlss.dll`), **AMD FSR 3.1** (`amd_fidelityfx_loader_dx12.dll`), and **Intel XeSS 2.0** (`libxess.dll`), with built-in zero-DLL **Aether TSR + RCAS** fallback on every DX12 / Vulkan / Metal GPU |
+| **Virtualized Geometry** | 64 KB Meshlet Cluster DAG with continuous screen-space error LOD cut, GPU compute culling (`DrawIndexedIndirect`), and an `.apak` page format with strict-budget LRU residency tracking (`MeshletPageStreamer`; live disk streaming / GPU page upload is planned) |
 | **Native Desktop Studio** (`aether-studio`) | 5 Starter Game Templates (default **Photoreal Courtyard Showcase**), interactive **Material Graph** (`Mat` — draggable nodes, Bezier pin wiring, Naga WGSL compiler, shaded preview sphere), **Animation Sequencer** (`Anim` — playhead scrubbing, draggable keyframes, 52-FACS + IK), **Live Viewport Terrain Sculpt & Foliage Paint** (`Terr` — raycast brush cursor), **Ship / Porter / MP PIE / Plugin Hub** (`Ship`), and **CineCamera** (`Cine`) |
-| **Multiplayer & Physics** (`aether-core`, `aether-player`) | Authoritative UDP `DedicatedServer` + `NetSession` quantized delta snapshots, client prediction & reconciliation, `parry3d` + SoA physics, `rerecast` 3D navmesh, `cpal`/`symphonia` HRTF spatial audio |
+| **Multiplayer & Physics** (`aether-core`, `aether-player`) | Authoritative UDP `DedicatedServer` + `NetSession` (`aether-core::netcode`: quantized delta snapshots, client prediction & reconciliation) and the ETAS v11 tickless sealed-UDP server behind `aether-player --dedicated-server`, `parry3d` + SoA physics, `rerecast` 3D navmesh, `cpal`/`symphonia` HRTF spatial audio |
 | **AI-Agent & MCP Native** (`aether-host`, `aether-agent`) | Full HTTP/stdio MCP tool surface (`/aether/call`, `/agent/tools.json`), deterministic `world_hash`, undo transactions, Unity/Unreal project porting, one-click encrypted `.apak` standalone export |
-| **Cross-Platform & Installers** | [`scripts/build-installer.ps1`](./scripts/build-installer.ps1) (MSIX + Inno Setup), [`scripts/export-cross-platform.ps1`](./scripts/export-cross-platform.ps1) (`windows-x64`, `linux-x64`, `macos-arm64`, `android`, `ios`, `wasm-webgpu`), [`docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md`](./docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md) |
+| **Cross-Platform & Installers** | [`scripts/build-installer.ps1`](./scripts/build-installer.ps1) (MSIX + Inno Setup), [`scripts/export-cross-platform.ps1`](./scripts/export-cross-platform.ps1) (stages a per-target export folder for `windows-x64`, `linux-x64`, `macos-arm64`, `android`, `ios`, `wasm-webgpu`: `.apak`, launcher and manifest; only `windows-x64` copies a built `aether-player.exe`, other targets need a player build for that platform), [`docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md`](./docs/CROSS_PLATFORM_AND_PLUGIN_SDK.md) |
 
 ### Optional Hardware Upscaler SDKs
 AetherEngine runs out of the box with zero external DLLs using built-in **Aether TSR + RCAS**. To enable native Tensor-Core / vendor DLL upscaling on Windows DX12, drop the vendor redistributables beside the executable, into `./sdks/`, or point `AETHER_SDK_DIR` to them:

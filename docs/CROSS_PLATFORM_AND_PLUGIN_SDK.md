@@ -23,7 +23,7 @@
   ```powershell
   .\scripts\export-cross-platform.ps1 -Target windows-x64 -PakPath .\MyGame.apak -GameName MyGame
   ```
-  Supported targets: `windows-x64` (DX12), `linux-x64` (Vulkan), `macos-arm64` (Metal), `android` (Vulkan), `ios` (Metal), `wasm-webgpu` (WebGPU).
+  Supported targets: `windows-x64` (DX12), `linux-x64` (Vulkan), `macos-arm64` (Metal), `android` (Vulkan), `ios` (Metal), `wasm-webgpu` (WebGPU). The script stages an export folder (`.apak`, launcher script, `export_manifest.json`); only `windows-x64` also copies a built `aether-player.exe`. The other targets need an `aether-player` build for that platform, and the `android` and `wasm-webgpu` targets have no player build in this repository.
 - **Windows MSIX / Inno Setup Installer Staging**:
   ```powershell
   .\scripts\build-installer.ps1 -Version 0.1.0
