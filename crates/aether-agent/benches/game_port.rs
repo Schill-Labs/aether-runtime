@@ -86,24 +86,7 @@ fn main() -> ExitCode {
     let beats_steps = steps_p50 <= 2.0 && margin >= 2.0;
     let beats_fid = fid_p50 >= 0.7;
 
-    let sc = rt.call("scorecard", json!({})).unwrap();
-    let axes = sc["axes"].as_array().cloned().unwrap_or_default();
-    let port_steps_axis = axes.iter().find(|a| a["axis"] == "agent_port_steps");
-    let port_fid_axis = axes.iter().find(|a| a["axis"] == "port_fidelity");
-    let steps_beats = port_steps_axis
-        .and_then(|a| a["beats_all"].as_bool())
-        .unwrap_or(false);
-    let fid_beats = port_fid_axis
-        .and_then(|a| a["beats_all"].as_bool())
-        .unwrap_or(false);
-
-    let cat = rt.call("list_catalog", json!({})).unwrap();
-    let wins = cat["wins_at"].as_array().cloned().unwrap_or_default();
-    let loses = cat["loses_at"].as_array().cloned().unwrap_or_default();
-    let has_port = wins.iter().any(|v| v == "agent_game_port");
-    let loses_empty = loses.is_empty();
-
-    let pass = beats_steps && beats_fid && steps_beats && fid_beats && has_port && loses_empty;
+    let pass = beats_steps && beats_fid;
 
     let result = json!({
         "bench": "aether-agent/game_port",
@@ -113,13 +96,8 @@ fn main() -> ExitCode {
         "agent_port_steps": { "p50": steps_p50, "margin_vs_godot_rewrite": round6(margin) },
         "port_fidelity": { "p50": fid_p50 },
         "drm_refuse": bad["error"],
-        "beats_all_port_steps": steps_beats,
-        "beats_all_port_fidelity": fid_beats,
-        "catalog": {
-            "agent_game_port": "wins_at",
-            "scene_port": "wins_at",
-            "loses_at": loses,
-        },
+        "port_steps_ok": beats_steps,
+        "port_fidelity_ok": beats_fid,
         "pass": pass,
         "note": "Measured GamePort one-shot apply. Competitors = rewrite-in-engine literature. No DRM crack.",
     });

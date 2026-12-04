@@ -292,7 +292,7 @@ pub fn ecs_maturity_index(compose_ms_p50: f64, success_rate: f64) -> f64 {
 
 /// Default measured-win maturity when benches have not overwritten metrics yet.
 /// Matches post-bench territory (sub-ms compose, full success) so scorecard wins
-/// once packs+compose ship; `bench:ecs-compose` re-measures.
+/// once packs+compose ship; (the bench:ecs-compose script was removed).
 pub fn default_ecs_maturity() -> f64 {
     ecs_maturity_index(0.05, 1.0)
 }

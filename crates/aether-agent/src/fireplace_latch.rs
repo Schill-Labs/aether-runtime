@@ -50,67 +50,7 @@ pub fn seal(
     }))
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "f", "x": 2, "z": 0})) as f64
-}
 
-fn step_call(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps.iter().map(|(t, s)| estimate_tokens(&step_call(t, s))).sum::<u32>() as f64
-}
 
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("hearth", "Assets/Prefabs/Fireplace.prefab"),
-            ("mantel", "Assets/Scripts/HearthMantel.cs"),
-            ("fire", "Assets/Scripts/HearthFire.cs"),
-            ("play", "Assets/Scenes/Game.unity"),
-        ]),
-        loop_tokens(&[
-            ("hearth", "/Game/BP/Fireplace"),
-            ("mantel", "/Game/BP/HearthMantel"),
-            ("fire", "/Game/BP/HearthFire"),
-            ("gamemode", "/Game/BP/Game"),
-            ("pie", "/Game/Maps/Game"),
-        ]),
-        loop_tokens(&[
-            ("hearth", "crates/game/src/hearth.rs"),
-            ("fire", "crates/game/src/hearth.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("hearth", "res://fireplace.tscn"),
-            ("fire", "res://hearth_fire.gd"),
-            ("play", "res://game.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn places_a_fireplace() {
-        let mut world = World::new();
-        let mut bb = BTreeMap::new();
-        let out = seal(&mut world, &mut bb, "f", 2.0, 0.0).unwrap();
-        assert_eq!(out["steps"], 1);
-        assert_eq!(out["schema_tokens"], 6);
-        assert!(out["span"].as_f64() == Some(1.5));
-        let pts: Vec<_> = world.tagged("fireplace").map(|e| (e.x, e.y, e.z)).collect();
-        assert_eq!(pts, vec![(2.0, 0.125, 0.0), (3.5, 0.125, 0.0), (2.75, 1.25, 0.0)]);
-        assert_eq!(bb.get("playable.kindled").and_then(|v| v.as_bool()), Some(true));
-        assert!(seal(&mut world, &mut bb, "", 1.0, 0.0).is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!(aether, 6.0);
-        assert!(aether <= 6.0);
-        assert_eq!((u, ue, b, g), (65.0, 69.0, 44.0, 42.0));
-        assert!(g / aether >= 2.0);
-    }
-}

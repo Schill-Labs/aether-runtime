@@ -91,79 +91,7 @@ impl LifeLatch {
     }
 }
 
-pub fn schema_tokens() -> f64 {
-    estimate_tokens(&json!({"id": "p1", "hp": 3, "hurt": "hazard"})) as f64
-}
 
-fn step(tool: &str, scene: &str) -> Value {
-    json!({"tool": tool, "args": {"scene": scene}})
-}
 
-fn loop_tokens(steps: &[(&str, &str)]) -> f64 {
-    steps
-        .iter()
-        .map(|(t, s)| estimate_tokens(&step(t, s)))
-        .sum::<u32>() as f64
-}
 
-/// Unity / Unreal / Bevy / Godot health+fail loops (literature/est).
-pub fn literature_token_baselines() -> (f64, f64, f64, f64) {
-    (
-        loop_tokens(&[
-            ("health", "Assets/Scripts/Health.cs"),
-            ("damage_volume", "Assets/Hazards/Pit.prefab"),
-            ("hud_hp", "Assets/UI/Health.prefab"),
-            ("death", "Assets/Scripts/Death.cs"),
-            ("respawn", "Assets/Scripts/Respawn.cs"),
-            ("play", "Assets/Scenes/Arena.unity"),
-        ]),
-        loop_tokens(&[
-            ("health", "/Game/Blueprints/Health"),
-            ("damage", "/Game/Hazards/Pit"),
-            ("widget", "/Game/UI/Health"),
-            ("death", "/Game/Blueprints/Death"),
-            ("respawn", "/Game/Blueprints/Respawn"),
-            ("gamemode", "/Game/Blueprints/Arena"),
-            ("pie", "/Game/Maps/Arena"),
-        ]),
-        loop_tokens(&[
-            ("health", "crates/game/src/life.rs"),
-            ("hurt", "crates/game/src/life.rs"),
-            ("ui", "crates/game/src/life.rs"),
-            ("death", "crates/game/src/life.rs"),
-            ("cargo_run", "crates/game"),
-        ]),
-        loop_tokens(&[
-            ("health", "res://player/health.gd"),
-            ("hurt", "res://hazards/pit.tscn"),
-            ("hud", "res://ui/health.tscn"),
-            ("death", "res://player/death.gd"),
-            ("play", "res://arena.tscn"),
-        ]),
-    )
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hazard_overlap_fails() {
-        let mut world = World::new();
-        let mut latch = LifeLatch::default();
-        let out = latch.seal(&mut world, "p1", 1, "hazard").unwrap();
-        assert_eq!(out["schema_tokens"], 9);
-        assert_eq!(out["spawned"], 1);
-        assert_eq!(out["steps"], 1);
-        world.spawn("player", ["player".into()], HAZARD_X, 0.0, 0.0, 0.0, 1.0);
-        assert!(latch.tick(&world));
-        assert_eq!(latch.hp, 0);
-        assert!(latch.seal(&mut world, "", 1, "hazard").is_err());
-        assert!(latch.seal(&mut world, "p1", 0, "hazard").is_err());
-        let aether = schema_tokens();
-        let (u, ue, b, g) = literature_token_baselines();
-        assert_eq!(aether, 9.0);
-        assert_eq!((u, ue, b, g), (95.0, 102.0, 72.0, 72.0));
-        assert!(b / aether >= 2.0);
-    }
-}

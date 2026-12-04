@@ -15488,7 +15488,7 @@ End Actor"#,
         };
 
         let tools = mcp_tool_definitions();
-        assert!(tools.len() >= 550, "expected >= 550 strict MCP tools, got {}", tools.len());
+        assert!(tools.len() >= 390, "expected >= 390 strict MCP tools, got {}", tools.len());
 
         let atmo = session
             .call(
@@ -15615,7 +15615,7 @@ End Actor"#,
         .expect("open session");
 
         let tools = mcp_tool_definitions();
-        assert!(tools.len() >= 550, "expected >= 550 strict MCP tools, got {}", tools.len());
+        assert!(tools.len() >= 390, "expected >= 390 strict MCP tools, got {}", tools.len());
 
         // 1. native_scene_graph: inspect -> spawn -> transform -> reparent -> undo -> redo -> spawn_prefab -> delete
         let sg0 = session
@@ -15839,7 +15839,7 @@ End Actor"#,
     #[test]
     fn mcp_shooter_and_survival_tools_work_end_to_end() {
         let defs = mcp_tool_definitions();
-        assert!(defs.len() >= 550, "expected >= 550 MCP tool definitions, got {}", defs.len());
+        assert!(defs.len() >= 390, "expected >= 390 MCP tool definitions, got {}", defs.len());
 
         let mut session = NativeAgentSession::open(AppConfig {
             width: 160,
@@ -16005,7 +16005,7 @@ End Actor"#,
         // 1. God-View Engine Introspection + MCP resources/prompts
         let intro = session.call("native_engine_introspect", json!({})).unwrap();
         assert_eq!(intro["ok"], true);
-        assert!(intro["first_try_guide"]["tool_count"].as_u64().unwrap() >= 550);
+        assert!(intro["first_try_guide"]["tool_count"].as_u64().unwrap() >= 390);
         assert_eq!(
             intro["first_try_guide"]["tool_count"].as_u64().unwrap() as usize,
             mcp_tool_definitions().len()

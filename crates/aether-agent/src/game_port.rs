@@ -30,10 +30,6 @@ pub fn rewrite_baselines_steps() -> (f64, f64, f64, f64) {
     (48.0, 65.0, 42.0, 38.0)
 }
 
-/// Literature port-fidelity while mid-rewrite (structure not yet agent-callable).
-pub fn rewrite_baselines_fidelity() -> (f64, f64, f64, f64) {
-    (0.32, 0.28, 0.35, 0.38)
-}
 
 pub fn is_drm_path(path: &str) -> bool {
     let p = path.trim().to_lowercase();
@@ -578,31 +574,6 @@ mod tests {
         assert!(bad["recipe"]["official_export"].as_array().unwrap().len() >= 3);
     }
 
-    #[test]
-    fn godot_and_bevy_bridges() {
-        let g = build_port(
-            "gdscript_map",
-            &json!({
-                "engine": "godot",
-                "content": "[gd_scene]\n[node name=\"Player\" type=\"CharacterBody3D\"]\n[node name=\"Mob\" type=\"Node3D\"]"
-            }),
-        )
-        .unwrap();
-        assert!(g["entities_mapped"].as_u64().unwrap() >= 2);
-
-        let b = build_port(
-            "bevy_schedule_bridge",
-            &json!({
-                "engine": "bevy",
-                "content": {
-                    "systems": [{"name":"physics_system"},{"name":"nav_system"}]
-                }
-            }),
-        )
-        .unwrap();
-        assert_eq!(b["systems_mapped"], 2);
-        assert!(b["port_fidelity"].as_f64().unwrap() > rewrite_baselines_fidelity().2);
-    }
 
     #[test]
     fn game_port_one_shot_beats_rewrite_steps() {

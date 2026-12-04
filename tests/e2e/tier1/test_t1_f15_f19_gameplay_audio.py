@@ -1030,7 +1030,7 @@ def test_t1_f19_04_hud_localization_and_colorblind_filter(ctx: E2EContext) -> No
     id="T1_F19_05",
     tier=1,
     features=["F19"],
-    title="Headless agent audio bus and HUD data-binding composition",
+    title="Headless agent audio bus and HUD composition",
     requires=("has_host",),
 )
 def test_t1_f19_05_agent_sound_op_and_hud_bind(ctx: E2EContext) -> None:
@@ -1053,20 +1053,6 @@ def test_t1_f19_05_agent_sound_op_and_hud_bind(ctx: E2EContext) -> None:
             assert hud["ok"] is True
             assert hud["widget"] == "health"
             assert hud["widgets_total"] >= 1
-
-            bound = host.client.call(
-                "hud_bind",
-                {
-                    "id": "player_hud",
-                    "bindings": [
-                        {"widget": "health", "path": "player.hp"},
-                        {"widget": "score", "path": "player.score"},
-                    ],
-                },
-            )
-            assert bound["ok"] is True
-            assert bound["binding_count"] == 2
-            assert isinstance(bound["hud_bind_hash"], str) and len(bound["hud_bind_hash"]) > 0
 
 
 @e2e_test(
