@@ -527,11 +527,13 @@ impl Parser {
                     };
                     let val = match self.advance().kind {
                         TokenKind::Number(n) => n * sign,
+                        TokenKind::KwTrue => 1.0 * sign,
+                        TokenKind::KwFalse => 0.0,
                         other => {
                             return Err(ScriptError {
                                 line: self.peek().line,
                                 col: self.peek().col,
-                                message: format!("expected numeric literal in var decl, got {other:?}"),
+                                message: format!("expected numeric or bool literal in var decl, got {other:?}"),
                             });
                         }
                     };

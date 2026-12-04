@@ -44,6 +44,7 @@ pub mod save_game;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
+pub mod sim;
 pub mod starter_vault;
 pub mod survival;
 pub mod vr;

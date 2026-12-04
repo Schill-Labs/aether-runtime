@@ -21,6 +21,12 @@ fn from_parry_vec(v: Vector) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
 }
 
+/// Contact hit `(optional_entity_id, body_label)` reported by [`ParryPhysicsWorld::resolve_character_sweep`].
+pub type CharacterSweepHit = (Option<u64>, String);
+
+/// Result `(resolved_pos, grounded, unique_contacts)` of [`ParryPhysicsWorld::resolve_character_sweep`].
+pub type CharacterSweepResult = ([f32; 3], bool, Vec<CharacterSweepHit>);
+
 /// Filter out non-finite, duplicate-vertex, or zero-area/collinear triangles.
 pub fn filter_valid_triangles(triangles: &[[Vec3; 3]]) -> Vec<[Vec3; 3]> {
     let mut out = Vec::with_capacity(triangles.len());
@@ -187,6 +193,9 @@ pub enum ParryColliderKind {
 #[derive(Clone, Debug)]
 pub struct ParryBody {
     pub id: u32,
+    pub entity_id: Option<u64>,
+    pub label: String,
+    pub solid: bool,
     pub dynamic: bool,
     pub position: [f32; 3],
     pub velocity: [f32; 3],
@@ -302,6 +311,9 @@ impl ParryPhysicsWorld {
         let shape = SharedShape::new(HalfSpace::new(to_parry_vec(n)));
         self.bodies.push(ParryBody {
             id,
+            entity_id: None,
+            label: "ground_plane".to_string(),
+            solid: true,
             dynamic: false,
             position: pos,
             velocity: [0.0; 3],
@@ -326,6 +338,19 @@ impl ParryPhysicsWorld {
         mass: f32,
         radius: f32,
     ) -> Result<u32, String> {
+        self.add_entity_sphere(None, "sphere", position, radius, mass, true)
+    }
+
+    /// Spawn an entity-linked sphere collider/rigid body.
+    pub fn add_entity_sphere(
+        &mut self,
+        entity_id: Option<u64>,
+        label: impl Into<String>,
+        position: [f32; 3],
+        radius: f32,
+        mass: f32,
+        solid: bool,
+    ) -> Result<u32, String> {
         let p = Vec3::from_array(position);
         if !p.is_finite() || !mass.is_finite() || !radius.is_finite() {
             return Err("sphere position, mass, and radius must be finite".to_string());
@@ -342,6 +367,9 @@ impl ParryPhysicsWorld {
         let shape = SharedShape::new(Ball::new(radius));
         self.bodies.push(ParryBody {
             id,
+            entity_id,
+            label: label.into(),
+            solid,
             dynamic,
             position,
             velocity: [0.0; 3],
@@ -363,6 +391,19 @@ impl ParryPhysicsWorld {
         half_extents: [f32; 3],
         mass: f32,
     ) -> Result<u32, String> {
+        self.add_entity_box(None, "box", position, half_extents, mass, true)
+    }
+
+    /// Spawn an entity-linked box (`Cuboid`) collider/rigid body.
+    pub fn add_entity_box(
+        &mut self,
+        entity_id: Option<u64>,
+        label: impl Into<String>,
+        position: [f32; 3],
+        half_extents: [f32; 3],
+        mass: f32,
+        solid: bool,
+    ) -> Result<u32, String> {
         let p = Vec3::from_array(position);
         let he = Vec3::from_array(half_extents);
         if !p.is_finite() || !he.is_finite() || !mass.is_finite() {
@@ -377,6 +418,9 @@ impl ParryPhysicsWorld {
         let shape = SharedShape::new(Cuboid::new(to_parry_vec(he)));
         self.bodies.push(ParryBody {
             id,
+            entity_id,
+            label: label.into(),
+            solid,
             dynamic,
             position,
             velocity: [0.0; 3],
@@ -394,6 +438,17 @@ impl ParryPhysicsWorld {
     /// Add a static `parry3d::shape::TriMesh` collider, safely filtering out any degenerate or
     /// non-finite triangles first. Returns `Ok(None)` if no valid triangles remain.
     pub fn add_trimesh(&mut self, triangles: &[[Vec3; 3]]) -> Result<Option<u32>, String> {
+        self.add_entity_trimesh(None, "trimesh", triangles, true)
+    }
+
+    /// Add an entity-linked static `parry3d::shape::TriMesh` collider.
+    pub fn add_entity_trimesh(
+        &mut self,
+        entity_id: Option<u64>,
+        label: impl Into<String>,
+        triangles: &[[Vec3; 3]],
+        solid: bool,
+    ) -> Result<Option<u32>, String> {
         let clean = filter_valid_triangles(triangles);
         if clean.is_empty() {
             return Ok(None);
@@ -408,6 +463,9 @@ impl ParryPhysicsWorld {
         let id = self.alloc_id();
         self.bodies.push(ParryBody {
             id,
+            entity_id,
+            label: label.into(),
+            solid,
             dynamic: false,
             position: [0.0; 3],
             velocity: [0.0; 3],
@@ -437,6 +495,9 @@ impl ParryPhysicsWorld {
             let id = self.alloc_id();
             self.bodies.push(ParryBody {
                 id,
+                entity_id: None,
+                label: "vhacd_hull".to_string(),
+                solid: true,
                 dynamic: false,
                 position: [0.0; 3],
                 velocity: [0.0; 3],
@@ -498,7 +559,13 @@ impl ParryPhysicsWorld {
         let prediction = 1.0e-3_f32;
 
         for i in 0..n {
+            if !self.bodies[i].solid {
+                continue;
+            }
             for j in (i + 1)..n {
+                if !self.bodies[j].solid {
+                    continue;
+                }
                 let inv_a = self.bodies[i].inv_mass;
                 let inv_b = self.bodies[j].inv_mass;
                 let inv_sum = inv_a + inv_b;
@@ -648,6 +715,243 @@ impl ParryPhysicsWorld {
             }
         }
         Ok(best)
+    }
+
+    /// Borrow all registered `ParryBody` records in deterministic insertion order.
+    pub fn bodies(&self) -> &[ParryBody] {
+        &self.bodies
+    }
+
+    /// Update solid/passable state for all bodies owned by `entity_id`.
+    pub fn set_entity_solid(&mut self, entity_id: u64, solid: bool) {
+        for b in &mut self.bodies {
+            if b.entity_id == Some(entity_id) {
+                b.solid = solid;
+            }
+        }
+    }
+
+    /// Update world position for all bodies owned by `entity_id`.
+    pub fn set_entity_position(&mut self, entity_id: u64, position: [f32; 3]) {
+        if !Vec3::from_array(position).is_finite() {
+            return;
+        }
+        for b in &mut self.bodies {
+            if b.entity_id == Some(entity_id) {
+                b.position = position;
+            }
+        }
+    }
+
+    /// Apply a linear velocity impulse to all dynamic bodies owned by `entity_id`.
+    pub fn apply_entity_impulse(&mut self, entity_id: u64, impulse: [f32; 3]) -> bool {
+        let imp = Vec3::from_array(impulse);
+        if !imp.is_finite() {
+            return false;
+        }
+        let mut hit = false;
+        for b in &mut self.bodies {
+            if b.entity_id == Some(entity_id) && b.dynamic {
+                let v = Vec3::from_array(b.velocity) + imp * b.inv_mass;
+                if v.is_finite() {
+                    b.velocity = v.to_array();
+                    hit = true;
+                }
+            }
+        }
+        hit
+    }
+
+    /// Remove all bodies owned by `entity_id`.
+    pub fn remove_entity(&mut self, entity_id: u64) {
+        self.bodies.retain(|b| b.entity_id != Some(entity_id));
+    }
+
+    /// Return `(entity_id, position, velocity)` for all dynamic entity-linked bodies.
+    pub fn dynamic_entity_positions(&self) -> Vec<(u64, [f32; 3], [f32; 3])> {
+        self.bodies
+            .iter()
+            .filter_map(|b| {
+                if b.dynamic {
+                    b.entity_id.map(|eid| (eid, b.position, b.velocity))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Swept micro-step character controller collision resolution against all solid bodies in
+    /// this `ParryPhysicsWorld`.
+    ///
+    /// - Horizontal motion `(delta[0], delta[2])` is subdivided into micro-steps of `<= 0.10 m`
+    ///   so high speeds or large timesteps cannot tunnel through walls or closed doors.
+    /// - Vertical support is resolved against real solid bodies (floor slabs, platforms,
+    ///   trimeshes, or an explicit ground `Plane`), never a hardcoded `y = 0` clamp.
+    ///
+    /// Returns `(resolved_pos, grounded, unique_contacts)`.
+    pub fn resolve_character_sweep(
+        &self,
+        start_pos: [f32; 3],
+        delta: [f32; 3],
+        half_extents: [f32; 3],
+        ignore_entity: Option<u64>,
+    ) -> CharacterSweepResult {
+        let hx = half_extents[0].max(0.1);
+        let hy = half_extents[1].max(0.2);
+        let hz = half_extents[2].max(0.1);
+        // Leave 5 cm clearance above feet so horizontal wall push-out never snags on floor slabs.
+        let floor_clear = 0.05_f32.min(hy * 0.25);
+        let hy_inner = (hy - floor_clear * 0.5).max(0.15);
+        let player_shape = Cuboid::new(Vector::new(hx, hy_inner, hz));
+
+        let mut pos = start_pos;
+        let mut contacts: Vec<(Option<u64>, String)> = Vec::new();
+        let mut push_contact = |eid: Option<u64>, label: &str| {
+            if !contacts.iter().any(|(e, l)| *e == eid && l == label) {
+                contacts.push((eid, label.to_string()));
+            }
+        };
+
+        // 1. Horizontal swept micro-steps
+        let horiz_dist = (delta[0] * delta[0] + delta[2] * delta[2]).sqrt();
+        let substeps = if horiz_dist > 1.0e-6 {
+            ((horiz_dist / 0.10).ceil() as u32).clamp(1, 512)
+        } else {
+            1
+        };
+        let step_x = delta[0] / (substeps as f32);
+        let step_z = delta[2] / (substeps as f32);
+
+        for _ in 0..substeps {
+            pos[0] += step_x;
+            pos[2] += step_z;
+
+            for _iter in 0..4 {
+                let mut any_push = false;
+                let center_y = pos[1] + floor_clear + hy_inner;
+                let player_pose = Pose::translation(pos[0], center_y, pos[2]);
+
+                for b in &self.bodies {
+                    if !b.solid || b.entity_id == ignore_entity {
+                        continue;
+                    }
+                    if matches!(b.kind, ParryColliderKind::Plane { .. }) {
+                        continue;
+                    }
+                    let b_pose = b.pose();
+                    let Ok(Some(c)) = contact(&player_pose, &player_shape, &b_pose, b.shape.as_ref(), 0.0)
+                    else {
+                        continue;
+                    };
+                    if !c.dist.is_finite() || c.dist >= 0.0 {
+                        continue;
+                    }
+                    let n = from_parry_vec(c.normal1).normalize_or_zero();
+                    if !n.is_finite() || n.y.abs() > 0.7 {
+                        continue;
+                    }
+                    let nh = Vec3::new(n.x, 0.0, n.z);
+                    let nh_len = nh.length();
+                    if nh_len <= 1.0e-4 {
+                        continue;
+                    }
+                    let dir = nh / nh_len;
+                    let pen = -c.dist + 1.0e-4;
+                    pos[0] -= dir.x * pen;
+                    pos[2] -= dir.z * pen;
+                    push_contact(b.entity_id, &b.label);
+                    any_push = true;
+                }
+                if !any_push {
+                    break;
+                }
+            }
+        }
+
+        // 2. Vertical motion & real floor/ceiling support from ParryPhysicsWorld
+        let prev_y = pos[1];
+        let next_y = prev_y + delta[1];
+        let mut grounded = false;
+
+        if delta[1] <= 0.0 {
+            let probe_origin_y = prev_y + 0.35;
+            let max_probe_dist = (probe_origin_y - next_y).max(0.45) + 0.05;
+            let offsets = [
+                (0.0_f32, 0.0_f32),
+                (hx * 0.7, hz * 0.7),
+                (-hx * 0.7, hz * 0.7),
+                (hx * 0.7, -hz * 0.7),
+                (-hx * 0.7, -hz * 0.7),
+            ];
+            let mut best_ground: Option<f32> = None;
+            for (ox, oz) in offsets {
+                let ray = Ray::new(
+                    Vector::new(pos[0] + ox, probe_origin_y, pos[2] + oz),
+                    Vector::new(0.0, -1.0, 0.0),
+                );
+                for b in &self.bodies {
+                    if !b.solid || b.entity_id == ignore_entity {
+                        continue;
+                    }
+                    let b_pose = b.pose();
+                    if let Some(hit) =
+                        b.shape
+                            .cast_ray_and_get_normal(&b_pose, &ray, max_probe_dist, true)
+                    {
+                        let n = from_parry_vec(hit.normal);
+                        if hit.time_of_impact.is_finite() && hit.time_of_impact >= 0.0 && n.y > 0.5 {
+                            let hit_y = probe_origin_y - hit.time_of_impact;
+                            if hit_y <= prev_y + 0.35 {
+                                best_ground = Some(match best_ground {
+                                    Some(cur) => cur.max(hit_y),
+                                    None => hit_y,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(gy) = best_ground {
+                if next_y <= gy + 1.0e-3 {
+                    pos[1] = gy;
+                    grounded = true;
+                } else {
+                    pos[1] = next_y;
+                }
+            } else {
+                pos[1] = next_y;
+            }
+        } else {
+            // Moving upward: clamp against solid ceilings
+            let head_origin_y = prev_y + hy * 2.0 - 0.1;
+            let ray = Ray::new(
+                Vector::new(pos[0], head_origin_y, pos[2]),
+                Vector::new(0.0, 1.0, 0.0),
+            );
+            let mut clamped_y = next_y;
+            for b in &self.bodies {
+                if !b.solid || b.entity_id == ignore_entity {
+                    continue;
+                }
+                if matches!(b.kind, ParryColliderKind::Plane { .. }) {
+                    continue;
+                }
+                let b_pose = b.pose();
+                if let Some(hit) =
+                    b.shape
+                        .cast_ray_and_get_normal(&b_pose, &ray, delta[1] + 0.15, true)
+                {
+                    if hit.time_of_impact.is_finite() && hit.time_of_impact >= 0.0 {
+                        let ceil_y = head_origin_y + hit.time_of_impact - hy * 2.0;
+                        clamped_y = clamped_y.min(ceil_y.max(prev_y));
+                    }
+                }
+            }
+            pos[1] = clamped_y;
+        }
+
+        (pos, grounded, contacts)
     }
 }
 

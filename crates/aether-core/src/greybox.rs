@@ -730,6 +730,151 @@ pub fn merge_greybox_meshes(meshes: &[GreyboxMesh]) -> GreyboxMesh {
     out
 }
 
+/// Axis-aligned solid bounding box `(min, max)` in world space.
+pub type SolidAabb = ([f32; 3], [f32; 3]);
+
+/// Extract exact non-overlapping world-space solid AABBs `(min, max)` for orthogonal
+/// axis-aligned greybox brushes (`Box`, `Stairs`, `RoomShell`). Returns `Ok(None)` for
+/// rotated or curved brushes that should use `TriMesh` collision instead.
+pub fn extract_solid_aabbs(brush: &GreyboxBrush) -> Result<Option<Vec<SolidAabb>>, String> {
+    let pos = validate_vec3("position", snap_vec3(brush.position, brush.snap_grid))?;
+    let rot_deg = validate_vec3("rotation_deg", brush.rotation_deg)?;
+    if rot_deg.length_squared() > 1.0e-6 {
+        return Ok(None);
+    }
+    let shift = |lo: [f32; 3], hi: [f32; 3]| -> ([f32; 3], [f32; 3]) {
+        (
+            [lo[0] + pos.x, lo[1] + pos.y, lo[2] + pos.z],
+            [hi[0] + pos.x, hi[1] + pos.y, hi[2] + pos.z],
+        )
+    };
+    match &brush.shape {
+        GreyboxShape::Box { size } => {
+            let sx = validate_dim("size.x", size[0])?;
+            let sy = validate_dim("size.y", size[1])?;
+            let sz = validate_dim("size.z", size[2])?;
+            Ok(Some(vec![shift([-sx * 0.5, 0.0, -sz * 0.5], [sx * 0.5, sy, sz * 0.5])]))
+        }
+        GreyboxShape::Stairs {
+            steps,
+            width,
+            height,
+            depth,
+        } => {
+            let n = (*steps).clamp(1, MAX_GREYBOX_STEPS);
+            let w = validate_dim("width", *width)?;
+            let h = validate_dim("height", *height)?;
+            let d = validate_dim("depth", *depth)?;
+            let hx = w * 0.5;
+            let step_h = h / n as f32;
+            let step_d = d / n as f32;
+            let z_start = -d * 0.5;
+            let mut out = Vec::with_capacity(n as usize);
+            for i in 0..n {
+                let y1 = (i + 1) as f32 * step_h;
+                let z0 = z_start + i as f32 * step_d;
+                let z1 = z0 + step_d;
+                out.push(shift([-hx, 0.0, z0], [hx, y1, z1]));
+            }
+            Ok(Some(out))
+        }
+        GreyboxShape::RoomShell {
+            width,
+            height,
+            depth,
+            wall_thickness,
+            doorways,
+        } => {
+            if doorways.len() > MAX_DOORWAYS {
+                return Err(format!("too many doorways (max {MAX_DOORWAYS})"));
+            }
+            let w = validate_dim("width", *width)?;
+            let h = validate_dim("height", *height)?;
+            let d = validate_dim("depth", *depth)?;
+            let wt = validate_dim("wall_thickness", *wall_thickness)?;
+            let hx = w * 0.5;
+            let hz = d * 0.5;
+            let t = wt.min(w * 0.25).min(d * 0.25).max(MIN_DIM);
+
+            let mut out = Vec::with_capacity(10);
+            // Floor & ceiling slabs
+            out.push(shift([-hx, -t, -hz], [hx, 0.0, hz]));
+            out.push(shift([-hx, h, -hz], [hx, h + t, hz]));
+
+            let walls = [
+                (WallSide::North, [-hx, 0.0, -hz], [hx, h, -hz + t]),
+                (WallSide::South, [-hx, 0.0, hz - t], [hx, h, hz]),
+                (WallSide::West, [-hx, 0.0, -hz + t], [-hx + t, h, hz - t]),
+                (WallSide::East, [hx - t, 0.0, -hz + t], [hx, h, hz - t]),
+            ];
+            for (side, wmin, wmax) in walls {
+                let mut boxes = vec![(wmin, wmax)];
+                for cut in doorways.iter().filter(|dc| dc.wall == side) {
+                    let cw = validate_dim("doorway.width", cut.width)?;
+                    let ch = validate_dim("doorway.height", cut.height)?;
+                    let off = if cut.offset.is_finite() { cut.offset } else { 0.0 };
+                    let (cmin, cmax) = match side {
+                        WallSide::North | WallSide::South => (
+                            [off - cw * 0.5, 0.0, wmin[2] - 0.05],
+                            [off + cw * 0.5, ch, wmax[2] + 0.05],
+                        ),
+                        WallSide::East | WallSide::West => (
+                            [wmin[0] - 0.05, 0.0, off - cw * 0.5],
+                            [wmax[0] + 0.05, ch, off + cw * 0.5],
+                        ),
+                    };
+                    let mut next = Vec::with_capacity(boxes.len() * 2);
+                    for (bmin, bmax) in boxes {
+                        next.extend(subtract_aabb_cutout(bmin, bmax, cmin, cmax));
+                    }
+                    boxes = next;
+                }
+                for (bmin, bmax) in boxes {
+                    out.push(shift(bmin, bmax));
+                }
+            }
+            Ok(Some(out))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Register a [`GreyboxBrush`] into [`ParryPhysicsWorld`] using exact `Cuboid` slabs for
+/// orthogonal shapes (rooms with doorway cutouts, boxes, stairs) and `TriMesh` for curved/sloped shapes.
+pub fn register_greybox_brush_in_parry(
+    world: &mut ParryPhysicsWorld,
+    brush: &GreyboxBrush,
+    entity_id: Option<u64>,
+    solid: bool,
+) -> Result<usize, String> {
+    if let Some(aabbs) = extract_solid_aabbs(brush)? {
+        let mut tri_equiv = 0usize;
+        for (lo, hi) in aabbs {
+            let center = [
+                0.5 * (lo[0] + hi[0]),
+                0.5 * (lo[1] + hi[1]),
+                0.5 * (lo[2] + hi[2]),
+            ];
+            let he = [
+                ((hi[0] - lo[0]) * 0.5).max(1.0e-3),
+                ((hi[1] - lo[1]) * 0.5).max(1.0e-3),
+                ((hi[2] - lo[2]) * 0.5).max(1.0e-3),
+            ];
+            world.add_entity_box(entity_id, brush.id.clone(), center, he, 0.0, solid)?;
+            tri_equiv += 12;
+        }
+        return Ok(tri_equiv);
+    }
+    let mesh = build_greybox_mesh(brush)?;
+    let tris = mesh.to_triangles();
+    if tris.is_empty() {
+        return Err("greybox mesh has no triangles".to_string());
+    }
+    let valid_count = crate::physics_parry::filter_valid_triangles(&tris).len();
+    world.add_entity_trimesh(entity_id, brush.id.clone(), &tris, solid)?;
+    Ok(valid_count)
+}
+
 /// Register a [`GreyboxMesh`] as a static `parry3d` trimesh collider in [`ParryPhysicsWorld`].
 /// Returns the number of valid triangles registered.
 pub fn register_greybox_in_parry(
