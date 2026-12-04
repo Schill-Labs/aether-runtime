@@ -15,6 +15,7 @@ use aether_render::{
     preferred_instance_descriptor, Camera, ClearColor, Light, PointLight, ReferenceBackground,
     ReferencePtConfig, RenderEntityDesc, RenderMaterialDesc, RenderMaterialHandle,
     RenderMeshAsset, RenderMeshHandle, RenderSceneSnapshot, Renderer, ToneMap, Vertex,
+    VolumetricCloudsConfig,
 };
 use glam::{Mat4, Vec3};
 use serde_json::{json, Value};
@@ -399,6 +400,9 @@ fn load_scene_into_renderer(
             let _stats = bridge
                 .sync_to_renderer(renderer, Some(cam), zero_light, &[], &[], &weather)
                 .map_err(|e| format!("{e:?}"))?;
+            // Ensure studio scene has no default UnifiedScene sun light
+            renderer.set_light(zero_light);
+            renderer.set_point_lights(&[]);
             let bg = ReferenceBackground::SolidClear([
                 studio.clear.r as f32,
                 studio.clear.g as f32,
@@ -698,6 +702,16 @@ fn load_scene_into_renderer(
     }
 
     renderer.set_camera(camera);
+    // Re-apply atmosphere, fog, bloom, and clouds=0 AFTER snapshot sync so WeatherSystem::default()
+    // cannot trigger POST_WGSL_V2 analytic Rayleigh sky or fog/bloom mismatch against the reference.
+    let mut atmo_final = renderer.atmosphere_config();
+    atmo_final.enabled = false;
+    renderer.set_atmosphere_config(atmo_final);
+    renderer.set_atmosphere(0.0, 0.01, [0.0, 0.0, 0.0], 0.0, 0.0);
+    renderer.set_volumetric_clouds(VolumetricCloudsConfig {
+        coverage: 0.0,
+        ..Default::default()
+    });
     Ok(LoadedSceneContext {
         scene_name,
         camera,

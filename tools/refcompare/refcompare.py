@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -285,15 +286,22 @@ def cmd_run(args: argparse.Namespace) -> int:
     cmd_str = " ".join(shlex.quote(x) for x in rel_argv)
 
     run2_path = out_dir / "reference_run2.png" if args.second_ref_seed is not None else None
+    temporal_dir = out_dir / "temporal"
     result = score_pair(
         reference_path=out_dir / "reference.png",
         candidate_path=out_dir / "realtime.png",
         out_dir=out_dir,
         command_str=cmd_str,
-        temporal_dir=out_dir / "temporal",
+        temporal_dir=temporal_dir,
         capture_meta=meta,
         reference_run2_path=run2_path,
     )
+    if not args.keep_temporal_frames:
+        if temporal_dir.is_dir():
+            shutil.rmtree(temporal_dir)
+        meta_path = out_dir / "capture_meta.json"
+        if meta_path.is_file():
+            meta_path.unlink()
     m = result["metrics"]
     rt_ms = result.get("realtime", {}).get("frame_time_p50_ms", 0.0)
     print(
@@ -363,6 +371,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--out-dir", help="Output directory (default: evidence/realism/<date>-<scene>)")
     r.add_argument("--disable-rt-shadows", action="store_true", help="Disable RT shadows on real-time path")
     r.add_argument("--rt-exposure-override", type=float, help="Override real-time exposure (testing)")
+    r.add_argument(
+        "--keep-temporal-frames",
+        action="store_true",
+        help="Retain intermediate temporal/*.png frames and capture_meta.json after scoring",
+    )
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("score", help="Score an external candidate capture (e.g. Unreal) against a reference")
