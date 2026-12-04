@@ -1,0 +1,78 @@
+{
+  "backend": "Vulkan",
+  "camera": {
+    "eye": [
+      -9.699999809265137,
+      1.75,
+      0.25
+    ],
+    "fovy_deg": 55.0,
+    "target": [
+      6.0,
+      3.299999952316284,
+      0.10000000149011612
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "zfar": 200.0,
+    "znear": 0.10000000149011612
+  },
+  "camera_name": "custom",
+  "exposure": 1.0,
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "realtime": {
+    "frame_time_mean_ms": 16.289686,
+    "frame_time_p50_ms": 18.720223999999998,
+    "frame_time_p95_ms": 20.181151999999997,
+    "gpu_pbr_p50_ms": 18.442816,
+    "gpu_post_p50_ms": 0.207584,
+    "gpu_timestamps_supported": true,
+    "gpu_total_mean_ms": 16.289686,
+    "gpu_total_p50_ms": 18.720223999999998,
+    "gpu_total_p95_ms": 20.181151999999997,
+    "measured_frames": 16,
+    "rt_shadows": true,
+    "taa": true,
+    "wall_plus_readback_mean_ms": 19.9631875,
+    "wall_plus_readback_p50_ms": 19.916900000000002,
+    "wall_plus_readback_p95_ms": 21.4526,
+    "warmup_frames": 24
+  },
+  "reference": null,
+  "reference_run2_ms": null,
+  "reference_run2_seed": null,
+  "renderer_settings": {
+    "atmosphere_enabled": false,
+    "bloom_intensity": 0.0,
+    "bounce_field": true,
+    "cloud_coverage": 0.0,
+    "exposure": 1.0,
+    "fog_density": 0.0,
+    "half_res_rt_gi": false,
+    "ibl_intensity": 0.949999988079071,
+    "render_scale": 1.0,
+    "rt_gi": false,
+    "rt_reflection_samples": 1,
+    "rt_shadows": true,
+    "rt_skylight_samples": 4,
+    "ssr": true,
+    "taa": true,
+    "tone_map": "AcesFilmic",
+    "vignette_intensity": 0.0
+  },
+  "resolution": [
+    1280,
+    720
+  ],
+  "scene": "sponza",
+  "temporal_capture": {
+    "move_frames": 10,
+    "settle_frames": 16,
+    "static_frames": 0
+  },
+  "tone_map": "AcesFilmic",
+  "triangles": 262267
+}

@@ -18,6 +18,10 @@ path = "src/bin/aether-bench.rs"
 name = "aether-cook"
 path = "src/bin/aether-cook.rs"
 
+[[bin]]
+name = "aether-refcompare"
+path = "src/bin/aether-refcompare.rs"
+
 [dependencies]
 aether-core.workspace = true
 aether-agent.workspace = true

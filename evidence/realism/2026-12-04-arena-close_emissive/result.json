@@ -1,0 +1,336 @@
+{
+  "schema": "aether.refcompare/1",
+  "date_utc": "2026-12-04T23:21:03Z",
+  "commit": "87dfca44ac48becf1add9a115df5ba4d205370e5",
+  "git_dirty": true,
+  "git_dirty_files": [
+    "evidence/realism/2026-12-04-arena-close_emissive/comparison_strip.png",
+    "evidence/realism/2026-12-04-arena-close_emissive/error_heatmap.png",
+    "evidence/realism/2026-12-04-arena-close_emissive/realtime.png",
+    "evidence/realism/2026-12-04-arena-close_emissive/reference.png",
+    "evidence/realism/2026-12-04-arena/comparison_strip.png",
+    "evidence/realism/2026-12-04-arena/error_heatmap.png",
+    "evidence/realism/2026-12-04-arena/realtime.png",
+    "evidence/realism/2026-12-04-arena/reference.png",
+    "evidence/realism/2026-12-04-arena/reference_run2.png",
+    "evidence/realism/2026-12-04-arena/result.json",
+    "evidence/realism/2026-12-04-photoreal_studio-closeup/comparison_strip.png",
+    "evidence/realism/2026-12-04-photoreal_studio-closeup/error_heatmap.png",
+    "evidence/realism/2026-12-04-photoreal_studio-closeup/realtime.png",
+    "evidence/realism/2026-12-04-photoreal_studio-closeup/reference.png",
+    "evidence/realism/2026-12-04-photoreal_studio-closeup/result.json",
+    "evidence/realism/2026-12-04-photoreal_studio/comparison_strip.png",
+    "evidence/realism/2026-12-04-photoreal_studio/error_heatmap.png",
+    "evidence/realism/2026-12-04-photoreal_studio/realtime.png",
+    "evidence/realism/2026-12-04-photoreal_studio/reference.png",
+    "evidence/realism/2026-12-04-photoreal_studio/reference_run2.png",
+    "evidence/realism/2026-12-04-photoreal_studio/result.json",
+    "evidence/realism/2026-12-04-sponza-holdout/comparison_strip.png",
+    "evidence/realism/2026-12-04-sponza-holdout/error_heatmap.png",
+    "evidence/realism/2026-12-04-sponza-holdout/realtime.png",
+    "evidence/realism/2026-12-04-sponza-holdout/reference.png",
+    "evidence/realism/2026-12-04-sponza-holdout/result.json",
+    "evidence/realism/2026-12-04-sponza/comparison_strip.png",
+    "evidence/realism/2026-12-04-sponza/error_heatmap.png",
+    "evidence/realism/2026-12-04-sponza/realtime.png",
+    "evidence/realism/2026-12-04-sponza/reference.png",
+    "evidence/realism/2026-12-04-sponza/reference_run2.png",
+    "evidence/realism/2026-12-04-sponza/result.json"
+  ],
+  "command": "python tools/refcompare/refcompare.py run --scene public/scenes/arena.json --camera close_emissive --width 1280 --height 720 --spp 256 --max-bounces 8 --seed 1 --out-dir evidence/realism/2026-12-04-arena-close_emissive",
+  "resolution": [
+    1280,
+    720
+  ],
+  "files": {
+    "candidate": {
+      "file": "realtime.png",
+      "sha256": "b8ab938f96890cedb92759994d72493ecb93ac353c550239767d9d48b11a6cb9"
+    },
+    "reference": {
+      "file": "reference.png",
+      "sha256": "c287ef3a1145e7fbca02ac00cf489e5cd48673e4bdbcb60f332af5c94216f7de"
+    },
+    "error_heatmap": {
+      "file": "error_heatmap.png",
+      "sha256": "e7c29c3a2195c338fcb937488aba780974e60616d25d42c6ef0da13e7528dcd1"
+    },
+    "comparison_strip": {
+      "file": "comparison_strip.png",
+      "sha256": "004d93e2950e5c947e6721e0edc1838be7edaa34fb6793a8662a356ba9ffe83f"
+    }
+  },
+  "metrics": {
+    "flip": {
+      "mean": 0.22188188135623932,
+      "median": 0.14706652611494064,
+      "q1": 0.07190714031457901,
+      "q3": 0.33793769776821136,
+      "p95": 0.6400474727153777,
+      "p99": 0.9570885944366455,
+      "min": 0.0,
+      "max": 0.9838117361068726,
+      "ppd": 67.0
+    },
+    "ssim_luma": 0.7991793097737365,
+    "ssim_rgb": 0.7989848256111145,
+    "psnr_srgb_db": 19.45746142307177,
+    "psnr_linear_db": 17.895629547416632,
+    "srgb_rmse": 0.10644540748723239,
+    "linear_rmse": 0.1274144026913594,
+    "linear_mae": 0.0576334020903393,
+    "linear_luma_ratio": 0.8883594377928337,
+    "identical_pixels": false
+  },
+  "temporal_stability": {
+    "static_frame_count": 12,
+    "static_frame_hashes": [
+      {
+        "file": "static_00.png",
+        "sha256": "e9b4a50d37c61b962bc7ee216af6deef7be2858146c958a9e84c5c0e65f642ec"
+      },
+      {
+        "file": "static_01.png",
+        "sha256": "2acd2333f3d99d9926108d82ec458984ee6838888b38feb7601ccf60c0c6eb1f"
+      },
+      {
+        "file": "static_02.png",
+        "sha256": "e31475072c0343d4756dde302f80d9b7ec139f3f36dfec78ca520cc80e65b505"
+      },
+      {
+        "file": "static_03.png",
+        "sha256": "381d6c066505e75a7a7769b5609f688fcdece30b6112c09c04c1385167ab565a"
+      },
+      {
+        "file": "static_04.png",
+        "sha256": "1e8387034b5fa3d1eac66280f650e084a1a50934db7b45bb76dc821e701141af"
+      },
+      {
+        "file": "static_05.png",
+        "sha256": "1f2aba976cbc0386c87f10d460bb9c9762867913c5b9069c93f9b0595aec1c96"
+      },
+      {
+        "file": "static_06.png",
+        "sha256": "78bde3c5ce083a0b0458939ae86cd34b7a541dcae8f14e15d836d520cf284e49"
+      },
+      {
+        "file": "static_07.png",
+        "sha256": "72c7d65f21784d7b5a1c9c7b411847ab2231eba98bd3254313b9ea025c849a9a"
+      },
+      {
+        "file": "static_08.png",
+        "sha256": "87103ea931d80a89678ac39d1828ca77c270fbf7216ea6c85b9b4fae8a14f5cf"
+      },
+      {
+        "file": "static_09.png",
+        "sha256": "40f9046f74b65575e477b4e376468eb1f55970079dcf271256c7f1e48cc9685b"
+      },
+      {
+        "file": "static_10.png",
+        "sha256": "2bddb39ea62a925a7408d869b600592f1c8a8a744fccbc684849d513e5094e6a"
+      },
+      {
+        "file": "static_11.png",
+        "sha256": "0806bd0dcf33ec15441c6974d5a35bc8e40dd14d2e014e7a404db2705ea3bc5e"
+      }
+    ],
+    "static_mean_abs_diff_8bit": 1.7337985979587542,
+    "static_max_pair_mean_abs_diff_8bit": 2.0960988136574072,
+    "static_p99_abs_diff_8bit": 34.63636363636363,
+    "static_flicker_pct_gt1": 23.830226089015152,
+    "static_flicker_pct_gt2": 20.73891256313131,
+    "static_consecutive_psnr_db": 30.613999074095783,
+    "static_consecutive_flip_mean": 0.02269843779504299,
+    "settle_frame_count": 16,
+    "settle_frame_hashes": [
+      {
+        "file": "settle_00.png",
+        "sha256": "02208360ffe088bc46817f6dbaaf7d58f782569d0e35f9fe0a49c538344d3be9"
+      },
+      {
+        "file": "settle_01.png",
+        "sha256": "1a95bd721c932b52303c329b702627b885438494b6839f375c16ad3dfdde7c51"
+      },
+      {
+        "file": "settle_02.png",
+        "sha256": "96a1ca3fce6ce8a8b22058778fc14b092b7101aff79add9d662fcdf5d3d57f7e"
+      },
+      {
+        "file": "settle_03.png",
+        "sha256": "24a00984af74aebd9fc62c54cdbbc925f614bd12c24962af1043abe66de752d7"
+      },
+      {
+        "file": "settle_04.png",
+        "sha256": "dca7206114f4df2e2eff73863124cc156e536b5da45d51dab600261b70ee38da"
+      },
+      {
+        "file": "settle_05.png",
+        "sha256": "6fa335e6fba30f2ced274a013c229576df5cb7e6b9340779d19d75996f1b9c8e"
+      },
+      {
+        "file": "settle_06.png",
+        "sha256": "7ffefb8d1a551cef1f82973b9b6456ca508bc418b02f0fd43a0e62235fd20291"
+      },
+      {
+        "file": "settle_07.png",
+        "sha256": "8fbeff62801a226b1b4791a80161a4f268b9c81d7978bce5392f8417507cc3f2"
+      },
+      {
+        "file": "settle_08.png",
+        "sha256": "894a5f8423845c2b7e4647e3052f3825e0ac85aa30e0c64b01399d650c4181b7"
+      },
+      {
+        "file": "settle_09.png",
+        "sha256": "d4a18ec45de6d599dd461b360cd9f37e96f0105410994c74fd72b956c9fa2026"
+      },
+      {
+        "file": "settle_10.png",
+        "sha256": "bc8799cfd175623c2b52cd976f3ee9409c2946dfa1d2a90e54fa686095b305d8"
+      },
+      {
+        "file": "settle_11.png",
+        "sha256": "1859e9302ea5d6bacd0769acd02e1442bc3cbd118a3d5a936d079b19f5874604"
+      },
+      {
+        "file": "settle_12.png",
+        "sha256": "e1e38512ddd8ecfc30f391574ae156e60356c2bcfa0063cbc2d7a08c43c14d56"
+      },
+      {
+        "file": "settle_13.png",
+        "sha256": "21bf05004389361482923d47c2381ce974feae2e1fec8954b07c918324243dad"
+      },
+      {
+        "file": "settle_14.png",
+        "sha256": "6e57a64c25261cbfa34d3a4c426f9aec0bbc100927d5f7bf8e45be78538657d5"
+      },
+      {
+        "file": "settle_15.png",
+        "sha256": "5f4fe81f8d861908d437e2cc7d9a5efa26612ed01b8d68334420794d5f6712d7"
+      }
+    ],
+    "settle_abs_mean_threshold_8bit": 0.5,
+    "settle_abs_p99_threshold_8bit": 4.0,
+    "post_move_settle_curve_mean_abs_diff_8bit": [
+      1.7558,
+      2.0951,
+      1.7408,
+      1.4661,
+      1.8277,
+      1.9043,
+      1.7293,
+      1.5213,
+      1.757,
+      2.0961,
+      1.7383,
+      1.464,
+      1.8273,
+      1.9007,
+      1.7317
+    ],
+    "post_move_settle_curve_p99_abs_diff_8bit": [
+      36.0,
+      38.0,
+      35.0,
+      30.0,
+      36.0,
+      37.0,
+      35.0,
+      32.0,
+      36.0,
+      38.0,
+      35.0,
+      30.0,
+      37.0,
+      37.0,
+      35.0
+    ],
+    "post_move_settled_mean_abs_diff_8bit": 1.7545463957609955,
+    "post_move_settled_p99_abs_diff_8bit": 35.0,
+    "post_move_settled_flicker_pct_gt1": 23.905775282118057,
+    "post_move_settled_flicker_pct_gt2": 20.80996365017361,
+    "post_move_settled_flip_mean": 0.02131759189069271,
+    "post_move_vs_static_flip_mean": 0.018236497417092323,
+    "post_move_vs_static_mean_abs_diff_8bit": 1.5029662181712964,
+    "post_move_vs_static_psnr_db": 32.09223317006679,
+    "settled_within_abs_threshold": false,
+    "frames_to_settle": null
+  },
+  "reference_noise_two_runs": null,
+  "scene": "arena",
+  "camera_name": "close_emissive",
+  "camera": {
+    "eye": [
+      4.199999809265137,
+      3.200000047683716,
+      11.5
+    ],
+    "fovy_deg": 45.0,
+    "target": [
+      0.0,
+      2.0,
+      2.0
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "zfar": 200.0,
+    "znear": 0.10000000149011612
+  },
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "backend": "Vulkan",
+  "tone_map": "AcesFilmic",
+  "exposure": 1.0,
+  "triangles": 2374,
+  "renderer_settings": {
+    "atmosphere_enabled": false,
+    "bloom_intensity": 0.0,
+    "bounce_field": true,
+    "cloud_coverage": 0.0,
+    "exposure": 1.0,
+    "fog_density": 0.0,
+    "half_res_rt_gi": false,
+    "ibl_intensity": 0.44999998807907104,
+    "render_scale": 1.0,
+    "rt_gi": false,
+    "rt_reflection_samples": 1,
+    "rt_shadows": true,
+    "rt_skylight_samples": 4,
+    "ssr": true,
+    "taa": true,
+    "tone_map": "AcesFilmic",
+    "vignette_intensity": 0.0
+  },
+  "realtime": {
+    "frame_time_mean_ms": 1.6816739999999997,
+    "frame_time_p50_ms": 1.326848,
+    "frame_time_p95_ms": 3.223392,
+    "gpu_pbr_p50_ms": 0.56656,
+    "gpu_post_p50_ms": 0.234528,
+    "gpu_timestamps_supported": true,
+    "gpu_total_mean_ms": 1.6816739999999997,
+    "gpu_total_p50_ms": 1.326848,
+    "gpu_total_p95_ms": 3.223392,
+    "measured_frames": 16,
+    "rt_shadows": true,
+    "taa": true,
+    "wall_plus_readback_mean_ms": 5.122300000000001,
+    "wall_plus_readback_p50_ms": 5.2345999999999995,
+    "wall_plus_readback_p95_ms": 5.7745,
+    "warmup_frames": 24
+  },
+  "reference": {
+    "alpha_traversal_cap": 64,
+    "denoiser": false,
+    "emissive_triangles": 36,
+    "firefly_clamp": false,
+    "max_bounces": 8,
+    "mode": "offline_reference_path_tracer",
+    "render_ms": 2258.1265999999996,
+    "seed": 1,
+    "spp": 256,
+    "temporal_reuse": false,
+    "triangles": 2374
+  }
+}

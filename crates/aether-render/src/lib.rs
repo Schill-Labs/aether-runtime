@@ -53,6 +53,7 @@ pub mod platform;
 mod post;
 mod quality;
 mod ray_shadows;
+pub mod reference_pt;
 pub mod restir;
 mod rt;
 mod rt_engine;
@@ -214,6 +215,12 @@ pub use meshlet::{
     MeshletPage, MeshletPageHeader, MeshletPageStreamer, MeshletStreamingStats,
 };
 pub use path_tracer::PathTracerConfig;
+pub use reference_pt::{
+    open_rt_device_for_reference, render_reference_scene_on_device,
+    render_reference_scene_standalone, ReferenceBackground, ReferenceEnv, ReferenceMaterial,
+    ReferencePointLight, ReferencePtConfig, ReferencePtOutput, ReferencePtScene, ReferencePtStats,
+    ReferenceRendererSettings, ReferenceSunLight, ReferenceTexture, ReferenceVertex,
+};
 pub use rt_reflections::RtReflectionsConfig;
 pub use rtao::RtaoConfig;
 pub use upscaler::{
@@ -557,6 +564,9 @@ pub struct Renderer {
     world_decals: Vec<WorldDecalDesc>,
     water_volumes: Vec<RenderWaterVolumeDesc>,
     last_snapshot: Option<RenderSceneSnapshot>,
+    retain_hdr_panorama_cpu: bool,
+    hdr_panorama_cpu: Option<(u32, u32, Vec<[f32; 3]>)>,
+    environment_yaw_deg: f32,
     snapshot_mm_sig: u64,
     snapshot_mm_entities: Vec<usize>,
     snapshot_default_ground: bool,
@@ -684,6 +694,9 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            retain_hdr_panorama_cpu: false,
+            hdr_panorama_cpu: None,
+            environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
@@ -1743,6 +1756,9 @@ impl Renderer {
             world_decals: Vec::new(),
             water_volumes: Vec::new(),
             last_snapshot: None,
+            retain_hdr_panorama_cpu: false,
+            hdr_panorama_cpu: None,
+            environment_yaw_deg: 0.0,
             snapshot_mm_sig: 0,
             snapshot_mm_entities: Vec::new(),
             snapshot_default_ground: false,
@@ -4729,16 +4745,120 @@ impl Renderer {
         self.bounce_enabled = enabled;
     }
 
+    /// Enable or disable retaining a CPU copy of the linear HDR panorama for `render_reference_pt`.
+    /// Disabled by default so normal games do not allocate extra CPU memory for panoramas.
+    pub fn set_retain_hdr_panorama_cpu(&mut self, retain: bool) {
+        self.retain_hdr_panorama_cpu = retain;
+        if !retain {
+            self.hdr_panorama_cpu = None;
+        }
+    }
+
+    /// Snapshot of live renderer settings for reference-compare metadata.
+    pub fn reference_renderer_settings(&self) -> ReferenceRendererSettings {
+        ReferenceRendererSettings {
+            ssr: self.ssr_enabled,
+            bounce_field: self.bounce_enabled,
+            taa: self.taa_enabled,
+            rt_shadows: self.has_hardware_ray_tracing(),
+            rt_gi: self.ray_traced_gi,
+            half_res_rt_gi: self.half_res_rt_gi,
+            rt_skylight_samples: self.ray_traced_skylight_samples,
+            rt_reflection_samples: self.ray_traced_reflection_samples,
+            ibl_intensity: self.ibl_intensity,
+            tone_map: self.tone_map,
+            exposure: self.exposure,
+            atmosphere_enabled: self.atmosphere_config.enabled,
+            fog_density: self.fog_density,
+            bloom_intensity: self.bloom_intensity,
+            cloud_coverage: self.clouds.coverage,
+            vignette_intensity: self.vignette_intensity,
+            render_scale: self.render_scale,
+        }
+    }
+
     /// Install a linear HDR panorama or restore analytic environment lighting.
     pub fn set_hdr_environment(&mut self, map: Option<HdrEnvironment<'_>>) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
-        gpu.pbr.environment.set_map(&gpu.device, &gpu.queue, map)
+        gpu.pbr.environment.set_map(&gpu.device, &gpu.queue, map)?;
+        self.hdr_panorama_cpu = if self.retain_hdr_panorama_cpu {
+            map.map(|m| (m.width, m.height, m.rgb.to_vec()))
+        } else {
+            None
+        };
+        Ok(())
     }
 
     /// Rotate the bound HDR panorama about world +Y without rebuilding its cubemaps.
     pub fn set_environment_yaw(&mut self, degrees: f32) -> Result<(), RenderError> {
         let gpu = self.gpu.as_mut().ok_or(RenderError::NoAdapter)?;
-        gpu.pbr.environment.set_yaw(degrees)
+        gpu.pbr.environment.set_yaw(degrees)?;
+        self.environment_yaw_deg = degrees;
+        Ok(())
+    }
+
+    /// Return the active GPU adapter name and backend string, if initialized.
+    pub fn adapter_info_summary(&self) -> Option<(String, String)> {
+        self.gpu.as_ref().map(|g| {
+            let info = g.device.adapter_info();
+            (info.name, format!("{:?}", info.backend))
+        })
+    }
+
+    /// Render the currently loaded scene with `OfflineReferencePathTracer`.
+    /// Uses full 32-bit float accumulation, Kulla-Conty multiscattering BSDF, and MIS
+    /// with no denoiser, no temporal reuse, and no firefly clamping.
+    pub fn render_reference_pt(
+        &self,
+        cfg: &ReferencePtConfig,
+        background: ReferenceBackground,
+    ) -> Result<ReferencePtOutput, RenderError> {
+        let gpu = self.gpu.as_ref().ok_or(RenderError::NoAdapter)?;
+        let snapshot = self
+            .last_snapshot
+            .as_ref()
+            .ok_or(RenderError::Geometry("no RenderSceneSnapshot synced for reference render"))?;
+        let env = if let Some((w, h, ref rgb)) = self.hdr_panorama_cpu {
+            ReferenceEnv::Panorama {
+                width: w,
+                height: h,
+                rgb: rgb.clone(),
+                intensity: self.ibl_intensity,
+                yaw_deg: self.environment_yaw_deg,
+            }
+        } else {
+            let dir = glam::Vec3::from_array(self.light.direction).normalize_or_zero();
+            let dir = if dir.length_squared() < 1e-6 {
+                glam::Vec3::Y
+            } else {
+                dir
+            };
+            let (sky, ground) = if self.atmosphere_config.enabled {
+                self.atmosphere_config.sample_sky_ground_ibl(
+                    dir.to_array(),
+                    self.light.color,
+                    self.light.intensity,
+                )
+            } else {
+                ([0.35, 0.55, 0.95], [0.18, 0.14, 0.10])
+            };
+            ReferenceEnv::SkyGradient {
+                sky,
+                ground,
+                intensity: self.ibl_intensity,
+            }
+        };
+        let scene = ReferencePtScene::from_snapshot(
+            snapshot,
+            self.camera,
+            self.light,
+            self.sun_half_angle_sin_sq,
+            &self.point_lights,
+            env,
+            background,
+        );
+        let info = gpu.device.adapter_info();
+        reference_pt::render_reference_scene_on_device(&gpu.device, &gpu.queue, &info, &scene, cfg)
     }
 
     /// Update vertex positions and normals for a single indexed draw in-place on GPU (e.g. live

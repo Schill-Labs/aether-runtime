@@ -52,4 +52,6 @@ graphify-out/.graphify_labels.pending.json
 aether-gpu-framegen/*-report.json
 __pycache__/
 *.pyc
+tools/refcompare/.venv/
+
 
