@@ -177,7 +177,10 @@ def run_benchmark(
                 )
 
                 t0 = time.monotonic()
-                argv = shlex.split(formatted_cmd, posix=(os.name != "nt"))
+                argv = [
+                    tok[1:-1] if (len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'")) else tok
+                    for tok in shlex.split(formatted_cmd, posix=(os.name != "nt"))
+                ]
                 try:
                     proc = subprocess.run(
                         argv,

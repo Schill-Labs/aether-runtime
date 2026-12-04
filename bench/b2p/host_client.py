@@ -250,6 +250,12 @@ class AetherHostProcess:
                     self.proc.kill()
         for t in self._threads:
             t.join(timeout=1.0)
+        for stream in (self.proc.stdout, self.proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
         self.proc = None
 
     def __enter__(self) -> "AetherHostProcess":
