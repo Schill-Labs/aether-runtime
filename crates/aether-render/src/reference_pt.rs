@@ -944,6 +944,8 @@ fn env_pano_pdf(dir: vec3<f32>) -> f32 {
     }
     let pw = u.counts.x;
     let ph = u.counts.y;
+    let p = panorama_dir(dir);
+    let sin_dir = max(sqrt(max(1.0 - p.y * p.y, 0.0)), 1.0e-5);
     let uv = pano_uv_from_dir(dir);
     let x = min(u32(uv.x * f32(pw)), pw - 1u);
     let y = min(u32(uv.y * f32(ph)), ph - 1u);
@@ -952,7 +954,7 @@ fn env_pano_pdf(dir: vec3<f32>) -> f32 {
     let texel_rgb = env_pano[y * pw + x].rgb;
     let w = max(luma(texel_rgb), 1.0e-5) * sin_t;
     let p_texel = w / u.cdf_totals.y;
-    let domega = (TWO_PI / f32(pw)) * (PI / f32(ph)) * sin_t;
+    let domega = (TWO_PI / f32(pw)) * (PI / f32(ph)) * sin_dir;
     return p_texel / max(domega, 1.0e-9);
 }
 
@@ -1507,6 +1509,7 @@ fn cs_reference_pt(@builtin(global_invocation_id) gid: vec3<u32>) {
     let has_emissives = u.params.w > 0u;
 
     var batch_sum = vec3<f32>(0.0);
+    var bg_miss_count = 0u;
 
     for (var s = 0u; s < count_s; s += 1u) {
         let sample_idx = start_s + s;
@@ -1531,7 +1534,7 @@ fn cs_reference_pt(@builtin(global_invocation_id) gid: vec3<u32>) {
             if hit_raw.kind == RAY_QUERY_INTERSECTION_NONE {
                 if bounce == 0u {
                     if bg_is_solid {
-                        radiance += u.bg_clear_env_int.rgb;
+                        bg_miss_count += 1u;
                     } else {
                         radiance += eval_env_radiance(ray_d);
                     }
@@ -1619,7 +1622,8 @@ fn cs_reference_pt(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let prev = select(accum[px_idx], vec4<f32>(0.0), start_s == 0u);
-    accum[px_idx] = prev + vec4<f32>(batch_sum, f32(count_s));
+    let w_add = select(f32(count_s), f32(bg_miss_count), bg_is_solid);
+    accum[px_idx] = prev + vec4<f32>(batch_sum, w_add);
 }
 "#;
 
@@ -2507,11 +2511,41 @@ pub fn render_reference_scene_on_device(
     let mut linear_rgba32f = Vec::with_capacity(pixel_count);
     let mut srgb_rgba8 = Vec::with_capacity(pixel_count * 4);
 
+    let bg_solid_rgb = match scene.background {
+        ReferenceBackground::SolidClear(c) => Some(c),
+        ReferenceBackground::Environment => None,
+    };
+
     for sum in raw_sums.iter().take(pixel_count) {
-        let denom = sum[3].max(1.0);
-        let lin = [sum[0] / denom, sum[1] / denom, sum[2] / denom];
+        let (lin, mapped_rgb) = if let Some(bg_rgb) = bg_solid_rgb {
+            let total = (total_spp as f32).max(1.0);
+            let bg_misses = sum[3].clamp(0.0, total);
+            let scene_hits = (total - bg_misses).max(0.0);
+            let bg_frac = bg_misses / total;
+            let scene_lin = if scene_hits > 0.5 {
+                [sum[0] / scene_hits, sum[1] / scene_hits, sum[2] / scene_hits]
+            } else {
+                [0.0; 3]
+            };
+            let lin = [
+                scene_lin[0] * (1.0 - bg_frac) + bg_rgb[0] * bg_frac,
+                scene_lin[1] * (1.0 - bg_frac) + bg_rgb[1] * bg_frac,
+                scene_lin[2] * (1.0 - bg_frac) + bg_rgb[2] * bg_frac,
+            ];
+            let mapped_scene = apply_tone_map(scene_lin, cfg.tone_map, cfg.exposure);
+            let mapped = [
+                mapped_scene[0] * (1.0 - bg_frac) + bg_rgb[0] * bg_frac,
+                mapped_scene[1] * (1.0 - bg_frac) + bg_rgb[1] * bg_frac,
+                mapped_scene[2] * (1.0 - bg_frac) + bg_rgb[2] * bg_frac,
+            ];
+            (lin, mapped)
+        } else {
+            let denom = sum[3].max(1.0);
+            let lin = [sum[0] / denom, sum[1] / denom, sum[2] / denom];
+            let mapped = apply_tone_map(lin, cfg.tone_map, cfg.exposure);
+            (lin, mapped)
+        };
         linear_rgba32f.push([lin[0], lin[1], lin[2], 1.0]);
-        let mapped_rgb = apply_tone_map(lin, cfg.tone_map, cfg.exposure);
         srgb_rgba8.push(linear_to_srgb_u8(mapped_rgb[0]));
         srgb_rgba8.push(linear_to_srgb_u8(mapped_rgb[1]));
         srgb_rgba8.push(linear_to_srgb_u8(mapped_rgb[2]));

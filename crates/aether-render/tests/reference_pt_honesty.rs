@@ -810,3 +810,65 @@ fn two_consecutive_reference_runs_agree_within_noise() {
         "consecutive reference runs too noisy: PSNR={psnr_db:.2} dB"
     );
 }
+
+#[test]
+fn white_furnace_panorama_mis_uniform_within_1_percent() {
+    let Some((device, queue, info, _)) = require_rt_gpu() else {
+        return;
+    };
+    let camera = Camera {
+        eye: [0.0, 0.0, 3.0],
+        target: [0.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        fovy_deg: 45.0,
+        znear: 0.05,
+        zfar: 100.0,
+    };
+    let pw = 64u32;
+    let ph = 32u32;
+    let mut scene = ReferencePtScene::new(
+        camera,
+        ReferenceEnv::Panorama {
+            width: pw,
+            height: ph,
+            rgb: vec![[1.0, 1.0, 1.0]; (pw * ph) as usize],
+            intensity: 1.0,
+            yaw_deg: 27.5,
+        },
+        ReferenceBackground::Environment,
+    );
+    scene.materials.push(ReferenceMaterial {
+        base_color: [1.0, 1.0, 1.0],
+        metallic: 0.0,
+        roughness: 1.0,
+        ior: 1.5,
+        ..Default::default()
+    });
+    let (verts, idxs) = build_uv_sphere(1.0, 48, 64);
+    scene.push_mesh(&verts, &idxs, &[], &[], Mat4::IDENTITY, 0);
+
+    let cfg = ReferencePtConfig {
+        width: 128,
+        height: 128,
+        spp: 256,
+        samples_per_batch: 16,
+        max_bounces: 8,
+        seed: 7,
+        tone_map: ToneMap::AcesFilmic,
+        exposure: 1.0,
+    };
+    let out = render_reference_scene_on_device(&device, &queue, &info, &scene, &cfg)
+        .expect("render panorama furnace");
+    let report = validate_furnace_output(128, 128, &out.linear_rgba32f, 0.01, 0.03)
+        .expect("Panorama MIS white furnace must stay uniform within 1%");
+    println!(
+        "Panorama MIS white furnace (64x32 uniform, yaw=27.5deg, 256 SPP): mean={:.5}/{:.5}/{:.5} center={:.5} limb={:.5} std={:.5} ({:.1} ms)",
+        report.mean_rgb[0],
+        report.mean_rgb[1],
+        report.mean_rgb[2],
+        report.center_rgb[0],
+        report.limb_rgb[0],
+        report.std_luma,
+        out.stats.render_ms
+    );
+}
