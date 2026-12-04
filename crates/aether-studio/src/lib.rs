@@ -12,6 +12,7 @@ pub mod material_editor;
 pub mod os_integration;
 pub mod outliner;
 pub mod pie;
+pub mod pipeline_bridge;
 pub mod ship_porter;
 pub mod subsystems;
 pub mod templates;
@@ -44,6 +45,10 @@ pub use os_integration::{
 };
 pub use outliner::{OutlinerRow, OutlinerState, PrimitiveKind};
 pub use pie::{PieSubsystem, PieTelemetry};
+pub use pipeline_bridge::{
+    HarnessAction, PipelineAction, PipelineBridgeState, PipelinePaths, ToolManifestSummary,
+    VramProfile,
+};
 pub use ship_porter::{export_standalone_game, ShipPorterPanel, StandaloneExportReport};
 pub use subsystems::{
     AiAssistantPanelState, BlueprintEditorState, EditorSubsystem, GameUiEditorState, PieCommand,

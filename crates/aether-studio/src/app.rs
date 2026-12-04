@@ -825,6 +825,10 @@ impl StudioApp {
         self.ui.begin_frame(effective_input.clone());
         self.ui.set_screen_size(width, height);
         self.text_input_focused = false;
+        if let Some(pipe_msg) = self.ship_porter.pipeline.poll_completion() {
+            self.ship_porter.status = pipe_msg.clone();
+            self.status_message = pipe_msg;
+        }
 
         // 1. Top Toolbar
         let tb = self.ui.panel_frame(PanelId::Toolbar, layout.toolbar, None);
@@ -1135,6 +1139,7 @@ impl StudioApp {
                         &mut self.ui,
                         &mut self.host,
                         self.outliner.primary_selection,
+                        &self.asset_browser.workspace_dir,
                         tool_bounds,
                     );
                 }

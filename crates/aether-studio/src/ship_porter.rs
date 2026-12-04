@@ -1,6 +1,9 @@
 //! Native Project Porter, One-Click Standalone Game Export, Multiplayer PIE,
 //! Starter Game Templates, and Ed25519 License Hub for `aether-studio`.
 
+use crate::pipeline_bridge::{
+    HarnessAction, PipelineAction, PipelineBridgeState, VramProfile,
+};
 use crate::templates::{apply_template, GameTemplate};
 use crate::ui::{PanelId, Rect, UiBuilder};
 use aether_core::world_doc::{EntityId, NetworkReplicationComponent};
@@ -116,6 +119,7 @@ pub struct ShipPorterPanel {
     pub encrypt_pak: bool,
     pub multiplayer_clients: u32,
     pub plugins: aether_core::PluginRegistry,
+    pub pipeline: PipelineBridgeState,
     pub status: String,
 }
 
@@ -128,6 +132,7 @@ impl Default for ShipPorterPanel {
             encrypt_pak: true,
             multiplayer_clients: 2,
             plugins: aether_core::PluginRegistry::new(),
+            pipeline: PipelineBridgeState::default(),
             status: "Ready to Port, Export, or Launch Multiplayer PIE".to_string(),
         }
     }
@@ -139,8 +144,12 @@ impl ShipPorterPanel {
         ui: &mut UiBuilder,
         host: &mut HostCore,
         selected: Option<EntityId>,
+        workspace_dir: &Path,
         bounds: Rect,
     ) -> bool {
+        if let Some(done_msg) = self.pipeline.poll_completion() {
+            self.status = done_msg;
+        }
         let mut scene_changed = false;
         ui.draw.set_clip(Some(bounds.clip_u32()));
         ui.draw.push_rect(
@@ -308,7 +317,92 @@ impl ShipPorterPanel {
                 reloaded.iter().filter(|r| r.is_ok()).count()
             );
         }
-        y += 36.0;
+        y += 34.0;
+
+        // 4. Windows Pipeline & DCC Row (aether-pipeline.cmd)
+        if y + 26.0 <= bounds.bottom() - pad - 22.0 {
+            ui.label(bounds.x + pad, y + 3.0, ui.palette.text_muted, "Pipeline:");
+            let mut wx = bounds.x + pad + 70.0;
+            let pipe_btns: [(&str, &str, f32, PipelineAction); 10] = [
+                ("ship.pipe.doctor", "Doctor", 64.0, PipelineAction::DoctorJson),
+                ("ship.pipe.vram_rt", "VRAM:RT", 74.0, PipelineAction::VramSwitch(VramProfile::StudioRt)),
+                ("ship.pipe.vram_comfy", "VRAM:Comfy", 92.0, PipelineAction::VramSwitch(VramProfile::ComfyUiPbr)),
+                ("ship.pipe.vram_llm", "VRAM:LLM", 80.0, PipelineAction::VramSwitch(VramProfile::OllamaLlm)),
+                ("ship.pipe.blender", "Blender", 68.0, PipelineAction::LaunchDcc("blender")),
+                ("ship.pipe.matmaker", "MatMaker", 80.0, PipelineAction::LaunchDcc("material-maker")),
+                ("ship.pipe.trench", "Trench", 64.0, PipelineAction::LaunchDcc("trenchbroom")),
+                ("ship.pipe.inky", "Inky", 52.0, PipelineAction::LaunchDcc("inky")),
+                ("ship.pipe.start_ai", "Start AI", 68.0, PipelineAction::StartService("all")),
+                ("ship.pipe.stop_ai", "Stop AI", 64.0, PipelineAction::StopService("all")),
+            ];
+            for (id, label, bw, action) in pipe_btns {
+                if wx + bw > bounds.right() - pad {
+                    break;
+                }
+                if ui.button(
+                    PanelId::Viewport,
+                    id,
+                    Rect::new(wx, y, bw, 24.0),
+                    label,
+                    false,
+                ) {
+                    match self.pipeline.spawn_pipeline(action) {
+                        Ok(msg) | Err(msg) => self.status = msg,
+                    }
+                }
+                wx += bw + 4.0;
+            }
+            y += 30.0;
+        }
+
+        // 5. Aether Game Harness Row (aether-harness.cmd)
+        if y + 26.0 <= bounds.bottom() - pad - 22.0 {
+            ui.label(bounds.x + pad, y + 3.0, ui.palette.text_muted, "Harness:");
+            let mut hx = bounds.x + pad + 70.0;
+            let proj = workspace_dir.to_path_buf();
+            let harness_btns: [(&str, &str, f32, HarnessAction); 5] = [
+                ("ship.harn.gate", "Gate", 56.0, HarnessAction::Gate { project_dir: proj.clone() }),
+                ("ship.harn.verify", "Verify Fast", 92.0, HarnessAction::VerifyFast { project_dir: proj.clone() }),
+                ("ship.harn.film", "Filmstrip", 80.0, HarnessAction::Filmstrip { project_dir: proj.clone() }),
+                ("ship.harn.critic", "Critic VLM", 86.0, HarnessAction::PlaytestCritic { project_dir: proj, vlm: true }),
+                ("ship.harn.bench", "OneShot Bench", 112.0, HarnessAction::BenchmarkOneshot),
+            ];
+            for (id, label, bw, action) in harness_btns {
+                if hx + bw > bounds.right() - pad {
+                    break;
+                }
+                if ui.button(
+                    PanelId::Viewport,
+                    id,
+                    Rect::new(hx, y, bw, 24.0),
+                    label,
+                    false,
+                ) {
+                    match self.pipeline.spawn_harness(action) {
+                        Ok(msg) | Err(msg) => self.status = msg,
+                    }
+                }
+                hx += bw + 4.0;
+            }
+            y += 30.0;
+        }
+
+        if y + 40.0 <= bounds.bottom() - pad {
+            let gate_str = self
+                .pipeline
+                .last_gate
+                .as_deref()
+                .map(|g| format!("  |  Gate: {g}"))
+                .unwrap_or_default();
+            let busy = if self.pipeline.is_running() { " [Running]" } else { "" };
+            ui.label(
+                bounds.x + pad,
+                y,
+                ui.palette.text_muted,
+                &format!("Suite: {}{gate_str}{busy}", self.pipeline.last_status),
+            );
+            y += 20.0;
+        }
 
         if y + 20.0 <= bounds.bottom() - pad {
             ui.label(bounds.x + pad, y, ui.palette.accent_amber, &self.status);
