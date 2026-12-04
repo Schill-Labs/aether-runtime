@@ -50,10 +50,19 @@ def git_commit_hash() -> str:
 
 
 def git_dirty_state() -> tuple[bool, list[str]]:
-    """Return (is_dirty, modified_tracked_files) for the current git worktree."""
+    """Return (is_dirty, modified_tracked_files) for tracked non-evidence files in the worktree."""
     try:
         out = subprocess.check_output(
-            ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--untracked-files=no"],
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "status",
+                "--porcelain",
+                "--untracked-files=no",
+                "--",
+                ":(exclude)evidence",
+            ],
             text=True,
             stderr=subprocess.DEVNULL,
         )
