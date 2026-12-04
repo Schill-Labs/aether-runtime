@@ -79,3 +79,7 @@ harness = false
 [[bench]]
 name = "ws_viewport"
 harness = false
+
+[[bench]]
+name = "phase4_authoring"
+harness = false

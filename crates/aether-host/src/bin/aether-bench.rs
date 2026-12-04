@@ -2318,6 +2318,178 @@ fn run_pipeline_subsystems() -> Result<Value, String> {
     }))
 }
 
+fn run_phase4_bench() -> Result<Value, String> {
+    use aether_core::world_doc::UnifiedScene;
+    use aether_core::{
+        build_greybox_mesh, export_greybox_glb, load_save_slot_verified, merge_greybox_meshes,
+        register_greybox_in_parry, write_save_slot_atomic, DoorwayCut, GreyboxBrush, GreyboxShape,
+        InputProfile, ParryPhysicsWorld, SaveGamePayload, WallSide,
+    };
+    use aether_host::ptex_import::parse_ptex_str;
+    use aether_render::{pack_rgba_atlas, AtlasPackConfig, AtlasSpriteInput};
+    use std::collections::BTreeMap;
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+    let brushes = [
+        GreyboxBrush {
+            id: "hall".to_string(),
+            shape: GreyboxShape::RoomShell {
+                width: 14.0,
+                height: 4.5,
+                depth: 12.0,
+                wall_thickness: 0.35,
+                doorways: vec![DoorwayCut {
+                    wall: WallSide::South,
+                    offset: 0.0,
+                    width: 2.2,
+                    height: 2.6,
+                }],
+            },
+            position: [0.0, 0.0, 0.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            snap_grid: 0.25,
+            uv_scale: 0.5,
+            material: "greybox_grid".to_string(),
+        },
+        GreyboxBrush {
+            id: "stairs".to_string(),
+            shape: GreyboxShape::Stairs {
+                steps: 12,
+                width: 2.8,
+                height: 3.2,
+                depth: 4.0,
+            },
+            position: [0.0, 0.0, -3.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            snap_grid: 0.25,
+            uv_scale: 0.5,
+            material: "greybox_grid".to_string(),
+        },
+        GreyboxBrush {
+            id: "arch".to_string(),
+            shape: GreyboxShape::Arch {
+                span: 3.0,
+                height: 3.8,
+                thickness: 0.45,
+                depth: 0.6,
+                segments: 14,
+            },
+            position: [0.0, 0.0, 6.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            snap_grid: 0.25,
+            uv_scale: 0.5,
+            material: "greybox_grid".to_string(),
+        },
+    ];
+    let t_gb = Instant::now();
+    let meshes: Vec<_> = brushes
+        .iter()
+        .map(build_greybox_mesh)
+        .collect::<Result<Vec<_>, _>>()?;
+    let merged = merge_greybox_meshes(&meshes);
+    let mesh_gen_ms = t_gb.elapsed().as_secs_f64() * 1000.0;
+
+    let t_glb = Instant::now();
+    let glb = export_greybox_glb("AetherPhase4", &merged)?;
+    let glb_export_ms = t_glb.elapsed().as_secs_f64() * 1000.0;
+
+    let mut parry_world = ParryPhysicsWorld::default();
+    let parry_tris = register_greybox_in_parry(&mut parry_world, &merged)?;
+    let t_ray = Instant::now();
+    let mut hits = 0usize;
+    for _ in 0..1000 {
+        if parry_world.raycast([4.0, 1.5, 0.0], [0.0, 0.0, 1.0], 20.0)?.is_some() {
+            hits += 1;
+        }
+    }
+    let parry_ray_us = (t_ray.elapsed().as_secs_f64() * 1_000_000.0) / 1000.0;
+
+    let sprites: Vec<AtlasSpriteInput> = (0..64u32)
+        .map(|i| {
+            let w = 24 + (i * 11) % 72;
+            let h = 24 + (i * 19) % 72;
+            AtlasSpriteInput {
+                name: format!("hud_{i:02}"),
+                width: w,
+                height: h,
+                rgba: vec![200u8; (w * h * 4) as usize],
+            }
+        })
+        .collect();
+    let t_atlas = Instant::now();
+    let packed = pack_rgba_atlas(&sprites, AtlasPackConfig::default())?;
+    let atlas_ms = t_atlas.elapsed().as_secs_f64() * 1000.0;
+    let sprites_per_sec = 64.0 / (atlas_ms / 1000.0).max(1e-6);
+
+    let ptex = r#"{"name":"steel","nodes":[{"name":"fbm","type":"fbm2","parameters":{"scale_x":4.0}},{"name":"Material","type":"material","parameters":{"metallic":0.9,"roughness":0.3}}],"connections":[{"from":"fbm","from_port":0,"to":"Material","to_port":2}]}"#;
+    let t_ptex = Instant::now();
+    for _ in 0..100 {
+        let _ = parse_ptex_str("steel", ptex)?;
+    }
+    let ptex_us = (t_ptex.elapsed().as_secs_f64() * 1_000_000.0) / 100.0;
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "aether_bench_p4_{}_{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let mut scene = UnifiedScene::new("Phase4Bench");
+    for i in 0..32 {
+        scene.spawn(format!("e_{i:02}"));
+    }
+    let payload = SaveGamePayload {
+        scene,
+        input_profile: InputProfile::default(),
+        custom_data: BTreeMap::new(),
+    };
+    let t_sw = Instant::now();
+    let (save_path, _) = write_save_slot_atomic(&tmp_dir, "slot0", "Slot 0", 12.0, "h0", payload)?;
+    let write_ms = t_sw.elapsed().as_secs_f64() * 1000.0;
+    let bytes = fs::metadata(&save_path).map(|m| m.len()).unwrap_or(0);
+    let t_sl = Instant::now();
+    let loaded = load_save_slot_verified(&tmp_dir, "slot0")?;
+    let load_ms = t_sl.elapsed().as_secs_f64() * 1000.0;
+    let _ = fs::remove_dir_all(&tmp_dir);
+
+    let pass = merged.triangle_count() > 100
+        && glb.len() > 1024
+        && parry_tris > 100
+        && hits == 1000
+        && packed.manifest.regions.len() == 64
+        && loaded.payload.scene.entities.len() == 32;
+
+    Ok(json!({
+        "pass": pass,
+        "greybox_csg": {
+            "triangles": merged.triangle_count(),
+            "mesh_gen_ms": mesh_gen_ms,
+            "glb_export_ms": glb_export_ms,
+            "glb_bytes": glb.len(),
+            "parry_triangles": parry_tris,
+            "parry_raycast_us": parry_ray_us,
+        },
+        "atlas_pack": {
+            "sprites": 64,
+            "width": packed.width,
+            "height": packed.height,
+            "ms": atlas_ms,
+            "sprites_per_sec": sprites_per_sec,
+            "occupancy_ratio": packed.manifest.occupancy_ratio,
+        },
+        "ptex_import": {
+            "parse_us": ptex_us,
+        },
+        "save_slot": {
+            "write_ms": write_ms,
+            "load_ms": load_ms,
+            "bytes": bytes,
+        }
+    }))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
@@ -2397,8 +2569,22 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        "phase4" => match run_phase4_bench() {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                if v["pass"].as_bool() == Some(true) {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
+            Err(e) => {
+                eprintln!("phase4 error: {e}");
+                ExitCode::from(1)
+            }
+        },
         other => {
-            eprintln!("unknown subcommand '{other}'; expected preflight, audit-retained, compare, fg-quality, or pipeline-subsystems");
+            eprintln!("unknown subcommand '{other}'; expected preflight, audit-retained, compare, fg-quality, pipeline-subsystems, or phase4");
             ExitCode::from(2)
         }
     }

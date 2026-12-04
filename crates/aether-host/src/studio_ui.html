@@ -2342,6 +2342,14 @@
                     <button class="xs" onclick="openLiveAudioDevice()">Open Live</button>
                     <button class="xs" onclick="stopLiveAudioDevice()">Stop Device</button>
                   </div>
+                  <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">
+                    <button class="xs" onclick="spawnGreyboxPreset('spawn_room')">+ Room</button>
+                    <button class="xs" onclick="spawnGreyboxPreset('spawn_stairs')">+ Stairs</button>
+                    <button class="xs" onclick="spawnGreyboxPreset('spawn_arch')">+ Arch</button>
+                    <button class="xs" onclick="quickSaveSlot('save')">QuickSave</button>
+                    <button class="xs" onclick="quickSaveSlot('load')">QuickLoad</button>
+                    <button class="xs" onclick="quickOrchestrateAiAsset()">1-Click Asset</button>
+                  </div>
                   <div class="row" style="gap:6px">
                     <span class="dim" style="font-size:11px">Master</span>
                     <input id="audio-master-vol" type="range" min="0" max="2" step="0.05" value="1" oninput="setAudioMasterVolume(this.value)">
@@ -4594,6 +4602,34 @@
       const r = (res && res.result) || {};
       if (st) st.textContent = `LUFS: ${r.integrated_lufs ?? '--'} | Words: ${r.word_count ?? 0} | FACS frames: ${r.facs_frame_count ?? 0}`;
       showToast('Generated VO + 52 FACS track', 'ok');
+    }
+
+    async function spawnGreyboxPreset(action) {
+      const res = await callTool('native_greybox', { action, register_parry: true });
+      const r = (res && res.result) || {};
+      await refreshOutliner(); requestViewportFrame(false);
+      showToast(`Greybox ${r.kind || action} (${r.triangles || 0} tris)`, 'ok');
+    }
+    async function quickSaveSlot(action) {
+      const res = await callTool('native_save_slot', { action, save_dir: '.aether_saves', slot_id: 'quicksave', display_name: 'Quick Save' });
+      if (action === 'load') { await refreshOutliner(); requestViewportFrame(false); }
+      showToast(`Save slot ${action}: ${res && res.ok ? 'OK' : (res && res.error) || 'error'}`, res && res.ok ? 'ok' : 'warn');
+    }
+    async function quickOrchestrateAiAsset() {
+      const promptEl = document.getElementById('asset-gen-prompt');
+      const prompt = promptEl ? promptEl.value.trim() : '';
+      const source_kind = prompt ? 'forge3d_local' : 'greybox';
+      const res = await callTool('native_ai_orchestrate_asset', {
+        source_kind,
+        name: prompt ? 'ai_prop' : 'greybox_prop',
+        prompt: prompt || undefined,
+        validate_gltf: true,
+        generate_lods: true,
+        register_parry_collider: true,
+        place_on_ground: true
+      });
+      await refreshOutliner(); requestViewportFrame(false);
+      showToast(res && res.ok ? 'Orchestrated asset into scene' : ('Orchestrator: ' + ((res && res.error) || 'failed')), res && res.ok ? 'ok' : 'warn');
     }
 
     /* Unreal-Exact Viewport Camera Controls (Zero Drift, Single-In-Flight Pump) */

@@ -1386,6 +1386,156 @@ struct NativeCrashTestArgs {
     dry_run: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct DoorwayCutArg {
+    wall: String,
+    #[serde(default)]
+    offset: Option<f32>,
+    width: f32,
+    height: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeGreyboxArgs {
+    action: String,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    size: Option<[f32; 3]>,
+    #[serde(default)]
+    width: Option<f32>,
+    #[serde(default)]
+    height: Option<f32>,
+    #[serde(default)]
+    depth: Option<f32>,
+    #[serde(default)]
+    steps: Option<u32>,
+    #[serde(default)]
+    span: Option<f32>,
+    #[serde(default)]
+    thickness: Option<f32>,
+    #[serde(default)]
+    radius: Option<f32>,
+    #[serde(default)]
+    segments: Option<u32>,
+    #[serde(default)]
+    wall_thickness: Option<f32>,
+    #[serde(default)]
+    doorways: Option<Vec<DoorwayCutArg>>,
+    #[serde(default)]
+    points: Option<Vec<[f32; 3]>>,
+    #[serde(default)]
+    position: Option<[f32; 3]>,
+    #[serde(default)]
+    rotation_deg: Option<[f32; 3]>,
+    #[serde(default)]
+    snap_grid: Option<f32>,
+    #[serde(default)]
+    uv_scale: Option<f32>,
+    #[serde(default)]
+    material: Option<String>,
+    #[serde(default)]
+    out_path: Option<String>,
+    #[serde(default)]
+    register_parry: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativePackAtlasArgs {
+    #[serde(default)]
+    input_dir: Option<String>,
+    #[serde(default)]
+    files: Option<Vec<String>>,
+    output_png: String,
+    #[serde(default)]
+    output_manifest: Option<String>,
+    #[serde(default)]
+    max_dim: Option<u32>,
+    #[serde(default)]
+    padding: Option<u32>,
+    #[serde(default)]
+    extrude_px: Option<u32>,
+    #[serde(default)]
+    power_of_two: Option<bool>,
+    #[serde(default)]
+    register_meta: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeImportPtexArgs {
+    path: String,
+    #[serde(default)]
+    assign_entity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeSaveSlotArgs {
+    action: String,
+    save_dir: String,
+    #[serde(default)]
+    slot_id: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    playtime_secs: Option<f64>,
+    #[serde(default)]
+    custom_data: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeInputProfileArgs {
+    action: String,
+    #[serde(default)]
+    context: Option<String>,
+    #[serde(default)]
+    action_name: Option<String>,
+    #[serde(default)]
+    source_kind: Option<String>,
+    #[serde(default)]
+    source_value: Option<String>,
+    #[serde(default)]
+    deadzone: Option<f32>,
+    #[serde(default)]
+    response_power: Option<f32>,
+    #[serde(default)]
+    gamepad_kind: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeAiOrchestrateAssetArgs {
+    source_kind: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    source_path: Option<String>,
+    #[serde(default)]
+    prompt: Option<String>,
+    #[serde(default)]
+    greybox_shape: Option<Value>,
+    #[serde(default)]
+    blender_normalize: Option<bool>,
+    #[serde(default)]
+    validate_gltf: Option<bool>,
+    #[serde(default)]
+    generate_lods: Option<bool>,
+    #[serde(default)]
+    register_parry_collider: Option<bool>,
+    #[serde(default)]
+    place_on_ground: Option<bool>,
+    #[serde(default)]
+    ai_provenance_origin: Option<String>,
+    #[serde(default)]
+    ai_tool: Option<String>,
+    #[serde(default)]
+    output_dir: Option<String>,
+    #[serde(default)]
+    simulate_stage_error: Option<String>,
+}
+
 // ============================================================================
 // Tool Entry + Catalog + Deterministic Validator
 // ============================================================================
@@ -1905,6 +2055,36 @@ impl McpDispatcher {
             "navmesh_path",
             "Find a navigation mesh path from (fx, fy, fz) to (tx, ty, tz).",
             strict_schema_for::<NavmeshPathArgs>(false),
+        );
+        push(
+            "native_greybox",
+            "Build native Rust greybox/CSG brushes (box, ramp, stairs, arch, cylinder, room with doorways, spline), export GLB, and register parry3d colliders.",
+            strict_schema_for::<NativeGreyboxArgs>(false),
+        );
+        push(
+            "native_pack_atlas",
+            "Pack PNG/WebP/TGA/JPEG UI icons or sprites into a MaxRects BSSF texture atlas PNG with border extrusion and UV JSON manifest.",
+            strict_schema_for::<NativePackAtlasArgs>(false),
+        );
+        push(
+            "native_import_ptex",
+            "Import a Material Maker .ptex procedural PBR material graph into UnifiedScene.materials with .aether.meta UUID.",
+            strict_schema_for::<NativeImportPtexArgs>(false),
+        );
+        push(
+            "native_save_slot",
+            "Atomically save, load, list, verify (SHA-256), or delete versioned game save slots bundling UnifiedScene, NarrativeState, and InputProfile.",
+            strict_schema_for::<NativeSaveSlotArgs>(false),
+        );
+        push(
+            "native_input_profile",
+            "Inspect, rebind keyboard/mouse/gamepad actions, tune deadzone/response curve, or persist InputProfile JSON.",
+            strict_schema_for::<NativeInputProfileArgs>(false),
+        );
+        push(
+            "native_ai_orchestrate_asset",
+            "1-click AI asset-to-scene orchestrator with 16 GB VRAM RT guard, glTF-Validator, meshopt LODs, .aether.meta provenance, parry3d collider, and atomic rollback.",
+            strict_schema_for::<NativeAiOrchestrateAssetArgs>(false),
         );
 
         // 2. M3.2 Transactional, `.aether`, Undo/Redo, & Multi-Mode Diagnostic Capture Tools

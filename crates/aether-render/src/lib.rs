@@ -10,6 +10,7 @@ pub mod aether_fg;
 #[cfg(all(windows, feature = "amd-fsr"))]
 pub mod amd_fsr;
 pub mod asset_cook;
+pub mod atlas_pack;
 pub mod atmosphere;
 pub mod bindless;
 pub mod cinema_post;
@@ -88,6 +89,10 @@ pub use asset_cook::{
     ShaderBytecodeKind, UdimTileCoord, UdimVirtualTextureDesc, VTexCookFormat, VTexPageEntry,
     VTexTileConfig, APAK_ENCRYPTED_VERSION, APAK_MAGIC, APAK_VERSION, DEFAULT_SHADER_BUNDLE_ENTRY,
     SHDR_MAGIC, SHDR_VERSION,
+};
+pub use atlas_pack::{
+    pack_atlas_into_apak, pack_rgba_atlas, AtlasManifest, AtlasPackConfig, AtlasRegion,
+    AtlasSpriteInput, PackedAtlas,
 };
 pub use visbuffer::{VisBufferEngine, VisBufferStats, VisMaterialDesc};
 pub use vtex::{VTexBudgetConfig, VTexHandle, VTexStats, VTexVertex};

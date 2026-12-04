@@ -14,8 +14,8 @@ use aether_render::asset_cook::{
 };
 use aether_render::{
     compress_rgba_to_bc1, compress_rgba_to_bc7_mode6, cook_audio_bytes, cook_mesh_lods,
-    generate_mip_chain_rgba8, validate_orm_directory, validate_orm_meta, ApakReader, ApakWriter,
-    PlatformTarget,
+    generate_mip_chain_rgba8, pack_atlas_into_apak, pack_rgba_atlas, validate_orm_directory,
+    validate_orm_meta, ApakReader, ApakWriter, AtlasPackConfig, AtlasSpriteInput, PlatformTarget,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -32,11 +32,12 @@ struct CookCliConfig {
     validate_orm: bool,
     provenance: bool,
     strict: bool,
+    pack_atlas: Option<String>,
 }
 
 fn print_usage() {
     eprintln!(
-        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict]"
+        "usage: aether-cook --input <file_or_dir> --output <out_dir> [--target <platform>] [--texture-dim <px>] [--lods <1.0,0.75,0.5,0.25>] [--validate-orm] [--provenance] [--strict] [--pack-atlas <name>]"
     );
 }
 
@@ -49,6 +50,7 @@ fn parse_args() -> Result<CookCliConfig, i32> {
     let mut validate_orm = false;
     let mut provenance = false;
     let mut strict = false;
+    let mut pack_atlas: Option<String> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -125,6 +127,13 @@ fn parse_args() -> Result<CookCliConfig, i32> {
             "--strict" => {
                 strict = true;
             }
+            "--pack-atlas" => {
+                let Some(val) = args.next() else {
+                    eprintln!("aether-cook error: --pack-atlas requires an atlas name");
+                    return Err(2);
+                };
+                pack_atlas = Some(val);
+            }
             other => {
                 eprintln!("unknown flag '{other}'");
                 print_usage();
@@ -153,6 +162,7 @@ fn parse_args() -> Result<CookCliConfig, i32> {
         validate_orm,
         provenance,
         strict,
+        pack_atlas,
     })
 }
 
@@ -736,6 +746,64 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         }));
     }
 
+    let atlas_report: Option<Value> = if let Some(ref atlas_name) = cfg.pack_atlas {
+        let mut sprites = Vec::new();
+        for tex_path in &textures {
+            let decoded = decode_image_file(tex_path)?;
+            let name = tex_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("sprite")
+                .to_string();
+            sprites.push(AtlasSpriteInput {
+                name,
+                width: decoded.width,
+                height: decoded.height,
+                rgba: decoded.rgba,
+            });
+        }
+        let packed = pack_rgba_atlas(
+            &sprites,
+            AtlasPackConfig {
+                max_dim: cfg.texture_dim.clamp(256, 4096),
+                ..AtlasPackConfig::default()
+            },
+        )?;
+        let safe_name = sanitize_entry(atlas_name);
+        pack_atlas_into_apak(&mut writer, &format!("atlases/{safe_name}"), &packed)?;
+        let png_path = cfg.output.join(format!("{safe_name}.png"));
+        {
+            let f = fs::File::create(&png_path)
+                .map_err(|e| format!("failed to create atlas png '{}': {e}", png_path.display()))?;
+            let mut enc = png::Encoder::new(f, packed.width, packed.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc
+                .write_header()
+                .map_err(|e| format!("failed to write atlas png header: {e}"))?;
+            w.write_image_data(&packed.rgba)
+                .map_err(|e| format!("failed to write atlas png data: {e}"))?;
+        }
+        let manifest_json = packed.manifest.to_json_value();
+        let atlas_manifest_path = cfg.output.join(format!("{safe_name}.atlas.json"));
+        fs::write(
+            &atlas_manifest_path,
+            serde_json::to_vec_pretty(&manifest_json).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("failed to write '{}': {e}", atlas_manifest_path.display()))?;
+        Some(json!({
+            "name": safe_name,
+            "png_path": png_path.display().to_string(),
+            "manifest_path": atlas_manifest_path.display().to_string(),
+            "width": packed.width,
+            "height": packed.height,
+            "sprites": packed.manifest.regions.len(),
+            "occupancy_ratio": packed.manifest.occupancy_ratio,
+        }))
+    } else {
+        None
+    };
+
     let manifest = json!({
         "ok": true,
         "target": cfg.target,
@@ -746,6 +814,7 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         "meshes_cooked": mesh_reports.len(),
         "textures_cooked": texture_reports.len(),
         "audio_cooked": audio_reports.len(),
+        "atlas": atlas_report,
         "meshes": mesh_reports,
         "textures": texture_reports,
         "audio": audio_reports,
@@ -794,6 +863,7 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
         "meshes_cooked": manifest["meshes_cooked"],
         "textures_cooked": manifest["textures_cooked"],
         "audio_cooked": manifest["audio_cooked"],
+        "atlas": manifest["atlas"],
         "orm_checked_files": orm_checked,
     }))
 }
@@ -882,6 +952,7 @@ mod tests {
             validate_orm: false,
             provenance: true,
             strict: true,
+            pack_atlas: None,
         };
         let summary = run_cook(&cfg).expect("provenance cook succeeds");
         assert_eq!(summary["ok"], true);
@@ -929,6 +1000,7 @@ mod tests {
             validate_orm: false,
             provenance: true,
             strict: true,
+            pack_atlas: None,
         };
         assert!(run_cook(&empty_cfg).is_err());
 
@@ -1029,6 +1101,7 @@ mod tests {
             validate_orm: false,
             provenance: false,
             strict: true,
+            pack_atlas: None,
         };
         let summary = run_cook(&cfg).expect("ao_only.glb cook succeeds");
         assert_eq!(summary["ok"], true);
@@ -1072,6 +1145,7 @@ mod tests {
             validate_orm: false,
             provenance: false,
             strict: true,
+            pack_atlas: None,
         };
         let summary = run_cook(&cfg).expect("stem tokenization cook succeeds");
         assert_eq!(summary["ok"], true);

@@ -16,6 +16,7 @@ pub mod asset_meta;
 pub mod audio;
 pub mod audio_device;
 pub mod character_ai;
+pub mod greybox;
 pub mod human_ai;
 pub mod motion;
 pub mod narrative;
@@ -26,6 +27,7 @@ pub mod physics;
 pub mod physics_ext;
 pub mod physics_parry;
 pub mod profiler;
+pub mod save_game;
 pub mod scene;
 pub mod scripting;
 pub mod shooter;
@@ -65,6 +67,10 @@ pub use character_ai::{
     BehaviorTree, Blackboard, BtNode, BtStatus, Consideration, LayerMask, MorphTarget,
     MorphTargetRig, PerceivedTarget, ResponseCurve, SensorConfig, UnifiedAiAgent,
     UnifiedAiController, UtilityAction, UtilitySelector, FACS_CHANNELS,
+};
+pub use greybox::{
+    build_greybox_mesh, export_greybox_glb, merge_greybox_meshes, register_greybox_in_parry,
+    snap_vec3, subtract_aabb_cutout, DoorwayCut, GreyboxBrush, GreyboxMesh, GreyboxShape, WallSide,
 };
 pub use human_ai::{
     apply_human_pose_overrides, HumanAgent, HumanAttention, HumanAutonomySystem,
@@ -111,6 +117,11 @@ pub use physics_ext::{
 pub use physics_parry::{
     decompose_convex_hulls_vhacd, filter_valid_triangles, ParryBodyState, ParryConvexHull,
     ParryPhysicsWorld, ParryRayHit, ParryStepStats, ParryVhacdParams,
+};
+pub use save_game::{
+    compute_payload_sha256, delete_save_slot, list_save_slots, load_save_slot_verified,
+    migrate_save_schema, save_slot_path, validate_slot_id, write_save_slot_atomic, InputProfile,
+    SaveGameFile, SaveGamePayload, SaveSlotHeader, SAVE_FILE_EXT, SAVE_SCHEMA_VERSION,
 };
 pub use scene::{
     apply_colorblind_filter, Anchor, ColorblindMode, CompareOp, DialogueChoiceSpec,

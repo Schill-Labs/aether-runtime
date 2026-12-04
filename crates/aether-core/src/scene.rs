@@ -736,14 +736,14 @@ impl LogicGraph {
 // 3. InputSystem (Keyboard/Mouse + Gamepad + DualSense Haptics + Context Stack)
 // ============================================================================
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GamepadKind {
     Xbox,
     DualSense,
     SwitchPro,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DualSenseHaptics {
     pub left_trigger_resistance: f32,
     pub right_trigger_resistance: f32,
@@ -751,7 +751,7 @@ pub struct DualSenseHaptics {
     pub high_freq_rumble: f32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InputSource {
     Key(String),
     MouseButton(u8),
@@ -759,14 +759,14 @@ pub enum InputSource {
     GamepadAxis(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputBinding {
     pub action: String,
     pub source: InputSource,
     pub scale: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputContext {
     pub name: String,
     pub bindings: Vec<InputBinding>,
@@ -810,6 +810,14 @@ impl InputSystem {
 
     pub fn pop_context(&mut self) -> Option<InputContext> {
         self.context_stack.pop()
+    }
+
+    pub fn contexts(&self) -> &[InputContext] {
+        &self.context_stack
+    }
+
+    pub fn replace_contexts(&mut self, contexts: Vec<InputContext>) {
+        self.context_stack = contexts;
     }
 
     pub fn rebind_action(

@@ -1,6 +1,7 @@
 pub mod ai_hub;
 pub mod app;
 pub mod asset_import;
+pub mod asset_orchestrator;
 pub mod crash_capture;
 pub mod editor;
 pub mod game_port;
@@ -12,6 +13,7 @@ pub mod mcp_schemas;
 pub mod orb_rush;
 pub mod profiler;
 pub mod project_porter;
+pub mod ptex_import;
 pub mod studio;
 pub mod unified_bridge;
 pub mod ws_viewport;

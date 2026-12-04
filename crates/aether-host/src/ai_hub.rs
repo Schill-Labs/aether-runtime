@@ -28,6 +28,13 @@ static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// Single-GPU mutual exclusion lock between `forge3d_local` and `comfyui_local` jobs.
 static LOCAL_GPU_JOB_LOCK: Mutex<()> = Mutex::new(());
 
+/// Acquire the global single-GPU local inference lock (RTX 5060 Ti 16 GB mutual exclusion).
+pub fn acquire_local_gpu_job_lock() -> std::sync::MutexGuard<'static, ()> {
+    LOCAL_GPU_JOB_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 /// Reject banned local models/workflows (Ubisoft LaForge Chord & TangoFlux) from prompts, models, and workflows.
 pub fn check_banned_local_model(text: &str) -> Result<(), String> {
     let lower = text.to_ascii_lowercase();

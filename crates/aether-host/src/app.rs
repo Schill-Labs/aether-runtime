@@ -524,6 +524,7 @@ pub struct NativeAgentSession {
     imported_mesh_tris: Vec<[Vec3; 3]>,
     parry_trimesh_dirty: bool,
     session_seed: u64,
+    greybox_brushes: Vec<aether_core::GreyboxBrush>,
 }
 
 impl NativeAgentSession {
@@ -648,6 +649,7 @@ impl NativeAgentSession {
             imported_mesh_tris: Vec::new(),
             parry_trimesh_dirty: false,
             session_seed: crate::crash_capture::DEFAULT_SEED,
+            greybox_brushes: Vec::new(),
         });
         let _ = session.sync_scene();
         session.sync_crash_context();
@@ -1407,6 +1409,12 @@ impl NativeAgentSession {
             }
             "rebuild_nav" => self.rebuild_nav_cmd(&args),
             "navmesh_path" => self.navmesh_path_cmd(&args),
+            "native_greybox" => self.greybox_cmd(&args),
+            "native_pack_atlas" => self.pack_atlas_cmd(&args),
+            "native_import_ptex" => self.import_ptex_cmd(&args),
+            "native_save_slot" => self.save_slot_cmd(&args),
+            "native_input_profile" => self.input_profile_cmd(&args),
+            "native_ai_orchestrate_asset" => self.ai_orchestrate_asset_cmd(&args),
             "boot_playable" => {
                 let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
                     let aux = self.capture_aux_snapshot();
@@ -2249,6 +2257,9 @@ impl NativeAgentSession {
             .unwrap_or_default();
         if is_audio_extension(&ext) {
             return self.audio_import_cmd(args);
+        }
+        if ext == "ptex" {
+            return self.import_ptex_cmd(args);
         }
         if matches!(
             ext.as_str(),
@@ -8612,6 +8623,830 @@ impl NativeAgentSession {
             Some(json!({ "ok": report.passed, "reachable": reachable })),
         );
         Ok(out)
+    }
+
+    fn parse_vec3_arg(val: &Value, default: [f32; 3]) -> [f32; 3] {
+        let Some(arr) = val.as_array() else {
+            return default;
+        };
+        if arr.len() != 3 {
+            return default;
+        }
+        [
+            arr[0].as_f64().unwrap_or(default[0] as f64) as f32,
+            arr[1].as_f64().unwrap_or(default[1] as f64) as f32,
+            arr[2].as_f64().unwrap_or(default[2] as f64) as f32,
+        ]
+    }
+
+    fn greybox_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .ok_or("native_greybox requires string 'action'")?;
+        match action {
+            "list_brushes" => Ok(json!({
+                "ok": true,
+                "count": self.greybox_brushes.len(),
+                "brushes": self.greybox_brushes,
+            })),
+            "export_glb" => {
+                let out_path = args["out_path"]
+                    .as_str()
+                    .ok_or("native_greybox export_glb requires 'out_path'")?;
+                if self.greybox_brushes.is_empty() {
+                    return Err("no greybox brushes to export".to_string());
+                }
+                let mut meshes = Vec::with_capacity(self.greybox_brushes.len());
+                for b in &self.greybox_brushes {
+                    meshes.push(aether_core::build_greybox_mesh(b)?);
+                }
+                let merged = aether_core::merge_greybox_meshes(&meshes);
+                let glb = aether_core::export_greybox_glb("AetherGreyboxLevel", &merged)?;
+                let p = Path::new(out_path);
+                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(p, &glb).map_err(|e| format!("failed to write GLB '{}': {e}", p.display()))?;
+                Ok(json!({
+                    "ok": true,
+                    "out_path": out_path,
+                    "bytes": glb.len(),
+                    "brush_count": self.greybox_brushes.len(),
+                    "vertices": merged.positions.len(),
+                    "triangles": merged.triangle_count(),
+                }))
+            }
+            "spawn_brush" | "spawn_room" | "spawn_stairs" | "spawn_arch" | "spawn_spline" => {
+                let kind = match action {
+                    "spawn_room" => "room_shell",
+                    "spawn_stairs" => "stairs",
+                    "spawn_arch" => "arch",
+                    "spawn_spline" => "spline_extrude",
+                    _ => args["kind"].as_str().unwrap_or("box"),
+                };
+                let shape = match kind {
+                    "box" => aether_core::GreyboxShape::Box {
+                        size: Self::parse_vec3_arg(&args["size"], [2.0, 2.0, 2.0]),
+                    },
+                    "ramp" => aether_core::GreyboxShape::Ramp {
+                        width: args["width"].as_f64().unwrap_or(3.0) as f32,
+                        height: args["height"].as_f64().unwrap_or(2.0) as f32,
+                        depth: args["depth"].as_f64().unwrap_or(4.0) as f32,
+                    },
+                    "stairs" => aether_core::GreyboxShape::Stairs {
+                        steps: args["steps"].as_u64().unwrap_or(8) as u32,
+                        width: args["width"].as_f64().unwrap_or(2.4) as f32,
+                        height: args["height"].as_f64().unwrap_or(2.4) as f32,
+                        depth: args["depth"].as_f64().unwrap_or(3.2) as f32,
+                    },
+                    "arch" => aether_core::GreyboxShape::Arch {
+                        span: args["span"].as_f64().unwrap_or(3.0) as f32,
+                        height: args["height"].as_f64().unwrap_or(3.5) as f32,
+                        thickness: args["thickness"].as_f64().unwrap_or(0.5) as f32,
+                        depth: args["depth"].as_f64().unwrap_or(0.6) as f32,
+                        segments: args["segments"].as_u64().unwrap_or(12) as u32,
+                    },
+                    "cylinder" => aether_core::GreyboxShape::Cylinder {
+                        radius: args["radius"].as_f64().unwrap_or(1.0) as f32,
+                        height: args["height"].as_f64().unwrap_or(3.0) as f32,
+                        segments: args["segments"].as_u64().unwrap_or(16) as u32,
+                    },
+                    "room_shell" | "room" => {
+                        let mut doorways = Vec::new();
+                        if let Some(arr) = args["doorways"].as_array() {
+                            for d in arr {
+                                let wall = match d["wall"].as_str().unwrap_or("south").to_ascii_lowercase().as_str() {
+                                    "north" => aether_core::WallSide::North,
+                                    "east" => aether_core::WallSide::East,
+                                    "west" => aether_core::WallSide::West,
+                                    _ => aether_core::WallSide::South,
+                                };
+                                doorways.push(aether_core::DoorwayCut {
+                                    wall,
+                                    offset: d["offset"].as_f64().unwrap_or(0.0) as f32,
+                                    width: d["width"].as_f64().unwrap_or(2.0) as f32,
+                                    height: d["height"].as_f64().unwrap_or(2.4) as f32,
+                                });
+                            }
+                        }
+                        aether_core::GreyboxShape::RoomShell {
+                            width: args["width"].as_f64().unwrap_or(10.0) as f32,
+                            height: args["height"].as_f64().unwrap_or(4.0) as f32,
+                            depth: args["depth"].as_f64().unwrap_or(10.0) as f32,
+                            wall_thickness: args["wall_thickness"].as_f64().unwrap_or(0.3) as f32,
+                            doorways,
+                        }
+                    }
+                    "spline_extrude" | "spline" => {
+                        let mut pts = Vec::new();
+                        if let Some(arr) = args["points"].as_array() {
+                            for p in arr {
+                                pts.push(Self::parse_vec3_arg(p, [0.0, 0.0, 0.0]));
+                            }
+                        }
+                        if pts.len() < 2 {
+                            pts = vec![[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]];
+                        }
+                        aether_core::GreyboxShape::SplineExtrude {
+                            points: pts,
+                            width: args["width"].as_f64().unwrap_or(1.5) as f32,
+                            height: args["height"].as_f64().unwrap_or(0.3) as f32,
+                        }
+                    }
+                    other => return Err(format!("unknown greybox kind '{other}'")),
+                };
+
+                let id = args["id"]
+                    .as_str()
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("greybox_{}_{}", kind, self.greybox_brushes.len() + 1));
+                let brush = aether_core::GreyboxBrush {
+                    id: id.clone(),
+                    shape,
+                    position: Self::parse_vec3_arg(&args["position"], [0.0, 0.0, 0.0]),
+                    rotation_deg: Self::parse_vec3_arg(&args["rotation_deg"], [0.0, 0.0, 0.0]),
+                    snap_grid: args["snap_grid"].as_f64().unwrap_or(0.25) as f32,
+                    uv_scale: args["uv_scale"].as_f64().unwrap_or(1.0) as f32,
+                    material: args["material"]
+                        .as_str()
+                        .unwrap_or("greybox_grid")
+                        .to_string(),
+                };
+                let mesh = aether_core::build_greybox_mesh(&brush)?;
+                let register_parry = args["register_parry"].as_bool().unwrap_or(true);
+
+                let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                    let aux = self.capture_aux_snapshot();
+                    Some(self.unified.begin_tx(&format!("greybox:{id}"), aux))
+                } else {
+                    None
+                };
+
+                let entity_id = self.unified.scene.spawn(&id);
+                if let Some((lo, hi)) = mesh.bounds() {
+                    let center = Vec3::new(
+                        0.5 * (lo[0] + hi[0]),
+                        0.5 * (lo[1] + hi[1]),
+                        0.5 * (lo[2] + hi[2]),
+                    );
+                    let scale = Vec3::new(
+                        (hi[0] - lo[0]).max(0.1),
+                        (hi[1] - lo[1]).max(0.1),
+                        (hi[2] - lo[2]).max(0.1),
+                    );
+                    if let Some(ent) = self.unified.scene.get_mut(entity_id) {
+                        ent.transform = aether_core::world_doc::Transform::from_trs(
+                            center,
+                            Quat::IDENTITY,
+                            scale,
+                        );
+                        ent.tags.insert("greybox".to_string());
+                        ent.tags.insert(format!("greybox:{kind}"));
+                    }
+                }
+
+                let parry_tris = if register_parry {
+                    let count = aether_core::register_greybox_in_parry(&mut self.parry_world, &mesh)?;
+                    self.imported_mesh_tris.extend(mesh.to_triangles());
+                    count
+                } else {
+                    0
+                };
+
+                let glb_written = if let Some(out_path) = args["out_path"].as_str() {
+                    let glb = aether_core::export_greybox_glb(&id, &mesh)?;
+                    let p = Path::new(out_path);
+                    if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    std::fs::write(p, &glb).map_err(|e| e.to_string())?;
+                    Some(json!({ "path": out_path, "bytes": glb.len() }))
+                } else {
+                    None
+                };
+
+                self.greybox_brushes.push(brush);
+                self.unified.sync_editor_from_unified(&mut self.editor);
+                self.unified.sync_runtime_from_unified(&mut self.runtime);
+                if let Some(tx) = implicit_tx {
+                    let aux_after = self.capture_aux_snapshot();
+                    let _ = self.unified.commit_with_aux(tx, aux_after);
+                }
+                let _ = self.sync_scene();
+                Ok(json!({
+                    "ok": true,
+                    "id": id,
+                    "kind": kind,
+                    "entity_id": entity_id.0,
+                    "vertices": mesh.positions.len(),
+                    "triangles": mesh.triangle_count(),
+                    "parry_triangles": parry_tris,
+                    "glb": glb_written,
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            other => Err(format!("unknown native_greybox action '{other}'")),
+        }
+    }
+
+    fn pack_atlas_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let output_png = args["output_png"]
+            .as_str()
+            .ok_or("native_pack_atlas requires string 'output_png'")?;
+        let mut input_paths: Vec<std::path::PathBuf> = Vec::new();
+        if let Some(files) = args["files"].as_array() {
+            for f in files {
+                if let Some(s) = f.as_str() {
+                    input_paths.push(std::path::PathBuf::from(s));
+                }
+            }
+        }
+        if let Some(dir) = args["input_dir"].as_str() {
+            let rd = std::fs::read_dir(dir)
+                .map_err(|e| format!("failed to read input_dir '{dir}': {e}"))?;
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    let ext = p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(str::to_ascii_lowercase)
+                        .unwrap_or_default();
+                    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "tga" | "bmp") {
+                        input_paths.push(p);
+                    }
+                }
+            }
+        }
+        input_paths.sort();
+        if input_paths.is_empty() {
+            return Err("native_pack_atlas found no input image files".to_string());
+        }
+        let mut sprites = Vec::with_capacity(input_paths.len());
+        for p in &input_paths {
+            let decoded = crate::asset_import::decode_image_file(p)?;
+            let name = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("sprite")
+                .to_string();
+            sprites.push(aether_render::AtlasSpriteInput {
+                name,
+                width: decoded.width,
+                height: decoded.height,
+                rgba: decoded.rgba,
+            });
+        }
+        let cfg = aether_render::AtlasPackConfig {
+            max_dim: args["max_dim"].as_u64().unwrap_or(4096) as u32,
+            padding: args["padding"].as_u64().unwrap_or(2) as u32,
+            extrude_px: args["extrude_px"].as_u64().unwrap_or(1) as u32,
+            power_of_two: args["power_of_two"].as_bool().unwrap_or(true),
+        };
+        let packed = aether_render::pack_rgba_atlas(&sprites, cfg)?;
+        let out_png_path = Path::new(output_png);
+        if let Some(parent) = out_png_path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        {
+            let f = std::fs::File::create(out_png_path)
+                .map_err(|e| format!("failed to create '{}': {e}", out_png_path.display()))?;
+            let mut enc = png::Encoder::new(f, packed.width, packed.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().map_err(|e| e.to_string())?;
+            w.write_image_data(&packed.rgba).map_err(|e| e.to_string())?;
+        }
+        let manifest_path = args["output_manifest"]
+            .as_str()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| out_png_path.with_extension("atlas.json"));
+        let manifest_val = packed.manifest.to_json_value();
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_vec_pretty(&manifest_val).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("failed to write '{}': {e}", manifest_path.display()))?;
+
+        let asset_id = if args["register_meta"].as_bool().unwrap_or(true) {
+            let meta = AssetRegistry::load_or_create_meta(out_png_path, "atlas", None)?;
+            let id_str = meta.asset_id.to_string();
+            self.unified.register_asset_meta(out_png_path, meta);
+            Some(id_str)
+        } else {
+            None
+        };
+
+        Ok(json!({
+            "ok": true,
+            "output_png": out_png_path.display().to_string(),
+            "output_manifest": manifest_path.display().to_string(),
+            "asset_id": asset_id,
+            "width": packed.width,
+            "height": packed.height,
+            "sprite_count": packed.manifest.regions.len(),
+            "occupancy_ratio": packed.manifest.occupancy_ratio,
+            "manifest": manifest_val,
+        }))
+    }
+
+    fn import_ptex_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let path_str = args["path"]
+            .as_str()
+            .ok_or("native_import_ptex requires string 'path'")?;
+        let p = Path::new(path_str);
+        let mut imported = crate::ptex_import::import_ptex_file(p)?;
+
+        let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+            let aux = self.capture_aux_snapshot();
+            Some(self.unified.begin_tx(&format!("import_ptex:{}", imported.name), aux))
+        } else {
+            None
+        };
+
+        let next_mat_id = self
+            .unified
+            .scene
+            .materials
+            .keys()
+            .map(|id| id.0)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mat_id = aether_core::world_doc::MaterialId(next_mat_id);
+        imported.graph.id = mat_id;
+        self.unified
+            .scene
+            .materials
+            .insert(mat_id, imported.graph.clone());
+
+        let mut assigned_entity_id: Option<u64> = None;
+        if let Some(actor) = args["assign_entity"].as_str() {
+            if let Some(eid) = self.unified.lookup_entity_by_name_or_id(None, Some(actor)) {
+                if let Some(ent) = self.unified.scene.get_mut(eid) {
+                    ent.material = Some(mat_id);
+                    assigned_entity_id = Some(eid.0);
+                }
+            }
+        }
+
+        let meta = AssetRegistry::load_or_create_meta(p, "material", None)?;
+        let asset_id = meta.asset_id.to_string();
+        self.unified.register_asset_meta(p, meta);
+
+        if let Some(tx) = implicit_tx {
+            let aux_after = self.capture_aux_snapshot();
+            let _ = self.unified.commit_with_aux(tx, aux_after);
+        }
+        let _ = self.sync_scene();
+
+        Ok(json!({
+            "ok": true,
+            "name": imported.name,
+            "material_id": mat_id.0,
+            "asset_id": asset_id,
+            "node_count": imported.node_count,
+            "connection_count": imported.connection_count,
+            "pbr_defaults": imported.pbr_defaults,
+            "assigned_entity_id": assigned_entity_id,
+            "warnings": imported.warnings,
+            "world_hash": self.unified.deterministic_scene_hash(),
+        }))
+    }
+
+    fn save_slot_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .ok_or("native_save_slot requires string 'action'")?;
+        let save_dir = Path::new(
+            args["save_dir"]
+                .as_str()
+                .ok_or("native_save_slot requires string 'save_dir'")?,
+        );
+        match action {
+            "list" => {
+                let slots = aether_core::list_save_slots(save_dir)?;
+                Ok(json!({
+                    "ok": true,
+                    "count": slots.len(),
+                    "slots": slots,
+                }))
+            }
+            "save" => {
+                let slot_id = args["slot_id"]
+                    .as_str()
+                    .ok_or("native_save_slot save requires 'slot_id'")?;
+                let display_name = args["display_name"].as_str().unwrap_or(slot_id);
+                let playtime_secs = args["playtime_secs"].as_f64().unwrap_or(0.0);
+                let mut custom_data = BTreeMap::new();
+                if let Some(obj) = args["custom_data"].as_object() {
+                    for (k, v) in obj {
+                        custom_data.insert(k.clone(), v.clone());
+                    }
+                }
+                let payload = aether_core::SaveGamePayload {
+                    scene: self.unified.scene.clone(),
+                    input_profile: aether_core::InputProfile::from_input_system(&self.editor.input),
+                    custom_data,
+                };
+                let world_hash = self.unified.deterministic_scene_hash();
+                let (path, header) = aether_core::write_save_slot_atomic(
+                    save_dir,
+                    slot_id,
+                    display_name,
+                    playtime_secs,
+                    &world_hash,
+                    payload,
+                )?;
+                Ok(json!({
+                    "ok": true,
+                    "path": path.display().to_string(),
+                    "header": header,
+                }))
+            }
+            "verify" => {
+                let slot_id = args["slot_id"]
+                    .as_str()
+                    .ok_or("native_save_slot verify requires 'slot_id'")?;
+                let file = aether_core::load_save_slot_verified(save_dir, slot_id)?;
+                Ok(json!({
+                    "ok": true,
+                    "verified": true,
+                    "header": file.header,
+                }))
+            }
+            "load" => {
+                let slot_id = args["slot_id"]
+                    .as_str()
+                    .ok_or("native_save_slot load requires 'slot_id'")?;
+                let file = aether_core::load_save_slot_verified(save_dir, slot_id)?;
+                let implicit_tx = if self.unified.scene.active_tx_depth() == 0 {
+                    let aux = self.capture_aux_snapshot();
+                    Some(self.unified.begin_tx(&format!("save_slot:load:{slot_id}"), aux))
+                } else {
+                    None
+                };
+                self.unified.scene = file.payload.scene;
+                file.payload
+                    .input_profile
+                    .apply_to_input_system(&mut self.editor.input);
+                self.unified.sync_editor_from_unified(&mut self.editor);
+                self.unified.sync_runtime_from_unified(&mut self.runtime);
+                if let Some(tx) = implicit_tx {
+                    let aux_after = self.capture_aux_snapshot();
+                    let _ = self.unified.commit_with_aux(tx, aux_after);
+                }
+                let _ = self.sync_scene();
+                Ok(json!({
+                    "ok": true,
+                    "loaded": true,
+                    "header": file.header,
+                    "custom_data": file.payload.custom_data,
+                    "world_hash": self.unified.deterministic_scene_hash(),
+                }))
+            }
+            "delete" => {
+                let slot_id = args["slot_id"]
+                    .as_str()
+                    .ok_or("native_save_slot delete requires 'slot_id'")?;
+                let deleted = aether_core::delete_save_slot(save_dir, slot_id)?;
+                Ok(json!({
+                    "ok": true,
+                    "slot_id": slot_id,
+                    "deleted": deleted,
+                }))
+            }
+            other => Err(format!("unknown native_save_slot action '{other}'")),
+        }
+    }
+
+    fn input_profile_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let action = args["action"]
+            .as_str()
+            .ok_or("native_input_profile requires string 'action'")?;
+        match action {
+            "inspect" => {
+                let profile = aether_core::InputProfile::from_input_system(&self.editor.input);
+                Ok(json!({ "ok": true, "profile": profile }))
+            }
+            "rebind" => {
+                let ctx_name = args["context"].as_str().unwrap_or("gameplay");
+                let action_name = args["action_name"]
+                    .as_str()
+                    .ok_or("native_input_profile rebind requires 'action_name'")?;
+                let src_kind = args["source_kind"].as_str().unwrap_or("key");
+                let src_val = args["source_value"]
+                    .as_str()
+                    .ok_or("native_input_profile rebind requires 'source_value'")?;
+                let source = match src_kind {
+                    "key" => aether_core::InputSource::Key(src_val.to_string()),
+                    "mouse_button" => aether_core::InputSource::MouseButton(
+                        src_val
+                            .parse::<u8>()
+                            .map_err(|_| format!("invalid mouse_button '{src_val}'"))?,
+                    ),
+                    "gamepad_button" => aether_core::InputSource::GamepadButton(src_val.to_string()),
+                    "gamepad_axis" => aether_core::InputSource::GamepadAxis(src_val.to_string()),
+                    other => return Err(format!("unknown source_kind '{other}'")),
+                };
+                if !self.editor.input.contexts().iter().any(|c| c.name == ctx_name) {
+                    self.editor.input.push_context(aether_core::InputContext {
+                        name: ctx_name.to_string(),
+                        bindings: Vec::new(),
+                        blocks_lower: false,
+                    });
+                }
+                let rebound = self
+                    .editor
+                    .input
+                    .rebind_action(ctx_name, action_name, source);
+                Ok(json!({
+                    "ok": true,
+                    "rebound": rebound,
+                    "profile": aether_core::InputProfile::from_input_system(&self.editor.input),
+                }))
+            }
+            "set_deadzone" => {
+                if let Some(dz) = args["deadzone"].as_f64() {
+                    self.editor.input.deadzone = (dz as f32).clamp(0.0, 0.95);
+                }
+                if let Some(rp) = args["response_power"].as_f64() {
+                    self.editor.input.response_power = (rp as f32).clamp(0.1, 5.0);
+                }
+                if let Some(gk) = args["gamepad_kind"].as_str() {
+                    self.editor.input.gamepad_kind = match gk.to_ascii_lowercase().as_str() {
+                        "xbox" => aether_core::GamepadKind::Xbox,
+                        "switch" | "switch_pro" => aether_core::GamepadKind::SwitchPro,
+                        _ => aether_core::GamepadKind::DualSense,
+                    };
+                }
+                Ok(json!({
+                    "ok": true,
+                    "profile": aether_core::InputProfile::from_input_system(&self.editor.input),
+                }))
+            }
+            "save" => {
+                let path = Path::new(
+                    args["path"]
+                        .as_str()
+                        .ok_or("native_input_profile save requires 'path'")?,
+                );
+                if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                let profile = aether_core::InputProfile::from_input_system(&self.editor.input);
+                let bytes = serde_json::to_vec_pretty(&profile).map_err(|e| e.to_string())?;
+                std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+                Ok(json!({ "ok": true, "path": path.display().to_string(), "profile": profile }))
+            }
+            "load" => {
+                let path = Path::new(
+                    args["path"]
+                        .as_str()
+                        .ok_or("native_input_profile load requires 'path'")?,
+                );
+                let bytes = std::fs::read(path)
+                    .map_err(|e| format!("failed to read input profile '{}': {e}", path.display()))?;
+                let profile: aether_core::InputProfile =
+                    serde_json::from_slice(&bytes).map_err(|e| format!("invalid input profile JSON: {e}"))?;
+                profile.apply_to_input_system(&mut self.editor.input);
+                Ok(json!({ "ok": true, "loaded": true, "profile": profile }))
+            }
+            other => Err(format!("unknown native_input_profile action '{other}'")),
+        }
+    }
+
+    fn ai_orchestrate_asset_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let source_kind = args["source_kind"]
+            .as_str()
+            .ok_or("native_ai_orchestrate_asset requires string 'source_kind'")?;
+        let name = args["name"].as_str().unwrap_or("orchestrated_prop");
+        let validate_gltf = args["validate_gltf"].as_bool().unwrap_or(true);
+        let generate_lods = args["generate_lods"].as_bool().unwrap_or(true);
+        let register_parry = args["register_parry_collider"].as_bool().unwrap_or(true);
+        let place_on_ground = args["place_on_ground"].as_bool().unwrap_or(true);
+        let blender_normalize = args["blender_normalize"].as_bool().unwrap_or(false);
+        let simulate_err = args["simulate_stage_error"].as_str();
+
+        let out_dir = args["output_dir"]
+            .as_str()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("aether_orchestrated_assets"));
+
+        let aux_before = self.capture_aux_snapshot();
+        let tx_id = self
+            .unified
+            .begin_tx(&format!("ai_orchestrate:{name}"), aux_before);
+
+        // Acquire single-GPU mutual exclusion lock and pause heavy RT passes.
+        let _gpu_guard = crate::ai_hub::acquire_local_gpu_job_lock();
+        let vram_snap = crate::asset_orchestrator::pause_heavy_rt_for_local_gpu(&mut self.renderer);
+
+        let result: Result<Value, String> = (|| {
+            let mut stages_ms = serde_json::Map::new();
+
+            // Stage 1: Acquire / generate source asset
+            let t1 = Instant::now();
+            let asset_path: std::path::PathBuf = match source_kind {
+                "file" => {
+                    let p = args["source_path"]
+                        .as_str()
+                        .ok_or("source_kind='file' requires 'source_path'")?;
+                    std::path::PathBuf::from(p)
+                }
+                "greybox" => {
+                    let shape: aether_core::GreyboxShape = if let Some(val) = args.get("greybox_shape") {
+                        if val.is_null() {
+                            aether_core::GreyboxShape::Box { size: [2.0, 2.0, 2.0] }
+                        } else {
+                            serde_json::from_value(val.clone())
+                                .map_err(|e| format!("invalid greybox_shape: {e}"))?
+                        }
+                    } else {
+                        aether_core::GreyboxShape::Box { size: [2.0, 2.0, 2.0] }
+                    };
+                    let (glb_path, _) =
+                        crate::asset_orchestrator::materialize_greybox_glb_file(name, shape, &out_dir)?;
+                    glb_path
+                }
+                "forge3d_local" | "comfyui_local" => {
+                    let prompt = args["prompt"]
+                        .as_str()
+                        .ok_or("local AI source_kind requires 'prompt'")?;
+                    let mode = if source_kind == "comfyui_local" {
+                        "texture"
+                    } else {
+                        "3d"
+                    };
+                    let gen = self.ai_generate_asset_cmd(&json!({
+                        "provider": source_kind,
+                        "prompt": prompt,
+                        "mode": mode,
+                        "auto_spawn": false,
+                    }))?;
+                    let local_path = gen["local_path"]
+                        .as_str()
+                        .or_else(|| gen["artifact_path"].as_str())
+                        .ok_or_else(|| format!("{source_kind} did not return a local_path: {gen}"))?;
+                    std::path::PathBuf::from(local_path)
+                }
+                other => return Err(format!("unsupported source_kind '{other}'")),
+            };
+            stages_ms.insert("acquire_ms".into(), json!(t1.elapsed().as_secs_f64() * 1000.0));
+
+            if simulate_err == Some("after_acquire") {
+                return Err("simulated orchestrator failure after acquire stage".to_string());
+            }
+
+            // Stage 2: Optional headless Blender 5.2 normalize
+            let t2 = Instant::now();
+            let final_path = if blender_normalize {
+                let normalized_out = out_dir.join(format!("{name}_normalized.glb"));
+                let export_args = json!({
+                    "blend_path": asset_path.display().to_string(),
+                    "out_path": normalized_out.display().to_string(),
+                });
+                let _ = self.runtime.call("blender_connect", export_args);
+                if normalized_out.is_file() {
+                    normalized_out
+                } else {
+                    asset_path.clone()
+                }
+            } else {
+                asset_path.clone()
+            };
+            stages_ms.insert("blender_ms".into(), json!(t2.elapsed().as_secs_f64() * 1000.0));
+
+            // Stage 3: glTF structural + Khronos validator gate
+            let t3 = Instant::now();
+            let ext = final_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if validate_gltf && matches!(ext.as_str(), "glb" | "gltf") {
+                let raw_glb = std::fs::read(&final_path)
+                    .map_err(|e| format!("failed to read '{}': {e}", final_path.display()))?;
+                crate::asset_import::validate_gltf_asset(&final_path, &raw_glb)?;
+            }
+            stages_ms.insert("validate_ms".into(), json!(t3.elapsed().as_secs_f64() * 1000.0));
+
+            if simulate_err == Some("after_validate") {
+                return Err("simulated orchestrator failure after validate stage".to_string());
+            }
+
+            // Stage 4: Provenance `.aether.meta` + meshopt LOD0-LOD3 cook + import
+            let t4 = Instant::now();
+            let prov = crate::asset_orchestrator::build_orchestrator_provenance(
+                source_kind,
+                args["ai_provenance_origin"].as_str(),
+                args["ai_tool"].as_str(),
+                args["prompt"].as_str(),
+            );
+            let meta_kind = if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "exr") {
+                "texture"
+            } else {
+                "mesh"
+            };
+            let meta = crate::asset_orchestrator::stamp_orchestrated_meta(&final_path, meta_kind, prov)?;
+            self.unified.register_asset_meta(&final_path, meta.clone());
+
+            let import_res = self.import_asset_cmd(&json!({
+                "path": final_path.display().to_string(),
+                "keep_camera": true,
+            }))?;
+
+            let mut lod_triangles = Vec::new();
+            let mut parry_triangles = 0usize;
+            if meta_kind == "mesh" {
+                let imported = import_asset(&final_path, &ImportOptions::default())?;
+                let mut all_tris = Vec::new();
+                for part in &imported.parts {
+                    if generate_lods {
+                        let positions: Vec<[f32; 3]> =
+                            part.mesh.vertices.iter().map(|v| v.position).collect();
+                        let normals: Vec<[f32; 3]> =
+                            part.mesh.vertices.iter().map(|v| v.normal).collect();
+                        let lods = aether_render::cook_mesh_lods(
+                            &positions,
+                            &normals,
+                            &part.texcoords,
+                            &part.mesh.indices,
+                            &[1.0, 0.75, 0.50, 0.25],
+                        );
+                        lod_triangles = lods.iter().map(|l| l.triangle_count).collect();
+                    }
+                    if register_parry {
+                        for chunk in part.mesh.indices.as_chunks::<3>().0 {
+                            let (i0, i1, i2) = (chunk[0] as usize, chunk[1] as usize, chunk[2] as usize);
+                            if i0 < part.mesh.vertices.len()
+                                && i1 < part.mesh.vertices.len()
+                                && i2 < part.mesh.vertices.len()
+                            {
+                                all_tris.push([
+                                    Vec3::from_array(part.mesh.vertices[i0].position),
+                                    Vec3::from_array(part.mesh.vertices[i1].position),
+                                    Vec3::from_array(part.mesh.vertices[i2].position),
+                                ]);
+                            }
+                        }
+                    }
+                }
+                if register_parry && !all_tris.is_empty() {
+                    parry_triangles = aether_core::filter_valid_triangles(&all_tris).len();
+                    let _ = self.parry_world.add_trimesh(&all_tris)?;
+                    self.imported_mesh_tris.extend(all_tris);
+                }
+            }
+            if place_on_ground {
+                let imported_ids: Vec<_> = self.unified.imported_entity_ids().to_vec();
+                for eid in imported_ids {
+                    let _ = self.place_on_ground_cmd(&json!({ "id": eid.0 }));
+                }
+            }
+            stages_ms.insert("cook_import_ms".into(), json!(t4.elapsed().as_secs_f64() * 1000.0));
+
+            Ok(json!({
+                "ok": true,
+                "name": name,
+                "source_kind": source_kind,
+                "asset_path": final_path.display().to_string(),
+                "asset_id": meta.asset_id.to_string(),
+                "ai_provenance": meta.ai_provenance,
+                "lod_triangles": lod_triangles,
+                "parry_triangles": parry_triangles,
+                "vram_guard_applied": vram_snap.paused,
+                "vram_restored": true,
+                "stages_ms": stages_ms,
+                "entity_ids": self.unified.imported_entity_ids().iter().map(|e| e.0).collect::<Vec<_>>(),
+                "import": import_res,
+                "world_hash": self.unified.deterministic_scene_hash(),
+            }))
+        })();
+
+        // Unconditionally restore heavy RT settings before committing or rolling back.
+        crate::asset_orchestrator::restore_heavy_rt(&mut self.renderer, vram_snap);
+
+        match result {
+            Ok(val) => {
+                let aux_after = self.capture_aux_snapshot();
+                let _ = self.unified.commit_with_aux(tx_id, aux_after);
+                let _ = self.sync_scene();
+                Ok(val)
+            }
+            Err(err) => {
+                if let Ok((aux, _)) = self.unified.rollback(tx_id) {
+                    self.apply_aux_snapshot(aux);
+                    let allowed = self.unified.registered_skinned_snapshot();
+                    self.unified
+                        .cleanup_gpu_caches_for_scene(&mut self.renderer, Some(&allowed));
+                    self.unified.sync_editor_from_unified(&mut self.editor);
+                    self.unified.sync_runtime_from_unified(&mut self.runtime);
+                    let _ = self.sync_scene();
+                }
+                Err(err)
+            }
+        }
     }
 
     fn world_camera(&self) -> Camera {
