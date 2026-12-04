@@ -449,7 +449,20 @@ def test_t2_t5_08_bmp_and_hdr_bounds_rejected_promptly(ctx: E2EContext) -> None:
         bmp_huge.write_bytes(_build_bmp_54(100_000, 100_000, 32))
 
         hdr_huge = iso.path("evil_huge.hdr")
-        hdr_huge.write_bytes(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 100000 +X 100000\n")
+        hdr_huge_bytes = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 100000 +X 100000\n"
+        hdr_huge.write_bytes(hdr_huge_bytes)
+
+        pack_bmp_overflow = iso.path("pack_bmp_overflow")
+        pack_bmp_overflow.mkdir(parents=True, exist_ok=True)
+        (pack_bmp_overflow / "albedo.bmp").write_bytes(_build_bmp_54(0x7FFF_FFFF, -0x8000_0000, 32))
+
+        pack_bmp_huge = iso.path("pack_bmp_huge")
+        pack_bmp_huge.mkdir(parents=True, exist_ok=True)
+        (pack_bmp_huge / "albedo.bmp").write_bytes(_build_bmp_54(100_000, 100_000, 32))
+
+        pack_hdr_huge = iso.path("pack_hdr_huge")
+        pack_hdr_huge.mkdir(parents=True, exist_ok=True)
+        (pack_hdr_huge / "albedo.hdr").write_bytes(hdr_huge_bytes)
 
         with HostProcess(ctx.binaries.aether_host, iso, request_timeout=min(ctx.timeout, 10.0)) as host:
             assert host.client is not None
@@ -457,6 +470,9 @@ def test_t2_t5_08_bmp_and_hdr_bounds_rejected_promptly(ctx: E2EContext) -> None:
                 ("bmp_overflow", bmp_overflow),
                 ("bmp_huge", bmp_huge),
                 ("hdr_huge", hdr_huge),
+                ("pack_bmp_overflow", pack_bmp_overflow),
+                ("pack_bmp_huge", pack_bmp_huge),
+                ("pack_hdr_huge", pack_hdr_huge),
             ):
                 try:
                     res = host.client.call("native_import_asset", {"path": str(bad_path)})
@@ -516,5 +532,152 @@ def test_t2_t5_09_ply_element_bounds_rejected_promptly(ctx: E2EContext) -> None:
             res = cook.run(["--input", str(bad_ply), "--output", str(iso.path(f"out_{idx}")), "--strict"])
             assert res.returncode == 1, (
                 f"{label}: expected clean rc=1 error (not OOM), got rc={res.returncode}\n"
+                f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+            )
+
+
+def _build_meshopt_glb(count: int, byte_stride: int, enc_len: int = 16, mode: str = "ATTRIBUTES") -> bytes:
+    doc = {
+        "asset": {"version": "2.0"},
+        "extensionsUsed": ["EXT_meshopt_compression"],
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "buffers": [{"byteLength": 36}],
+        "bufferViews": [
+            {
+                "buffer": 0,
+                "byteOffset": 0,
+                "byteLength": 36,
+                "extensions": {
+                    "EXT_meshopt_compression": {
+                        "buffer": 0,
+                        "byteOffset": 0,
+                        "byteLength": enc_len,
+                        "byteStride": byte_stride,
+                        "count": count,
+                        "mode": mode,
+                    }
+                },
+            }
+        ],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 3,
+                "type": "VEC3",
+                "min": [0, 0, 0],
+                "max": [0, 0, 0],
+            }
+        ],
+    }
+    json_bytes = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    while len(json_bytes) % 4 != 0:
+        json_bytes += b" "
+    bin_bytes = b"\x00" * 36
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
+    glb = bytearray()
+    glb.extend(b"glTF")
+    glb.extend(struct.pack("<II", 2, total_len))
+    glb.extend(struct.pack("<I4s", len(json_bytes), b"JSON"))
+    glb.extend(json_bytes)
+    glb.extend(struct.pack("<I4s", len(bin_bytes), b"BIN\x00"))
+    glb.extend(bin_bytes)
+    return bytes(glb)
+
+
+@e2e_test(
+    id="T2_T5_10",
+    tier=2,
+    features=("P07",),
+    title="NEW-GAP-04: ~500B GLB with EXT_meshopt_compression count=10000000000 byteStride=12 rejected without OOM abort",
+    requires=("has_host", "has_aether_cook"),
+    milestone="M6",
+)
+def test_t2_t5_10_ext_meshopt_oom_rejected_promptly(ctx: E2EContext) -> None:
+    with ctx.new_isolated_env("aether_t5_10_") as iso:
+        evil_glb = iso.path("evil_meshopt.glb")
+        glb_bytes = _build_meshopt_glb(10_000_000_000, 12, enc_len=16, mode="ATTRIBUTES")
+        assert len(glb_bytes) < 700, len(glb_bytes)
+        evil_glb.write_bytes(glb_bytes)
+
+        with HostProcess(ctx.binaries.aether_host, iso, request_timeout=min(ctx.timeout, 10.0)) as host:
+            assert host.client is not None
+            try:
+                res = host.client.call("native_import_asset", {"path": str(evil_glb)})
+                raise AssertionError(f"Expected HostRpcError for evil EXT_meshopt_compression GLB, got {res}")
+            except HostRpcError as exc:
+                assert "EXT_meshopt_compression" in str(exc), exc
+
+        cook = CookProcess(ctx.binaries.aether_cook, iso, timeout=min(ctx.timeout, 15.0))
+        res = cook.run(["--input", str(evil_glb), "--output", str(iso.cook_out), "--strict"])
+        assert res.returncode == 1, (
+            f"Expected clean rc=1 error (not OOM abort), got rc={res.returncode}\n"
+            f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+        )
+        assert "EXT_meshopt_compression" in (res.stdout + res.stderr), (res.stdout, res.stderr)
+
+
+def _build_37b_evil_jpeg(width: int, height: int, hv: int) -> bytes:
+    jpg = bytearray()
+    jpg.extend(b"\xFF\xD8")
+    jpg.extend(
+        struct.pack(
+            ">HHBHHB",
+            0xFFC0,
+            17,
+            8,
+            height,
+            width,
+            3,
+        )
+    )
+    jpg.extend(bytes([1, hv, 0, 2, hv, 0, 3, hv, 0]))
+    jpg.extend(bytes([0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00]))
+    jpg.extend(b"\xFF\xD9")
+    assert len(jpg) == 37, len(jpg)
+    return bytes(jpg)
+
+
+@e2e_test(
+    id="T2_T5_11",
+    tier=2,
+    features=("P07",),
+    title="NEW-GAP-05: 37B 16384x16384 JPEG (h_samp=15/v_samp=15 and 3 GiB plane bypass) rejected promptly without multi-GB spike",
+    requires=("has_host", "has_aether_cook"),
+    milestone="M6",
+)
+def test_t2_t5_11_jpeg_sampling_and_plane_cap_rejected_promptly(ctx: E2EContext) -> None:
+    with ctx.new_isolated_env("aether_t5_11_") as iso:
+        evil_samp15 = iso.path("evil_samp15.jpg")
+        evil_samp15.write_bytes(_build_37b_evil_jpeg(16384, 16384, 0xFF))
+
+        evil_3gb = iso.path("evil_3gb_planes.jpg")
+        evil_3gb.write_bytes(_build_37b_evil_jpeg(16384, 16384, 0x11))
+
+        pack_samp15 = iso.path("pack_jpg_samp15")
+        pack_samp15.mkdir(parents=True, exist_ok=True)
+        (pack_samp15 / "albedo.jpg").write_bytes(evil_samp15.read_bytes())
+
+        pack_3gb = iso.path("pack_jpg_3gb")
+        pack_3gb.mkdir(parents=True, exist_ok=True)
+        (pack_3gb / "albedo.jpg").write_bytes(evil_3gb.read_bytes())
+
+        with HostProcess(ctx.binaries.aether_host, iso, request_timeout=min(ctx.timeout, 10.0)) as host:
+            assert host.client is not None
+            for label, pack_dir in (("pack_samp15", pack_samp15), ("pack_3gb", pack_3gb)):
+                try:
+                    res = host.client.call("native_import_asset", {"path": str(pack_dir)})
+                    raise AssertionError(f"Expected HostRpcError for {label}, got {res}")
+                except HostRpcError:
+                    pass
+
+        cook = CookProcess(ctx.binaries.aether_cook, iso, timeout=min(ctx.timeout, 15.0))
+        for idx, (label, bad_jpg) in enumerate((("samp15", evil_samp15), ("3gb_planes", evil_3gb))):
+            res = cook.run(["--input", str(bad_jpg), "--output", str(iso.path(f"out_jpg_{idx}")), "--strict"])
+            assert res.returncode == 1, (
+                f"{label}: expected clean rc=1 error, got rc={res.returncode}\n"
                 f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
             )

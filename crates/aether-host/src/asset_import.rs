@@ -1345,11 +1345,16 @@ fn decode_ext_meshopt_compression(
     raw_json: &mut Value,
     buffers: &mut Vec<Vec<u8>>,
 ) -> Result<(), String> {
+    const MAX_DECODED_MESHOPT_BYTES: usize = 256 * 1024 * 1024; // 256 MiB hard cap
+    const MAX_MESHOPT_EXPANSION_RATIO: usize = 1024;
+    const MIN_MESHOPT_EXPANSION_BUDGET: usize = 1024 * 1024; // 1 MiB
+
     let Some(bvs) = raw_json.get_mut("bufferViews").and_then(Value::as_array_mut) else {
         return Ok(());
     };
     let mut new_bufs: Vec<Vec<u8>> = Vec::new();
     let base_buf_idx = buffers.len();
+    let mut total_decoded_bytes = 0usize;
 
     for bv in bvs.iter_mut() {
         let Some(ext_val) = bv
@@ -1359,28 +1364,36 @@ fn decode_ext_meshopt_compression(
         else {
             continue;
         };
-        let src_buf_idx = ext_val
+        let src_buf_idx_u64 = ext_val
             .get("buffer")
             .and_then(Value::as_u64)
-            .ok_or("EXT_meshopt_compression missing buffer")? as usize;
-        let byte_offset = ext_val
+            .ok_or("EXT_meshopt_compression missing buffer")?;
+        let src_buf_idx = usize::try_from(src_buf_idx_u64)
+            .map_err(|_| "EXT_meshopt_compression buffer index overflows usize")?;
+        let byte_offset_u64 = ext_val
             .get("byteOffset")
             .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
-        let byte_length = ext_val
+            .unwrap_or(0);
+        let byte_offset = usize::try_from(byte_offset_u64)
+            .map_err(|_| "EXT_meshopt_compression byteOffset overflows usize")?;
+        let byte_length_u64 = ext_val
             .get("byteLength")
             .and_then(Value::as_u64)
-            .ok_or("EXT_meshopt_compression missing byteLength")?
-            as usize;
-        let byte_stride = ext_val
+            .ok_or("EXT_meshopt_compression missing byteLength")?;
+        let byte_length = usize::try_from(byte_length_u64)
+            .map_err(|_| "EXT_meshopt_compression byteLength overflows usize")?;
+        let byte_stride_u64 = ext_val
             .get("byteStride")
             .and_then(Value::as_u64)
-            .ok_or("EXT_meshopt_compression missing byteStride")?
-            as usize;
-        let count = ext_val
+            .ok_or("EXT_meshopt_compression missing byteStride")?;
+        let byte_stride = usize::try_from(byte_stride_u64)
+            .map_err(|_| "EXT_meshopt_compression byteStride overflows usize")?;
+        let count_u64 = ext_val
             .get("count")
             .and_then(Value::as_u64)
-            .ok_or("EXT_meshopt_compression missing count")? as usize;
+            .ok_or("EXT_meshopt_compression missing count")?;
+        let count = usize::try_from(count_u64)
+            .map_err(|_| "EXT_meshopt_compression count overflows usize")?;
         let mode = ext_val
             .get("mode")
             .and_then(Value::as_str)
@@ -1389,6 +1402,43 @@ fn decode_ext_meshopt_compression(
             .get("filter")
             .and_then(Value::as_str)
             .unwrap_or("NONE");
+
+        if count == 0 {
+            return Err("EXT_meshopt_compression count must be > 0".into());
+        }
+        match mode {
+            "ATTRIBUTES" => {
+                if byte_stride == 0 || byte_stride > 256 || !byte_stride.is_multiple_of(4) {
+                    return Err(format!(
+                        "EXT_meshopt_compression ATTRIBUTES invalid byteStride {byte_stride} (expected 4..=256 and multiple of 4)"
+                    ));
+                }
+            }
+            "TRIANGLES" => {
+                if !matches!(byte_stride, 2 | 4) {
+                    return Err(format!(
+                        "EXT_meshopt_compression TRIANGLES invalid byteStride {byte_stride} (expected 2 or 4)"
+                    ));
+                }
+                if !count.is_multiple_of(3) {
+                    return Err(format!(
+                        "EXT_meshopt_compression TRIANGLES count {count} must be a multiple of 3"
+                    ));
+                }
+            }
+            "INDICES" => {
+                if !matches!(byte_stride, 2 | 4) {
+                    return Err(format!(
+                        "EXT_meshopt_compression INDICES invalid byteStride {byte_stride} (expected 2 or 4)"
+                    ));
+                }
+            }
+            other => {
+                return Err(format!(
+                    "unsupported EXT_meshopt_compression mode '{other}'"
+                ));
+            }
+        }
 
         let src_buf = buffers
             .get(src_buf_idx)
@@ -1399,10 +1449,37 @@ fn decode_ext_meshopt_compression(
         let encoded = src_buf
             .get(byte_offset..end)
             .ok_or("EXT_meshopt_compression slice out of bounds")?;
+        if encoded.is_empty() {
+            return Err("EXT_meshopt_compression encoded slice must be non-empty".into());
+        }
 
         let decoded_len = count
             .checked_mul(byte_stride)
             .ok_or("EXT_meshopt_compression output size overflow")?;
+        if decoded_len > MAX_DECODED_MESHOPT_BYTES {
+            return Err(format!(
+                "EXT_meshopt_compression decoded size {decoded_len} exceeds cap {MAX_DECODED_MESHOPT_BYTES}"
+            ));
+        }
+        let max_ratio_bytes = encoded
+            .len()
+            .saturating_mul(MAX_MESHOPT_EXPANSION_RATIO)
+            .max(MIN_MESHOPT_EXPANSION_BUDGET);
+        if decoded_len > max_ratio_bytes {
+            return Err(format!(
+                "EXT_meshopt_compression decoded size {decoded_len} exceeds expansion bound {max_ratio_bytes} for {} encoded bytes",
+                encoded.len()
+            ));
+        }
+        total_decoded_bytes = total_decoded_bytes
+            .checked_add(decoded_len)
+            .ok_or("EXT_meshopt_compression total decoded size overflow")?;
+        if total_decoded_bytes > MAX_DECODED_MESHOPT_BYTES {
+            return Err(format!(
+                "EXT_meshopt_compression cumulative decoded size {total_decoded_bytes} exceeds cap {MAX_DECODED_MESHOPT_BYTES}"
+            ));
+        }
+
         let mut decoded = vec![0u8; decoded_len];
 
         let rc = match mode {
@@ -6540,6 +6617,109 @@ Objects: {
         )
         .unwrap();
         assert!(import_asset(&bad_f, &ImportOptions::default()).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ext_meshopt_compression_rejects_unbounded_count_and_invalid_stride_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_meshopt_oom_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let make_meshopt_glb = |count: u64, byte_stride: u64, byte_length: usize, mode: &str| -> Vec<u8> {
+            let doc = json!({
+                "asset": { "version": "2.0" },
+                "extensionsUsed": ["EXT_meshopt_compression"],
+                "scene": 0,
+                "scenes": [{ "nodes": [0] }],
+                "nodes": [{ "mesh": 0 }],
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "buffers": [{ "byteLength": 36 }],
+                "bufferViews": [{
+                    "buffer": 0,
+                    "byteOffset": 0,
+                    "byteLength": 36,
+                    "extensions": {
+                        "EXT_meshopt_compression": {
+                            "buffer": 0,
+                            "byteOffset": 0,
+                            "byteLength": byte_length,
+                            "byteStride": byte_stride,
+                            "count": count,
+                            "mode": mode
+                        }
+                    }
+                }],
+                "accessors": [{
+                    "bufferView": 0,
+                    "componentType": 5126,
+                    "count": 3,
+                    "type": "VEC3",
+                    "min": [0, 0, 0],
+                    "max": [0, 0, 0]
+                }]
+            });
+            let mut json_bytes = serde_json::to_vec(&doc).unwrap();
+            while !json_bytes.len().is_multiple_of(4) {
+                json_bytes.push(b' ');
+            }
+            let bin_bytes = vec![0u8; 36];
+            let total_len = 12 + 8 + json_bytes.len() + 8 + bin_bytes.len();
+            let mut glb = Vec::with_capacity(total_len);
+            glb.extend_from_slice(b"glTF");
+            glb.extend_from_slice(&2u32.to_le_bytes());
+            glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+            glb.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+            glb.extend_from_slice(b"JSON");
+            glb.extend_from_slice(&json_bytes);
+            glb.extend_from_slice(&(bin_bytes.len() as u32).to_le_bytes());
+            glb.extend_from_slice(b"BIN\0");
+            glb.extend_from_slice(&bin_bytes);
+            glb
+        };
+
+        // 1) ~500B GLB with count=10_000_000_000, byteStride=12, extensionsUsed only (no extensionsRequired)
+        let evil_glb = make_meshopt_glb(10_000_000_000, 12, 16, "ATTRIBUTES");
+        assert!(evil_glb.len() < 700, "expected ~500B GLB, got {}", evil_glb.len());
+        let evil_path = dir.join("evil_meshopt_oom.glb");
+        fs::write(&evil_path, &evil_glb).unwrap();
+        let err = import_asset(&evil_path, &ImportOptions::default()).unwrap_err();
+        assert!(
+            err.contains("EXT_meshopt_compression") && (err.contains("exceeds") || err.contains("cap") || err.contains("overflow")),
+            "unexpected error for 10B meshopt count: {err}"
+        );
+
+        // 2) Compression-ratio bound: 16 encoded bytes requesting 2.4 MB decoded (> 1 MiB budget)
+        let ratio_path = dir.join("evil_meshopt_ratio.glb");
+        fs::write(&ratio_path, make_meshopt_glb(200_000, 12, 16, "ATTRIBUTES")).unwrap();
+        let ratio_err = import_asset(&ratio_path, &ImportOptions::default()).unwrap_err();
+        assert!(
+            ratio_err.contains("EXT_meshopt_compression") && ratio_err.contains("expansion bound"),
+            "unexpected ratio error: {ratio_err}"
+        );
+
+        // 3) Invalid byteStride, count=0, empty encoded slice
+        for (idx, (cnt, stride, blen, mode)) in [
+            (0u64, 12u64, 16usize, "ATTRIBUTES"),
+            (3, 3, 16, "ATTRIBUTES"),
+            (3, 512, 16, "ATTRIBUTES"),
+            (3, 12, 16, "TRIANGLES"),
+            (2, 2, 16, "TRIANGLES"),
+            (3, 8, 16, "INDICES"),
+            (3, 12, 0, "ATTRIBUTES"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let p = dir.join(format!("evil_meshopt_case_{idx}.glb"));
+            fs::write(&p, make_meshopt_glb(cnt, stride, blen, mode)).unwrap();
+            let case_err = import_asset(&p, &ImportOptions::default()).unwrap_err();
+            assert!(
+                case_err.contains("EXT_meshopt_compression"),
+                "expected EXT_meshopt_compression Err for case {idx}, got: {case_err}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

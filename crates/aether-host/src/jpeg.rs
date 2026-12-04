@@ -421,8 +421,13 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                     let id = payload[off];
                     let hv = payload[off + 1];
                     let tq = payload[off + 2] as usize;
-                    let h = ((hv >> 4) as usize).max(1);
-                    let v = ((hv & 0x0F) as usize).max(1);
+                    let h = (hv >> 4) as usize;
+                    let v = (hv & 0x0F) as usize;
+                    if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
+                        return Err(format!(
+                            "invalid JPEG component sampling factor h={h}, v={v} (expected 1..=4)"
+                        ));
+                    }
                     if tq >= 4 {
                         return Err("invalid component Q-table index".into());
                     }
@@ -459,24 +464,83 @@ pub fn decode_jpeg_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                     comp.ac_table = ((td_ta & 0x0F) as usize).min(3);
                 }
 
+                if pos >= bytes.len() {
+                    return Err("empty SOS entropy scan in JPEG".into());
+                }
+
                 // Decode entropy scan cleanly into component planes.
-                let max_h = components.iter().map(|c| c.h_samp).max().unwrap_or(1);
-                let max_v = components.iter().map(|c| c.v_samp).max().unwrap_or(1);
-                let mcu_w = 8 * max_h;
-                let mcu_h = 8 * max_v;
+                let max_h = components.iter().map(|c| c.h_samp).max().unwrap_or(0);
+                let max_v = components.iter().map(|c| c.v_samp).max().unwrap_or(0);
+                if max_h == 0 || max_v == 0 {
+                    return Err("invalid JPEG sampling factors (max_h or max_v is 0)".into());
+                }
+                let mcu_w = 8usize
+                    .checked_mul(max_h)
+                    .ok_or("JPEG MCU width overflow")?;
+                let mcu_h = 8usize
+                    .checked_mul(max_v)
+                    .ok_or("JPEG MCU height overflow")?;
                 let mcus_x = width.div_ceil(mcu_w);
                 let mcus_y = height.div_ceil(mcu_h);
+                let total_mcus = mcus_x
+                    .checked_mul(mcus_y)
+                    .ok_or("JPEG total MCU count overflow")?;
 
-                let mut planes: Vec<Vec<f32>> = components
-                    .iter()
-                    .map(|c| vec![128.0f32; (mcus_x * c.h_samp * 8) * (mcus_y * c.v_samp * 8)])
+                let mut total_plane_bytes = 0usize;
+                let mut plane_samples = Vec::with_capacity(components.len());
+                let mut blocks_per_mcu = 0usize;
+                for c in &components {
+                    let pw = mcus_x
+                        .checked_mul(c.h_samp)
+                        .and_then(|v| v.checked_mul(8))
+                        .ok_or("JPEG plane width overflow")?;
+                    let ph = mcus_y
+                        .checked_mul(c.v_samp)
+                        .and_then(|v| v.checked_mul(8))
+                        .ok_or("JPEG plane height overflow")?;
+                    let samples = pw
+                        .checked_mul(ph)
+                        .ok_or("JPEG plane sample count overflow")?;
+                    let plane_bytes = samples
+                        .checked_mul(std::mem::size_of::<f32>())
+                        .ok_or("JPEG plane byte size overflow")?;
+                    total_plane_bytes = total_plane_bytes
+                        .checked_add(plane_bytes)
+                        .ok_or("JPEG total plane byte size overflow")?;
+                    plane_samples.push(samples);
+                    let comp_blocks = c
+                        .h_samp
+                        .checked_mul(c.v_samp)
+                        .ok_or("JPEG component block count overflow")?;
+                    blocks_per_mcu = blocks_per_mcu
+                        .checked_add(comp_blocks)
+                        .ok_or("JPEG MCU block count overflow")?;
+                }
+                if total_plane_bytes > crate::asset_import::MAX_DECODED_IMAGE_BYTES {
+                    return Err(format!(
+                        "JPEG decode error: component planes require {total_plane_bytes} bytes, exceeding cap {}",
+                        crate::asset_import::MAX_DECODED_IMAGE_BYTES
+                    ));
+                }
+                // Every 8x8 block in baseline/sequential JPEG requires at least 2 bits (DC + AC EOB),
+                // so a scan with far fewer than total_blocks / 8 bytes is truncated/malformed.
+                let total_blocks = total_mcus.saturating_mul(blocks_per_mcu);
+                let remaining_scan_bytes = bytes.len() - pos;
+                if remaining_scan_bytes < total_blocks / 8 {
+                    return Err(format!(
+                        "truncated JPEG entropy scan ({remaining_scan_bytes} bytes for {total_blocks} blocks)"
+                    ));
+                }
+
+                let mut planes: Vec<Vec<f32>> = plane_samples
+                    .into_iter()
+                    .map(|samples| vec![128.0f32; samples])
                     .collect();
 
                 let idct_table = build_idct_table();
                 let mut reader = BitReader::new(bytes, pos);
                 let mut dc_pred = vec![0i32; components.len()];
                 let mut mcus_done = 0usize;
-                let total_mcus = mcus_x * mcus_y;
 
                 for my in 0..mcus_y {
                     for mx in 0..mcus_x {
@@ -1105,5 +1169,59 @@ mod tests {
             return;
         }
         assert_eq!(count, 65);
+    }
+
+    #[test]
+    fn rejects_crafted_sampling_factors_and_multi_gb_planes_without_oom_t5() {
+        // 1) 37B JPEG: SOF0 16384x16384 ncomp=3 h_samp=15, v_samp=15 + SOS + EOI
+        let evil_samp15: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x11, 0x08, 0x40, 0x00, 0x40, 0x00, 0x03,
+            0x01, 0xFF, 0x00,
+            0x02, 0xFF, 0x00,
+            0x03, 0xFF, 0x00,
+            0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        assert_eq!(evil_samp15.len(), 37);
+        let err15 = decode_jpeg_rgba(evil_samp15).unwrap_err();
+        assert!(
+            err15.contains("sampling factor"),
+            "expected sampling factor error, got: {err15}"
+        );
+
+        // 2) 37B JPEG: SOF0 16384x16384 ncomp=3 h_samp=1, v_samp=1 (3 GiB total f32 planes > 1 GiB cap)
+        let evil_3gb_planes: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x11, 0x08, 0x40, 0x00, 0x40, 0x00, 0x03,
+            0x01, 0x11, 0x00,
+            0x02, 0x11, 0x00,
+            0x03, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        let err3gb = decode_jpeg_rgba(evil_3gb_planes).unwrap_err();
+        assert!(
+            err3gb.contains("exceeding cap"),
+            "expected plane cap error, got: {err3gb}"
+        );
+
+        // 3) h_samp=0 / v_samp=0 rejected
+        let evil_samp0: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ];
+        assert!(decode_jpeg_rgba(evil_samp0).is_err());
+
+        // 4) Empty SOS scan (no trailing entropy bytes or EOI after SOS header)
+        let evil_empty_sos: &[u8] = &[
+            0xFF, 0xD8,
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+        ];
+        let err_empty = decode_jpeg_rgba(evil_empty_sos).unwrap_err();
+        assert!(err_empty.contains("empty SOS"), "{err_empty}");
     }
 }
