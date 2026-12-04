@@ -2853,6 +2853,7 @@ impl McpDispatcher {
             "Run closed-loop NavMesh3D/PhysicsWorld/CharacterController playtest verification and/or failure-to-repair plan generation.",
             strict_schema_for::<PlaytestCriticArgs>(false),
         );
+        crate::agent_eyes::register_eyes_and_proof_schemas(&mut push);
 
         // 4. Core typed `aether-agent` ToolRuntime tools
         push(
@@ -2980,6 +2981,9 @@ impl McpDispatcher {
 // ============================================================================
 
 fn format_domain_validation_error(tool: &str, err: String) -> String {
+    if let Some(formatted) = crate::agent_eyes::format_eyes_validation_error(tool, err.clone()) {
+        return formatted;
+    }
     if err.contains("at $.render_scale") {
         return format!("render scale out of range [0.5, 1.0]: {err}");
     }

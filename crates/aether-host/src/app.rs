@@ -550,6 +550,7 @@ pub struct NativeAgentSession {
     parry_trimesh_dirty: bool,
     session_seed: u64,
     greybox_brushes: Vec<aether_core::GreyboxBrush>,
+    eyes: Box<crate::agent_eyes::AgentEyesState>,
 }
 
 impl NativeAgentSession {
@@ -695,6 +696,7 @@ impl NativeAgentSession {
             parry_trimesh_dirty: false,
             session_seed: crate::crash_capture::DEFAULT_SEED,
             greybox_brushes: Vec::new(),
+            eyes: Box::new(crate::agent_eyes::AgentEyesState::new(config.backend)),
         });
         let _ = session.sync_scene();
         session.sync_crash_context();
@@ -734,6 +736,55 @@ impl NativeAgentSession {
 
     pub fn renderer_mut(&mut self) -> &mut Renderer {
         &mut self.renderer
+    }
+
+    pub(crate) fn effective_camera_pub(&self) -> Camera {
+        self.effective_camera()
+    }
+
+    pub(crate) fn sync_scene_pub(&mut self) -> Result<(), String> {
+        self.sync_scene()
+    }
+
+    pub(crate) fn take_camera_override_pub(&mut self) -> Option<Camera> {
+        self.camera_override.take()
+    }
+
+    pub(crate) fn set_camera_override_pub(&mut self, cam: Option<Camera>) {
+        self.camera_override = cam;
+    }
+
+    pub(crate) fn eyes_state_mut(&mut self) -> &mut crate::agent_eyes::AgentEyesState {
+        &mut self.eyes
+    }
+
+    pub(crate) fn sync_secondary_renderer_pub(
+        &mut self,
+        target: &mut Renderer,
+        cam: Camera,
+    ) -> Result<(), String> {
+        target.set_tone_map(self.renderer.tone_map());
+        let _ = target.set_exposure(self.renderer.exposure());
+        target.set_ibl_intensity(self.ibl_intensity);
+        target.set_atmosphere_config(self.renderer.atmosphere_config());
+        if let Some((w, h, ref rgb)) = self.custom_hdr_env {
+            let _ = target.set_hdr_environment(Some(aether_render::HdrEnvironment {
+                width: w,
+                height: h,
+                rgb,
+            }));
+        }
+        self.unified
+            .sync_to_renderer(
+                target,
+                Some(cam),
+                self.active_light,
+                &self.point_lights,
+                &self.dynamic_lights,
+                &self.weather,
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn unified_bridge(&self) -> &UnifiedBridge {
@@ -1342,7 +1393,14 @@ impl NativeAgentSession {
                     "keep_walkable_clearance",
                     "frame_camera_on_actor",
                     "audit_overlaps",
-                    "playtest_critic"
+                    "playtest_critic",
+                    "capture_frame",
+                    "capture_buffers",
+                    "query_screen",
+                    "pick",
+                    "compare_image",
+                    "playtest_run",
+                    "playtest_replay"
                 ],
                 "total_mcp_tools": McpDispatcher::tool_definitions().len(),
                 "note": "All standard aether.agent.v1 tools (boot_playable, run_plan, skill_latch, spawn, move, set_material, ecs_compose, observe, world_hash, undo_checkpoint, undo, step, etc.) are also dispatched in-process."
@@ -1378,6 +1436,13 @@ impl NativeAgentSession {
             "frame_camera_on_actor" => self.frame_camera_on_actor_cmd(&args),
             "audit_overlaps" => self.audit_overlaps_cmd(&args),
             "playtest_critic" => self.playtest_critic_cmd(&args),
+            "capture_frame" => crate::agent_eyes::capture_frame_cmd(self, &args),
+            "capture_buffers" => crate::agent_eyes::capture_buffers_cmd(self, &args),
+            "query_screen" => crate::agent_eyes::query_screen_cmd(self, &args),
+            "pick" => crate::agent_eyes::pick_cmd(self, &args),
+            "compare_image" => crate::agent_eyes::compare_image_cmd(&args),
+            "playtest_run" => crate::agent_playtest::playtest_run_cmd(self, &args),
+            "playtest_replay" => crate::agent_playtest::playtest_replay_cmd(self, &args),
             "native_set_atmosphere" => self.set_atmosphere_cmd(&args),
             "native_set_spot_lights" => self.set_spot_lights_cmd(&args),
             "native_physics_step" => self.physics_step_cmd(&args),
@@ -14546,6 +14611,14 @@ fn encode_bmp_rgb24(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
         }
     }
     out
+}
+
+pub(crate) fn encode_png_pub(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    encode_png(rgba, width, height)
+}
+
+pub(crate) fn hex_sha256_pub(bytes: &[u8]) -> String {
+    hex_sha256(bytes)
 }
 
 fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
