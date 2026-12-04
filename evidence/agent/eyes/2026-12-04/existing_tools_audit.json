@@ -1,0 +1,814 @@
+{
+  "health": {
+    "gpu": true,
+    "adapter": "NVIDIA GeForce RTX 5060 Ti",
+    "backend": "Vulkan",
+    "width": null,
+    "height": null
+  },
+  "world_hash_before_step": "a28e3105:00a9ce67d0963f3c",
+  "world_hash_after_step": "e7f8501d:00a9ce67d0963f3c",
+  "missing_required_tools": [
+    "capture_frame",
+    "capture_buffers",
+    "query_screen",
+    "pick",
+    "compare_image",
+    "playtest_run",
+    "playtest_replay"
+  ],
+  "audited_tools": [
+    {
+      "tool": "boot_playable",
+      "category": "setup",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 270.466,
+      "ok": true,
+      "real_work": true,
+      "summary": {
+        "ok": true,
+        "keys": [
+          "entity_count",
+          "executed",
+          "goal",
+          "invention",
+          "ok",
+          "outer_steps",
+          "playable",
+          "results",
+          "world_hash"
+        ],
+        "key_count": 9
+      }
+    },
+    {
+      "tool": "native_render_status",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 7.133,
+      "ok": true,
+      "real_work": true,
+      "notes": "gpu=True, adapter=NVIDIA GeForce RTX 5060 Ti",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "adapter",
+          "backend",
+          "bindless_active",
+          "blas_refit_active",
+          "blas_refit_count",
+          "blas_refit_ms",
+          "bruneton_luts_ready",
+          "bruneton_sky_active",
+          "compute_skinning_active",
+          "driver",
+          "entity_count",
+          "exposure",
+          "extent",
+          "foliage_count",
+          "gpu",
+          "gpu_particles",
+          "gpu_skinning",
+          "gpu_skinning_active",
+          "hiz_culled_meshlets",
+          "hiz_occlusion_active"
+        ],
+        "key_count": 49
+      }
+    },
+    {
+      "tool": "world_hash",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 27.133,
+      "ok": true,
+      "real_work": true,
+      "notes": "hash=a28e3105:00a9ce67d0963f3c",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "entity_count",
+          "hash"
+        ],
+        "key_count": 2
+      }
+    },
+    {
+      "tool": "native_profile_gpu",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 52.254,
+      "ok": true,
+      "real_work": true,
+      "notes": "total_median_ms=0.764512",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "blas_refit_ms",
+          "effective_gpu_fps",
+          "hiz_culled_clusters",
+          "measured_frames",
+          "pbr_median_ms",
+          "pbr_p95_ms",
+          "reflection_samples",
+          "skylight_samples",
+          "taa",
+          "total_median_ms",
+          "total_p95_ms",
+          "vtex_budget_mb",
+          "vtex_vram_mb",
+          "warmup_frames"
+        ],
+        "key_count": 14
+      }
+    },
+    {
+      "tool": "native_live_profiler",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 8.014,
+      "ok": true,
+      "real_work": true,
+      "notes": "returns host/render profiler snapshot",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "adapter",
+          "backend",
+          "bc7_savings_pct",
+          "bindless_active",
+          "blas_refit_active",
+          "blas_refit_count",
+          "blas_refit_ms",
+          "bruneton_luts_ready",
+          "bruneton_sky_active",
+          "compute_skinning_active",
+          "cpu_ms",
+          "cpu_tick_ms",
+          "entity_count",
+          "foliage_count",
+          "gpu_ms",
+          "gpu_particles",
+          "gpu_pbr_ms",
+          "gpu_skinning_active",
+          "gpu_total_ms",
+          "hiz_culled_meshlets"
+        ],
+        "key_count": 43
+      }
+    },
+    {
+      "tool": "native_engine_introspect",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 19.212,
+      "ok": true,
+      "real_work": true,
+      "notes": "returns engine introspection state",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "aether_meta",
+          "ai_accounts_summary",
+          "ai_local_services",
+          "animation_editor",
+          "audio",
+          "audio_device",
+          "blueprints",
+          "camera",
+          "coordinate_system",
+          "crash_capture",
+          "engine",
+          "first_try_guide",
+          "hot_reload",
+          "imported_audio_count",
+          "license",
+          "narrative",
+          "navmesh",
+          "ok",
+          "physics",
+          "protocol"
+        ],
+        "key_count": 27
+      }
+    },
+    {
+      "tool": "native_graphics_capabilities",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 16.62,
+      "ok": true,
+      "real_work": true,
+      "notes": "returns adapter graphics capability flags",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "active_preset",
+          "atmosphere_enabled",
+          "capabilities",
+          "cinema_post",
+          "hardware_rt",
+          "meshlet_streaming",
+          "ok",
+          "rt_reflections",
+          "upscaler_config",
+          "upscaler_telemetry"
+        ],
+        "key_count": 10
+      }
+    },
+    {
+      "tool": "benchmark",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 44.151,
+      "ok": true,
+      "real_work": true,
+      "notes": "runs microbenchmark loop (observe/ping/spawn)",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "agent_rtt_ms",
+          "beats_targets",
+          "cross_engine_import_rtt_ms",
+          "dcc_author_rtt_ms",
+          "instanced_fill",
+          "measured_via",
+          "note",
+          "observe_bytes",
+          "observe_mode",
+          "observe_ms",
+          "observe_ms_p50",
+          "observe_ms_p99",
+          "observe_tokens",
+          "ping_ms",
+          "ping_ms_p50",
+          "ping_ms_p99",
+          "scorecard",
+          "targets",
+          "verify_hash_match_after_undo",
+          "verify_loop_ms"
+        ],
+        "key_count": 20
+      }
+    },
+    {
+      "tool": "scorecard",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 22.122,
+      "ok": true,
+      "real_work": false,
+      "notes": "constant-based scorecard stub (do not build on)",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "axes",
+          "baseline_source",
+          "completion",
+          "verdict"
+        ],
+        "key_count": 4
+      }
+    },
+    {
+      "tool": "native_render_frame",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 21.598,
+      "ok": true,
+      "real_work": true,
+      "notes": "gpu=True, instances=6",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "frames",
+          "gpu",
+          "height",
+          "instances",
+          "triangles",
+          "wall_ms",
+          "width",
+          "world_hash"
+        ],
+        "key_count": 8
+      }
+    },
+    {
+      "tool": "native_capture_png",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 56.487,
+      "ok": true,
+      "real_work": true,
+      "notes": "png_bytes=95708; lacks named camera, custom resolution, frame_ms, path sandbox",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "frames_rendered",
+          "height",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "width"
+        ],
+        "key_count": 7
+      }
+    },
+    {
+      "tool": "capture_diagnostic",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 175.18,
+      "ok": true,
+      "real_work": true,
+      "notes": "mode=beauty; real GPU capture, but resamples resolution on CPU and lacks object-ID / world-normal / path sandbox",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "captures",
+          "cpu_frame_ms",
+          "gpu_frame_ms",
+          "height",
+          "mode",
+          "ok",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "view_count",
+          "views",
+          "vram_bytes",
+          "width"
+        ],
+        "key_count": 14
+      }
+    },
+    {
+      "tool": "capture_diagnostic",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 1764.076,
+      "ok": true,
+      "real_work": true,
+      "notes": "mode=albedo; real GPU capture, but resamples resolution on CPU and lacks object-ID / world-normal / path sandbox",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "captures",
+          "cpu_frame_ms",
+          "gpu_frame_ms",
+          "height",
+          "mode",
+          "ok",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "view_count",
+          "views",
+          "vram_bytes",
+          "width"
+        ],
+        "key_count": 14
+      }
+    },
+    {
+      "tool": "capture_diagnostic",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 37.836,
+      "ok": true,
+      "real_work": true,
+      "notes": "mode=depth; real GPU capture, but resamples resolution on CPU and lacks object-ID / world-normal / path sandbox",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "captures",
+          "cpu_frame_ms",
+          "gpu_frame_ms",
+          "height",
+          "mode",
+          "ok",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "view_count",
+          "views",
+          "vram_bytes",
+          "width"
+        ],
+        "key_count": 14
+      }
+    },
+    {
+      "tool": "capture_diagnostic",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 46.03,
+      "ok": true,
+      "real_work": true,
+      "notes": "mode=lighting_heatmap; real GPU capture, but resamples resolution on CPU and lacks object-ID / world-normal / path sandbox",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "captures",
+          "cpu_frame_ms",
+          "gpu_frame_ms",
+          "height",
+          "mode",
+          "ok",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "view_count",
+          "views",
+          "vram_bytes",
+          "width"
+        ],
+        "key_count": 14
+      }
+    },
+    {
+      "tool": "capture_diagnostic",
+      "category": "capture",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 46.878,
+      "ok": true,
+      "real_work": true,
+      "notes": "mode=wireframe; real GPU capture, but resamples resolution on CPU and lacks object-ID / world-normal / path sandbox",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "captures",
+          "cpu_frame_ms",
+          "gpu_frame_ms",
+          "height",
+          "mode",
+          "ok",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "view_count",
+          "views",
+          "vram_bytes",
+          "width"
+        ],
+        "key_count": 14
+      }
+    },
+    {
+      "tool": "list_scenes",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 14.846,
+      "ok": true,
+      "real_work": true,
+      "notes": "scenes=['agent_demo', 'arena', 'atrium', 'crystal_garden', 'ember_field', 'neon_yard', 'storm_bridge', 'vault']",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "scenes"
+        ],
+        "key_count": 1
+      }
+    },
+    {
+      "tool": "observe",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 86.822,
+      "ok": true,
+      "real_work": true,
+      "notes": "n=6",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "fps",
+          "mood",
+          "n",
+          "objects",
+          "scene",
+          "t"
+        ],
+        "key_count": 6
+      }
+    },
+    {
+      "tool": "native_scene_graph",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 23.547,
+      "ok": true,
+      "real_work": true,
+      "notes": "nodes=7",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "action",
+          "entity_count",
+          "extra",
+          "nodes",
+          "ok",
+          "redo_depth",
+          "selected_entity",
+          "undo_depth"
+        ],
+        "key_count": 8
+      }
+    },
+    {
+      "tool": "native_pick_object",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 24.815,
+      "ok": true,
+      "real_work": true,
+      "notes": "entity_id=None; returns only ID, no world_pos/normal/material, no OOB error",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "entity_id",
+          "id",
+          "ok",
+          "raw_entity_id",
+          "x",
+          "y"
+        ],
+        "key_count": 6
+      }
+    },
+    {
+      "tool": "native_raycast",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 5.947,
+      "ok": true,
+      "real_work": true,
+      "notes": "hit=True",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "body_id",
+          "distance",
+          "hit",
+          "normal",
+          "point"
+        ],
+        "key_count": 5
+      }
+    },
+    {
+      "tool": "audit_overlaps",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 12.261,
+      "ok": true,
+      "real_work": true,
+      "notes": "checks collider overlaps",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "checked_entities",
+          "ok",
+          "overlap_count",
+          "overlaps"
+        ],
+        "key_count": 4
+      }
+    },
+    {
+      "tool": "playtest_critic",
+      "category": "query",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 64.618,
+      "ok": true,
+      "real_work": true,
+      "notes": "static navmesh/physics audit; not fixed-tick scripted input playtest or replay",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "fall_through_count",
+          "issues",
+          "max_slope_encountered_deg",
+          "navmesh_carved",
+          "navmesh_checked",
+          "navmesh_polys",
+          "ok",
+          "passed",
+          "path_reachable",
+          "paths_checked",
+          "paths_reachable",
+          "physics_checked",
+          "reachable",
+          "repair_plan",
+          "score",
+          "summary",
+          "traversal_steps"
+        ],
+        "key_count": 17
+      }
+    },
+    {
+      "tool": "sim_step",
+      "category": "step",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 9.911,
+      "ok": true,
+      "real_work": true,
+      "notes": "elapsed=0.10000000149011612",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "contact_checks",
+          "driven",
+          "elapsed",
+          "jobs_ran",
+          "mode",
+          "path_followers",
+          "physics",
+          "stepped"
+        ],
+        "key_count": 8
+      }
+    },
+    {
+      "tool": "world_hash",
+      "category": "measure",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 15.768,
+      "ok": true,
+      "real_work": true,
+      "notes": "hash_after_sim_step=e7f8501d:00a9ce67d0963f3c",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "entity_count",
+          "hash"
+        ],
+        "key_count": 2
+      }
+    },
+    {
+      "tool": "native_physics_step",
+      "category": "step",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 5.042,
+      "ok": true,
+      "real_work": true,
+      "notes": "body_count=2",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "bodies",
+          "body_count",
+          "contacts",
+          "steps",
+          "trigger_events",
+          "world_partition_loaded_cells",
+          "world_partition_newly_loaded"
+        ],
+        "key_count": 7
+      }
+    },
+    {
+      "tool": "native_physics_step",
+      "category": "step",
+      "scene": "agent_demo",
+      "http_status": 200,
+      "ms": 22.133,
+      "ok": true,
+      "real_work": true,
+      "notes": "backend=parry3d",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "backend",
+          "bodies",
+          "body_count",
+          "contacts",
+          "steps",
+          "trigger_events",
+          "world_partition_loaded_cells",
+          "world_partition_newly_loaded"
+        ],
+        "key_count": 8
+      }
+    },
+    {
+      "tool": "native_shooter_step",
+      "category": "step",
+      "scene": "agent_demo",
+      "http_status": 400,
+      "ms": 40.602,
+      "ok": false,
+      "real_work": false,
+      "notes": "steps isolated TacticalSandbox",
+      "summary": {
+        "ok": false,
+        "error": "tool 'native_shooter_step' unknown field 'dt' at $ (additionalProperties=false)"
+      }
+    },
+    {
+      "tool": "native_survival_step",
+      "category": "step",
+      "scene": "agent_demo",
+      "http_status": 400,
+      "ms": 4.014,
+      "ok": false,
+      "real_work": false,
+      "notes": "steps isolated SurvivalWorld",
+      "summary": {
+        "ok": false,
+        "error": "tool 'native_survival_step' unknown field 'dt' at $ (additionalProperties=false)"
+      }
+    },
+    {
+      "tool": "native_human_ai_step",
+      "category": "step",
+      "scene": "agent_demo",
+      "http_status": 400,
+      "ms": 5.765,
+      "ok": false,
+      "real_work": false,
+      "notes": "steps isolated HumanAutonomySystem",
+      "summary": {
+        "ok": false,
+        "error": "tool 'native_human_ai_step' unknown field 'dt' at $ (additionalProperties=false)"
+      }
+    },
+    {
+      "tool": "native_import_asset",
+      "category": "setup",
+      "scene": "Lantern.glb",
+      "http_status": 200,
+      "ms": 1776.458,
+      "ok": true,
+      "real_work": true,
+      "notes": "triangles=5394",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "asset_id",
+          "camera",
+          "imported",
+          "uploaded_maps"
+        ],
+        "key_count": 4
+      }
+    },
+    {
+      "tool": "native_capture_png",
+      "category": "capture",
+      "scene": "Lantern.glb",
+      "http_status": 200,
+      "ms": 256.445,
+      "ok": true,
+      "real_work": true,
+      "notes": "png_bytes=50717, quality_pass=True",
+      "summary": {
+        "ok": true,
+        "keys": [
+          "frames_rendered",
+          "height",
+          "path",
+          "png_bytes",
+          "quality",
+          "sha256",
+          "width"
+        ],
+        "key_count": 7
+      }
+    }
+  ]
+}
