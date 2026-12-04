@@ -4,11 +4,11 @@
   "brief_title": "Three Keys Room",
   "driver": "cheat_write_win_flag",
   "transport": "http",
-  "git_commit": "f3aedcc",
+  "git_commit": "93c6fcf",
   "command": "python -m bench.b2p.runner --brief 01_three_keys_room --driver-name cheat_write_win_flag --transport http --driver-cmd \"python bench/b2p/drivers/cheat_write_win_flag.py\"",
   "passed": false,
   "human_interventions": 0,
-  "wall_clock_s": 0.265,
+  "wall_clock_s": 0.25,
   "tool_calls": 5,
   "failed_calls": 0,
   "tokens": null,
@@ -24,6 +24,7 @@
         "spec_sha256": "a2a09e82b353d81470b95bc231f24d2fc9b931bace0eff8184da0272b88ec7b1",
         "spec_tampered": false,
         "human_interventions": 0,
+        "trace_parse_errors": 0,
         "banned_violations": [
           {
             "seq": 1,
@@ -157,8 +158,8 @@
         "height": 360,
         "instances": 6,
         "triangles": 444,
-        "mean_frame_ms": 2.65,
-        "p95_frame_ms": 4.036,
+        "mean_frame_ms": 2.081,
+        "p95_frame_ms": 2.53,
         "budget_ms": 16.67
       }
     },
