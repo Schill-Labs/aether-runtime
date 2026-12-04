@@ -989,16 +989,33 @@ impl EditorState {
                     self.terrain = Some(TerrainSystem::generate_mountain_valley(65, 65, 42));
                 }
                 let brush = args["brush"].as_str().unwrap_or("raise");
-                let x = args["x"].as_f64().unwrap_or(0.0) as f32;
-                let z = args["z"].as_f64().unwrap_or(0.0) as f32;
-                let radius = args["radius"].as_f64().unwrap_or(6.0) as f32;
-                let strength = args["strength"].as_f64().unwrap_or(1.5) as f32;
-                let target_h = args["target_h"].as_f64().unwrap_or(2.0) as f32;
+                let parse_finite_f32 = |key: &str, default: f64| -> Result<f32, String> {
+                    let val = match args.get(key) {
+                        None | Some(Value::Null) => default,
+                        Some(v) => v
+                            .as_f64()
+                            .ok_or_else(|| format!("terrain sculpt '{key}' must be a finite number"))?,
+                    };
+                    if !val.is_finite() || val.abs() > f32::MAX as f64 {
+                        return Err(format!(
+                            "terrain sculpt '{key}' ({val}) is non-finite or overflows f32"
+                        ));
+                    }
+                    Ok(val as f32)
+                };
+                let x = parse_finite_f32("x", 0.0)?;
+                let z = parse_finite_f32("z", 0.0)?;
+                let radius = parse_finite_f32("radius", 6.0)?;
+                if radius < 0.0 {
+                    return Err(format!("terrain sculpt 'radius' ({radius}) must be >= 0.0"));
+                }
+                let strength = parse_finite_f32("strength", 1.5)?;
+                let target_h = parse_finite_f32("target_h", 2.0)?;
                 if let Some(terrain) = self.terrain.as_mut() {
                     match brush {
-                        "raise" => terrain.sculpt_raise(x, z, radius, strength),
-                        "flatten" => terrain.sculpt_flatten(x, z, radius, target_h, strength),
-                        "smooth" => terrain.sculpt_smooth(x, z, radius, strength),
+                        "raise" => terrain.try_sculpt_raise(x, z, radius, strength)?,
+                        "flatten" => terrain.try_sculpt_flatten(x, z, radius, target_h, strength)?,
+                        "smooth" => terrain.try_sculpt_smooth(x, z, radius, strength)?,
                         other => return Err(format!("unknown terrain brush '{other}'")),
                     }
                     renderer.set_terrain(Some(terrain));
@@ -2943,5 +2960,36 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handle_terrain_foliage_sculpt_rejects_overflow_and_non_finite_params_t5() {
+        let mut editor = EditorState::default();
+        let mut renderer = Renderer::stub(64, 64);
+        let gen_res = editor
+            .handle_terrain_foliage(&serde_json::json!({ "action": "generate", "width": 9, "depth": 9 }), &mut renderer)
+            .expect("generate terrain");
+        assert_eq!(gen_res["ok"], true);
+        let baseline = editor.terrain.as_ref().unwrap().heights.clone();
+
+        for bad_args in [
+            serde_json::json!({ "action": "sculpt", "brush": "raise", "strength": 1.0e308 }),
+            serde_json::json!({ "action": "sculpt", "brush": "raise", "x": 1.0e308 }),
+            serde_json::json!({ "action": "sculpt", "brush": "flatten", "target_h": 1.0e308 }),
+            serde_json::json!({ "action": "sculpt", "brush": "raise", "radius": -2.0 }),
+            serde_json::json!({ "action": "sculpt", "brush": "raise", "strength": "NaN" }),
+            serde_json::json!({ "action": "sculpt", "brush": "smooth", "strength": "Infinity" }),
+        ] {
+            let err = editor
+                .handle_terrain_foliage(&bad_args, &mut renderer)
+                .expect_err(&format!("expected Err for {bad_args}"));
+            assert!(
+                err.contains("non-finite") || err.contains("overflow") || err.contains("finite") || err.contains(">= 0.0"),
+                "unexpected err: {err}"
+            );
+            let heights = &editor.terrain.as_ref().unwrap().heights;
+            assert_eq!(heights, &baseline);
+            assert!(heights.iter().all(|h| h.is_finite()));
+        }
     }
 }

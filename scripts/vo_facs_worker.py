@@ -457,7 +457,8 @@ def normalize_audio_lufs(
         if out_i is not None and norm_samples.size > 0:
             gain_db = target_lufs - out_i
             gain_lin = 10.0 ** (gain_db / 20.0)
-            adjusted = np.clip(norm_samples * gain_lin, -0.98, 0.98)
+            max_tp_lin = 10.0 ** (-1.5 / 20.0)
+            adjusted = np.clip(norm_samples * gain_lin, -max_tp_lin, max_tp_lin)
             sf.write(str(out_wav), adjusted, norm_sr, subtype="PCM_16")
             remeas = _run_ffmpeg(
                 [
@@ -927,10 +928,19 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             args.output_dir.mkdir(parents=True, exist_ok=True)
             manifest: list[dict[str, Any]] = []
+            used_names_lower: set[str] = set()
             for idx, (knot_name, spoken) in enumerate(knots):
                 safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", knot_name).strip("_") or f"knot_{idx}"
-                out_wav = args.output_dir / f"{safe}.wav"
-                out_json = args.output_dir / f"{safe}.json"
+                candidate = safe
+                if candidate.lower() in used_names_lower:
+                    candidate = f"{safe}_{idx}"
+                    suffix_n = 1
+                    while candidate.lower() in used_names_lower:
+                        candidate = f"{safe}_{idx}_{suffix_n}"
+                        suffix_n += 1
+                used_names_lower.add(candidate.lower())
+                out_wav = args.output_dir / f"{candidate}.wav"
+                out_json = args.output_dir / f"{candidate}.json"
                 res = process_single(
                     ffmpeg_bin=ffmpeg_bin,
                     whisper=whisper,

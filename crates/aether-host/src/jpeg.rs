@@ -1074,7 +1074,7 @@ mod tests {
         let (w, h, rgba) = decode_jpeg_rgba(&jpg).unwrap();
         assert_eq!((w, h), (8, 8));
         assert_eq!(rgba.len(), 256);
-        assert!(rgba.chunks_exact(4).all(|px| px == [132, 132, 132, 255]));
+        assert!(rgba.as_chunks::<4>().0.iter().all(|px| *px == [132, 132, 132, 255]));
     }
 
     #[test]

@@ -131,7 +131,9 @@ async fn verify_static_edge(
     let low = dark + 12;
     let high = bright - 12;
     let count_intermediate = |rgba: &[u8]| {
-        rgba.chunks_exact(4)
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[0] >= low && px[0] <= high)
             .count()
     };

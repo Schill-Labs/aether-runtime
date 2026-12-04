@@ -525,7 +525,7 @@ fn run_megaworld_4k(
         color: [1.0, 0.84, 0.64],
         intensity: 4.5,
     };
-    let _ = mm_engine.cull_and_render_gpu_driven(
+    mm_engine.cull_and_render_gpu_driven(
         &mm_dev,
         &mm_q,
         mm_cam,

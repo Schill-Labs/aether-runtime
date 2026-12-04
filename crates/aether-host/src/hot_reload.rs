@@ -422,7 +422,7 @@ mod tests {
             let id = SEQ.fetch_add(1, Ordering::Relaxed);
             let base = std::env::var_os("CARGO_TARGET_DIR")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| std::env::temp_dir());
+                .unwrap_or_else(std::env::temp_dir);
             let dir = base
                 .join("hot_reload_unit_tests")
                 .join(format!("{label}_{}_{}", std::process::id(), id));

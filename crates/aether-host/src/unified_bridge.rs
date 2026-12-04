@@ -3346,7 +3346,7 @@ mod tests {
             Path::new("moved_dir/renamed_albedo.png"),
             2,
             2,
-            &vec![64; 16],
+            &[64; 16],
         );
         assert_eq!(updated, 1);
         let h2 = bridge.texture_keys[&tex_key];
@@ -3455,6 +3455,7 @@ mod tests {
             metallic_roughness: None,
             emissive: None,
             normal: None,
+            occlusion: None,
             normal_scale: 1.0,
             alpha_cutoff: 0.5,
             double_sided: false,
@@ -3591,7 +3592,8 @@ mod tests {
             bin.extend_from_slice(&f.to_le_bytes());
         }
         // (node_name, mesh_name, material_name, expected_is_col, expected_is_convcolonly)
-        let cases: Vec<(Option<&str>, Option<&str>, Option<&str>, bool, bool)> = vec![
+        type ColliderCase<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>, bool, bool);
+        let cases: Vec<ColliderCase<'_>> = vec![
             (Some("Brick-Column"), Some("Brick-Column"), None, false, false),
             (Some("Base-Color"), Some("Base-Color"), Some("Base-Color"), false, false),
             (Some("Pipe-Collar"), Some("Pipe-Collar"), None, false, false),

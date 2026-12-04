@@ -1227,13 +1227,13 @@ fn bench_cpu_gameplay_tick() -> serde_json::Value {
         last_adpcm_bytes = adpcm.len();
 
         // 9. 64-player NetSession delta replication + prediction/reconciliation + lag-comp rewind
-        for pid in 0..64usize {
-            let mut cur = prev_players[pid];
+        for prev in prev_players.iter_mut().take(64usize) {
+            let mut cur = *prev;
             cur.pos += cur.vel * dt;
-            let delta = QuantizedDelta::encode(&prev_players[pid], &cur);
-            let applied = delta.apply(&prev_players[pid]);
+            let delta = QuantizedDelta::encode(prev, &cur);
+            let applied = delta.apply(prev);
             net.upsert_entity(iter, applied);
-            prev_players[pid] = applied;
+            *prev = applied;
         }
         net.predict_local_input(ClientInput {
             tick: iter,

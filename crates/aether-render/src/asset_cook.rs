@@ -2836,7 +2836,7 @@ mod tests {
         assert_eq!(decoded.len(), (w * h * 3) as usize);
         let mut peak = 0.0f32;
         let mut rel_sq_sum = 0.0f64;
-        for (src, dst) in rgb.chunks_exact(3).zip(decoded.chunks_exact(3)) {
+        for (src, dst) in rgb.as_chunks::<3>().0.iter().zip(decoded.as_chunks::<3>().0.iter()) {
             for c in 0..3 {
                 assert!(dst[c].is_finite() && dst[c] >= 0.0);
                 peak = peak.max(dst[c]);
@@ -3064,7 +3064,7 @@ mod tests {
         for y in 0..h as usize {
             let row = &mapped[y * 256..y * 256 + (w as usize * 8)];
             let words: &[u16] = bytemuck::cast_slice(row);
-            for px in words.chunks_exact(4) {
+            for px in words.as_chunks::<4>().0 {
                 let r = f16::from_bits(px[0]).to_f32();
                 peak_r = peak_r.max(r);
                 if r > 100.0 {
@@ -3150,7 +3150,7 @@ mod tests {
 
         let bc6h = compress_rgb_f32_to_bc6h_ufloat(w, h, &rgb);
         assert_eq!(bc6h.len(), 4 * 16);
-        let modes: Vec<u8> = bc6h.chunks_exact(16).map(|b| b[0] & 0x1F).collect();
+        let modes: Vec<u8> = bc6h.as_chunks::<16>().0.iter().map(|b| b[0] & 0x1F).collect();
         assert_eq!(
             modes,
             vec![0b00011, 0b00111, 0b01011, 0b01111],
@@ -4602,23 +4602,19 @@ fn extract_asset_stem_lower(path_hint: &str) -> String {
 }
 
 fn is_linear_only_stem(stem_lower: &str) -> bool {
-    const EXACT: [&str; 6] = [
-        "orm",
-        "arm",
-        "metallic_roughness",
-        "roughness",
-        "metallic",
-        "normal",
-    ];
-    const SUFFIXES: [&str; 6] = [
-        "_orm",
-        "_arm",
-        "_metallic_roughness",
-        "_roughness",
-        "_metallic",
-        "_normal",
-    ];
-    EXACT.contains(&stem_lower) || SUFFIXES.iter().any(|suf| stem_lower.ends_with(suf))
+    if stem_lower == "metallic_roughness"
+        || stem_lower.ends_with("_metallic_roughness")
+        || stem_lower.starts_with("metallic_roughness_")
+        || stem_lower.contains("_metallic_roughness_")
+    {
+        return true;
+    }
+    stem_lower.split(['_', '-', '.']).any(|tok| {
+        matches!(
+            tok,
+            "orm" | "arm" | "mrao" | "roughness" | "metallic" | "normal"
+        )
+    })
 }
 
 /// Validate that ORM/linear-data textures in `.aether.meta` are never marked with `color_space == "srgb"`.
@@ -4762,12 +4758,21 @@ impl ProvenanceAssetRecord {
             Some(p) => {
                 aether_core::asset_meta::validate_provenance_meta(p, &norm_path)?;
                 let origin_norm = p.origin.trim().to_ascii_lowercase();
-                let is_ai_origin = origin_norm != "human_only"
+                let is_human_only_origin = matches!(
+                    origin_norm.as_str(),
+                    "human_only" | "human" | "procedural"
+                );
+                let is_ai_origin = !is_human_only_origin
                     && (origin_norm.contains("ai") || origin_norm == "hybrid");
                 let ai_generated = p.ai_generated.unwrap_or(is_ai_origin);
-                if origin_norm == "human_only" && ai_generated {
+                if is_human_only_origin && ai_generated {
                     return Err(format!(
-                        "contradictory ai_provenance in '{norm_path}': origin 'human_only' cannot have ai_generated=true"
+                        "contradictory ai_provenance in '{norm_path}': origin '{origin_norm}' cannot have ai_generated=true"
+                    ));
+                }
+                if origin_norm == "ai_generated" && p.ai_generated == Some(false) {
+                    return Err(format!(
+                        "contradictory ai_provenance in '{norm_path}': origin 'ai_generated' cannot have ai_generated=false"
                     ));
                 }
                 let default_ratio = match origin_norm.as_str() {
@@ -4935,15 +4940,25 @@ pub fn build_provenance_manifest(
             ));
         }
 
-        let is_ai = rec.ai_provenance.ai_generated
-            || (origin_lower != "human_only"
-                && (origin_lower.contains("ai") || origin_lower == "hybrid"));
-        if origin_lower == "human_only" && rec.ai_provenance.ai_generated {
+        let is_human_only_origin = matches!(
+            origin_lower.as_str(),
+            "human_only" | "human" | "procedural"
+        );
+        if is_human_only_origin && rec.ai_provenance.ai_generated {
             return Err(format!(
-                "contradictory provenance on '{}': origin 'human_only' with ai_generated=true",
+                "contradictory provenance on '{}': origin '{origin_lower}' with ai_generated=true",
                 rec.path
             ));
         }
+        if origin_lower == "ai_generated" && !rec.ai_provenance.ai_generated {
+            return Err(format!(
+                "contradictory provenance on '{}': origin 'ai_generated' with ai_generated=false",
+                rec.path
+            ));
+        }
+        let is_ai = rec.ai_provenance.ai_generated
+            || (!is_human_only_origin
+                && (origin_lower.contains("ai") || origin_lower == "hybrid"));
 
         if is_ai {
             ai_asset_count += 1;
@@ -5344,5 +5359,118 @@ mod p07_cook_tests {
         assert_eq!(manifest.steam_disclosure.ai_asset_count, 1);
         assert_eq!(manifest.usco_audit.ai_assisted_count, 1);
         assert_eq!(manifest.usco_audit.human_only_count, 0);
+    }
+
+    #[test]
+    fn provenance_rejects_contradictory_origin_and_ai_generated_flag_t5() {
+        use aether_core::asset_meta::AiProvenance;
+
+        for origin in ["human_only", "human", "procedural"] {
+            let err = ProvenanceAssetRecord::from_asset_meta(
+                AssetId::new_v4(),
+                "textures/contradict.png",
+                "texture",
+                Some(&AiProvenance {
+                    origin: origin.to_string(),
+                    ai_generated: Some(true),
+                    human_authored_ratio: Some(0.0),
+                    ..Default::default()
+                }),
+            )
+            .unwrap_err();
+            assert!(err.contains("contradictory"), "{err}");
+
+            let bad_rec = ProvenanceAssetRecord {
+                asset_id: AssetId::new_v4().to_string(),
+                path: "textures/contradict.png".to_string(),
+                kind: "texture".to_string(),
+                ai_provenance: ProvenanceAiDetails {
+                    origin: origin.to_string(),
+                    ai_generated: true,
+                    human_authored: true,
+                    provider: None,
+                    model: None,
+                    prompt_hash: None,
+                    human_authored_ratio: 1.0,
+                    human_edits: Vec::new(),
+                    disclose_steam: false,
+                },
+            };
+            assert!(build_provenance_manifest(&[bad_rec]).is_err());
+        }
+
+        let ai_false_err = ProvenanceAssetRecord::from_asset_meta(
+            AssetId::new_v4(),
+            "textures/ai_false.png",
+            "texture",
+            Some(&AiProvenance {
+                origin: "ai_generated".to_string(),
+                ai_generated: Some(false),
+                human_authored_ratio: Some(0.0),
+                ..Default::default()
+            }),
+        )
+        .unwrap_err();
+        assert!(ai_false_err.contains("contradictory"), "{ai_false_err}");
+
+        let bad_ai_rec = ProvenanceAssetRecord {
+            asset_id: AssetId::new_v4().to_string(),
+            path: "textures/ai_false.png".to_string(),
+            kind: "texture".to_string(),
+            ai_provenance: ProvenanceAiDetails {
+                origin: "ai_generated".to_string(),
+                ai_generated: false,
+                human_authored: false,
+                provider: None,
+                model: None,
+                prompt_hash: None,
+                human_authored_ratio: 0.0,
+                human_edits: Vec::new(),
+                disclose_steam: false,
+            },
+        };
+        assert!(build_provenance_manifest(&[bad_ai_rec]).is_err());
+    }
+
+    #[test]
+    fn validate_orm_rejects_numbered_orm_stems_with_srgb_t5() {
+        let mut srgb_only = BTreeMap::new();
+        srgb_only.insert("color_space".to_string(), Value::from("srgb"));
+        let srgb_meta = AssetMeta {
+            schema_version: 1,
+            asset_id: AssetId::new_v4(),
+            kind: "texture".to_string(),
+            source_hash: "deadbeef12345678".to_string(),
+            import_settings: srgb_only,
+            ai_provenance: None,
+        };
+        for bad_name in [
+            "hero_orm_01.png.aether.meta",
+            "hero_arm_02.png",
+            "prop_mrao_2k.png",
+            "hero_metallic_roughness_01.png",
+        ] {
+            assert!(
+                validate_orm_meta(&srgb_meta, bad_name).is_err(),
+                "expected Err for {bad_name}"
+            );
+        }
+        assert!(validate_orm_meta(&srgb_meta, "storm_albedo_01.png").is_ok());
+        assert!(validate_orm_meta(&srgb_meta, "warm_albedo_01.png").is_ok());
+    }
+
+    #[test]
+    fn cook_mesh_lods_fallback_preserves_requested_ratio_t5() {
+        let (pos, nrm, uv, idx) = make_uv_sphere_split(12, 18);
+        let ratios = [1.0, 0.75, 0.50, 0.25, 0.25];
+        let lods = cook_mesh_lods(&pos, &nrm, &uv, &idx, &ratios);
+        assert_eq!(lods.len(), ratios.len());
+        for (lod, expected_r) in lods.iter().zip(ratios.iter()) {
+            assert!(
+                (lod.ratio - expected_r).abs() < 1e-6,
+                "expected ratio={expected_r}, got {}",
+                lod.ratio
+            );
+        }
     }
 }

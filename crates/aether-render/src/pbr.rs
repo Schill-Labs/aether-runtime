@@ -393,7 +393,7 @@ pub fn ground_plane(half_extent: f32) -> Vec<Vertex> {
 #[test]
 fn ground_plane_is_front_facing_from_above() {
     let vertices = ground_plane(18.0);
-    for triangle in vertices.chunks_exact(3) {
+    for triangle in vertices.as_chunks::<3>().0 {
         let a = Vec3::from_array(triangle[0].position);
         let b = Vec3::from_array(triangle[1].position);
         let c = Vec3::from_array(triangle[2].position);

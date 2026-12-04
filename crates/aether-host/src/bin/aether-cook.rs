@@ -390,25 +390,50 @@ fn sanitize_entry(raw: &str) -> String {
     }
 }
 
-fn pad_to_multiple_of_4_rgba8(w: u32, h: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
-    let pw = w.max(4).div_ceil(4) * 4;
-    let ph = h.max(4).div_ceil(4) * 4;
-    if pw == w && ph == h {
-        return (w, h, rgba.to_vec());
+fn pad_to_multiple_of_4_rgba8(
+    w: u32,
+    h: u32,
+    rgba: &[u8],
+) -> Result<(u32, u32, Vec<u8>), String> {
+    if w == 0 || h == 0 {
+        return Err("cannot pad zero-dimension RGBA8 texture".to_string());
     }
-    let mut out = vec![0u8; (pw as usize) * (ph as usize) * 4];
+    let pw = w
+        .max(4)
+        .checked_next_multiple_of(4)
+        .ok_or_else(|| format!("texture width overflow ({w})"))?;
+    let ph = h
+        .max(4)
+        .checked_next_multiple_of(4)
+        .ok_or_else(|| format!("texture height overflow ({h})"))?;
+    let expected_src = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| format!("RGBA8 source byte count overflow ({w}x{h})"))?;
+    if rgba.len() < expected_src {
+        return Err(format!(
+            "RGBA8 buffer truncated: {} < {expected_src} ({w}x{h})",
+            rgba.len()
+        ));
+    }
+    if pw == w && ph == h {
+        return Ok((w, h, rgba[..expected_src].to_vec()));
+    }
+    let padded_bytes = (pw as usize)
+        .checked_mul(ph as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| format!("padded RGBA8 byte count overflow ({pw}x{ph})"))?;
+    let mut out = vec![0u8; padded_bytes];
     for y in 0..ph {
         let sy = y.min(h.saturating_sub(1));
         for x in 0..pw {
             let sx = x.min(w.saturating_sub(1));
-            let src = ((sy * w + sx) as usize) * 4;
-            let dst = ((y * pw + x) as usize) * 4;
-            if src + 4 <= rgba.len() {
-                out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
-            }
+            let src = ((sy as usize) * (w as usize) + (sx as usize)) * 4;
+            let dst = ((y as usize) * (pw as usize) + (x as usize)) * 4;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
         }
     }
-    (pw, ph, out)
+    Ok((pw, ph, out))
 }
 
 fn encode_bc_mips(
@@ -417,14 +442,14 @@ fn encode_bc_mips(
     rgba: &[u8],
     is_srgb: bool,
     use_bc1_for_mips: bool,
-) -> (Vec<u8>, usize) {
-    let (pw, ph, padded) = pad_to_multiple_of_4_rgba8(w, h, rgba);
+) -> Result<(Vec<u8>, usize), String> {
+    let (pw, ph, padded) = pad_to_multiple_of_4_rgba8(w, h, rgba)?;
     let mips = generate_mip_chain_rgba8(pw, ph, &padded, is_srgb);
     let mut blob = Vec::new();
     let mip_count = mips.len();
     blob.extend_from_slice(&(mip_count as u32).to_le_bytes());
     for (idx, (mw, mh, data)) in mips.into_iter().enumerate() {
-        let (bmw, bmh, bdata) = pad_to_multiple_of_4_rgba8(mw, mh, &data);
+        let (bmw, bmh, bdata) = pad_to_multiple_of_4_rgba8(mw, mh, &data)?;
         let compressed = if idx > 0 && use_bc1_for_mips {
             compress_rgba_to_bc1(bmw, bmh, &bdata)
         } else {
@@ -435,7 +460,7 @@ fn encode_bc_mips(
         blob.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
         blob.extend_from_slice(&compressed);
     }
-    (blob, mip_count)
+    Ok((blob, mip_count))
 }
 
 fn serialize_lod_blob(lod: &aether_render::CookedMeshLod) -> Vec<u8> {
@@ -606,10 +631,12 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
 
         for (img_idx, img) in scene.images.iter().enumerate() {
             let is_linear = scene.parts.iter().any(|p| {
-                p.metallic_roughness == Some(img_idx) || p.normal == Some(img_idx)
+                p.metallic_roughness == Some(img_idx)
+                    || p.normal == Some(img_idx)
+                    || p.occlusion == Some(img_idx)
             });
             let (bc_blob, mips) =
-                encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, false);
+                encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, false)?;
             let entry = unique_name(
                 &mut used_entries,
                 "textures",
@@ -654,9 +681,12 @@ fn run_cook(cfg: &CookCliConfig) -> Result<Value, String> {
             || lower_stem.contains("normal")
             || lower_stem.contains("rough")
             || lower_stem.contains("metal")
-            || lower_stem.ends_with("_n");
+            || lower_stem.ends_with("_n")
+            || lower_stem.ends_with("_ao")
+            || lower_stem.contains("_ao_")
+            || lower_stem.contains("occlusion");
         let use_bc1 = lower_stem.contains("bc1");
-        let (bc_blob, mips) = encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, use_bc1);
+        let (bc_blob, mips) = encode_bc_mips(img.width, img.height, &img.rgba, !is_linear, use_bc1)?;
         let entry = unique_name(
             &mut used_entries,
             "textures",
@@ -920,5 +950,94 @@ mod tests {
         let summary = run_cook(&meta_cfg).expect("meta-only provenance cook succeeds");
         assert_eq!(summary["ok"], true);
         assert!(out_dir.join("provenance_manifest.json").is_file());
+    }
+
+    #[test]
+    fn pad_to_multiple_of_4_rejects_overflow_and_occlusion_cooks_linear_t5() {
+        assert!(pad_to_multiple_of_4_rgba8(0x8000_0000, 0x8000_0000, &[0u8; 16]).is_err());
+        assert!(pad_to_multiple_of_4_rgba8(4, 4, &[0u8; 12]).is_err());
+
+        // Verify ao_only.glb occlusionTexture is cooked with srgb == false
+        let td = TestDir::new("ao_only_cook");
+        let in_dir = td.0.join("in");
+        let out_dir = td.0.join("out");
+        fs::create_dir_all(&in_dir).unwrap();
+
+        // 2x2 PNG bytes
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, 2, 2);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[180u8; 16]).unwrap();
+        }
+        // Minimal GLB with POSITION + TEXCOORD_0 + occlusionTexture
+        let mut bin = Vec::new();
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        for f in [0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let img_offset = bin.len();
+        bin.extend_from_slice(&png_bytes);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let doc = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "material": 0 }] }],
+            "materials": [{ "occlusionTexture": { "index": 0 } }],
+            "textures": [{ "source": 0 }],
+            "images": [{ "bufferView": 2, "mimeType": "image/png" }],
+            "buffers": [{ "byteLength": bin.len() }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": img_offset, "byteLength": png_bytes.len() }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2" }
+            ]
+        });
+        let mut json_chunk = serde_json::to_vec(&doc).unwrap();
+        while !json_chunk.len().is_multiple_of(4) {
+            json_chunk.push(b' ');
+        }
+        let total_len = 12 + 8 + json_chunk.len() + 8 + bin.len();
+        let mut glb = Vec::with_capacity(total_len);
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&(total_len as u32).to_le_bytes());
+        glb.extend_from_slice(&(json_chunk.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json_chunk);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(&bin);
+        fs::write(in_dir.join("ao_only.glb"), &glb).unwrap();
+
+        let cfg = CookCliConfig {
+            input: in_dir,
+            output: out_dir.clone(),
+            target: "windows".to_string(),
+            texture_dim: 64,
+            lods: vec![1.0],
+            validate_orm: false,
+            provenance: false,
+            strict: true,
+        };
+        let summary = run_cook(&cfg).expect("ao_only.glb cook succeeds");
+        assert_eq!(summary["ok"], true);
+        let cook_manifest: Value =
+            serde_json::from_str(&fs::read_to_string(out_dir.join("cook_manifest.json")).unwrap())
+                .unwrap();
+        let tex0 = &cook_manifest["textures"].as_array().unwrap()[0];
+        assert_eq!(tex0["srgb"], false, "occlusionTexture must be cooked linear: {tex0}");
     }
 }

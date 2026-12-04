@@ -107,7 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn rgb_mse(image: &[u8], reference: &[u8]) -> f64 {
     let mut squared_error = 0.0;
-    for (pixel, target) in image.chunks_exact(4).zip(reference.chunks_exact(4)) {
+    for (pixel, target) in image.as_chunks::<4>().0.iter().zip(reference.as_chunks::<4>().0.iter()) {
         for channel in 0..3 {
             let delta = f64::from(pixel[channel]) - f64::from(target[channel]);
             squared_error += delta * delta;

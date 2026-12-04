@@ -242,8 +242,29 @@ impl TerrainSystem {
 
     /// Raise (or lower if `strength < 0`) terrain heights within `radius` around `(x, z)` with smoothstep falloff.
     pub fn sculpt_raise(&mut self, x: f32, z: f32, radius: f32, strength: f32) {
+        let _ = self.try_sculpt_raise(x, z, radius, strength);
+    }
+
+    /// Validated version of [`Self::sculpt_raise`] rejecting non-finite parameters, negative radius, or height overflow.
+    pub fn try_sculpt_raise(
+        &mut self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        strength: f32,
+    ) -> Result<(), String> {
+        if !x.is_finite() || !z.is_finite() || !radius.is_finite() || !strength.is_finite() {
+            return Err("terrain sculpt_raise requires finite parameters".to_string());
+        }
+        if radius < 0.0 {
+            return Err(format!("terrain sculpt_raise radius ({radius}) must be >= 0.0"));
+        }
         let r = radius.max(0.01);
         let r2 = r * r;
+        if !r2.is_finite() {
+            return Err(format!("terrain sculpt_raise radius ({radius}) overflows"));
+        }
+        let mut next = self.heights.clone();
         for iz in 0..self.depth {
             for ix in 0..self.width {
                 let (wx, wz) = self.grid_to_world(ix, iz);
@@ -253,17 +274,51 @@ impl TerrainSystem {
                 if d2 < r2 {
                     let t = 1.0 - (d2.sqrt() / r);
                     let falloff = t * t * (3.0 - 2.0 * t);
-                    self.heights[(iz * self.width + ix) as usize] += strength * falloff;
+                    let idx = (iz * self.width + ix) as usize;
+                    let updated = next[idx] + strength * falloff;
+                    if !updated.is_finite() {
+                        return Err("terrain sculpt_raise produced non-finite height".to_string());
+                    }
+                    next[idx] = updated;
                 }
             }
         }
+        self.heights = next;
+        Ok(())
     }
 
     /// Flatten terrain heights toward `target_h` within `radius` around `(x, z)`.
     pub fn sculpt_flatten(&mut self, x: f32, z: f32, radius: f32, target_h: f32, strength: f32) {
+        let _ = self.try_sculpt_flatten(x, z, radius, target_h, strength);
+    }
+
+    /// Validated version of [`Self::sculpt_flatten`] rejecting non-finite parameters, negative radius, or height overflow.
+    pub fn try_sculpt_flatten(
+        &mut self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        target_h: f32,
+        strength: f32,
+    ) -> Result<(), String> {
+        if !x.is_finite()
+            || !z.is_finite()
+            || !radius.is_finite()
+            || !target_h.is_finite()
+            || !strength.is_finite()
+        {
+            return Err("terrain sculpt_flatten requires finite parameters".to_string());
+        }
+        if radius < 0.0 {
+            return Err(format!("terrain sculpt_flatten radius ({radius}) must be >= 0.0"));
+        }
         let r = radius.max(0.01);
         let r2 = r * r;
+        if !r2.is_finite() {
+            return Err(format!("terrain sculpt_flatten radius ({radius}) overflows"));
+        }
         let s = strength.clamp(0.0, 1.0);
+        let mut next = self.heights.clone();
         for iz in 0..self.depth {
             for ix in 0..self.width {
                 let (wx, wz) = self.grid_to_world(ix, iz);
@@ -274,18 +329,45 @@ impl TerrainSystem {
                     let t = 1.0 - (d2.sqrt() / r);
                     let falloff = t * t * (3.0 - 2.0 * t) * s;
                     let idx = (iz * self.width + ix) as usize;
-                    self.heights[idx] += (target_h - self.heights[idx]) * falloff;
+                    let updated = next[idx] + (target_h - next[idx]) * falloff;
+                    if !updated.is_finite() {
+                        return Err("terrain sculpt_flatten produced non-finite height".to_string());
+                    }
+                    next[idx] = updated;
                 }
             }
         }
+        self.heights = next;
+        Ok(())
     }
 
     /// Smooth terrain heights within `radius` around `(x, z)` using a 3x3 box filter.
     pub fn sculpt_smooth(&mut self, x: f32, z: f32, radius: f32, strength: f32) {
+        let _ = self.try_sculpt_smooth(x, z, radius, strength);
+    }
+
+    /// Validated version of [`Self::sculpt_smooth`] rejecting non-finite parameters, negative radius, or height overflow.
+    pub fn try_sculpt_smooth(
+        &mut self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        strength: f32,
+    ) -> Result<(), String> {
+        if !x.is_finite() || !z.is_finite() || !radius.is_finite() || !strength.is_finite() {
+            return Err("terrain sculpt_smooth requires finite parameters".to_string());
+        }
+        if radius < 0.0 {
+            return Err(format!("terrain sculpt_smooth radius ({radius}) must be >= 0.0"));
+        }
         let r = radius.max(0.01);
         let r2 = r * r;
+        if !r2.is_finite() {
+            return Err(format!("terrain sculpt_smooth radius ({radius}) overflows"));
+        }
         let s = strength.clamp(0.0, 1.0);
         let orig = self.heights.clone();
+        let mut next = orig.clone();
         for iz in 0..self.depth {
             for ix in 0..self.width {
                 let (wx, wz) = self.grid_to_world(ix, iz);
@@ -307,10 +389,16 @@ impl TerrainSystem {
                     let t = 1.0 - (d2.sqrt() / r);
                     let falloff = t * t * (3.0 - 2.0 * t) * s;
                     let idx = (iz * self.width + ix) as usize;
-                    self.heights[idx] = orig[idx] + (avg - orig[idx]) * falloff;
+                    let updated = orig[idx] + (avg - orig[idx]) * falloff;
+                    if !updated.is_finite() {
+                        return Err("terrain sculpt_smooth produced non-finite height".to_string());
+                    }
+                    next[idx] = updated;
                 }
             }
         }
+        self.heights = next;
+        Ok(())
     }
 
     fn build_mesh(&self) -> (Vec<TerrainVertexGpu>, Vec<u32>) {
@@ -876,5 +964,21 @@ mod tests {
             naga::valid::Capabilities::all(),
         );
         validator.validate(&module).expect("terrain.wgsl must validate");
+    }
+
+    #[test]
+    fn try_sculpt_rejects_non_finite_and_preserves_heights_t5() {
+        let mut terrain = TerrainSystem::generate_mountain_valley(9, 9, 42);
+        let baseline = terrain.heights.clone();
+
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(terrain.try_sculpt_raise(0.0, 0.0, 6.0, bad).is_err());
+            assert!(terrain.try_sculpt_raise(bad, 0.0, 6.0, 1.0).is_err());
+            assert!(terrain.try_sculpt_flatten(0.0, 0.0, 6.0, bad, 0.5).is_err());
+            assert!(terrain.try_sculpt_smooth(0.0, 0.0, bad, 0.5).is_err());
+        }
+        assert!(terrain.try_sculpt_raise(0.0, 0.0, -1.0, 1.0).is_err());
+        assert_eq!(terrain.heights, baseline);
+        assert!(terrain.heights.iter().all(|h| h.is_finite()));
     }
 }

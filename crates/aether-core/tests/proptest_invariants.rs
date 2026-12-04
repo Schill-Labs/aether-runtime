@@ -77,11 +77,11 @@ proptest! {
             match op {
                 SoaOp::Alloc { id, x, y, z, radius, mass } => {
                     // Only alloc when id is not already live so entity_id -> slot stays 1:1
-                    if !live_ids.contains_key(&id) {
+                    if let std::collections::btree_map::Entry::Vacant(entry) = live_ids.entry(id) {
                         let expected_inv = if mass > 0.0 { 1.0 / mass } else { 0.0 };
                         let res = store.alloc(id, Vec3::new(x, y, z), radius, mass);
                         prop_assert!(res.is_ok());
-                        live_ids.insert(id, expected_inv);
+                        entry.insert(expected_inv);
                     }
                 }
                 SoaOp::Free { id } => {
@@ -169,7 +169,11 @@ proptest! {
 fn arb_transform() -> impl Strategy<Value = Transform> {
     (
         (-50.0f32..=50.0, -50.0f32..=50.0, -50.0f32..=50.0),
-        (-3.14f32..=3.14, -3.14f32..=3.14, -3.14f32..=3.14),
+        (
+            -std::f32::consts::PI..=std::f32::consts::PI,
+            -std::f32::consts::PI..=std::f32::consts::PI,
+            -std::f32::consts::PI..=std::f32::consts::PI,
+        ),
         (0.1f32..=5.0, 0.1f32..=5.0, 0.1f32..=5.0),
     )
         .prop_map(|((tx, ty, tz), (rx, ry, rz), (sx, sy, sz))| {

@@ -23,8 +23,10 @@ const WIDTH: u32 = STUDIO_EXTENT[0];
 const HEIGHT: u32 = STUDIO_EXTENT[1];
 
 fn changed_pixels(a: &[u8], b: &[u8]) -> usize {
-    a.chunks_exact(4)
-        .zip(b.chunks_exact(4))
+    a.as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0.iter())
         .filter(|(a, b)| {
             a[..3]
                 .iter()
@@ -159,7 +161,7 @@ async fn run(backend: wgpu::Backends, output: &Path, probe: Probe) -> Result<()>
     );
 
     let mut zero_alpha = map.rgba.to_vec();
-    for pixel in zero_alpha.chunks_exact_mut(4) {
+    for pixel in zero_alpha.as_chunks_mut::<4>().0 {
         pixel[3] = 0;
     }
     renderer.set_textured_indexed_meshes(

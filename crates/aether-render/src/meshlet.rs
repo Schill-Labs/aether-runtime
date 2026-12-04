@@ -3156,7 +3156,7 @@ mod tests {
             engine.virtualized_triangles()
         );
         let rgba = engine.capture_rgba(&device, &queue).expect("capture");
-        let lit_pixels = rgba.chunks_exact(4).filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
+        let lit_pixels = rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
         assert!(lit_pixels > 500, "rendered meshlet frame must contain shaded geometry: {lit_pixels}");
     }
 

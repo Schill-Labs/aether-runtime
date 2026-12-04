@@ -579,7 +579,7 @@ fn build_minimal_glb_bytes() -> Vec<u8> {
         ]
     });
     let mut json_bytes = serde_json::to_vec(&gltf_json).unwrap();
-    while json_bytes.len() % 4 != 0 {
+    while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
     }
     let total_len = (12 + 8 + json_bytes.len() + 8 + bin_chunk.len()) as u32;
@@ -1448,7 +1448,7 @@ fn build_textured_glb_bytes(rgba: [u8; 4]) -> Vec<u8> {
         ]
     });
     let mut json_bytes = serde_json::to_vec(&gltf_json).unwrap();
-    while json_bytes.len() % 4 != 0 {
+    while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
     }
     let total_len = (12 + 8 + json_bytes.len() + 8 + bin_chunk.len()) as u32;

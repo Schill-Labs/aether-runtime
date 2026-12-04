@@ -244,7 +244,9 @@ impl UltraSceneAssembler {
     }
 }
 
-fn load_hdr(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn Error>> {
+type HdrImage = (u32, u32, Vec<[f32; 3]>);
+
+fn load_hdr(path: &Path) -> Result<HdrImage, Box<dyn Error>> {
     let bytes = fs::read(path)?;
     let dec = HdrDecoder::new(Cursor::new(bytes))?;
     if dec.color_type() != ColorType::Rgb32F {
@@ -254,7 +256,7 @@ fn load_hdr(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn Error>> {
     let mut raw = vec![0u8; dec.total_bytes() as usize];
     dec.read_image(&mut raw)?;
     let fl: &[f32] = bytemuck::cast_slice(&raw);
-    Ok((w, h, fl.chunks_exact(3).map(|c| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)]).collect()))
+    Ok((w, h, fl.as_chunks::<3>().0.iter().map(|c| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)]).collect()))
 }
 
 fn save_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), Box<dyn Error>> {
@@ -273,7 +275,7 @@ fn save_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), Box<dyn Erro
 fn mean_luma(rgba: &[u8]) -> f64 {
     let mut sum = 0.0f64;
     let mut n = 0usize;
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         sum += f64::from(px[0]) * 0.2126 + f64::from(px[1]) * 0.7152 + f64::from(px[2]) * 0.0722;
         n += 1;
     }
@@ -315,11 +317,13 @@ fn load_assets() -> Result<UltraAssets, Box<dyn Error>> {
     })
 }
 
+type CombatWorldData = (Vec<TemporalInstance>, Option<Range<usize>>, usize);
+
 fn build_combat_world(
     renderer: &mut Renderer,
     a: &UltraAssets,
     include_vr_akm: bool,
-) -> Result<(Vec<TemporalInstance>, Option<Range<usize>>, usize), Box<dyn Error>> {
+) -> Result<CombatWorldData, Box<dyn Error>> {
     let mut asm = UltraSceneAssembler::new();
     let i_sp = asm.add_images(&a.sponza.images);
     let i_us = asm.add_images(&a.us_stand.images);

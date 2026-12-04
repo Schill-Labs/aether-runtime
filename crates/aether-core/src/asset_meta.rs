@@ -129,6 +129,18 @@ pub fn validate_provenance_meta(prov: &AiProvenance, path_hint: &str) -> Result<
             prov.origin, RECOGNIZED_PROVENANCE_ORIGINS
         ));
     }
+    let origin_lower = prov.origin.trim().to_ascii_lowercase();
+    let is_human_only_origin = matches!(origin_lower.as_str(), "human_only" | "human" | "procedural");
+    if is_human_only_origin && prov.ai_generated == Some(true) {
+        return Err(format!(
+            "invalid meta file '{path_hint}': contradictory 'ai_provenance': origin '{origin_lower}' cannot have ai_generated=true"
+        ));
+    }
+    if origin_lower == "ai_generated" && prov.ai_generated == Some(false) {
+        return Err(format!(
+            "invalid meta file '{path_hint}': contradictory 'ai_provenance': origin 'ai_generated' cannot have ai_generated=false"
+        ));
+    }
     if let Some(ratio) = prov.human_authored_ratio {
         if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
             return Err(format!(
@@ -864,5 +876,19 @@ mod tests {
             r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_assisted","human_authored_ratio":1.5}}}}"#
         );
         assert!(AssetRegistry::validate_meta_str(&bad_ratio, "bad_ratio.glb.aether.meta").is_err());
+
+        for origin in ["human_only", "human", "procedural"] {
+            let bad_flag = format!(
+                r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"{origin}","ai_generated":true}}}}"#
+            );
+            assert!(
+                AssetRegistry::validate_meta_str(&bad_flag, "contradict.glb.aether.meta").is_err(),
+                "expected Err for origin={origin} with ai_generated=true"
+            );
+        }
+        let bad_ai_false = format!(
+            r#"{{"schema_version":1,"asset_id":"{id}","kind":"mesh","source_hash":"deadbeef1234","ai_provenance":{{"origin":"ai_generated","ai_generated":false}}}}"#
+        );
+        assert!(AssetRegistry::validate_meta_str(&bad_ai_false, "ai_false.glb.aether.meta").is_err());
     }
 }

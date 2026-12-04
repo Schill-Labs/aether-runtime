@@ -126,7 +126,7 @@ fn bench_shooter_cpu() -> serde_json::Value {
             let x = -16.0 + (idx % 32.0);
             sim.spawn_projectile(
                 (idx as u32) % 64,
-                if (idx as u32) % 2 == 0 {
+                if (idx as u32).is_multiple_of(2) {
                     ProjectileSpec::caliber_556_m855a1()
                 } else {
                     ProjectileSpec::caliber_762_m80()
@@ -408,11 +408,13 @@ fn bench_shooter_gpu(
             night_vision: 0.0,
             thermal_vision: 0.0,
         });
-        let mut p_cfg = GpuParticleConfig::default();
-        p_cfg.count = 262_144;
-        p_cfg.emitter_origin = [3.1, 1.45, -5.2];
-        p_cfg.color_start = [1.0, 0.72, 0.22, 1.0];
-        p_cfg.color_end = [1.0, 0.20, 0.04, 0.0];
+        let p_cfg = GpuParticleConfig {
+            count: 262_144,
+            emitter_origin: [3.1, 1.45, -5.2],
+            color_start: [1.0, 0.72, 0.22, 1.0],
+            color_end: [1.0, 0.20, 0.04, 0.0],
+            ..Default::default()
+        };
         r.configure_gpu_particles(Some(p_cfg));
 
         r.set_temporal_scene(cam, &instances)?;
@@ -536,11 +538,13 @@ fn bench_survival_gpu(
             steps: 20,
         });
         r.set_weather_params(4.0, 0.55, 0.18, 0.85);
-        let mut p_cfg = GpuParticleConfig::default();
-        p_cfg.count = 262_144;
-        p_cfg.emitter_origin = [4.6, base_y + 0.8, 7.2];
-        p_cfg.color_start = [1.0, 0.62, 0.20, 0.95];
-        p_cfg.color_end = [0.75, 0.82, 0.92, 0.0];
+        let p_cfg = GpuParticleConfig {
+            count: 262_144,
+            emitter_origin: [4.6, base_y + 0.8, 7.2],
+            color_start: [1.0, 0.62, 0.20, 0.95],
+            color_end: [0.75, 0.82, 0.92, 0.0],
+            ..Default::default()
+        };
         r.configure_gpu_particles(Some(p_cfg));
 
         r.set_temporal_scene(cam, &cabin_insts)?;

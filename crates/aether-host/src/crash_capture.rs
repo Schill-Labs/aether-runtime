@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, Once, OnceLock, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -112,6 +113,16 @@ fn sanitize_coord(v: f32) -> f64 {
     }
 }
 
+/// Parse an optional raw `SENTRY_DSN` value without panicking on malformed syntax.
+pub fn parse_sentry_dsn(raw: Option<&str>) -> Result<Option<sentry::types::Dsn>, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    sentry::types::Dsn::from_str(trimmed)
+        .map(Some)
+        .map_err(|err| format!("{err}"))
+}
+
 /// Initialize crash capture (`sentry` + `sentry_minidump` + `std::panic::set_hook`).
 ///
 /// Must be called near the start of `main()` before `maybe_run_agent_mode()`.
@@ -147,19 +158,24 @@ pub fn init() -> InitOutcome {
             minidump = minidump.crashes_dir(dir);
         }
 
-        let dsn = std::env::var(ENV_SENTRY_DSN)
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        let raw_dsn = std::env::var(ENV_SENTRY_DSN).ok();
+        let parsed_dsn = match parse_sentry_dsn(raw_dsn.as_deref()) {
+            Ok(dsn) => dsn,
+            Err(err) => {
+                eprintln!("[aether-host] invalid {ENV_SENTRY_DSN} ignored: {err}");
+                None
+            }
+        };
 
         let mut opts = sentry::ClientOptions::new();
         opts.release = Some(std::borrow::Cow::Borrowed(build_sha()));
+        opts.dsn = parsed_dsn;
         if !dir_is_file {
             opts = opts.add_integration(minidump);
             MINIDUMP_ACTIVE.store(true, Ordering::SeqCst);
         }
 
-        let guard = sentry::init((dsn.as_deref(), opts));
+        let guard = sentry::init(opts);
         let guard_slot = SENTRY_GUARD.get_or_init(|| Mutex::new(None));
         if let Ok(mut slot) = guard_slot.lock() {
             *slot = Some(guard);
@@ -795,5 +811,22 @@ mod tests {
         assert_eq!(info["sentry_minidump"], true);
         assert_eq!(info["panic_hook"], INIT_OUTCOME.get().is_some());
         assert!(!info["build_sha"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn parse_sentry_dsn_handles_none_empty_invalid_and_valid() {
+        assert_eq!(parse_sentry_dsn(None), Ok(None));
+        assert_eq!(parse_sentry_dsn(Some("")), Ok(None));
+        assert_eq!(parse_sentry_dsn(Some("   \t\n ")), Ok(None));
+
+        let invalid = parse_sentry_dsn(Some("not-a-valid-dsn"));
+        assert!(invalid.is_err(), "invalid DSN must return Err without panicking");
+
+        let valid = parse_sentry_dsn(Some("  https://public@example.com/1  "))
+            .expect("valid DSN should parse")
+            .expect("non-empty DSN should yield Some");
+        assert_eq!(valid.public_key(), "public");
+        assert_eq!(valid.host(), "example.com");
+        assert_eq!(valid.project_id().to_string(), "1");
     }
 }

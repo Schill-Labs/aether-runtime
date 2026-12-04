@@ -106,6 +106,7 @@ pub struct ImportedPart {
     pub metallic_roughness: Option<usize>,
     pub emissive: Option<usize>,
     pub normal: Option<usize>,
+    pub occlusion: Option<usize>,
     pub normal_scale: f32,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
@@ -605,6 +606,7 @@ pub fn import_pack_directory(
         metallic_roughness: slot_map[1],
         emissive: slot_map[2],
         normal: slot_map[3],
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -977,10 +979,23 @@ fn validate_gltf_raw_json_bounds(path: &Path, val: &Value) -> Result<(), String>
     let accessors_len = accessors.map_or(0, Vec::len);
     let buffer_views = val.get("bufferViews").and_then(Value::as_array);
     let buffer_views_len = buffer_views.map_or(0, Vec::len);
-    let buffers_len = val
-        .get("buffers")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
+    let buffers_arr = val.get("buffers").and_then(Value::as_array);
+    let buffers_len = buffers_arr.map_or(0, Vec::len);
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(buf_arr) = buffers_arr {
+        for (bi, buf) in buf_arr.iter().enumerate() {
+            if let Some(uri) = buf.get("uri").and_then(Value::as_str) {
+                if !uri.trim().starts_with("data:") {
+                    resolve_uri_path(base_dir, uri).map_err(|e| {
+                        format!(
+                            "invalid glTF '{}': buffer {bi} URI rejected: {e}",
+                            path.display()
+                        )
+                    })?;
+                }
+            }
+        }
+    }
 
     if let Some(scene_val) = val.get("scene") {
         check_gltf_index(path, "scene", scene_val, scenes_len)?;
@@ -1071,6 +1086,16 @@ fn validate_gltf_raw_json_bounds(path: &Path, val: &Value) -> Result<(), String>
                     bv_val,
                     buffer_views_len,
                 )?;
+            }
+            if let Some(uri) = img.get("uri").and_then(Value::as_str) {
+                if !uri.trim().starts_with("data:") {
+                    resolve_uri_path(base_dir, uri).map_err(|e| {
+                        format!(
+                            "invalid glTF '{}': image {ii} URI rejected: {e}",
+                            path.display()
+                        )
+                    })?;
+                }
             }
         }
     }
@@ -1499,7 +1524,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 if let Some(bytes) = decode_data_uri(uri)? {
                     buffers.push(bytes);
                 } else {
-                    let buf_path = resolve_uri_path(base_dir, uri);
+                    let buf_path = resolve_uri_path(base_dir, uri)?;
                     check_drm_path(&buf_path)?;
                     buffers.push(
                         fs::read(&buf_path)
@@ -1559,7 +1584,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                         mime_hint: mime_type.unwrap_or("").to_string(),
                     });
                 } else {
-                    let img_path = resolve_uri_path(base_dir, uri);
+                    let img_path = resolve_uri_path(base_dir, uri)?;
                     check_drm_path(&img_path)?;
                     pending_images.push(PendingImage::File(img_path));
                 }
@@ -1655,6 +1680,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 .map(|t| t.texture().source().index());
             let emissive_tex = material.emissive_texture().map(|t| t.texture().source().index());
             let normal_tex = material.normal_texture().map(|t| (t.texture().source().index(), t.scale()));
+            let occlusion_tex = material.occlusion_texture().map(|t| t.texture().source().index());
 
             let base_color = Some(base_tex.unwrap_or_else(|| {
                 let f = pbr.base_color_factor();
@@ -1776,6 +1802,7 @@ fn load_gltf_or_glb(path: &Path, options: &ImportOptions) -> Result<ImportedScen
                 metallic_roughness,
                 emissive: emissive_tex,
                 normal: normal_tex.map(|(id, _)| id),
+                occlusion: occlusion_tex,
                 normal_scale: normal_tex.map_or(1.0, |(_, scale)| scale),
                 alpha_cutoff,
                 double_sided,
@@ -2076,7 +2103,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
         match cmd {
             "mtllib" => {
                 let rel = tokens.collect::<Vec<_>>().join(" ");
-                let mtl_path = resolve_uri_path(base_dir, &rel);
+                let mtl_path = resolve_uri_path(base_dir, &rel)?;
                 if mtl_path.exists() {
                     check_drm_path(&mtl_path)?;
                     parse_mtl_into(&mtl_path, &mut materials)?;
@@ -2241,6 +2268,7 @@ fn load_obj_with_mtl(path: &Path, options: &ImportOptions) -> Result<ImportedSce
             metallic_roughness,
             emissive: slots[2],
             normal: slots[3],
+            occlusion: None,
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
@@ -2343,19 +2371,19 @@ fn parse_mtl_into(path: &Path, out: &mut BTreeMap<String, MtlMaterial>) -> Resul
             "map_Kd" => {
                 if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
                     let rel = tokens.collect::<Vec<_>>().join(" ");
-                    mat.map_kd = Some(resolve_uri_path(base_dir, &rel));
+                    mat.map_kd = Some(resolve_uri_path(base_dir, &rel)?);
                 }
             }
             "map_Bump" | "bump" | "norm" => {
                 if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
                     let rel = tokens.collect::<Vec<_>>().join(" ");
-                    mat.map_normal = Some(resolve_uri_path(base_dir, &rel));
+                    mat.map_normal = Some(resolve_uri_path(base_dir, &rel)?);
                 }
             }
             "map_Ke" => {
                 if let Some(mat) = active.as_ref().and_then(|k| out.get_mut(k)) {
                     let rel = tokens.collect::<Vec<_>>().join(" ");
-                    mat.map_emissive = Some(resolve_uri_path(base_dir, &rel));
+                    mat.map_emissive = Some(resolve_uri_path(base_dir, &rel)?);
                 }
             }
             _ => {}
@@ -2586,6 +2614,9 @@ fn decode_exr_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     })
 }
 
+const MAX_KTX2_DIM: u32 = 16_384;
+const MAX_KTX2_DECODED_BYTES: usize = 1024 * 1024 * 1024; // 1 GiB cap
+
 fn decode_basisu_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
     let transcoder = basisu::Transcoder::new(bytes)
         .map_err(|e| format!("BasisU decode error (invalid/truncated BasisU): {e:?}"))?;
@@ -2594,6 +2625,12 @@ fn decode_basisu_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
         .map_err(|e| format!("BasisU level_info error: {e:?}"))?;
     if info.width == 0 || info.height == 0 {
         return Err("BasisU decode error: zero image dimensions".to_string());
+    }
+    if info.width > MAX_KTX2_DIM || info.height > MAX_KTX2_DIM {
+        return Err(format!(
+            "BasisU decode error: dimensions {}x{} exceed max {MAX_KTX2_DIM}",
+            info.width, info.height
+        ));
     }
     let rgba = transcoder
         .transcode(0, basisu::TargetFormat::Rgba32, basisu::DecodeFlags::NONE)
@@ -2618,6 +2655,11 @@ fn decode_ktx2_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
             let h = header.pixel_height.max(1);
             if w == 0 || header.pixel_height == 0 {
                 return Err("KTX2 decode error: zero pixel dimensions".to_string());
+            }
+            if w > MAX_KTX2_DIM || h > MAX_KTX2_DIM {
+                return Err(format!(
+                    "KTX2 decode error: dimensions {w}x{h} exceed max {MAX_KTX2_DIM}"
+                ));
             }
 
             // BasisLZ / UASTC supercompressed KTX2 or unspecified VkFormat -> Basis Universal transcoder
@@ -2659,25 +2701,29 @@ fn decode_ktx2_bytes(bytes: &[u8]) -> Result<DecodedImage, String> {
             let w = u32::from_le_bytes(bytes[20..24].try_into().unwrap());
             let h = u32::from_le_bytes(bytes[24..28].try_into().unwrap());
             let supercompression = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
-            let level0_off = u64::from_le_bytes(bytes[80..88].try_into().unwrap()) as usize;
-            let level0_len = u64::from_le_bytes(bytes[88..96].try_into().unwrap()) as usize;
-            if supercompression == 0
-                && w > 0
-                && h > 0
-                && level0_off >= 104
-                && level0_len > 0
-                && level0_off
-                    .checked_add(level0_len)
-                    .is_some_and(|end| end <= bytes.len())
-            {
-                if let Some(fmt) = ktx2::Format::new(vk_format) {
-                    if let Ok(img) = decode_ktx2_uncompressed_format(
-                        fmt,
-                        w,
-                        h,
-                        &bytes[level0_off..level0_off + level0_len],
-                    ) {
-                        return Ok(img);
+            let level0_off = usize::try_from(u64::from_le_bytes(bytes[80..88].try_into().unwrap())).ok();
+            let level0_len = usize::try_from(u64::from_le_bytes(bytes[88..96].try_into().unwrap())).ok();
+            if let (Some(level0_off), Some(level0_len)) = (level0_off, level0_len) {
+                if supercompression == 0
+                    && w > 0
+                    && h > 0
+                    && w <= MAX_KTX2_DIM
+                    && h <= MAX_KTX2_DIM
+                    && level0_off >= 104
+                    && level0_len > 0
+                    && level0_off
+                        .checked_add(level0_len)
+                        .is_some_and(|end| end <= bytes.len())
+                {
+                    if let Some(fmt) = ktx2::Format::new(vk_format) {
+                        if let Ok(img) = decode_ktx2_uncompressed_format(
+                            fmt,
+                            w,
+                            h,
+                            &bytes[level0_off..level0_off + level0_len],
+                        ) {
+                            return Ok(img);
+                        }
                     }
                 }
             }
@@ -2694,13 +2740,31 @@ fn decode_ktx2_uncompressed_format(
     h: u32,
     data: &[u8],
 ) -> Result<DecodedImage, String> {
+    if w == 0 || h == 0 {
+        return Err("KTX2 decode error: zero pixel dimensions".to_string());
+    }
+    if w > MAX_KTX2_DIM || h > MAX_KTX2_DIM {
+        return Err(format!(
+            "KTX2 decode error: dimensions {w}x{h} exceed max {MAX_KTX2_DIM}"
+        ));
+    }
     let px_count = (w as usize)
         .checked_mul(h as usize)
         .ok_or_else(|| "KTX2 decode error: dimension overflow".to_string())?;
+    let rgba_bytes = px_count
+        .checked_mul(4)
+        .ok_or_else(|| "KTX2 decode error: RGBA byte count overflow".to_string())?;
+    if rgba_bytes > MAX_KTX2_DECODED_BYTES {
+        return Err(format!(
+            "KTX2 decode error: decoded size {rgba_bytes} exceeds cap {MAX_KTX2_DECODED_BYTES}"
+        ));
+    }
 
     let rgba = match fmt {
         ktx2::Format::R8G8B8A8_UNORM | ktx2::Format::R8G8B8A8_SRGB => {
-            let need = px_count * 4;
+            let need = px_count
+                .checked_mul(4)
+                .ok_or_else(|| "KTX2 decode error: RGBA8 byte count overflow".to_string())?;
             if data.len() < need {
                 return Err(format!(
                     "KTX2 decode error (truncated RGBA8 payload: {} < {need})",
@@ -2710,22 +2774,26 @@ fn decode_ktx2_uncompressed_format(
             data[..need].to_vec()
         }
         ktx2::Format::B8G8R8A8_UNORM | ktx2::Format::B8G8R8A8_SRGB => {
-            let need = px_count * 4;
+            let need = px_count
+                .checked_mul(4)
+                .ok_or_else(|| "KTX2 decode error: BGRA8 byte count overflow".to_string())?;
             if data.len() < need {
                 return Err("KTX2 decode error (truncated BGRA8 payload)".to_string());
             }
-            let mut out = Vec::with_capacity(need);
+            let mut out = Vec::with_capacity(rgba_bytes);
             for px in data[..need].as_chunks::<4>().0 {
                 out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
             }
             out
         }
         ktx2::Format::R8G8B8_UNORM | ktx2::Format::R8G8B8_SRGB => {
-            let need = px_count * 3;
+            let need = px_count
+                .checked_mul(3)
+                .ok_or_else(|| "KTX2 decode error: RGB8 byte count overflow".to_string())?;
             if data.len() < need {
                 return Err("KTX2 decode error (truncated RGB8 payload)".to_string());
             }
-            let mut out = Vec::with_capacity(px_count * 4);
+            let mut out = Vec::with_capacity(rgba_bytes);
             for px in data[..need].as_chunks::<3>().0 {
                 out.extend_from_slice(&[px[0], px[1], px[2], 255]);
             }
@@ -2735,18 +2803,20 @@ fn decode_ktx2_uncompressed_format(
             if data.len() < px_count {
                 return Err("KTX2 decode error (truncated R8 payload)".to_string());
             }
-            let mut out = Vec::with_capacity(px_count * 4);
+            let mut out = Vec::with_capacity(rgba_bytes);
             for &g in &data[..px_count] {
                 out.extend_from_slice(&[g, g, g, 255]);
             }
             out
         }
         ktx2::Format::R8G8_UNORM | ktx2::Format::R8G8_SRGB => {
-            let need = px_count * 2;
+            let need = px_count
+                .checked_mul(2)
+                .ok_or_else(|| "KTX2 decode error: RG8 byte count overflow".to_string())?;
             if data.len() < need {
                 return Err("KTX2 decode error (truncated RG8 payload)".to_string());
             }
-            let mut out = Vec::with_capacity(px_count * 4);
+            let mut out = Vec::with_capacity(rgba_bytes);
             for px in data[..need].as_chunks::<2>().0 {
                 out.extend_from_slice(&[px[0], px[1], 0, 255]);
             }
@@ -3149,9 +3219,126 @@ fn linear_rgba_to_srgb_bytes(f: [f32; 4]) -> [u8; 4] {
     [to_srgb(f[0]), to_srgb(f[1]), to_srgb(f[2]), (f[3].clamp(0.0, 1.0) * 255.0).round() as u8]
 }
 
-fn resolve_uri_path(base_dir: &Path, uri: &str) -> PathBuf {
-    let decoded = uri.replace("%20", " ");
-    base_dir.join(decoded)
+fn percent_decode_uri(uri: &str) -> Result<String, String> {
+    let bytes = uri.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err(format!("invalid percent-encoding in URI '{uri}'"));
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            let (Some(hi), Some(lo)) = (hi, lo) else {
+                return Err(format!("invalid percent-encoding in URI '{uri}'"));
+            };
+            let decoded_byte = ((hi << 4) | lo) as u8;
+            if decoded_byte == 0 {
+                return Err(format!("null byte not allowed in URI '{uri}'"));
+            }
+            out.push(decoded_byte);
+            i += 3;
+        } else if bytes[i] == 0 {
+            return Err(format!("null byte not allowed in URI '{uri}'"));
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| format!("non-UTF-8 percent-encoded URI '{uri}'"))
+}
+
+fn resolve_uri_path(base_dir: &Path, uri: &str) -> Result<PathBuf, String> {
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return Err("empty external URI is not allowed".to_string());
+    }
+    if trimmed.starts_with("data:") || trimmed.contains("://") {
+        return Err(format!("unsupported URI scheme in external path '{uri}'"));
+    }
+    let decoded = percent_decode_uri(trimmed)?;
+    if decoded.trim().is_empty() {
+        return Err("empty decoded URI is not allowed".to_string());
+    }
+    if decoded.starts_with("data:") || decoded.contains("://") {
+        return Err(format!("unsupported URI scheme in external path '{uri}'"));
+    }
+    if decoded.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(format!(
+            "path traversal ('..') denied in external URI '{uri}'"
+        ));
+    }
+    let rel = Path::new(&decoded);
+    if rel.is_absolute() {
+        return Err(format!("absolute path denied in external URI '{uri}'"));
+    }
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::ParentDir => {
+                return Err(format!(
+                    "path traversal ('..') denied in external URI '{uri}'"
+                ));
+            }
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                return Err(format!(
+                    "absolute/drive-prefixed path denied in external URI '{uri}'"
+                ));
+            }
+            std::path::Component::CurDir | std::path::Component::Normal(_) => {}
+        }
+    }
+
+    let eff_base = if base_dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base_dir
+    };
+    let joined = eff_base.join(rel);
+    if eff_base.exists() {
+        let canon_base = fs::canonicalize(eff_base)
+            .map_err(|e| format!("failed to canonicalize base dir '{}': {e}", eff_base.display()))?;
+        if joined.exists() {
+            let canon_target = fs::canonicalize(&joined).map_err(|e| {
+                format!("failed to canonicalize URI target '{}': {e}", joined.display())
+            })?;
+            if !canon_target.starts_with(&canon_base) {
+                return Err(format!(
+                    "path traversal denied: URI '{uri}' resolves outside '{}'",
+                    eff_base.display()
+                ));
+            }
+        } else {
+            let mut ancestor = joined.parent();
+            while let Some(dir) = ancestor {
+                if dir.as_os_str().is_empty() {
+                    let canon_dot = fs::canonicalize(Path::new("."))
+                        .map_err(|e| format!("failed to canonicalize base dir '.': {e}"))?;
+                    if !canon_dot.starts_with(&canon_base) {
+                        return Err(format!(
+                            "path traversal denied: URI '{uri}' escapes '{}'",
+                            eff_base.display()
+                        ));
+                    }
+                    break;
+                }
+                if dir.exists() {
+                    let canon_dir = fs::canonicalize(dir).map_err(|e| {
+                        format!("failed to canonicalize URI parent '{}': {e}", dir.display())
+                    })?;
+                    if !canon_dir.starts_with(&canon_base) {
+                        return Err(format!(
+                            "path traversal denied: URI '{uri}' escapes '{}'",
+                            eff_base.display()
+                        ));
+                    }
+                    break;
+                }
+                ancestor = dir.parent();
+            }
+        }
+    }
+    Ok(joined)
 }
 
 fn decode_data_uri(uri: &str) -> Result<Option<Vec<u8>>, String> {
@@ -3354,6 +3541,7 @@ fn load_fbx_ascii(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
             metallic_roughness: Some(1),
             emissive: None,
             normal: None,
+            occlusion: None,
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
@@ -3504,6 +3692,7 @@ fn load_stl(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         metallic_roughness: Some(1),
         emissive: None,
         normal: None,
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -3688,6 +3877,7 @@ fn load_ply(path: &Path, options: &ImportOptions) -> Result<ImportedScene, Strin
         metallic_roughness: Some(1),
         emissive: None,
         normal: None,
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -3769,6 +3959,7 @@ pub fn generate_lod_for_scene(scene: &ImportedScene, target_ratio: f32) -> Impor
             metallic_roughness: part.metallic_roughness,
             emissive: part.emissive,
             normal: part.normal,
+            occlusion: part.occlusion,
             normal_scale: part.normal_scale,
             alpha_cutoff: part.alpha_cutoff,
             double_sided: part.double_sided,
@@ -4351,6 +4542,7 @@ fn make_box_part(name: String, center: Vec3, half_extents: Vec3, albedo_idx: usi
         metallic_roughness: Some(mr_idx),
         emissive: None,
         normal: None,
+        occlusion: None,
         normal_scale: 1.0,
         alpha_cutoff: 0.0,
         double_sided: false,
@@ -4453,6 +4645,7 @@ fn load_trenchbroom_map(path: &Path, options: &ImportOptions) -> Result<Imported
                     metallic_roughness: Some(1),
                     emissive: None,
                     normal: None,
+                    occlusion: None,
                     normal_scale: 1.0,
                     alpha_cutoff: 0.0,
                     double_sided: false,
@@ -4614,6 +4807,7 @@ fn load_ldtk_json(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
                         metallic_roughness: Some(1),
                         emissive: None,
                         normal: None,
+                        occlusion: None,
                         normal_scale: 1.0,
                         alpha_cutoff: 0.0,
                         double_sided: false,
@@ -4781,6 +4975,7 @@ fn build_tiled_tilelayer_part(name: String, lw: usize, gids: &[u32], albedo_idx:
             metallic_roughness: Some(mr_idx),
             emissive: None,
             normal: None,
+            occlusion: None,
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
@@ -4839,6 +5034,13 @@ fn load_tiled_tmj(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
                         return Err("compressed Tiled base64 layer data is unsupported; use CSV/JSON array or uncompressed base64".into());
                     }
                     let bytes = decode_b64_bytes(b64)?;
+                    if !bytes.len().is_multiple_of(4) {
+                        return Err(format!(
+                            "Tiled .tmj '{}' base64 layer '{l_name}' has {} byte(s), expected multiple of 4",
+                            path.display(),
+                            bytes.len()
+                        ));
+                    }
                     bytes
                         .as_chunks::<4>()
                         .0
@@ -5049,6 +5251,13 @@ fn load_tiled_tmx(path: &Path, options: &ImportOptions) -> Result<ImportedScene,
                             return Err("compressed Tiled .tmx base64 data is unsupported; use CSV or uncompressed base64".into());
                         }
                         let bytes = decode_b64_bytes(&data_text)?;
+                        if !bytes.len().is_multiple_of(4) {
+                            return Err(format!(
+                                "Tiled .tmx '{}' base64 layer '{cur_layer_name}' has {} byte(s), expected multiple of 4",
+                                path.display(),
+                                bytes.len()
+                            ));
+                        }
                         data_gids = bytes
                             .as_chunks::<4>()
                             .0
@@ -5524,7 +5733,7 @@ Objects: {
 
         // Wrap identical OOB JSON in a GLB container and verify both validate_gltf_asset and import_asset return Err cleanly.
         let mut json_chunk = gltf_bytes.clone();
-        while json_chunk.len() % 4 != 0 {
+        while !json_chunk.len().is_multiple_of(4) {
             json_chunk.push(b' ');
         }
         let bin_chunk = vec![0u8; 12];
@@ -5887,6 +6096,168 @@ Objects: {
                 scene.parts[i].name
             );
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ktx2_rejects_integer_overflow_dimensions_and_oversize_t5() {
+        // Crafted KTX2 with w = 0x8000_0000, h = 0x8000_0000, vk_format = 37 (R8G8B8A8_UNORM), 16B payload
+        let payload = [0u8; 16];
+        let err = decode_ktx2_uncompressed_format(
+            ktx2::Format::R8G8B8A8_UNORM,
+            0x8000_0000,
+            0x8000_0000,
+            &payload,
+        )
+        .expect_err("0x8000_0000 x 0x8000_0000 must fail");
+        assert!(
+            err.contains("exceed") || err.contains("overflow"),
+            "unexpected KTX2 err: {err}"
+        );
+
+        // Also test full KTX2 header container (104-byte header + 16-byte level0 payload)
+        let mut ktx = vec![0u8; 120];
+        ktx[..12].copy_from_slice(b"\xABKTX 20\xBB\r\n\x1A\n");
+        ktx[12..16].copy_from_slice(&37u32.to_le_bytes()); // R8G8B8A8_UNORM
+        ktx[16..20].copy_from_slice(&1u32.to_le_bytes());
+        ktx[20..24].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        ktx[24..28].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        ktx[36..40].copy_from_slice(&1u32.to_le_bytes()); // levelCount = 1
+        ktx[80..88].copy_from_slice(&104u64.to_le_bytes()); // level0 offset
+        ktx[88..96].copy_from_slice(&16u64.to_le_bytes()); // level0 length
+        assert!(decode_ktx2_bytes(&ktx).is_err());
+    }
+
+    #[test]
+    fn gltf_external_uri_rejects_path_traversal_and_allows_valid_relative_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_uri_trav_test_{}", std::process::id()));
+        let sub = dir.join("asset_dir");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(sub.join("textures")).unwrap();
+        fs::write(dir.join("outside_secret.txt"), "1.0 2.0 3.0").unwrap();
+
+        // Direct resolve_uri_path traversal checks
+        for bad_uri in [
+            "../outside_secret.txt",
+            "%2e%2e/outside_secret.txt",
+            "%2E%2E%5Coutside_secret.txt",
+            "textures/../../outside_secret.txt",
+            "C:\\Windows\\System32\\drivers\\etc\\hosts",
+            "/etc/passwd",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                resolve_uri_path(&sub, bad_uri).is_err(),
+                "expected Err for traversal URI {bad_uri}"
+            );
+        }
+        assert!(resolve_uri_path(&sub, "textures/albedo.png").is_ok());
+        assert!(resolve_uri_path(&sub, "my%20tex.png").is_ok());
+
+        // End-to-end load_gltf_or_glb rejection on ../outside_secret.txt and %2e%2e/outside_secret.txt
+        for bad_buf_uri in ["../outside_secret.txt", "%2e%2e/outside_secret.txt"] {
+            let gltf_path = sub.join("evil.gltf");
+            let doc = json!({
+                "asset": { "version": "2.0" },
+                "scene": 0,
+                "scenes": [{ "nodes": [0] }],
+                "nodes": [{ "mesh": 0 }],
+                "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+                "buffers": [{ "uri": bad_buf_uri, "byteLength": 36 }],
+                "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 36 }],
+                "accessors": [{
+                    "bufferView": 0,
+                    "componentType": 5126,
+                    "count": 3,
+                    "type": "VEC3",
+                    "min": [0, 0, 0],
+                    "max": [1, 1, 0]
+                }]
+            });
+            fs::write(&gltf_path, serde_json::to_vec(&doc).unwrap()).unwrap();
+            let err = import_asset(&gltf_path, &ImportOptions::default())
+                .expect_err(&format!("expected traversal error for {bad_buf_uri}"));
+            assert!(
+                err.contains("traversal") || err.contains("URI") || err.contains("outside"),
+                "unexpected err: {err}"
+            );
+        }
+
+        // Valid relative URI + data: URI still succeed
+        let mut bin = Vec::new();
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        fs::write(sub.join("mesh.bin"), &bin).unwrap();
+        let valid_gltf = sub.join("good.gltf");
+        let good_doc = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+            "buffers": [{ "uri": "mesh.bin", "byteLength": bin.len() }],
+            "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": bin.len() }],
+            "accessors": [{
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 3,
+                "type": "VEC3",
+                "min": [0, 0, 0],
+                "max": [1, 1, 0]
+            }]
+        });
+        fs::write(&valid_gltf, serde_json::to_vec(&good_doc).unwrap()).unwrap();
+        assert!(import_asset(&valid_gltf, &ImportOptions::default()).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tiled_tmj_and_tmx_reject_non_multiple_of_4_base64_t5() {
+        let dir = std::env::temp_dir().join(format!("aether_tiled_b64_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // "AAA=" decodes to 2 bytes (not divisible by 4)
+        let bad_tmx = dir.join("bad_b64.tmx");
+        fs::write(
+            &bad_tmx,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" orientation="orthogonal" width="1" height="1" tilewidth="16" tileheight="16">
+  <layer id="1" name="Ground" width="1" height="1">
+    <data encoding="base64">AAA=</data>
+  </layer>
+</map>"#,
+        )
+        .unwrap();
+        let err_tmx = import_asset(&bad_tmx, &ImportOptions::default()).unwrap_err();
+        assert!(err_tmx.contains("multiple of 4"), "{err_tmx}");
+
+        let bad_tmj = dir.join("bad_b64.tmj");
+        fs::write(
+            &bad_tmj,
+            serde_json::to_vec(&json!({
+                "type": "map",
+                "width": 1,
+                "height": 1,
+                "tilewidth": 16,
+                "tileheight": 16,
+                "layers": [{
+                    "type": "tilelayer",
+                    "name": "Ground",
+                    "width": 1,
+                    "height": 1,
+                    "data": "AAA=",
+                    "encoding": "base64"
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let err_tmj = import_asset(&bad_tmj, &ImportOptions::default()).unwrap_err();
+        assert!(err_tmj.contains("multiple of 4"), "{err_tmj}");
 
         let _ = fs::remove_dir_all(&dir);
     }

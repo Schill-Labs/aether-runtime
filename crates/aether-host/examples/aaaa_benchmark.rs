@@ -778,7 +778,7 @@ fn bench_cpu_motion_and_weather() -> serde_json::Value {
         let _solar = weather.step(dt, Vec3::ZERO);
         let precip = weather.generate_precipitation_particles(Vec3::new(0.0, 2.0, 0.0), 1024);
         precip_count = precip.len();
-        for c in 0..100usize {
+        for (c, strand) in strands.iter_mut().enumerate().take(100usize) {
             let root = Vec3::new(c as f32 * 0.5, 1.8, 0.0);
             let _ik = solve_two_bone_ik(root, 0.9, 0.9, root + Vec3::new(0.2, -1.4, 0.3), root + Vec3::Z);
             let mut chain = [root, root + Vec3::Y * 0.4, root + Vec3::Y * 0.8, root + Vec3::Y * 1.2];
@@ -786,7 +786,7 @@ fn bench_cpu_motion_and_weather() -> serde_json::Value {
             if let Some(m) = db.search(&query, 1.0, 0.5, Some((matched_clip, s as f32 * dt)), 0.05) {
                 matched_clip = m.clip_id;
             }
-            strands[c].step(root, dt, Vec3::new(0.0, -9.81, 0.0), &weather.wind, weather.time_s, &[], 3);
+            strand.step(root, dt, Vec3::new(0.0, -9.81, 0.0), &weather.wind, weather.time_s, &[], 3);
         }
         let _pose = inert.apply(&cut, dt);
         for cloth in &mut cloths {

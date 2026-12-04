@@ -1682,7 +1682,7 @@ mod tests {
         };
         let mut dev = AudioOutputDevice::open(cfg, move |out, sr, _ch| {
             let n = calls_cb.fetch_add(1, Ordering::Relaxed);
-            for (i, frame) in out.chunks_exact_mut(2).enumerate() {
+            for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 let t = (n * 480 + i as u64) as f32 / sr.max(8000) as f32;
                 let s = (std::f32::consts::TAU * 440.0 * t).sin() * 0.01;
                 frame[0] = s;

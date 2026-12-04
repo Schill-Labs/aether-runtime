@@ -61,7 +61,7 @@ fn minimal_glb_bytes() -> Vec<u8> {
         }]
     });
     let mut jb = serde_json::to_vec(&doc).unwrap();
-    while jb.len() % 4 != 0 {
+    while !jb.len().is_multiple_of(4) {
         jb.push(b' ');
     }
     let total = 12 + 8 + jb.len() + 8 + bin.len();

@@ -851,6 +851,113 @@ fn m4_http_profiler_and_nonblocking_ws_viewport_streaming() {
 }
 
 #[test]
+fn m4_ws_viewport_rejects_oversized_and_fragmented_control_frames_with_1002_t5() {
+    use aether_host::ws_viewport::{
+        compute_websocket_accept, read_ws_frame, MAX_CLIENT_WS_PAYLOAD, OPCODE_CLOSE, OPCODE_PING,
+    };
+    use std::io::{BufRead, BufReader};
+
+    let mut session = open_gpu_session(192, 108);
+    session.call("boot_playable", json!({ "goal": "ws_ctrl_frame_t5" })).unwrap();
+
+    let probe = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+    let addr = probe.local_addr().unwrap();
+    drop(probe);
+    let addr_str = addr.to_string();
+    let server_handle = thread::spawn(move || serve_http(session, &addr_str));
+    wait_for_http_ready(addr);
+
+    let send_raw_masked = |sock: &mut TcpStream, fin: bool, opcode: u8, payload: &[u8]| {
+        let mut out = vec![(if fin { 0x80 } else { 0x00 }) | (opcode & 0x0F)];
+        let len = payload.len();
+        if len < 126 {
+            out.push(0x80 | (len as u8));
+        } else {
+            out.push(0x80 | 126);
+            out.extend_from_slice(&(len as u16).to_be_bytes());
+        }
+        let mask = [0x11, 0x22, 0x33, 0x44];
+        out.extend_from_slice(&mask);
+        for (i, &b) in payload.iter().enumerate() {
+            out.push(b ^ mask[i % 4]);
+        }
+        sock.write_all(&out).unwrap();
+    };
+
+    for (label, fin, payload) in [
+        ("130B_ping", true, vec![b'P'; 130]),
+        ("fragmented_ping", false, b"frag".to_vec()),
+    ] {
+        let mut ws_sock = TcpStream::connect(addr).unwrap();
+        ws_sock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let ws_key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let upgrade_req = format!(
+            "GET /ws/viewport HTTP/1.1\r\n\
+             Host: {addr}\r\n\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Key: {ws_key}\r\n\
+             Sec-WebSocket-Version: 13\r\n\r\n"
+        );
+        ws_sock.write_all(upgrade_req.as_bytes()).unwrap();
+        let mut ws_reader = BufReader::new(ws_sock.try_clone().unwrap());
+        let mut status_line = String::new();
+        ws_reader.read_line(&mut status_line).unwrap();
+        assert!(status_line.contains("101"), "{label}: {status_line}");
+        let mut accept_hdr = None;
+        loop {
+            let mut line = String::new();
+            ws_reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line.is_empty() {
+                break;
+            }
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("sec-websocket-accept") {
+                    accept_hdr = Some(v.trim().to_string());
+                }
+            }
+        }
+        assert_eq!(accept_hdr.as_deref(), Some(compute_websocket_accept(ws_key).as_str()));
+
+        send_raw_masked(&mut ws_sock, fin, OPCODE_PING, &payload);
+        let mut got_1002 = false;
+        for _ in 0..8 {
+            match read_ws_frame(&mut ws_reader, MAX_CLIENT_WS_PAYLOAD) {
+                Ok(Some(f)) if f.opcode == OPCODE_CLOSE => {
+                    assert!(f.payload.len() >= 2, "{label}: empty close payload");
+                    let code = u16::from_be_bytes([f.payload[0], f.payload[1]]);
+                    assert_eq!(code, 1002, "{label}: expected close 1002, got {code}");
+                    got_1002 = true;
+                    break;
+                }
+                Ok(Some(f)) => {
+                    assert_ne!(
+                        f.opcode,
+                        aether_host::ws_viewport::OPCODE_PONG,
+                        "{label}: server must never echo invalid control frame as PONG"
+                    );
+                }
+                Ok(None) | Err(_) => break,
+            }
+        }
+        assert!(got_1002, "{label}: expected WebSocket Close 1002");
+    }
+
+    let mut shut_sock = TcpStream::connect(addr).unwrap();
+    let body = br#"{"tool":"shutdown","args":{}}"#;
+    let req = format!(
+        "POST /aether/call HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    shut_sock.write_all(req.as_bytes()).unwrap();
+    shut_sock.write_all(body).unwrap();
+    let mut shut_resp = String::new();
+    let _ = shut_sock.read_to_string(&mut shut_resp);
+    assert!(shut_resp.contains("200 OK"), "{shut_resp}");
+    let _ = server_handle.join().unwrap();
+}
+
+#[test]
 fn m4_vlm_playtest_critic_mock_http_and_fallback() {
     use std::io::{BufRead, BufReader};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

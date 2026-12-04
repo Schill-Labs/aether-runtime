@@ -631,10 +631,10 @@ mod tests {
         let (ew, eh) = (64u32, 64u32);
         let mut left = vec![0u8; (ew * eh * 4) as usize];
         let mut right = vec![0u8; (ew * eh * 4) as usize];
-        for px in left.chunks_exact_mut(4) {
+        for px in left.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&[220, 60, 40, 255]);
         }
-        for px in right.chunks_exact_mut(4) {
+        for px in right.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&[40, 200, 230, 255]);
         }
 

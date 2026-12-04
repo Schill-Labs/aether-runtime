@@ -3110,7 +3110,7 @@ mod tests {
             let rgba = engine.capture_rgba(&device, &queue).expect("capture_rgba");
             let mut warm_px = 0usize;
             let mut cool_px = 0usize;
-            for p in rgba.chunks_exact(4) {
+            for p in rgba.as_chunks::<4>().0 {
                 if p[0] > p[2].saturating_add(15) && p[0] > 40 {
                     warm_px += 1;
                 }

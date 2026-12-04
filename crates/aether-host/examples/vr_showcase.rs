@@ -222,7 +222,9 @@ impl VrSceneAssembler {
     }
 }
 
-fn load_hdr(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn Error>> {
+type HdrImage = (u32, u32, Vec<[f32; 3]>);
+
+fn load_hdr(path: &Path) -> Result<HdrImage, Box<dyn Error>> {
     let bytes = fs::read(path)?;
     let dec = HdrDecoder::new(Cursor::new(bytes))?;
     if dec.color_type() != ColorType::Rgb32F {
@@ -233,7 +235,9 @@ fn load_hdr(path: &Path) -> Result<(u32, u32, Vec<[f32; 3]>), Box<dyn Error>> {
     dec.read_image(&mut raw)?;
     let floats: &[f32] = bytemuck::cast_slice(&raw);
     let rgb = floats
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)])
         .collect();
     Ok((w, h, rgb))
@@ -540,12 +544,14 @@ fn position_vr_weapon(world: &mut VrWorld, vr: &VrSession) {
     }
 }
 
+type StereoPair = (Vec<u8>, Vec<u8>, f64);
+
 fn render_stereo_pair(
     r: &mut Renderer,
     world: &mut VrWorld,
     vr: &VrSession,
     taa_frames: u32,
-) -> Result<(Vec<u8>, Vec<u8>, f64), Box<dyn Error>> {
+) -> Result<StereoPair, Box<dyn Error>> {
     position_vr_weapon(world, vr);
     apply_vr_weather_and_vfx(r, world);
     let cam_dummy = Camera {
@@ -627,7 +633,7 @@ fn run_capture_vr(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let mean_rgb = |rgba: &[u8]| -> f64 {
         let mut sum = 0.0f64;
         let mut count = 0usize;
-        for px in rgba.chunks_exact(4) {
+        for px in rgba.as_chunks::<4>().0 {
             sum += (f64::from(px[0]) + f64::from(px[1]) + f64::from(px[2])) / 3.0;
             count += 1;
         }

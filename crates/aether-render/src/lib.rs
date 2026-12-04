@@ -9134,7 +9134,7 @@ mod tests {
         assert_eq!(px.len(), 128 * 128 * 4);
         if stats.gpu {
             let mut uniq = std::collections::HashSet::new();
-            for chunk in px.chunks_exact(4).step_by(17) {
+            for chunk in px.as_chunks::<4>().0.iter().step_by(17) {
                 uniq.insert([chunk[0], chunk[1], chunk[2]]);
                 if uniq.len() > 3 {
                     break;
@@ -9349,13 +9349,13 @@ mod tests {
         let inst = [MeshInstance::dielectric([0.0, 0.6, 0.0], 1.0, [0.72, 0.52, 0.42], 0.42)];
 
         // 1. Baseline plain dielectric vs SSS skin backlit.
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::default()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::default()])
             .expect("plain");
         r.set_instances(&inst);
         r.frame();
         let base_px = pollster::block_on(r.capture_rgba()).expect("base");
 
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::skin()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::skin()])
             .expect("skin");
         r.frame();
         let skin_px = pollster::block_on(r.capture_rgba()).expect("skin capture");
@@ -9368,7 +9368,7 @@ mod tests {
         );
 
         // 2. Marschner strand hair vs plain.
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::strand_hair()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::strand_hair()])
             .expect("hair");
         r.frame();
         let hair_px = pollster::block_on(r.capture_rgba()).expect("hair capture");
@@ -9376,7 +9376,7 @@ mod tests {
         assert!(diff_hair > 2_000, "strand hair must alter shading: diff={diff_hair}");
 
         // 3. Animated water + caustics changes cleanly over time.
-        r.set_indexed_materials_with_extras(&[mesh.clone()], &[None], &[MaterialExtras::water()])
+        r.set_indexed_materials_with_extras(std::slice::from_ref(&mesh), &[None], &[MaterialExtras::water()])
             .expect("water");
         r.set_weather_params(0.0, 0.0, 0.0, 0.0);
         r.frame();
@@ -9602,7 +9602,7 @@ mod tests {
             "integrated Renderer MicroMesh Hi-Z must occlusion-cull hidden meshes: {s2:?}"
         );
         let rgba = pollster::block_on(r.capture_rgba()).expect("rgba");
-        let lit = rgba.chunks_exact(4).filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
+        let lit = rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 25 || p[1] > 25 || p[2] > 25).count();
         assert!(lit > 1_000, "integrated MicroMesh frame must shade pixels: {lit}");
     }
 
@@ -9946,7 +9946,9 @@ mod tests {
         r.frame();
         let img = pollster::block_on(r.capture_rgba()).expect("terrain capture");
         let non_black = img
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[0] > 12 || px[1] > 12 || px[2] > 12)
             .count();
         assert!(
@@ -10010,7 +10012,9 @@ mod tests {
         }
         let img = pollster::block_on(r.capture_rgba()).expect("particles capture");
         let bright = img
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[0] > 40 || px[1] > 25)
             .count();
         assert!(
@@ -10577,7 +10581,7 @@ mod tests {
         r.frame();
         let img = pollster::block_on(r.capture_rgba()).expect("capture SVGF frame");
         let mut finite_nonzero = 0usize;
-        for px in img.chunks_exact(4) {
+        for px in img.as_chunks::<4>().0 {
             if px[0] > 0 || px[1] > 0 || px[2] > 0 {
                 finite_nonzero += 1;
             }
@@ -11318,15 +11322,19 @@ mod tests {
         let with_gizmo = pollster::block_on(r.capture_rgba()).expect("with gizmo");
 
         let changed_px = no_gizmo
-            .chunks_exact(4)
-            .zip(with_gizmo.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(with_gizmo.as_chunks::<4>().0.iter())
             .filter(|(a, b)| a != b)
             .count();
         assert!(changed_px > 50, "{label}: gizmo should render visible triangles, changed={changed_px}");
 
         // Active X-axis must show bright gold pixels (R > 190, G > 160, B < 90)
         let gold_px = with_gizmo
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] > 190 && p[1] > 160 && p[2] < 90)
             .count();
         assert!(gold_px > 10, "{label}: active X-axis highlight gold pixels={gold_px}");
@@ -11510,12 +11518,16 @@ mod tests {
         assert!(wire.gpu_frame_ms > 0.0, "{label}: Wireframe gpu_frame_ms={}", wire.gpu_frame_ms);
         let dark_bg = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] < 35 && p[1] < 35 && p[2] < 40)
             .count();
         let bright_edges = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[1] > 180 && p[0] < 120)
             .count();
         assert!(
@@ -11717,7 +11729,7 @@ mod tests {
         let mut out = Vec::with_capacity((w * h) as usize);
         for y in 0..h as usize {
             let row = &mapped[y * padded as usize..y * padded as usize + row_bytes as usize];
-            for px in row.chunks_exact(4) {
+            for px in row.as_chunks::<4>().0 {
                 let vx = half::f16::from_le_bytes([px[0], px[1]]).to_f32();
                 let vy = half::f16::from_le_bytes([px[2], px[3]]).to_f32();
                 out.push([vx, vy]);
@@ -12596,7 +12608,9 @@ mod tests {
 
         let count_green_edges = |pixels: &[u8]| -> usize {
             pixels
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p[1] > 180 && p[0] < 120)
                 .count()
         };
@@ -12635,8 +12649,10 @@ mod tests {
         // Verify ground plane diagonal pixels from ground_only remain present in ground_and_cube
         let preserved_ground_edges = ground_only
             .pixels
-            .chunks_exact(4)
-            .zip(ground_and_cube.pixels.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(ground_and_cube.pixels.as_chunks::<4>().0.iter())
             .filter(|(g, c)| g[1] > 180 && g[0] < 120 && c[1] > 180 && c[0] < 120)
             .count();
         assert!(
@@ -12952,7 +12968,9 @@ mod tests {
         assert!(wire.gpu_frame_ms > 0.0 && wire.cpu_frame_ms > 0.0 && wire.vram_bytes > 0);
         let bright_edges = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[1] > 180 && p[0] < 120)
             .count();
         assert!(bright_edges > 20, "{label}: Wireframe bright_edges={bright_edges}");
@@ -15910,7 +15928,9 @@ mod tests {
         let wire = r.capture_diagnostic(DiagnosticMode::Wireframe, cam);
         let green_wire_pixels = wire
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[1] > px[0].saturating_add(40) && px[1] > px[2].saturating_add(40))
             .count();
         assert!(

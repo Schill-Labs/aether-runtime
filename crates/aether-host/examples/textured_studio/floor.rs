@@ -44,9 +44,11 @@ pub async fn run(
     let mut lit_floor = 0;
     let mut largest_darkening = (0, 0);
     for (pixel, ((model, flat), shaded)) in model
-        .chunks_exact(4)
-        .zip(flat.chunks_exact(4))
-        .zip(shaded.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(flat.as_chunks::<4>().0.iter())
+        .zip(shaded.as_chunks::<4>().0.iter())
         .enumerate()
     {
         assert!(

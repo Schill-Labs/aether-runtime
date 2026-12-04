@@ -131,6 +131,9 @@ pub struct RerecastNavMesh {
     island_links: Vec<IslandLink>,
 }
 
+const MAX_SAFE_NAV_COORD: f32 = 1.0e6;
+const MAX_SAFE_NAV_SPAN: f32 = 2.0 * MAX_SAFE_NAV_COORD;
+
 impl RerecastNavMesh {
     /// Build a multi-level `rerecast` + `polyanya` navmesh from world-space triangles.
     pub fn build(config: RerecastNavConfig, triangles: &[[Vec3; 3]]) -> Result<Self, String> {
@@ -143,6 +146,16 @@ impl RerecastNavMesh {
         for &tri in triangles {
             if !tri[0].is_finite() || !tri[1].is_finite() || !tri[2].is_finite() {
                 continue;
+            }
+            for v in tri {
+                if v.x.abs() > MAX_SAFE_NAV_COORD
+                    || v.y.abs() > MAX_SAFE_NAV_COORD
+                    || v.z.abs() > MAX_SAFE_NAV_COORD
+                {
+                    return Err(format!(
+                        "RerecastNavMesh::build coordinate exceeds safe bound ({MAX_SAFE_NAV_COORD}): {v:?}"
+                    ));
+                }
             }
             let e1 = tri[1] - tri[0];
             let e2 = tri[2] - tri[0];
@@ -178,6 +191,15 @@ impl RerecastNavMesh {
 
         // Guard voxel grid dimensions against extreme scene spans (>512 cells per XZ axis or >30k Y cells).
         let raw_span = max_pt - min_pt;
+        if !raw_span.is_finite()
+            || raw_span.x > MAX_SAFE_NAV_SPAN
+            || raw_span.y > MAX_SAFE_NAV_SPAN
+            || raw_span.z > MAX_SAFE_NAV_SPAN
+        {
+            return Err(format!(
+                "RerecastNavMesh::build span exceeds safe bound ({MAX_SAFE_NAV_SPAN}): {raw_span:?}"
+            ));
+        }
         let prelim_pad = config.agent_radius * 2.0 + base_cs * 6.0;
         let padded_xz = (raw_span.x + 2.0 * prelim_pad).max(raw_span.z + 2.0 * prelim_pad);
         let cs = if padded_xz / base_cs > 512.0 {
@@ -191,6 +213,17 @@ impl RerecastNavMesh {
         } else {
             base_ch
         };
+        if !cs.is_finite()
+            || !ch.is_finite()
+            || cs <= 0.0
+            || ch <= 0.0
+            || (padded_xz / cs) > 1024.0
+            || (padded_y / ch) > 32_768.0
+        {
+            return Err(format!(
+                "RerecastNavMesh::build voxel grid exceeds safe limits (padded_xz={padded_xz}, cs={cs}, padded_y={padded_y}, ch={ch})"
+            ));
+        }
 
         let walkable_radius_vx = (config.agent_radius / cs).ceil().max(0.0);
         let border_pad = (walkable_radius_vx + 4.0) * cs;
@@ -202,6 +235,9 @@ impl RerecastNavMesh {
                 max_pt.z + border_pad,
             ),
         };
+        if !aabb.min.is_finite() || !aabb.max.is_finite() {
+            return Err("RerecastNavMesh::build computed non-finite AABB".to_string());
+        }
 
         let mut vertices = Vec::with_capacity(clean_tris.len() * 3);
         let mut indices = Vec::with_capacity(clean_tris.len());
@@ -1040,5 +1076,33 @@ mod tests {
         let nav = RerecastNavMesh::build(RerecastNavConfig::default(), &tris)
             .expect("degenerate mesh should succeed with 0 polys");
         assert_eq!(nav.poly_count(), 0);
+    }
+
+    #[test]
+    fn rerecast_rejects_extreme_coordinates_promptly_t5() {
+        let t0 = std::time::Instant::now();
+        let extreme_tris = [[
+            Vec3::new(-1.0e30, 0.0, 0.0),
+            Vec3::new(1.0e30, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0e30),
+        ]];
+        let err = RerecastNavMesh::build(RerecastNavConfig::default(), &extreme_tris)
+            .expect_err("extreme 1e30 coordinates must fail fast");
+        assert!(
+            err.contains("safe bound") || err.contains("exceeds"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(1),
+            "took too long: {:?}",
+            t0.elapsed()
+        );
+
+        let just_over_tris = [[
+            Vec3::new(-2.0e6, 0.0, 0.0),
+            Vec3::new(2.0e6, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 2.0e6),
+        ]];
+        assert!(RerecastNavMesh::build(RerecastNavConfig::default(), &just_over_tris).is_err());
     }
 }

@@ -9562,6 +9562,16 @@ fn run_ws_viewport_client(
             crate::ws_viewport::MAX_CLIENT_WS_PAYLOAD,
         ) {
             Ok(Some(frame)) => match frame.opcode {
+                op if (op & 0x08) != 0 && (!frame.fin || frame.payload.len() > 125) => {
+                    let close_payload =
+                        crate::ws_viewport::encode_close_payload(1002, "protocol_error");
+                    let _ = crate::ws_viewport::write_ws_frame(
+                        &mut stream,
+                        crate::ws_viewport::OPCODE_CLOSE,
+                        &close_payload,
+                    );
+                    break;
+                }
                 crate::ws_viewport::OPCODE_CLOSE => {
                     let close_payload =
                         crate::ws_viewport::encode_close_payload(1000, "normal_closure");
@@ -9603,6 +9613,16 @@ fn run_ws_viewport_client(
                 }
             },
             Ok(None) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                let close_payload =
+                    crate::ws_viewport::encode_close_payload(1002, "protocol_error");
+                let _ = crate::ws_viewport::write_ws_frame(
+                    &mut stream,
+                    crate::ws_viewport::OPCODE_CLOSE,
+                    &close_payload,
+                );
+                break;
+            }
             Err(e)
                 if e.kind() == std::io::ErrorKind::WouldBlock
                     || e.kind() == std::io::ErrorKind::TimedOut => {}

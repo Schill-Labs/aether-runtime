@@ -209,6 +209,20 @@ pub fn read_ws_frame(reader: &mut impl Read, max_payload_bytes: usize) -> io::Re
     let opcode = head[0] & 0x0F;
     let masked = (head[1] & 0x80) != 0;
     let len7 = head[1] & 0x7F;
+    let is_control = (opcode & 0x08) != 0;
+
+    if is_control && !fin {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("RFC 6455 §5.5 violation: fragmented control frame opcode 0x{opcode:X}"),
+        ));
+    }
+    if is_control && len7 > 125 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("RFC 6455 §5.5 violation: control frame opcode 0x{opcode:X} payload exceeds 125 bytes (len7={len7})"),
+        ));
+    }
 
     let payload_len: usize = match len7 {
         0..=125 => len7 as usize,
@@ -406,5 +420,33 @@ mod tests {
         let payload2 = encode_close_payload(1001, &mixed);
         assert_eq!(payload2.len(), 2 + 121);
         assert_eq!(std::str::from_utf8(&payload2[2..]).unwrap(), &"a".repeat(121));
+    }
+
+    #[test]
+    fn control_frames_enforce_rfc6455_fin_and_max_125_bytes_t5() {
+        // 130-byte masked PING must be rejected with InvalidData
+        let big_ping = encode_masked_client_frame(OPCODE_PING, &[b'x'; 130], [1, 2, 3, 4]);
+        let err = read_ws_frame(&mut Cursor::new(big_ping), MAX_CLIENT_WS_PAYLOAD).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+        // 126-byte CLOSE must be rejected with InvalidData
+        let big_close = encode_masked_client_frame(OPCODE_CLOSE, &[b'c'; 126], [5, 6, 7, 8]);
+        let err_close = read_ws_frame(&mut Cursor::new(big_close), MAX_CLIENT_WS_PAYLOAD).unwrap_err();
+        assert_eq!(err_close.kind(), io::ErrorKind::InvalidData);
+
+        // Fragmented PING (fin = 0) must be rejected with InvalidData
+        let mut frag_ping = encode_masked_client_frame(OPCODE_PING, b"hi", [9, 10, 11, 12]);
+        frag_ping[0] &= 0x7F;
+        let err_frag = read_ws_frame(&mut Cursor::new(frag_ping), MAX_CLIENT_WS_PAYLOAD).unwrap_err();
+        assert_eq!(err_frag.kind(), io::ErrorKind::InvalidData);
+
+        // Exactly 125-byte masked PING with fin=1 is valid per RFC 6455 §5.5
+        let ok_ping = encode_masked_client_frame(OPCODE_PING, &[b'p'; 125], [1, 2, 3, 4]);
+        let parsed = read_ws_frame(&mut Cursor::new(ok_ping), MAX_CLIENT_WS_PAYLOAD)
+            .unwrap()
+            .unwrap();
+        assert!(parsed.fin);
+        assert_eq!(parsed.opcode, OPCODE_PING);
+        assert_eq!(parsed.payload.len(), 125);
     }
 }
