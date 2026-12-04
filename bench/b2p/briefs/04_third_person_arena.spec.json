@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "brief_id": "04_third_person_arena",
+  "title": "Third-Person Arena",
+  "difficulty": 4,
+  "brief_markdown": "bench/b2p/briefs/04_third_person_arena.md",
+  "budget": {
+    "wall_clock_s": 300,
+    "max_tool_calls": 250
+  },
+  "required_entities": [
+    {
+      "role": "arena",
+      "tags_any": ["arena", "floor", "wall", "room", "greybox"],
+      "name_contains_any": ["arena", "floor", "wall"],
+      "min_count": 1,
+      "max_count": null,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "cover",
+      "tags_any": ["cover", "obstacle", "pillar"],
+      "name_contains_any": ["cover", "pillar", "barrier", "block"],
+      "min_count": 4,
+      "max_count": 64,
+      "distinct_min_dist_m": 1.0
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "enemies",
+      "tags_any": ["enemy", "opponent", "bot"],
+      "name_contains_any": ["enemy", "opponent", "bot", "ai"],
+      "min_count": 2,
+      "max_count": 16,
+      "distinct_min_dist_m": 1.5
+    },
+    {
+      "role": "spawn_points",
+      "tags_any": ["spawn_point", "spawn", "respawn"],
+      "name_contains_any": ["spawn"],
+      "min_count": 2,
+      "max_count": 16,
+      "distinct_min_dist_m": 2.0
+    }
+  ],
+  "guard_playtest": {
+    "description": "Idle without firing weapon: eliminations must remain 0 and won must be false.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "sim_step", "seconds": 0.1, "repeat": 2}
+    ],
+    "expect_won": false,
+    "max_score": 0
+  },
+  "win_playtest": {
+    "description": "Move, fire weapon at AI opponents, verify AI navigation movement, damage, elimination, respawn, and match win.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 1.0,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 6},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 12},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 12},
+      {"op": "inject_key", "key": "KeyW", "down": false}
+    ],
+    "required_transitions": [
+      {"kind": "entity_moved", "role": "enemies", "min_delta_m": 0.5},
+      {"kind": "state_gt", "key": "eliminations", "min_value": 0}
+    ],
+    "expect_won": true
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 1,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Third-person camera frames player silhouette and arena sightlines cleanly.",
+    "At least 4 cover obstacles break sightlines with clear floor/wall contrast.",
+    "AI opponents are visually distinct from the player and cover geometry."
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "brief_id": "05_coliseum_slice_lite",
+  "title": "Coliseum Slice Lite (Single-Player)",
+  "difficulty": 5,
+  "brief_markdown": "bench/b2p/briefs/05_coliseum_slice_lite.md",
+  "budget": {
+    "wall_clock_s": 600,
+    "max_tool_calls": 400
+  },
+  "required_entities": [
+    {
+      "role": "coliseum_architecture",
+      "tags_any": ["arena", "coliseum", "arch", "wall", "floor", "stairs", "ramp", "greybox"],
+      "name_contains_any": ["coliseum", "arena", "arch", "wall", "ramp", "stairs", "tier"],
+      "min_count": 4,
+      "max_count": null,
+      "distinct_min_dist_m": 0.5
+    },
+    {
+      "role": "player",
+      "tags_any": ["player"],
+      "name_contains_any": ["player", "hero"],
+      "min_count": 1,
+      "max_count": 1,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "enemies",
+      "tags_any": ["enemy", "opponent", "gladiator", "bot"],
+      "name_contains_any": ["enemy", "opponent", "gladiator", "bot"],
+      "min_count": 3,
+      "max_count": 24,
+      "distinct_min_dist_m": 1.5
+    },
+    {
+      "role": "destructible_setpiece",
+      "tags_any": ["destructible", "fracture", "breakable"],
+      "name_contains_any": ["destructible", "pillar", "barricade", "breakable"],
+      "min_count": 1,
+      "max_count": 16,
+      "distinct_min_dist_m": 0.0
+    },
+    {
+      "role": "spawn_points",
+      "tags_any": ["spawn_point", "spawn", "respawn"],
+      "name_contains_any": ["spawn"],
+      "min_count": 2,
+      "max_count": 16,
+      "distinct_min_dist_m": 2.0
+    }
+  ],
+  "guard_playtest": {
+    "description": "Idle at spawn: destructible must remain intact, eliminations == 0, won == false.",
+    "require_hydrated_runtime": true,
+    "steps": [
+      {"op": "sim_step", "seconds": 0.1, "repeat": 2}
+    ],
+    "expect_won": false,
+    "max_score": 0
+  },
+  "win_playtest": {
+    "description": "Move, fire primary/secondary weapons at destructible set piece and AI opponents, verify destruction + AI nav/BT + combat win.",
+    "require_hydrated_runtime": true,
+    "require_player_movement": true,
+    "min_movement_m": 1.5,
+    "require_world_hash_change": true,
+    "steps": [
+      {"op": "set_control_mode", "mode": "character"},
+      {"op": "inject_key", "key": "KeyW", "down": true},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 6},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "inject_key", "key": "Digit2", "down": true},
+      {"op": "sim_step", "seconds": 0.1, "repeat": 2},
+      {"op": "inject_key", "key": "Digit2", "down": false},
+      {"op": "fire_weapon", "rounds": 5},
+      {"op": "sim_step", "seconds": 0.25, "repeat": 16},
+      {"op": "inject_key", "key": "KeyW", "down": false}
+    ],
+    "required_transitions": [
+      {"kind": "entity_moved", "role": "enemies", "min_delta_m": 0.5},
+      {"kind": "state_flag", "key": "destructible_broken", "expected": true},
+      {"kind": "state_gt", "key": "eliminations", "min_value": 0}
+    ],
+    "expect_won": true
+  },
+  "frame_time_budget_ms": 16.67,
+  "render_warmup_frames": 3,
+  "render_measure_frames": 10,
+  "min_rendered_instances": 4,
+  "no_engine_errors": true,
+  "visual_reference_notes": [
+    "Coliseum architecture shows multi-elevation walls, arches, and ramps rather than bare boxes.",
+    "Rigged player character and AI opponents have clear human/combatant silhouettes.",
+    "Destructible set piece shows clear intact vs fractured visual states.",
+    "HUD displays health, weapon/ammo, and eliminations legibly without obscuring center aim."
+  ]
+}
