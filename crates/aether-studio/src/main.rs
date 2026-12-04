@@ -1,5 +1,5 @@
 use aether_studio::{
-    run_headless_ui_test, run_smoke_test, CliMode, StudioApp, StudioConfig,
+    run_capture_png, run_headless_ui_test, run_smoke_test, CliMode, StudioApp, StudioConfig,
 };
 
 fn main() {
@@ -68,6 +68,21 @@ fn run_main() -> i32 {
             }
         }
         CliMode::Interactive => {
+            if config.capture_png.is_some() {
+                return match run_capture_png(config) {
+                    Ok(path) => {
+                        println!(
+                            "{{\"ok\":true,\"captured_png\":\"{}\"}}",
+                            path.to_string_lossy().replace('\\', "\\\\")
+                        );
+                        0
+                    }
+                    Err(err) => {
+                        eprintln!("aether-studio capture-png failed: {err}");
+                        1
+                    }
+                };
+            }
             if config.check_feature.is_some() {
                 return match aether_studio::app::run_feature_check(config) {
                     Ok(report) => {

@@ -81,6 +81,58 @@ impl From<PresentModePreference> for aether_render::PresentModePreference {
     }
 }
 
+/// Graphics quality preset for `aether-studio`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GraphicsPresetPreference {
+    #[default]
+    UltraCinema,
+    PathTracer,
+    HighRt,
+    Balanced,
+    Performance,
+}
+
+impl GraphicsPresetPreference {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match aether_render::GraphicsPreset::parse_name(raw) {
+            Some(aether_render::GraphicsPreset::UltraCinema) => Ok(Self::UltraCinema),
+            Some(aether_render::GraphicsPreset::PathTracer) => Ok(Self::PathTracer),
+            Some(aether_render::GraphicsPreset::HighRt) => Ok(Self::HighRt),
+            Some(aether_render::GraphicsPreset::Balanced) => Ok(Self::Balanced),
+            Some(aether_render::GraphicsPreset::Performance) => Ok(Self::Performance),
+            None => Err(format!(
+                "invalid --preset '{raw}'; expected ultra|pathtrace|high_rt|balanced|perf"
+            )),
+        }
+    }
+
+    pub fn requires_rt(self) -> bool {
+        matches!(self, Self::UltraCinema | Self::PathTracer | Self::HighRt)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::UltraCinema => "Ultra Cinema",
+            Self::PathTracer => "Path Tracer",
+            Self::HighRt => "High RT",
+            Self::Balanced => "Balanced",
+            Self::Performance => "Perf",
+        }
+    }
+}
+
+impl From<GraphicsPresetPreference> for aether_render::GraphicsPreset {
+    fn from(pref: GraphicsPresetPreference) -> Self {
+        match pref {
+            GraphicsPresetPreference::UltraCinema => Self::UltraCinema,
+            GraphicsPresetPreference::PathTracer => Self::PathTracer,
+            GraphicsPresetPreference::HighRt => Self::HighRt,
+            GraphicsPresetPreference::Balanced => Self::Balanced,
+            GraphicsPresetPreference::Performance => Self::Performance,
+        }
+    }
+}
+
 /// High-level execution mode selected from CLI flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CliMode {
@@ -103,6 +155,8 @@ pub struct StudioConfig {
     pub workspace_dir: PathBuf,
     pub offline: bool,
     pub ray_traced_shadows: bool,
+    pub graphics_preset: GraphicsPresetPreference,
+    pub capture_png: Option<PathBuf>,
     pub mode: CliMode,
     pub title: String,
     pub vault_path: Option<PathBuf>,
@@ -143,6 +197,8 @@ impl Default for StudioConfig {
             workspace_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             offline: false,
             ray_traced_shadows: false,
+            graphics_preset: GraphicsPresetPreference::UltraCinema,
+            capture_png: None,
             mode: CliMode::Interactive,
             title: "Aether Studio".to_string(),
             vault_path: None,
@@ -179,6 +235,25 @@ impl StudioConfig {
                 "--vulkan" => cfg.backend = BackendPreference::Vulkan,
                 "--offline" => cfg.offline = true,
                 "--ray-shadows" => cfg.ray_traced_shadows = true,
+                "--ultra" => {
+                    cfg.graphics_preset = GraphicsPresetPreference::UltraCinema;
+                    cfg.ray_traced_shadows = true;
+                }
+                "--preset" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--preset requires a value")?;
+                    let preset = GraphicsPresetPreference::parse(raw)?;
+                    cfg.graphics_preset = preset;
+                    if preset.requires_rt() {
+                        cfg.ray_traced_shadows = true;
+                    }
+                }
+                "--capture-png" => {
+                    i += 1;
+                    let raw = args.get(i).ok_or("--capture-png requires a file path")?;
+                    cfg.capture_png = Some(PathBuf::from(raw));
+                    cfg.ray_traced_shadows = true;
+                }
                 "--smoke-test" => {
                     cfg.smoke_test = true;
                     if !cfg.headless_ui_test {
@@ -335,6 +410,9 @@ impl StudioConfig {
             "  --check-feature <feat>       Verify enforced license entitlement for feature and exit\n",
             "  --offline                    Run HostCore without network BYOK calls\n",
             "  --ray-shadows                Enable DXR/VK hardware ray-traced sun shadows\n",
+            "  --ultra                      Enable Ultra Cinema preset (HW RT GI/Refl + Sky + CinemaPost)\n",
+            "  --preset <name>              ultra | pathtrace | high_rt | balanced | perf\n",
+            "  --capture-png <path>         Render high-res Ultra Cinema Studio frame to PNG and exit\n",
             "  --smoke-test                 Run offscreen GPU & UnifiedScene smoke check\n",
             "  --headless-ui-test           Run deterministic UI layout & panel check\n",
             "  -h, --help                   Show this help text\n",
@@ -434,5 +512,21 @@ mod tests {
             .expect("parse --pie alias");
         assert!(pie_alias.smoke_test);
         assert!(pie_alias.headless_cli.pie_smoke);
+
+        let ultra = StudioConfig::parse_args(&[
+            "--ultra".to_string(),
+            "--capture-png".to_string(),
+            "shot.png".to_string(),
+        ])
+        .expect("parse --ultra and --capture-png");
+        assert_eq!(ultra.graphics_preset, GraphicsPresetPreference::UltraCinema);
+        assert!(ultra.ray_traced_shadows);
+        assert_eq!(ultra.capture_png, Some(PathBuf::from("shot.png")));
+
+        let pt = StudioConfig::parse_args(&["--preset".to_string(), "pathtrace".to_string()])
+            .expect("parse --preset pathtrace");
+        assert_eq!(pt.graphics_preset, GraphicsPresetPreference::PathTracer);
+        assert!(pt.ray_traced_shadows);
+        assert!(StudioConfig::parse_args(&["--preset".to_string(), "invalid".to_string()]).is_err());
     }
 }

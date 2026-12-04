@@ -403,6 +403,7 @@ fn setup_vr_world(renderer: &mut Renderer) -> Result<VrWorld, Box<dyn Error>> {
         film_grain: 0.006,
         vignette_strength: 0.12,
         exposure: 1.02,
+        ..Default::default()
     });
 
     Ok(VrWorld {

@@ -22,8 +22,8 @@ pub use ai_hub::{
     ProviderSpec, PROVIDER_CATALOG,
 };
 pub use app::{
-    handle_mcp_message, mcp_tool_definitions, serve_http, serve_mcp, serve_stdio, AppConfig,
-    NativeAgentSession,
+    handle_mcp_message, mcp_tool_definitions, serve_http, serve_mcp, serve_stdio, write_rgba8_png,
+    AppConfig, NativeAgentSession,
 };
 pub use host_core::HostCore;
 pub use mcp_schemas::McpDispatcher;

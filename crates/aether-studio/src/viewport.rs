@@ -3,7 +3,10 @@ use crate::os_integration::{enumerate_monitors, DropQueue, MonitorInfo};
 use crate::ui::Rect;
 use crate::ui_renderer::{UiDrawList, UiRenderer};
 use crate::win32_shell::Win32Window;
-use aether_render::{preferred_instance_descriptor, Camera, Renderer, SurfaceRenderer};
+use aether_render::{
+    preferred_instance_descriptor, AtmosphereConfig, Camera, GraphicsPreset, Renderer,
+    SurfaceRenderer,
+};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -307,6 +310,8 @@ pub struct ViewportManager {
     pub tear_offs: Vec<TearOffViewport>,
     pub negotiation: Option<SwapchainNegotiationReport>,
     pub primary_present_mode_pref: PresentModePreference,
+    pub graphics_preset: GraphicsPreset,
+    pub atmosphere_enabled: bool,
     pub camera: ViewportCamera,
     pub current_size: (u32, u32),
     next_tear_off_id: u64,
@@ -326,9 +331,29 @@ impl ViewportManager {
             tear_offs: Vec::new(),
             negotiation: None,
             primary_present_mode_pref: PresentModePreference::Auto,
+            graphics_preset: GraphicsPreset::UltraCinema,
+            atmosphere_enabled: true,
             camera: ViewportCamera::default(),
             current_size: (1920, 1080),
             next_tear_off_id: 1,
+        }
+    }
+
+    pub fn apply_graphics_preset(&mut self, preset: GraphicsPreset, atmosphere: bool) {
+        self.graphics_preset = preset;
+        self.atmosphere_enabled = atmosphere;
+        if let Some(sr) = &mut self.surface_renderer {
+            sr.set_atmosphere_config(AtmosphereConfig {
+                enabled: atmosphere,
+                ..Default::default()
+            });
+            sr.apply_graphics_preset(preset);
+        } else if let Some(off) = &mut self.offscreen_renderer {
+            off.set_atmosphere_config(AtmosphereConfig {
+                enabled: atmosphere,
+                ..Default::default()
+            });
+            off.apply_graphics_preset(preset);
         }
     }
 
@@ -352,16 +377,27 @@ impl ViewportManager {
         let h = client_size.1.max(1);
 
         self.primary_present_mode_pref = cfg.present_mode;
+        let preset: GraphicsPreset = cfg.graphics_preset.into();
+        let rt_shadows = cfg.ray_traced_shadows || cfg.graphics_preset.requires_rt();
         let surface = window.create_surface(&self.instance)?;
-        let sr = pollster::block_on(SurfaceRenderer::open_pbr_taa_with_present_mode(
+        let mut sr = pollster::block_on(SurfaceRenderer::open_pbr_taa_with_present_mode(
             &self.instance,
             surface,
             w,
             h,
-            cfg.ray_traced_shadows,
+            rt_shadows,
             cfg.present_mode.into(),
         ))
         .map_err(|e| format!("SurfaceRenderer::open_pbr_taa_with_present_mode failed: {e}"))?;
+
+        let atmo_on = !matches!(preset, GraphicsPreset::Performance);
+        sr.set_atmosphere_config(AtmosphereConfig {
+            enabled: atmo_on,
+            ..Default::default()
+        });
+        sr.apply_graphics_preset(preset);
+        self.graphics_preset = preset;
+        self.atmosphere_enabled = atmo_on;
 
         let negotiated = sr.present_mode();
         let supported_modes: Vec<String> = sr
@@ -404,7 +440,7 @@ impl ViewportManager {
         ))
         .ok();
 
-        let renderer = if let Some(adapter) = adapter_opt {
+        let mut renderer = if let Some(adapter) = adapter_opt {
             match pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
                 cfg.width,
                 cfg.height,
@@ -423,6 +459,20 @@ impl ViewportManager {
         } else {
             Renderer::stub(cfg.width, cfg.height)
         };
+
+        let preset: GraphicsPreset = cfg.graphics_preset.into();
+        self.graphics_preset = preset;
+        if cfg.capture_png.is_some() || cfg.ray_traced_shadows {
+            let atmo_on = !matches!(preset, GraphicsPreset::Performance);
+            renderer.set_atmosphere_config(AtmosphereConfig {
+                enabled: atmo_on,
+                ..Default::default()
+            });
+            renderer.apply_graphics_preset(preset);
+            self.atmosphere_enabled = atmo_on;
+        } else {
+            self.atmosphere_enabled = false;
+        }
 
         if let Some((dev, queue)) = renderer.device_queue() {
             self.ui_renderer = Some(UiRenderer::new(dev, queue, wgpu::TextureFormat::Rgba8UnormSrgb));
@@ -461,7 +511,7 @@ impl ViewportManager {
             .as_ref()
             .expect("primary_window checked above")
             .create_surface(&self.instance)?;
-        let sr = pollster::block_on(SurfaceRenderer::open_pbr_taa_with_present_mode(
+        let mut sr = pollster::block_on(SurfaceRenderer::open_pbr_taa_with_present_mode(
             &self.instance,
             next_surface,
             width,
@@ -470,6 +520,11 @@ impl ViewportManager {
             self.primary_present_mode_pref.into(),
         ))
         .map_err(|e| format!("SurfaceRenderer resize reopen failed: {e}"))?;
+        sr.set_atmosphere_config(AtmosphereConfig {
+            enabled: self.atmosphere_enabled,
+            ..Default::default()
+        });
+        sr.apply_graphics_preset(self.graphics_preset);
         let negotiated = sr.present_mode();
         let supported_modes: Vec<String> = sr
             .supported_present_modes()

@@ -698,6 +698,7 @@ struct NativeVrRenderStereoArgs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 struct NativeUltraRenderConfigArgs {
+    preset: Option<String>,
     path_tracer: Option<bool>,
     pt_bounces: Option<u32>,
     pt_spp: Option<u32>,
@@ -706,11 +707,39 @@ struct NativeUltraRenderConfigArgs {
     vol_sun_boost: Option<f32>,
     rtao: Option<bool>,
     rtao_rays: Option<u32>,
+    rt_reflections: Option<bool>,
+    rt_reflections_rays: Option<u32>,
+    contact_shadows: Option<bool>,
     cinema_post: Option<bool>,
+    auto_exposure: Option<bool>,
+    dof_enabled: Option<bool>,
+    focus_distance_m: Option<f32>,
+    aperture_fstop: Option<f32>,
+    motion_blur_enabled: Option<bool>,
+    ssss_strength: Option<f32>,
     agx_punch: Option<f32>,
     bloom_intensity: Option<f32>,
     tone_map: Option<ToneMapArg>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeSetGraphicsPresetArgs {
+    preset: Option<String>,
+    atmosphere: Option<bool>,
+    upscaler: Option<String>,
+    quality: Option<String>,
+    frame_gen: Option<String>,
+    rt_reflections: Option<bool>,
+    auto_exposure: Option<bool>,
+    dof: Option<bool>,
+    focus_distance_m: Option<f32>,
+    aperture_fstop: Option<f32>,
+    motion_blur: Option<bool>,
+    ssss_strength: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+struct NativeGraphicsCapabilitiesArgs {}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -1803,8 +1832,18 @@ impl McpDispatcher {
         );
         push(
             "native_ultra_render_config",
-            "Configure Path Tracer, Volumetric RT God-Rays, RTAO, and AgX Cinema Post.",
+            "Configure Path Tracer, RT Glossy Reflections (SVGF), Volumetric RT God-Rays, RTAO, and CineCamera AgX Post.",
             strict_schema_for::<NativeUltraRenderConfigArgs>(false),
+        );
+        push(
+            "native_set_graphics_preset",
+            "Apply one-click graphics preset (ultra_cinema|path_tracer|high_rt|balanced|performance), Physical Sky, CineCamera post, and Upscaler/FrameGen.",
+            strict_schema_for::<NativeSetGraphicsPresetArgs>(false),
+        );
+        push(
+            "native_graphics_capabilities",
+            "Inspect hardware ray tracing, active graphics preset, and detected DLSS 3.10 / FSR 2.4 / XeSS 3.0 / TSR upscaler SDKs.",
+            strict_schema_for::<NativeGraphicsCapabilitiesArgs>(false),
         );
         push(
             "native_anim_editor",

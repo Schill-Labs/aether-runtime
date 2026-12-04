@@ -217,18 +217,19 @@ pub struct StudioPalette {
 
 impl Default for StudioPalette {
     fn default() -> Self {
+        // UE5.5-inspired neutral charcoal workstation palette with crisp electric blue accents.
         Self {
-            bg_toolbar: [0.09, 0.11, 0.14, 0.98],
-            bg_panel: [0.075, 0.09, 0.115, 0.96],
-            bg_panel_alt: [0.10, 0.12, 0.155, 0.96],
-            bg_button: [0.14, 0.17, 0.22, 1.0],
-            bg_button_hover: [0.20, 0.25, 0.32, 1.0],
-            bg_button_active: [0.15, 0.42, 0.62, 1.0],
-            border: [0.22, 0.27, 0.34, 1.0],
-            text_primary: [0.92, 0.94, 0.97, 1.0],
-            text_muted: [0.62, 0.68, 0.76, 1.0],
-            accent_cyan: [0.22, 0.78, 0.92, 1.0],
-            accent_amber: [0.95, 0.68, 0.22, 1.0],
+            bg_toolbar: [0.102, 0.102, 0.106, 0.99],
+            bg_panel: [0.118, 0.118, 0.125, 0.98],
+            bg_panel_alt: [0.145, 0.145, 0.155, 0.98],
+            bg_button: [0.176, 0.176, 0.188, 1.0],
+            bg_button_hover: [0.235, 0.240, 0.255, 1.0],
+            bg_button_active: [0.176, 0.498, 0.976, 1.0],
+            border: [0.205, 0.205, 0.220, 1.0],
+            text_primary: [0.93, 0.94, 0.96, 1.0],
+            text_muted: [0.64, 0.66, 0.70, 1.0],
+            accent_cyan: [0.176, 0.498, 0.976, 1.0],
+            accent_amber: [0.96, 0.68, 0.20, 1.0],
         }
     }
 }

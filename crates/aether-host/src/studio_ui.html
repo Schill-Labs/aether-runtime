@@ -1955,6 +1955,31 @@
                   <button class="flat xs" onclick="toggleUltraPopover()">&#10005;</button>
                 </div>
                 <div class="pop-body">
+                  <div class="prop-row">
+                    <span class="prop-lbl">Graphics Preset</span>
+                    <select id="urt-preset" onchange="applyGraphicsPreset(this.value)">
+                      <option value="ultra_cinema" selected>Ultra Cinema (HW RT)</option>
+                      <option value="path_tracer">Path Tracer (Unbiased)</option>
+                      <option value="high_rt">High RT</option>
+                      <option value="balanced">Balanced (75% TSR)</option>
+                      <option value="performance">Performance (67% TSR)</option>
+                    </select>
+                  </div>
+                  <div class="prop-row">
+                    <span class="prop-lbl">Upscaler</span>
+                    <select id="urt-upscaler" onchange="applyGraphicsPreset(document.getElementById('urt-preset').value)">
+                      <option value="auto" selected>Auto (Best GPU SDK)</option>
+                      <option value="tsr">Aether TSR Native</option>
+                      <option value="dlss">NVIDIA DLSS 3.10</option>
+                      <option value="fsr">AMD FSR 2.4</option>
+                      <option value="xess">Intel XeSS 3.0</option>
+                    </select>
+                  </div>
+                  <div class="prop-row"><span class="prop-lbl">Detected SDKs</span><span class="prop-val" id="urt-sdk-caps" style="font-size:10px;opacity:.85">TSR Native</span></div>
+                  <div class="prop-row"><span class="prop-lbl">RT Reflections+SVGF</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-rtrefl" checked onchange="applyUltraConfig()"></div></div>
+                  <div class="prop-row"><span class="prop-lbl">Auto-Exposure</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-autoexp" checked onchange="applyUltraConfig()"></div></div>
+                  <div class="prop-row"><span class="prop-lbl">Bokeh DoF</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-dof" onchange="applyUltraConfig()"></div></div>
+                  <div class="prop-row"><span class="prop-lbl">Motion Blur</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-mblur" onchange="applyUltraConfig()"></div></div>
                   <div class="prop-row"><span class="prop-lbl">Path Tracer</span><div class="row" style="justify-content:flex-end"><input type="checkbox" id="urt-pt" onchange="applyUltraConfig()"></div></div>
                   <div class="prop-row">
                     <span class="prop-lbl">PT Bounces</span>
@@ -3783,11 +3808,12 @@
       clearViewportPendingMotion();
       const res = await callTool('native_load_sponza', { with_lights: true }, { silent: !!opts.silent });
       if (res && res.ok === false) return false;
-      await callTool('native_render_config', { taa: true, skylight_samples: 4, reflection_samples: 1, rt_gi: true, tone_map: 'agx', rt_denoise: 0.75 }, { silent: !!opts.silent });
+      await callTool('native_set_graphics_preset', { preset: 'ultra_cinema', atmosphere: true }, { silent: true });
+      await refreshGraphicsCaps();
       await refreshStatus();
       return new Promise((resolve) => {
         requestViewportFrame(false, () => {
-          if (!opts.silent) showToast('Loaded Sponza 262k courtyard', 'ok');
+          if (!opts.silent) showToast('Loaded Sponza 262k courtyard (Ultra Cinema)', 'ok');
           resolve(true);
         });
       });
@@ -3797,10 +3823,12 @@
       clearViewportPendingMotion();
       const res = await callTool('native_render_config', { studio_mode: true, taa: true, skylight_samples: 4, reflection_samples: 1, rt_gi: true, tone_map: 'agx', rt_denoise: 0.75 }, { silent: !!opts.silent });
       if (res && res.ok === false) return false;
+      await callTool('native_set_graphics_preset', { preset: 'ultra_cinema', atmosphere: true }, { silent: true });
+      await refreshGraphicsCaps();
       await refreshStatus();
       return new Promise((resolve) => {
         requestViewportFrame(false, () => {
-          if (!opts.silent) showToast('Switched to Photoreal Studio', 'ok');
+          if (!opts.silent) showToast('Switched to Photoreal Studio (Ultra Cinema)', 'ok');
           resolve(true);
         });
       });
@@ -3829,6 +3857,30 @@
       document.getElementById('urt-bloom-val').textContent = parseFloat(document.getElementById('urt-bloom').value).toFixed(2);
     }
 
+    async function refreshGraphicsCaps() {
+      const caps = await callTool('native_graphics_capabilities', {}, { silent: true });
+      if (!caps || !caps.capabilities) return;
+      const c = caps.capabilities;
+      const tags = [];
+      if (c.nvidia_dlss) tags.push('DLSS 3.10');
+      if (c.amd_fsr) tags.push('FSR 2.4');
+      if (c.intel_xess) tags.push('XeSS 3.0');
+      tags.push('TSR');
+      const el = document.getElementById('urt-sdk-caps');
+      if (el) el.textContent = tags.join(' / ');
+      const ps = document.getElementById('urt-preset');
+      if (ps && caps.active_preset) ps.value = caps.active_preset;
+    }
+
+    async function applyGraphicsPreset(preset) {
+      const upscaler = (document.getElementById('urt-upscaler') || {}).value || 'auto';
+      await callTool('native_set_graphics_preset', { preset, upscaler, atmosphere: preset !== 'performance' });
+      await refreshGraphicsCaps();
+      await refreshStatus();
+      requestViewportFrame(false);
+      showToast('Applied graphics preset: ' + preset, 'ok');
+    }
+
     async function applyUltraConfig() {
       syncUltraLabels();
       const args = {
@@ -3840,7 +3892,11 @@
         vol_sun_boost: parseFloat(document.getElementById('urt-sunboost').value),
         rtao: document.getElementById('urt-rtao').checked,
         rtao_rays: 8,
+        rt_reflections: !!(document.getElementById('urt-rtrefl') && document.getElementById('urt-rtrefl').checked),
         cinema_post: document.getElementById('urt-cinema').checked,
+        auto_exposure: !!(document.getElementById('urt-autoexp') && document.getElementById('urt-autoexp').checked),
+        dof_enabled: !!(document.getElementById('urt-dof') && document.getElementById('urt-dof').checked),
+        motion_blur_enabled: !!(document.getElementById('urt-mblur') && document.getElementById('urt-mblur').checked),
         agx_punch: parseFloat(document.getElementById('urt-agx').value),
         bloom_intensity: parseFloat(document.getElementById('urt-bloom').value),
         tone_map: document.getElementById('urt-tonemap').value

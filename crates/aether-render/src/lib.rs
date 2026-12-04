@@ -56,6 +56,7 @@ mod ray_shadows;
 pub mod restir;
 mod rt;
 mod rt_engine;
+pub mod rt_reflections;
 pub mod rtao;
 pub mod skinning_rt;
 mod surface;
@@ -63,6 +64,7 @@ mod taa;
 mod temporal;
 pub mod terrain;
 mod texture;
+pub mod upscaler;
 pub mod visbuffer;
 pub mod volumetric_rt;
 pub mod vr;
@@ -185,7 +187,12 @@ pub enum RenderBackend {
 
 pub use cinema_post::CinemaPostConfig;
 pub use path_tracer::PathTracerConfig;
+pub use rt_reflections::RtReflectionsConfig;
 pub use rtao::RtaoConfig;
+pub use upscaler::{
+    FrameGenMode, GraphicsPreset, UpscaleQuality, UpscalerCapabilities, UpscalerConfig,
+    UpscalerMode,
+};
 pub use volumetric_rt::VolumetricRtConfig;
 
 /// Diagnostic capture mode for visual critic & editor inspection passes.
@@ -421,6 +428,7 @@ struct GpuState {
     half_res_gi: Option<half_res_gi::HalfResGiPass>,
     path_tracer: Option<path_tracer::PathTracerPass>,
     volumetric_rt: Option<volumetric_rt::VolumetricRtPass>,
+    rt_reflections: Option<rt_reflections::RtReflectionsPass>,
     rtao: Option<rtao::RtaoPass>,
     cinema_post: Option<cinema_post::CinemaPostPass>,
     micromesh: Option<MicroMeshSceneGpu>,
@@ -469,8 +477,11 @@ pub struct Renderer {
     half_res_rt_gi: bool,
     path_tracer_cfg: PathTracerConfig,
     volumetric_rt_cfg: VolumetricRtConfig,
+    rt_reflections_cfg: RtReflectionsConfig,
     rtao_cfg: RtaoConfig,
     cinema_post_cfg: CinemaPostConfig,
+    upscaler_cfg: UpscalerConfig,
+    graphics_preset: GraphicsPreset,
     tone_map: ToneMap,
     exposure: f32,
     rcas_sharpness: f32,
@@ -591,8 +602,11 @@ impl Renderer {
             half_res_rt_gi: false,
             path_tracer_cfg: PathTracerConfig::default(),
             volumetric_rt_cfg: VolumetricRtConfig::default(),
+            rt_reflections_cfg: RtReflectionsConfig::default(),
             rtao_cfg: RtaoConfig::default(),
             cinema_post_cfg: CinemaPostConfig::default(),
+            upscaler_cfg: UpscalerConfig::default(),
+            graphics_preset: GraphicsPreset::Balanced,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -1645,8 +1659,11 @@ impl Renderer {
             half_res_rt_gi: false,
             path_tracer_cfg: PathTracerConfig::default(),
             volumetric_rt_cfg: VolumetricRtConfig::default(),
+            rt_reflections_cfg: RtReflectionsConfig::default(),
             rtao_cfg: RtaoConfig::default(),
             cinema_post_cfg: CinemaPostConfig::default(),
+            upscaler_cfg: UpscalerConfig::default(),
+            graphics_preset: GraphicsPreset::Balanced,
             tone_map: ToneMap::Reinhard,
             exposure: 1.0,
             rcas_sharpness: 0.0,
@@ -1768,6 +1785,7 @@ impl Renderer {
                 half_res_gi: None,
                 path_tracer: None,
                 volumetric_rt: None,
+                rt_reflections: None,
                 rtao: None,
                 cinema_post: None,
                 micromesh: None,
@@ -1943,8 +1961,14 @@ impl Renderer {
             if let Some(vrt) = gpu.volumetric_rt.as_mut() {
                 vrt.reset();
             }
+            if let Some(rt_refl) = gpu.rt_reflections.as_mut() {
+                rt_refl.reset();
+            }
             if let Some(ao) = gpu.rtao.as_mut() {
                 ao.reset();
+            }
+            if let Some(cinema) = gpu.cinema_post.as_ref() {
+                cinema.reset_exposure(&gpu.queue);
             }
         }
     }
@@ -2492,6 +2516,7 @@ impl Renderer {
             || gpu.restir.is_some()
             || gpu.half_res_gi.is_some()
             || gpu.path_tracer.is_some()
+            || gpu.rt_reflections.is_some()
             || gpu.rtao.is_some()
         {
             let scene_albedo = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -2551,6 +2576,9 @@ impl Renderer {
                     &scene_aux_view,
                     &scene_albedo_view,
                 );
+            }
+            if let Some(rt_refl) = &mut gpu.rt_reflections {
+                rt_refl.resize(&gpu.device, target_w, target_h);
             }
             gpu.pbr.scene_albedo = Some((scene_albedo, scene_albedo_view));
         }
@@ -3387,6 +3415,258 @@ impl Renderer {
                         albedo_view,
                     ));
                 }
+            }
+        }
+    }
+
+    pub fn path_tracer_config(&self) -> PathTracerConfig {
+        self.path_tracer_cfg
+    }
+
+    pub fn volumetric_rt_config(&self) -> VolumetricRtConfig {
+        self.volumetric_rt_cfg
+    }
+
+    pub fn rtao_config(&self) -> RtaoConfig {
+        self.rtao_cfg
+    }
+
+    /// Configure hardware ray-traced glossy specular reflections + 3-pass SVGF + micro-contact shadows.
+    pub fn set_rt_reflections_config(&mut self, cfg: RtReflectionsConfig) {
+        self.rt_reflections_cfg = cfg;
+        if cfg.enabled {
+            self.ensure_scene_albedo_and_mrt_pipelines(true);
+            let Some(gpu) = self.gpu.as_mut() else {
+                return;
+            };
+            if gpu.rt_reflections.is_none() {
+                if let Some(shadows) = &gpu.pbr.ray_shadows {
+                    gpu.rt_reflections = Some(rt_reflections::RtReflectionsPass::new(
+                        &gpu.device,
+                        self.render_width,
+                        self.render_height,
+                        &gpu.pbr.frame_bgl,
+                        &gpu.pbr.environment.layout,
+                        &shadows.layout,
+                    ));
+                }
+            }
+        }
+    }
+
+    pub fn rt_reflections_config(&self) -> RtReflectionsConfig {
+        self.rt_reflections_cfg
+    }
+
+    pub fn cinema_post_config(&self) -> CinemaPostConfig {
+        self.cinema_post_cfg
+    }
+
+    pub fn upscaler_config(&self) -> UpscalerConfig {
+        self.upscaler_cfg
+    }
+
+    pub fn graphics_preset(&self) -> GraphicsPreset {
+        self.graphics_preset
+    }
+
+    pub fn has_hardware_ray_tracing(&self) -> bool {
+        self.gpu
+            .as_ref()
+            .is_some_and(|g| g.pbr.ray_shadows.is_some())
+    }
+
+    /// Configure runtime upscaling & frame generation (applies optimal render scale and RCAS sharpening).
+    pub fn set_upscaler_config(&mut self, cfg: UpscalerConfig) {
+        self.upscaler_cfg = cfg;
+        let _ = self.set_render_scale(cfg.quality.render_scale());
+        self.set_rcas_sharpness(cfg.quality.rcas_sharpness());
+    }
+
+    /// Apply a cohesive AAA graphics quality preset across RT, GI, Reflections, Sky, CinemaPost & Upscaling.
+    pub fn apply_graphics_preset(&mut self, preset: GraphicsPreset) {
+        self.graphics_preset = preset;
+        let has_rt = self.has_hardware_ray_tracing();
+        let _ = self.set_temporal_aa(true);
+        match preset {
+            GraphicsPreset::UltraCinema => {
+                self.set_tone_map(ToneMap::AgX);
+                self.set_visbuffer_enabled(true);
+                self.set_rt_denoise(0.80);
+                let _ = self.set_ray_traced_gi(has_rt);
+                if has_rt {
+                    let _ = self.set_ray_traced_skylight_samples(2);
+                    let _ = self.set_ray_traced_reflections(2);
+                    self.set_half_res_rt_gi(true);
+                }
+                self.set_path_tracer_config(PathTracerConfig { enabled: false, ..Default::default() });
+                self.set_rt_reflections_config(RtReflectionsConfig {
+                    enabled: has_rt,
+                    rays_per_pixel: 1,
+                    max_roughness: 0.68,
+                    intensity: 1.0,
+                    svgf_iterations: 3,
+                    contact_shadows: true,
+                    contact_shadow_length: 0.28,
+                });
+                self.set_rtao_config(RtaoConfig {
+                    enabled: has_rt,
+                    radius_m: 0.85,
+                    rays_per_pixel: 6,
+                    intensity: 1.15,
+                    bias_m: 0.012,
+                });
+                self.set_volumetric_rt_config(VolumetricRtConfig {
+                    enabled: has_rt,
+                    density: 0.028,
+                    scattering: 0.95,
+                    anisotropy_g: 0.74,
+                    height_falloff: 0.18,
+                    max_distance_m: 34.0,
+                    steps: 20,
+                    sun_boost: 1.25,
+                    point_light_boost: 0.85,
+                    fog_color: [0.92, 0.89, 0.82],
+                });
+                self.set_cinema_post_config(CinemaPostConfig {
+                    enabled: true,
+                    bloom_intensity: 0.24,
+                    bloom_threshold: 1.05,
+                    anamorphic_intensity: 0.12,
+                    agx_punch: 1.08,
+                    clarity_strength: 0.18,
+                    chromatic_dispersion: 0.0010,
+                    film_grain: 0.005,
+                    vignette_strength: 0.16,
+                    exposure: 1.0,
+                    auto_exposure: true,
+                    min_ev100: -2.0,
+                    max_ev100: 6.0,
+                    exposure_compensation: 0.15,
+                    adapt_speed_up: 3.0,
+                    adapt_speed_down: 1.5,
+                    dof_enabled: false,
+                    motion_blur_enabled: true,
+                    motion_blur_strength: 0.45,
+                    ssss_strength: 0.30,
+                    ..Default::default()
+                });
+                self.set_upscaler_config(UpscalerConfig {
+                    mode: UpscalerMode::Auto,
+                    quality: UpscaleQuality::Native,
+                    frame_gen: FrameGenMode::Auto,
+                });
+            }
+            GraphicsPreset::PathTracer => {
+                self.set_tone_map(ToneMap::AgX);
+                self.set_rt_denoise(0.0);
+                self.set_rt_reflections_config(RtReflectionsConfig { enabled: false, ..Default::default() });
+                self.set_rtao_config(RtaoConfig { enabled: false, ..Default::default() });
+                self.set_volumetric_rt_config(VolumetricRtConfig { enabled: false, ..Default::default() });
+                self.set_path_tracer_config(PathTracerConfig {
+                    enabled: has_rt,
+                    max_bounces: 4,
+                    samples_per_frame: 2,
+                    firefly_clamp: 14.0,
+                    sky_bounce_boost: 1.0,
+                });
+                self.set_cinema_post_config(CinemaPostConfig {
+                    enabled: true,
+                    bloom_intensity: 0.20,
+                    anamorphic_intensity: 0.10,
+                    agx_punch: 1.06,
+                    clarity_strength: 0.12,
+                    film_grain: 0.003,
+                    vignette_strength: 0.14,
+                    auto_exposure: false,
+                    ..Default::default()
+                });
+                self.set_upscaler_config(UpscalerConfig {
+                    mode: UpscalerMode::Auto,
+                    quality: UpscaleQuality::Native,
+                    frame_gen: FrameGenMode::Off,
+                });
+            }
+            GraphicsPreset::HighRt => {
+                self.set_tone_map(ToneMap::AgX);
+                self.set_visbuffer_enabled(true);
+                self.set_rt_denoise(0.75);
+                let _ = self.set_ray_traced_gi(has_rt);
+                if has_rt {
+                    let _ = self.set_ray_traced_skylight_samples(1);
+                    let _ = self.set_ray_traced_reflections(1);
+                    self.set_half_res_rt_gi(true);
+                }
+                self.set_path_tracer_config(PathTracerConfig { enabled: false, ..Default::default() });
+                self.set_rt_reflections_config(RtReflectionsConfig {
+                    enabled: has_rt,
+                    rays_per_pixel: 1,
+                    max_roughness: 0.55,
+                    intensity: 0.90,
+                    svgf_iterations: 2,
+                    contact_shadows: true,
+                    contact_shadow_length: 0.22,
+                });
+                self.set_rtao_config(RtaoConfig { enabled: false, ..Default::default() });
+                self.set_volumetric_rt_config(VolumetricRtConfig { enabled: false, ..Default::default() });
+                self.set_cinema_post_config(CinemaPostConfig {
+                    enabled: true,
+                    bloom_intensity: 0.20,
+                    anamorphic_intensity: 0.08,
+                    agx_punch: 1.06,
+                    clarity_strength: 0.14,
+                    film_grain: 0.004,
+                    vignette_strength: 0.12,
+                    auto_exposure: true,
+                    ..Default::default()
+                });
+                self.set_upscaler_config(UpscalerConfig {
+                    mode: UpscalerMode::Auto,
+                    quality: UpscaleQuality::Quality,
+                    frame_gen: FrameGenMode::Auto,
+                });
+            }
+            GraphicsPreset::Balanced => {
+                self.set_tone_map(ToneMap::AcesFilmic);
+                self.set_visbuffer_enabled(true);
+                self.set_rt_denoise(0.5);
+                let _ = self.set_ray_traced_gi(false);
+                self.set_path_tracer_config(PathTracerConfig { enabled: false, ..Default::default() });
+                self.set_rt_reflections_config(RtReflectionsConfig { enabled: false, ..Default::default() });
+                self.set_rtao_config(RtaoConfig { enabled: false, ..Default::default() });
+                self.set_volumetric_rt_config(VolumetricRtConfig { enabled: false, ..Default::default() });
+                self.set_cinema_post_config(CinemaPostConfig {
+                    enabled: true,
+                    bloom_intensity: 0.18,
+                    anamorphic_intensity: 0.0,
+                    agx_punch: 1.04,
+                    clarity_strength: 0.10,
+                    chromatic_dispersion: 0.0,
+                    film_grain: 0.0,
+                    vignette_strength: 0.10,
+                    ..Default::default()
+                });
+                self.set_upscaler_config(UpscalerConfig {
+                    mode: UpscalerMode::Auto,
+                    quality: UpscaleQuality::Quality,
+                    frame_gen: FrameGenMode::Off,
+                });
+            }
+            GraphicsPreset::Performance => {
+                self.set_tone_map(ToneMap::AcesFilmic);
+                self.set_visbuffer_enabled(true);
+                self.set_rt_denoise(0.0);
+                let _ = self.set_ray_traced_gi(false);
+                self.set_path_tracer_config(PathTracerConfig { enabled: false, ..Default::default() });
+                self.set_rt_reflections_config(RtReflectionsConfig { enabled: false, ..Default::default() });
+                self.set_rtao_config(RtaoConfig { enabled: false, ..Default::default() });
+                self.set_volumetric_rt_config(VolumetricRtConfig { enabled: false, ..Default::default() });
+                self.set_cinema_post_config(CinemaPostConfig { enabled: false, ..Default::default() });
+                self.set_upscaler_config(UpscalerConfig {
+                    mode: UpscalerMode::Auto,
+                    quality: UpscaleQuality::Performance,
+                    frame_gen: FrameGenMode::Auto,
+                });
             }
         }
     }
@@ -4804,6 +5084,13 @@ impl Renderer {
             && gpu.temporal.is_some()
             && gpu.pbr.ray_shadows.is_some()
             && gpu.volumetric_rt.is_some();
+        let use_rt_reflections = !use_path_tracer
+            && self.rt_reflections_cfg.enabled
+            && gpu.temporal.is_some()
+            && gpu.pbr.ray_shadows.is_some()
+            && gpu.rt_reflections.is_some()
+            && gpu.pbr.scene_albedo.is_some()
+            && gpu.pbr.half_gi_pipelines.is_some();
         let use_cinema_post = self.cinema_post_cfg.enabled
             && gpu.temporal.is_some()
             && gpu.cinema_post.is_some();
@@ -5375,7 +5662,7 @@ impl Renderer {
         }
 
         // Pass 1: PBR + EnvRadiance IBL → scene color/aux/depth (+ optional exact albedo MRT for ReSTIR / Half-Res GI / PathTracer / RTAO / Albedo diagnostic)
-        let use_half_gi_mrt = use_half_res_gi || use_path_tracer || use_rtao;
+        let use_half_gi_mrt = use_half_res_gi || use_path_tracer || use_rtao || use_rt_reflections;
         let use_restir_albedo = ((self.restir_gi_enabled
             && !self.dynamic_lights.is_empty()
             && gpu.pbr.restir_pipelines.is_some())
@@ -6489,6 +6776,33 @@ impl Renderer {
             }
         }
 
+        // Pass 2A.5: Hardware Ray-Traced Glossy Specular Reflections + 3-Pass SVGF + Contact Micro-Shadows
+        if use_rt_reflections {
+            if let (Some(rt_refl), Some(shadows), Some(temporal), Some((_, albedo_view))) = (
+                &mut gpu.rt_reflections,
+                &gpu.pbr.ray_shadows,
+                &gpu.temporal,
+                &gpu.pbr.scene_albedo,
+            ) {
+                rt_refl.execute(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut encoder,
+                    &self.rt_reflections_cfg,
+                    inv_vp,
+                    previous,
+                    [self.camera.znear, self.camera.zfar],
+                    &gpu.pbr.bind_group,
+                    &gpu.pbr.environment.group,
+                    &shadows.bind_group,
+                    &gpu.pbr.depth_view,
+                    &gpu.pbr.scene_aux_view,
+                    albedo_view,
+                    &temporal.color_view,
+                );
+            }
+        }
+
         // Pass 2B: Hardware-Ray-Traced Micro-Contact AO & Multi-Bounce Colored Crevice Shadowing
         if use_rtao {
             if let (Some(ao), Some(shadows), Some(temporal)) = (
@@ -6524,6 +6838,19 @@ impl Renderer {
                     self.weather_params[0],
                     &gpu.pbr.bind_group,
                     &shadows.bind_group,
+                    &temporal.color_view,
+                );
+            }
+        }
+
+        // Composite Bruneton Physical Sky + Sun Disk + Volumetric Clouds into linear HDR BEFORE TAA/CinemaPost
+        // whenever both Atmosphere and CinemaPost are active so sky, clouds, bloom, auto-exposure & AgX combine!
+        if use_cinema_post && self.atmosphere_config.enabled {
+            if let Some(temporal) = &gpu.temporal {
+                gpu.atmosphere.render_sky_hdr(
+                    &gpu.device,
+                    &mut encoder,
+                    &gpu.pbr.depth_view,
                     &temporal.color_view,
                 );
             }
@@ -6568,6 +6895,10 @@ impl Renderer {
                     hdr_view,
                     hdr_size,
                     output_view.unwrap_or(&gpu.view),
+                    Some(&gpu.pbr.depth_view),
+                    Some(&temporal.motion_view),
+                    [self.camera.znear, self.camera.zfar],
+                    1.0 / 60.0,
                 );
             }
         } else if draw_post {
@@ -18584,5 +18915,79 @@ mod tests {
     fn gpu_m2_6_rtx5060ti_benchmarks_dx12_and_vulkan() {
         run_m2_6_rtx5060ti_benchmarks(wgpu::Backends::DX12, "DX12");
         run_m2_6_rtx5060ti_benchmarks(wgpu::Backends::VULKAN, "Vulkan");
+    }
+
+    #[test]
+    fn ultra_cinema_preset_rt_reflections_sky_and_cinema_post() {
+        let instance = wgpu::Instance::new(preferred_instance_descriptor(wgpu::Backends::DX12));
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .expect("DX12 adapter");
+        let mut r = pollster::block_on(Renderer::open_offscreen_taa_on_adapter(
+            320, 180, &adapter, true,
+        ))
+        .expect("DX12 RT TAA offscreen renderer");
+        let caps = UpscalerCapabilities::detect();
+        assert!(caps.tsr_native_available && caps.aether_fg_available);
+
+        r.set_atmosphere_config(AtmosphereConfig {
+            enabled: true,
+            ..Default::default()
+        });
+        r.apply_graphics_preset(GraphicsPreset::UltraCinema);
+        let mut cpost = r.cinema_post_config();
+        cpost.dof_enabled = true;
+        cpost.focus_distance_m = 4.5;
+        cpost.aperture_fstop = 2.0;
+        cpost.motion_blur_enabled = true;
+        cpost.ssss_strength = 0.35;
+        r.set_cinema_post_config(cpost);
+
+        r.set_camera(Camera {
+            eye: [0.0, 2.2, 6.0],
+            target: [0.0, 1.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fovy_deg: 50.0,
+            znear: 0.1,
+            zfar: 200.0,
+        });
+        r.set_instances(&[
+            MeshInstance {
+                position: [0.0, 0.0, 0.0],
+                scale: 6.0,
+                yaw: 0.0,
+                albedo: [0.65, 0.68, 0.72],
+                metallic: 0.85,
+                roughness: 0.18,
+            },
+            MeshInstance {
+                position: [0.0, 1.2, 0.0],
+                scale: 1.4,
+                yaw: 0.4,
+                albedo: [0.85, 0.42, 0.25],
+                metallic: 0.15,
+                roughness: 0.32,
+            },
+        ]);
+
+        for _ in 0..4 {
+            assert!(r.frame(), "ultra cinema GPU frame should submit");
+        }
+        let last = pollster::block_on(r.capture_rgba()).expect("ultra cinema capture");
+        assert_eq!(last.len(), 320 * 180 * 4);
+        let non_black = last
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 5 || p[1] > 5 || p[2] > 5)
+            .count();
+        assert!(
+            non_black > 320 * 180 / 3,
+            "expected rich lit UltraCinema+Sky+RtReflections frame, got {non_black} non-black px"
+        );
     }
 }

@@ -460,6 +460,7 @@ fn configure_golden_hour(renderer: &mut Renderer, wetness: f32, time_s: f32) {
         film_grain: 0.006,
         vignette_strength: 0.18,
         exposure: 1.25,
+        ..Default::default()
     });
     renderer.set_particles(&[]);
     renderer.set_particle_streaks(&[]);
@@ -510,6 +511,7 @@ fn configure_storm_cinema(renderer: &mut Renderer, time_s: f32) {
         film_grain: 0.008,
         vignette_strength: 0.20,
         exposure: 1.24,
+        ..Default::default()
     });
 
     let mut particles = Vec::with_capacity(64);
@@ -644,6 +646,7 @@ fn run_capture_ultra(out_dir: &Path) -> Result<(), Box<dyn Error>> {
             film_grain: 0.005,
             vignette_strength: 0.16,
             exposure: 1.28,
+            ..Default::default()
         });
 
         let cam_p = Camera {

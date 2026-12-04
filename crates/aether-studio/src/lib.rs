@@ -18,12 +18,15 @@ pub mod win32_shell;
 
 pub use ai_assistant::{AiAssistantSubsystem, AiFocusField};
 pub use app::{
-    run_headless_ui_test, run_smoke_test, HeadlessFrameReport, HeadlessUiTestReport, StudioApp,
-    StudioSmokeReport,
+    run_capture_png, run_headless_ui_test, run_smoke_test, HeadlessFrameReport,
+    HeadlessUiTestReport, StudioApp, StudioSmokeReport,
 };
 pub use asset_browser::{AssetBrowserState, AssetEntry};
 pub use blueprint_editor::BlueprintSubsystem;
-pub use config::{BackendPreference, CliMode, CliOptions, PresentModePreference, StudioConfig};
+pub use config::{
+    BackendPreference, CliMode, CliOptions, GraphicsPresetPreference, PresentModePreference,
+    StudioConfig,
+};
 pub use game_ui_editor::{GameUiDocMode, GameUiSubsystem};
 pub use gizmo_ctrl::GizmoController;
 pub use input_bridge::{GamepadSnapshot, InputBridge, SyntheticInputOverride};

@@ -1,7 +1,8 @@
 use crate::{
-    Camera, ClearColor, HdrEnvironment, IndexedMaterial, IndexedMesh, Light, MeshInstance,
-    OpaqueBaseColor, PbrTextureSet, PointLight, RenderError, Renderer, TemporalFrame,
-    TemporalInstance, ToneMap,
+    AtmosphereConfig, Camera, CinemaPostConfig, ClearColor, GraphicsPreset, HdrEnvironment,
+    IndexedMaterial, IndexedMesh, Light, MeshInstance, OpaqueBaseColor, PathTracerConfig,
+    PbrTextureSet, PointLight, RenderError, Renderer, RtReflectionsConfig, RtaoConfig,
+    TemporalFrame, TemporalInstance, ToneMap, UpscalerConfig, VolumetricRtConfig,
 };
 
 /// Swapchain presentation mode preference for `SurfaceRenderer`.
@@ -396,6 +397,57 @@ impl<'window> SurfaceRenderer<'window> {
 
     pub fn set_tone_map(&mut self, mode: ToneMap) {
         self.renderer.set_tone_map(mode);
+    }
+
+    pub fn apply_graphics_preset(&mut self, preset: GraphicsPreset) {
+        self.renderer.apply_graphics_preset(preset);
+    }
+
+    pub fn graphics_preset(&self) -> GraphicsPreset {
+        self.renderer.graphics_preset()
+    }
+
+    pub fn set_upscaler_config(&mut self, cfg: UpscalerConfig) {
+        self.renderer.set_upscaler_config(cfg);
+    }
+
+    pub fn set_cinema_post_config(&mut self, cfg: CinemaPostConfig) {
+        self.renderer.set_cinema_post_config(cfg);
+    }
+
+    pub fn set_rtao_config(&mut self, cfg: RtaoConfig) {
+        self.renderer.set_rtao_config(cfg);
+    }
+
+    pub fn set_volumetric_rt_config(&mut self, cfg: VolumetricRtConfig) {
+        self.renderer.set_volumetric_rt_config(cfg);
+    }
+
+    pub fn set_rt_reflections_config(&mut self, cfg: RtReflectionsConfig) {
+        self.renderer.set_rt_reflections_config(cfg);
+    }
+
+    pub fn set_path_tracer_config(&mut self, cfg: PathTracerConfig) {
+        self.renderer.set_path_tracer_config(cfg);
+    }
+
+    pub fn set_restir_gi_enabled(&mut self, enabled: bool) {
+        self.renderer.set_restir_gi_enabled(enabled);
+    }
+
+    pub fn set_atmosphere_config(&mut self, cfg: AtmosphereConfig) {
+        self.renderer.set_atmosphere_config(cfg);
+    }
+
+    pub fn set_visbuffer_enabled(&mut self, enabled: bool) {
+        self.renderer.set_visbuffer_enabled(enabled);
+    }
+
+    pub fn configure_virtual_texturing(
+        &mut self,
+        config: crate::VTexBudgetConfig,
+    ) -> Result<(), RenderError> {
+        self.renderer.configure_virtual_texturing(config)
     }
 
     pub fn set_exposure(&mut self, exposure: f32) -> Result<(), RenderError> {

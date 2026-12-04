@@ -1,6 +1,7 @@
 use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::OnceLock;
 
 pub const GLYPH_W: u32 = 8;
 pub const GLYPH_H: u32 = 16;
@@ -11,6 +12,246 @@ const ATLAS_COLS: u32 = 16;
 const ATLAS_ROWS: u32 = GLYPH_COUNT.div_ceil(ATLAS_COLS);
 const ATLAS_W: u32 = ATLAS_COLS * GLYPH_W;
 const ATLAS_H: u32 = ATLAS_ROWS * GLYPH_H;
+
+const HQ_CELL_W: u32 = 32;
+const HQ_CELL_H: u32 = 32;
+const HQ_ATLAS_COLS: u32 = 16;
+const HQ_ATLAS_ROWS: u32 = 6;
+const HQ_ATLAS_W: u32 = HQ_ATLAS_COLS * HQ_CELL_W; // 512
+const HQ_ATLAS_H: u32 = HQ_ATLAS_ROWS * HQ_CELL_H; // 192
+const HQ_SUPERSAMPLE: f32 = 2.0;
+
+#[derive(Clone, Copy, Debug)]
+struct GlyphEntry {
+    uv_rect: [f32; 4],
+    x_off: f32,
+    y_off: f32,
+    w: f32,
+    h: f32,
+    advance: f32,
+}
+
+struct FontAtlasData {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+    glyphs: [GlyphEntry; 95],
+    antialiased: bool,
+}
+
+static STUDIO_FONT_ATLAS: OnceLock<FontAtlasData> = OnceLock::new();
+
+fn studio_font_atlas() -> &'static FontAtlasData {
+    STUDIO_FONT_ATLAS.get_or_init(build_studio_font_atlas)
+}
+
+#[cfg(windows)]
+fn try_build_win32_segoe_atlas() -> Option<FontAtlasData> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateFontW, DeleteDC, DeleteObject, GetGlyphOutlineW, GetTextMetricsW,
+        SelectObject, ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
+        FF_SWISS, FIXED, FW_NORMAL, GGO_GRAY8_BITMAP, GLYPHMETRICS, MAT2, OUT_TT_PRECIS,
+        TEXTMETRICW,
+    };
+
+    unsafe {
+        let hdc = CreateCompatibleDC(None);
+        if hdc.is_invalid() {
+            return None;
+        }
+        let mut face: Vec<u16> = "Segoe UI".encode_utf16().collect();
+        face.push(0);
+        // 28px em height at 2x supersampling => crisp 14px logical UI font (fits 16px line height).
+        let hfont = CreateFontW(
+            -28,
+            0,
+            0,
+            0,
+            FW_NORMAL.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_TT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            (DEFAULT_PITCH.0 | FF_SWISS.0) as u32,
+            PCWSTR(face.as_ptr()),
+        );
+        if hfont.is_invalid() {
+            let _ = DeleteDC(hdc);
+            return None;
+        }
+        let old_obj = SelectObject(hdc, hfont.into());
+        let mut tm = TEXTMETRICW::default();
+        if !GetTextMetricsW(hdc, &mut tm).as_bool() {
+            let _ = SelectObject(hdc, old_obj);
+            let _ = DeleteObject(hfont.into());
+            let _ = DeleteDC(hdc);
+            return None;
+        }
+        let ascent = tm.tmAscent.max(1) as f32;
+
+        let mat2 = MAT2 {
+            eM11: FIXED { fract: 0, value: 1 },
+            eM12: FIXED { fract: 0, value: 0 },
+            eM21: FIXED { fract: 0, value: 0 },
+            eM22: FIXED { fract: 0, value: 1 },
+        };
+
+        let mut pixels = vec![0u8; (HQ_ATLAS_W * HQ_ATLAS_H) as usize];
+        let mut glyphs = [GlyphEntry {
+            uv_rect: [0.0; 4],
+            x_off: 0.0,
+            y_off: 0.0,
+            w: 0.0,
+            h: 0.0,
+            advance: 6.0,
+        }; 95];
+
+        let mut populated_bytes = 0usize;
+        for code in FIRST_ASCII..=LAST_ASCII {
+            let idx = (code - FIRST_ASCII) as usize;
+            let col = (idx as u32) % HQ_ATLAS_COLS;
+            let row = (idx as u32) / HQ_ATLAS_COLS;
+            let cell_x = col * HQ_CELL_W;
+            let cell_y = row * HQ_CELL_H;
+
+            let mut gm = GLYPHMETRICS::default();
+            let byte_count = GetGlyphOutlineW(
+                hdc,
+                code as u32,
+                GGO_GRAY8_BITMAP,
+                &mut gm,
+                0,
+                None,
+                &mat2,
+            );
+            let adv_logical = (gm.gmCellIncX.max(6) as f32 / HQ_SUPERSAMPLE).clamp(3.0, 14.0);
+            if byte_count == u32::MAX || byte_count == 0 || gm.gmBlackBoxX == 0 || gm.gmBlackBoxY == 0
+            {
+                glyphs[idx] = GlyphEntry {
+                    uv_rect: [0.0; 4],
+                    x_off: 0.0,
+                    y_off: 0.0,
+                    w: 0.0,
+                    h: 0.0,
+                    advance: adv_logical,
+                };
+                continue;
+            }
+
+            let mut buf = vec![0u8; byte_count as usize];
+            let written = GetGlyphOutlineW(
+                hdc,
+                code as u32,
+                GGO_GRAY8_BITMAP,
+                &mut gm,
+                byte_count,
+                Some(buf.as_mut_ptr().cast()),
+                &mat2,
+            );
+            if written == u32::MAX {
+                glyphs[idx].advance = adv_logical;
+                continue;
+            }
+
+            let stride = ((gm.gmBlackBoxX + 3) & !3) as usize;
+            let copy_w = gm.gmBlackBoxX.min(HQ_CELL_W - 2);
+            let copy_h = gm.gmBlackBoxY.min(HQ_CELL_H - 2);
+            let dst_x0 = cell_x + 1;
+            let dst_y0 = cell_y + 1;
+
+            for y in 0..copy_h {
+                for x in 0..copy_w {
+                    let src_idx = y as usize * stride + x as usize;
+                    if src_idx < buf.len() {
+                        let level = buf[src_idx].min(64) as u32;
+                        let alpha = ((level * 255 + 32) / 64).min(255) as u8;
+                        if alpha > 0 {
+                            populated_bytes += 1;
+                        }
+                        pixels[((dst_y0 + y) * HQ_ATLAS_W + (dst_x0 + x)) as usize] = alpha;
+                    }
+                }
+            }
+
+            let u0 = dst_x0 as f32 / HQ_ATLAS_W as f32;
+            let v0 = dst_y0 as f32 / HQ_ATLAS_H as f32;
+            let u1 = (dst_x0 + copy_w) as f32 / HQ_ATLAS_W as f32;
+            let v1 = (dst_y0 + copy_h) as f32 / HQ_ATLAS_H as f32;
+            let x_off = gm.gmptGlyphOrigin.x as f32 / HQ_SUPERSAMPLE;
+            let y_off = (ascent - gm.gmptGlyphOrigin.y as f32) / HQ_SUPERSAMPLE;
+
+            glyphs[idx] = GlyphEntry {
+                uv_rect: [u0, v0, u1, v1],
+                x_off,
+                y_off,
+                w: copy_w as f32 / HQ_SUPERSAMPLE,
+                h: copy_h as f32 / HQ_SUPERSAMPLE,
+                advance: adv_logical,
+            };
+        }
+
+        let _ = SelectObject(hdc, old_obj);
+        let _ = DeleteObject(hfont.into());
+        let _ = DeleteDC(hdc);
+
+        if populated_bytes < 500 {
+            return None;
+        }
+        Some(FontAtlasData {
+            width: HQ_ATLAS_W,
+            height: HQ_ATLAS_H,
+            pixels,
+            glyphs,
+            antialiased: true,
+        })
+    }
+}
+
+fn build_studio_font_atlas() -> FontAtlasData {
+    #[cfg(windows)]
+    if let Some(win_atlas) = try_build_win32_segoe_atlas() {
+        return win_atlas;
+    }
+
+    let pixels = build_ascii_atlas_r8();
+    let mut glyphs = [GlyphEntry {
+        uv_rect: [0.0; 4],
+        x_off: 0.0,
+        y_off: 0.0,
+        w: GLYPH_W as f32,
+        h: GLYPH_H as f32,
+        advance: GLYPH_W as f32,
+    }; 95];
+    for code in FIRST_ASCII..=LAST_ASCII {
+        let idx = (code - FIRST_ASCII) as usize;
+        let col = (idx as u32) % ATLAS_COLS;
+        let row = (idx as u32) / ATLAS_COLS;
+        glyphs[idx] = GlyphEntry {
+            uv_rect: [
+                (col * GLYPH_W) as f32 / ATLAS_W as f32,
+                (row * GLYPH_H) as f32 / ATLAS_H as f32,
+                ((col + 1) * GLYPH_W) as f32 / ATLAS_W as f32,
+                ((row + 1) * GLYPH_H) as f32 / ATLAS_H as f32,
+            ],
+            x_off: 0.0,
+            y_off: 0.0,
+            w: if code == b' ' { 0.0 } else { GLYPH_W as f32 },
+            h: if code == b' ' { 0.0 } else { GLYPH_H as f32 },
+            advance: GLYPH_W as f32,
+        };
+    }
+    FontAtlasData {
+        width: ATLAS_W,
+        height: ATLAS_H,
+        pixels,
+        glyphs,
+        antialiased: false,
+    }
+}
 
 /// Single instanced 2D UI quad (either SDF rounded box or bitmap glyph).
 #[repr(C)]
@@ -91,8 +332,7 @@ impl UiDrawList {
             return;
         }
         self.text_runs += 1;
-        let adv_x = GLYPH_W as f32 * scale;
-        let glyph_h = GLYPH_H as f32 * scale;
+        let atlas = studio_font_atlas();
         let mut cursor_x = x;
         for ch in text.chars() {
             let code = ch as u32;
@@ -101,28 +341,35 @@ impl UiDrawList {
             } else {
                 b'?'
             };
-            if ascii != b' ' {
-                let idx = (ascii - FIRST_ASCII) as u32;
-                let col = idx % ATLAS_COLS;
-                let row = idx / ATLAS_COLS;
-                let u0 = (col * GLYPH_W) as f32 / ATLAS_W as f32;
-                let v0 = (row * GLYPH_H) as f32 / ATLAS_H as f32;
-                let u1 = ((col + 1) * GLYPH_W) as f32 / ATLAS_W as f32;
-                let v1 = ((row + 1) * GLYPH_H) as f32 / ATLAS_H as f32;
+            let g = atlas.glyphs[(ascii - FIRST_ASCII) as usize];
+            if g.w > 0.0 && g.h > 0.0 {
+                let gx = (cursor_x + g.x_off * scale).round();
+                let gy = (y + g.y_off * scale).round();
                 self.push_instance(UiQuadInstance {
-                    rect: [cursor_x, y, adv_x, glyph_h],
-                    uv_rect: [u0, v0, u1, v1],
+                    rect: [gx, gy, g.w * scale, g.h * scale],
+                    uv_rect: g.uv_rect,
                     color,
                     border_color: [0.0; 4],
                     params: [0.0, 0.0, 1.0, 0.0],
                 });
             }
-            cursor_x += adv_x;
+            cursor_x += g.advance * scale;
         }
     }
 
     pub fn measure_text_width(text: &str, scale: f32) -> f32 {
-        text.chars().count() as f32 * (GLYPH_W as f32 * scale)
+        let atlas = studio_font_atlas();
+        let mut width = 0.0f32;
+        for ch in text.chars() {
+            let code = ch as u32;
+            let ascii = if (FIRST_ASCII as u32..=LAST_ASCII as u32).contains(&code) {
+                code as u8
+            } else {
+                b'?'
+            };
+            width += atlas.glyphs[(ascii - FIRST_ASCII) as usize].advance * scale;
+        }
+        width
     }
 }
 
@@ -146,12 +393,12 @@ pub struct UiRenderer {
 
 impl UiRenderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, initial_format: wgpu::TextureFormat) -> Self {
-        let atlas_bytes = build_ascii_atlas_r8();
+        let font = studio_font_atlas();
         let atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("aether-studio-font-atlas"),
             size: wgpu::Extent3d {
-                width: ATLAS_W,
-                height: ATLAS_H,
+                width: font.width,
+                height: font.height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -168,23 +415,28 @@ impl UiRenderer {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &atlas_bytes,
+            &font.pixels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(ATLAS_W),
-                rows_per_image: Some(ATLAS_H),
+                bytes_per_row: Some(font.width),
+                rows_per_image: Some(font.height),
             },
             wgpu::Extent3d {
-                width: ATLAS_W,
-                height: ATLAS_H,
+                width: font.width,
+                height: font.height,
                 depth_or_array_layers: 1,
             },
         );
         let atlas_view = atlas_tex.create_view(&Default::default());
+        let filter = if font.antialiased {
+            wgpu::FilterMode::Linear
+        } else {
+            wgpu::FilterMode::Nearest
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("aether-studio-font-sampler"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
+            mag_filter: filter,
+            min_filter: filter,
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
@@ -647,5 +899,15 @@ mod tests {
         assert_eq!(atlas.len(), (ATLAS_W * ATLAS_H) as usize);
         let non_zero = atlas.iter().filter(|&&b| b > 0).count();
         assert!(non_zero > 500, "expected populated bitmap glyphs, got {non_zero}");
+    }
+
+    #[test]
+    fn segoe_ui_atlas_has_antialiased_glyphs() {
+        let atlas = studio_font_atlas();
+        assert!(atlas.width >= ATLAS_W && atlas.height >= ATLAS_H);
+        let non_zero = atlas.pixels.iter().filter(|&&b| b > 0).count();
+        assert!(non_zero > 1000, "expected populated Studio font atlas, got {non_zero}");
+        let w = UiDrawList::measure_text_width("Aether Studio", 1.0);
+        assert!(w > 40.0 && w < 200.0, "unexpected measured width {w}");
     }
 }

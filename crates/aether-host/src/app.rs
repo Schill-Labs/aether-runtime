@@ -14,11 +14,12 @@ use aether_agent::{ToolRuntime, PROTOCOL};
 use aether_core::world_doc::{EntityId, MeshRef, PhysicsComponentRef, Transform};
 use aether_render::{
     cook_udim_tiles_hdr_f32, cook_udim_tiles_rgba8, measure_capture_quality, AetherFrameGen,
-    Camera, ClearColor, DiagnosticMode, DynamicLightGpu, GizmoAxis, GizmoDrawState, GizmoMode,
-    Light, MaterialCompileTarget, MaterialEdge, MaterialGraph, MaterialNode, MaterialNodeKind,
-    MaterialShadingModel, PointLight, RenderBackend, RenderCameraDef, Renderer, SkinnedMeshDesc,
-    TemporalInstance, ToneMap, VTexBudgetConfig, VTexCookFormat, VTexTileConfig, VTexVertex,
-    MAX_ARKIT_MORPHS,
+    AtmosphereConfig, Camera, ClearColor, DiagnosticMode, DynamicLightGpu, FrameGenMode, GizmoAxis,
+    GizmoDrawState, GizmoMode, GraphicsPreset, Light, MaterialCompileTarget, MaterialEdge,
+    MaterialGraph, MaterialNode, MaterialNodeKind, MaterialShadingModel, PointLight, RenderBackend,
+    RenderCameraDef, Renderer, RtReflectionsConfig, SkinnedMeshDesc, TemporalInstance, ToneMap,
+    UpscaleQuality, UpscalerCapabilities, UpscalerMode, VTexBudgetConfig,
+    VTexCookFormat, VTexTileConfig, VTexVertex, MAX_ARKIT_MORPHS,
 };
 use glam::{EulerRot, Quat, Vec3};
 use serde_json::{json, Value};
@@ -725,6 +726,8 @@ impl NativeAgentSession {
                     "native_vr_render_stereo",
                     "native_engine_introspect",
                     "native_ultra_render_config",
+                    "native_set_graphics_preset",
+                    "native_graphics_capabilities",
                     "native_anim_editor",
                     "native_port_project",
                     "native_ai_accounts",
@@ -898,6 +901,8 @@ impl NativeAgentSession {
             "native_vr_render_stereo" => self.vr_render_stereo_cmd(&args),
             "native_engine_introspect" => Ok(self.engine_introspect_json()),
             "native_ultra_render_config" => self.ultra_render_config_cmd(&args),
+            "native_set_graphics_preset" => self.set_graphics_preset_cmd(&args),
+            "native_graphics_capabilities" => Ok(self.graphics_capabilities_cmd()),
             "native_anim_editor" => {
                 let res = self.editor.handle_anim_editor(&args)?;
                 self.unified.sync_anim_editor_pose(&mut self.editor);
@@ -6191,6 +6196,15 @@ impl NativeAgentSession {
                 "4K Path Tracer & Ultra Cinema Post (Indie Pro/Studio/Enterprise tier)",
             )?;
         }
+        if let Some(preset_str) = args["preset"].as_str() {
+            if let Some(preset) = GraphicsPreset::parse_name(preset_str) {
+                self.renderer.apply_graphics_preset(preset);
+                self.path_tracer_cfg = self.renderer.path_tracer_config();
+                self.volumetric_rt_cfg = self.renderer.volumetric_rt_config();
+                self.rtao_cfg = self.renderer.rtao_config();
+                self.cinema_post_cfg = self.renderer.cinema_post_config();
+            }
+        }
         if let Some(en) = args["path_tracer"].as_bool() {
             self.path_tracer_cfg.enabled = en;
         }
@@ -6215,8 +6229,40 @@ impl NativeAgentSession {
         if let Some(r) = args["rtao_rays"].as_u64() {
             self.rtao_cfg.rays_per_pixel = (r as u32).clamp(2, 16);
         }
+        let mut rt_refl_cfg = self.renderer.rt_reflections_config();
+        let mut rt_refl_dirty = false;
+        if let Some(en) = args["rt_reflections"].as_bool() {
+            rt_refl_cfg.enabled = en;
+            rt_refl_dirty = true;
+        }
+        if let Some(r) = args["rt_reflections_rays"].as_u64() {
+            rt_refl_cfg.rays_per_pixel = (r as u32).clamp(1, 4);
+            rt_refl_dirty = true;
+        }
+        if let Some(cs) = args["contact_shadows"].as_bool() {
+            rt_refl_cfg.contact_shadows = cs;
+            rt_refl_dirty = true;
+        }
         if let Some(en) = args["cinema_post"].as_bool() {
             self.cinema_post_cfg.enabled = en;
+        }
+        if let Some(ae) = args["auto_exposure"].as_bool() {
+            self.cinema_post_cfg.auto_exposure = ae;
+        }
+        if let Some(dof) = args["dof_enabled"].as_bool() {
+            self.cinema_post_cfg.dof_enabled = dof;
+        }
+        if let Some(fd) = args["focus_distance_m"].as_f64() {
+            self.cinema_post_cfg.focus_distance_m = (fd as f32).clamp(0.25, 200.0);
+        }
+        if let Some(fs) = args["aperture_fstop"].as_f64() {
+            self.cinema_post_cfg.aperture_fstop = (fs as f32).clamp(1.2, 22.0);
+        }
+        if let Some(mb) = args["motion_blur_enabled"].as_bool() {
+            self.cinema_post_cfg.motion_blur_enabled = mb;
+        }
+        if let Some(ss) = args["ssss_strength"].as_f64() {
+            self.cinema_post_cfg.ssss_strength = (ss as f32).clamp(0.0, 1.0);
         }
         if let Some(p) = args["agx_punch"].as_f64() {
             self.cinema_post_cfg.agx_punch = (p as f32).clamp(0.85, 1.35);
@@ -6235,9 +6281,13 @@ impl NativeAgentSession {
         self.renderer.set_path_tracer_config(self.path_tracer_cfg);
         self.renderer.set_volumetric_rt_config(self.volumetric_rt_cfg);
         self.renderer.set_rtao_config(self.rtao_cfg);
+        if rt_refl_dirty {
+            self.renderer.set_rt_reflections_config(rt_refl_cfg);
+        }
         self.renderer.set_cinema_post_config(self.cinema_post_cfg);
         Ok(json!({
             "ok": true,
+            "preset": self.renderer.graphics_preset().as_str(),
             "path_tracer": self.path_tracer_cfg.enabled,
             "pt_bounces": self.path_tracer_cfg.max_bounces,
             "pt_spp": self.path_tracer_cfg.samples_per_frame,
@@ -6246,10 +6296,144 @@ impl NativeAgentSession {
             "vol_sun_boost": self.volumetric_rt_cfg.sun_boost,
             "rtao": self.rtao_cfg.enabled,
             "rtao_rays": self.rtao_cfg.rays_per_pixel,
+            "rt_reflections": self.renderer.rt_reflections_config().enabled,
+            "contact_shadows": self.renderer.rt_reflections_config().contact_shadows,
             "cinema_post": self.cinema_post_cfg.enabled,
+            "auto_exposure": self.cinema_post_cfg.auto_exposure,
+            "dof_enabled": self.cinema_post_cfg.dof_enabled,
+            "motion_blur_enabled": self.cinema_post_cfg.motion_blur_enabled,
+            "ssss_strength": self.cinema_post_cfg.ssss_strength,
             "agx_punch": self.cinema_post_cfg.agx_punch,
             "bloom_intensity": self.cinema_post_cfg.bloom_intensity,
         }))
+    }
+
+    fn set_graphics_preset_cmd(&mut self, args: &Value) -> Result<Value, String> {
+        let preset_name = args["preset"].as_str().unwrap_or("ultra_cinema");
+        let preset = GraphicsPreset::parse_name(preset_name).ok_or_else(|| {
+            format!(
+                "invalid preset '{preset_name}'; expected ultra_cinema|path_tracer|high_rt|balanced|performance"
+            )
+        })?;
+        let default_atmo = !matches!(preset, GraphicsPreset::Performance);
+        let atmo_on = args["atmosphere"].as_bool().unwrap_or(default_atmo);
+        self.renderer.set_atmosphere_config(AtmosphereConfig {
+            enabled: atmo_on,
+            ..self.renderer.atmosphere_config()
+        });
+        self.renderer.apply_graphics_preset(preset);
+
+        let mut up = self.renderer.upscaler_config();
+        let mut up_dirty = false;
+        if let Some(m) = args["upscaler"].as_str() {
+            if let Some(mode) = UpscalerMode::parse_name(m) {
+                up.mode = mode;
+                up_dirty = true;
+            }
+        }
+        if let Some(q) = args["quality"].as_str() {
+            if let Some(qual) = UpscaleQuality::parse_name(q) {
+                up.quality = qual;
+                up_dirty = true;
+            }
+        }
+        if let Some(fg) = args["frame_gen"].as_str() {
+            if let Some(fmode) = FrameGenMode::parse_name(fg) {
+                up.frame_gen = fmode;
+                up_dirty = true;
+            }
+        }
+        if up_dirty {
+            self.renderer.set_upscaler_config(up);
+        }
+
+        if let Some(en) = args["rt_reflections"].as_bool() {
+            let mut rr = self.renderer.rt_reflections_config();
+            rr.enabled = en;
+            self.renderer.set_rt_reflections_config(rr);
+        }
+
+        let mut cp = self.renderer.cinema_post_config();
+        let mut cp_dirty = false;
+        if let Some(ae) = args["auto_exposure"].as_bool() {
+            cp.auto_exposure = ae;
+            cp_dirty = true;
+        }
+        if let Some(dof) = args["dof"].as_bool() {
+            cp.dof_enabled = dof;
+            cp_dirty = true;
+        }
+        if let Some(fd) = args["focus_distance_m"].as_f64() {
+            cp.focus_distance_m = (fd as f32).clamp(0.25, 200.0);
+            cp_dirty = true;
+        }
+        if let Some(fs) = args["aperture_fstop"].as_f64() {
+            cp.aperture_fstop = (fs as f32).clamp(1.2, 22.0);
+            cp_dirty = true;
+        }
+        if let Some(mb) = args["motion_blur"].as_bool() {
+            cp.motion_blur_enabled = mb;
+            cp_dirty = true;
+        }
+        if let Some(ss) = args["ssss_strength"].as_f64() {
+            cp.ssss_strength = (ss as f32).clamp(0.0, 1.0);
+            cp_dirty = true;
+        }
+        if cp_dirty {
+            self.renderer.set_cinema_post_config(cp);
+        }
+
+        self.path_tracer_cfg = self.renderer.path_tracer_config();
+        self.volumetric_rt_cfg = self.renderer.volumetric_rt_config();
+        self.rtao_cfg = self.renderer.rtao_config();
+        self.cinema_post_cfg = self.renderer.cinema_post_config();
+
+        let mut out = self.graphics_capabilities_cmd();
+        out["applied"] = json!(true);
+        out["atmosphere"] = json!(atmo_on);
+        Ok(out)
+    }
+
+    fn graphics_capabilities_cmd(&self) -> Value {
+        let caps = UpscalerCapabilities::detect();
+        let up = self.renderer.upscaler_config();
+        let rr: RtReflectionsConfig = self.renderer.rt_reflections_config();
+        json!({
+            "ok": true,
+            "hardware_rt": self.renderer.has_hardware_ray_tracing(),
+            "active_preset": self.renderer.graphics_preset().as_str(),
+            "atmosphere_enabled": self.renderer.atmosphere_config().enabled,
+            "rt_reflections": {
+                "enabled": rr.enabled,
+                "rays_per_pixel": rr.rays_per_pixel,
+                "svgf_iterations": rr.svgf_iterations,
+                "contact_shadows": rr.contact_shadows,
+            },
+            "cinema_post": {
+                "enabled": self.cinema_post_cfg.enabled,
+                "auto_exposure": self.cinema_post_cfg.auto_exposure,
+                "dof_enabled": self.cinema_post_cfg.dof_enabled,
+                "motion_blur_enabled": self.cinema_post_cfg.motion_blur_enabled,
+                "ssss_strength": self.cinema_post_cfg.ssss_strength,
+            },
+            "upscaler_config": {
+                "mode": up.mode.as_str(),
+                "quality": up.quality.as_str(),
+                "render_scale": up.quality.render_scale(),
+                "frame_gen": up.frame_gen.as_str(),
+            },
+            "capabilities": {
+                "tsr_native": caps.tsr_native_available,
+                "aether_fg": caps.aether_fg_available,
+                "nvidia_dlss": caps.dlss_dll.is_some(),
+                "nvidia_dlss_g": caps.dlssg_dll.is_some(),
+                "nvidia_reflex": caps.reflex_dll.is_some(),
+                "amd_fsr": caps.fsr_dll.is_some(),
+                "amd_fsr_fg": caps.fsr_fg_dll.is_some(),
+                "intel_xess": caps.xess_dll.is_some(),
+                "intel_xess_fg": caps.xess_fg_dll.is_some(),
+            },
+        })
     }
 
     fn port_project_cmd(&mut self, args: &Value) -> Result<Value, String> {
@@ -9671,6 +9855,17 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
             .map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+/// Encode an RGBA8 framebuffer and write it to `path` (creating parent directories if needed).
+pub fn write_rgba8_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    let bytes = encode_png(rgba, width, height)?;
+    fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 fn resample_rgba8_bilinear(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {

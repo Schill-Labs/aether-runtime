@@ -1121,14 +1121,46 @@ fn shade_core(
     uv_dx: vec2<f32>,
     uv_dy: vec2<f32>,
 ) -> ShadeCoreOut {
-    let mr = textureSampleGrad(metallic_roughness_map, material_sampler, in.uv, uv_dx, uv_dy);
-    let emissive_sample = textureSampleGrad(emissive_map, material_sampler, in.uv, uv_dx, uv_dy);
-    let encoded_normal = textureSampleGrad(normal_map, material_sampler, in.uv, uv_dx, uv_dy).xyz;
-
     var geometric = normalize(in.normal);
     if !front_facing {
         geometric = -geometric;
     }
+
+    // Steep Parallax Occlusion Mapping (POM) driven by normal-map concavity when detail_bump > 0 (0 cost when off).
+    var shade_uv = in.uv;
+    if mat_params.hair_params.x <= 0.001 && mat_params.hair_params.z > 0.001 && in.tangent_sign != 0.0 {
+        let t_pom = in.tangent - geometric * dot(in.tangent, geometric);
+        if dot(t_pom, t_pom) > 1.0e-12 {
+            let tan_u = normalize(t_pom);
+            let bitan_u = cross(geometric, tan_u) * in.tangent_sign;
+            let v_world = normalize(frame.camera_pos.xyz - in.world_pos);
+            let v_tan = vec3<f32>(dot(v_world, tan_u), dot(v_world, bitan_u), max(dot(v_world, geometric), 0.18));
+            let pom_scale = clamp(mat_params.hair_params.z * 0.032, 0.0, 0.045);
+            let delta_uv = (v_tan.xy / v_tan.z) * (pom_scale / 6.0);
+            var cur_uv = in.uv;
+            var cur_layer = 0.0;
+            var prev_diff = 0.0;
+            for (var s = 0; s < 6; s += 1) {
+                let n_tap = textureSampleGrad(normal_map, material_sampler, cur_uv, uv_dx, uv_dy).xyz * 2.0 - vec3<f32>(1.0);
+                let h_est = clamp(1.0 - (n_tap.x * n_tap.x + n_tap.y * n_tap.y) * 0.85, 0.0, 1.0);
+                let diff = h_est - cur_layer;
+                if diff <= 0.0 {
+                    let w_lin = clamp(prev_diff / max(prev_diff - diff, 1.0e-4), 0.0, 1.0);
+                    cur_uv = cur_uv + delta_uv * (1.0 - w_lin);
+                    break;
+                }
+                prev_diff = diff;
+                cur_uv -= delta_uv;
+                cur_layer += 1.0 / 6.0;
+            }
+            shade_uv = cur_uv;
+        }
+    }
+
+    let mr = textureSampleGrad(metallic_roughness_map, material_sampler, shade_uv, uv_dx, uv_dy);
+    let emissive_sample = textureSampleGrad(emissive_map, material_sampler, shade_uv, uv_dx, uv_dy);
+    let encoded_normal = textureSampleGrad(normal_map, material_sampler, shade_uv, uv_dx, uv_dy).xyz;
+
     var n = geometric;
     var strand_tangent = normalize(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(geometric.x) > 0.9));
     if in.tangent_sign != 0.0 {

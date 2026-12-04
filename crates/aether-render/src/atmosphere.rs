@@ -434,6 +434,9 @@ pub(crate) struct AtmosphereGpu {
     cloud_shadow_bg: wgpu::BindGroup,
     cloud_shadow_cleared: bool,
 
+    sky_hdr_depth_bgl: wgpu::BindGroupLayout,
+    sky_hdr_pipe: wgpu::RenderPipeline,
+
     cache: AtmosphereCacheState,
     stats: AtmosphereStats,
 }
@@ -978,6 +981,55 @@ impl AtmosphereGpu {
         }
         queue.submit([init_enc.finish()]);
 
+        let sky_hdr_depth_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aether-sky-hdr-depth-bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let sky_hdr_src = format!("{ATMOS_COMMON_WGSL}\n{SKY_HDR_COMPOSITE_WGSL}");
+        let sky_hdr_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("aether-sky-hdr-shader"),
+            source: wgpu::ShaderSource::Wgsl(sky_hdr_src.into()),
+        });
+        let sky_hdr_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("aether-sky-hdr-pl"),
+            bind_group_layouts: &[Some(&post_bgl), Some(&sky_hdr_depth_bgl)],
+            immediate_size: 0,
+        });
+        let sky_hdr_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("aether-sky-hdr-pipe"),
+            layout: Some(&sky_hdr_pl),
+            vertex: wgpu::VertexState {
+                module: &sky_hdr_shader,
+                entry_point: Some("vs_sky_hdr"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_hdr_shader,
+                entry_point: Some("fs_sky_hdr"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: crate::temporal::HDR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let tracked_vram_bytes = Self::compute_vram_bytes();
         let stats = AtmosphereStats {
             cloud_noise_dispatches: 2,
@@ -1008,6 +1060,8 @@ impl AtmosphereGpu {
             cloud_shadow_clear_pipe,
             cloud_shadow_bg,
             cloud_shadow_cleared: true,
+            sky_hdr_depth_bgl,
+            sky_hdr_pipe,
             cache: AtmosphereCacheState::default(),
             stats,
         }
@@ -1194,7 +1248,126 @@ impl AtmosphereGpu {
         self.stats.static_luts_dirty = false;
         self.stats.dynamic_luts_dirty = false;
     }
+
+    /// Composite Bruneton physical sky + sun disk + volumetric clouds directly into linear HDR
+    /// on sky pixels (`depth >= 1.0`) BEFORE TAA / CinemaPost so sky, clouds, bloom, auto-exposure,
+    /// and AgX work together seamlessly.
+    pub fn render_sky_hdr(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        depth_view: &wgpu::TextureView,
+        hdr_target: &wgpu::TextureView,
+    ) {
+        let depth_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("aether-sky-hdr-depth-bg"),
+            layout: &self.sky_hdr_depth_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth_view),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("aether-sky-hdr-composite"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: hdr_target,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.sky_hdr_pipe);
+        pass.set_bind_group(0, &self.post_bind_group, &[]);
+        pass.set_bind_group(1, &depth_bg, &[]);
+        pass.draw(0..3, 0..1);
+    }
 }
+
+const SKY_HDR_COMPOSITE_WGSL: &str = r#"
+@group(0) @binding(0) var<uniform> atmos: AtmosphereUniforms;
+@group(0) @binding(1) var trans_lut: texture_2d<f32>;
+@group(0) @binding(2) var sky_view_lut: texture_2d<f32>;
+@group(0) @binding(4) var atmos_samp: sampler;
+@group(0) @binding(5) var sky_samp: sampler;
+@group(0) @binding(6) var cloud_shape: texture_3d<f32>;
+@group(0) @binding(8) var cloud_samp: sampler;
+@group(1) @binding(0) var scene_depth: texture_depth_2d;
+
+struct SkyVsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_sky_hdr(@builtin(vertex_index) vid: u32) -> SkyVsOut {
+    let pts = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -3.0),
+        vec2<f32>( 3.0,  1.0),
+        vec2<f32>(-1.0,  1.0),
+    );
+    let p = pts[vid];
+    var out: SkyVsOut;
+    out.clip = vec4<f32>(p, 0.0, 1.0);
+    out.uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return out;
+}
+
+@fragment
+fn fs_sky_hdr(in: SkyVsOut) -> @location(0) vec4<f32> {
+    let ddim = vec2<i32>(textureDimensions(scene_depth));
+    let px = clamp(vec2<i32>(in.uv * vec2<f32>(ddim)), vec2<i32>(0), ddim - vec2<i32>(1));
+    let depth = textureLoad(scene_depth, px, 0);
+    if depth < 0.99999 {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+
+    let ndc = vec4<f32>(in.uv.x * 2.0 - 1.0, (1.0 - in.uv.y) * 2.0 - 1.0, 1.0, 1.0);
+    let wp = atmos.inv_view_proj * ndc;
+    let world_far = wp.xyz / max(wp.w, 1.0e-5);
+    let dir = normalize(world_far - atmos.camera_pos_exposure.xyz);
+    let sun_dir = normalize(atmos.sun_dir_intensity.xyz);
+
+    // Sample Bruneton Sky-View LUT with non-linear horizon mapping.
+    let az = atan2(dir.z, dir.x);
+    let u_sky = fract(az / TAU + 1.0);
+    let elev = asin(clamp(dir.y, -1.0, 1.0));
+    let s_elev = select(-1.0, 1.0, elev >= 0.0);
+    let v_sky = 0.5 + 0.5 * s_elev * sqrt(abs(elev) / (0.5 * PI));
+    var sky = textureSampleLevel(sky_view_lut, sky_samp, vec2<f32>(u_sky, clamp(v_sky, 0.002, 0.998)), 0.0).rgb;
+
+    // Physical solar disk attenuated by atmosphere transmittance.
+    let cos_sun = dot(dir, sun_dir);
+    let sun_rad = max(atmos.sun_color_radius.w, 0.008);
+    let disk = smoothstep(cos(sun_rad * 1.4), cos(sun_rad * 0.7), cos_sun);
+    if disk > 0.001 {
+        let sun_col = atmos.sun_color_radius.rgb * atmos.sun_dir_intensity.w * 12.0;
+        sky += sun_col * disk;
+    }
+
+    // Procedural volumetric cloud layer when coverage > 0.
+    let cov = atmos.cloud_params_extra.x;
+    if cov > 0.01 && dir.y > 0.02 {
+        let alt = max(atmos.cloud_params_extra.z, 250.0);
+        let t_cloud = alt / max(dir.y, 0.05);
+        let p_c = atmos.camera_pos_exposure.xyz + dir * min(t_cloud, 18000.0);
+        let t_s = atmos.cloud_params_extra.w;
+        let wind = atmos.cloud_wind_extra.xy * t_s * 18.0;
+        let uvw = vec3<f32>((p_c.x + wind.x) * 0.00018, 0.35, (p_c.z + wind.y) * 0.00018);
+        let n_val = textureSampleLevel(cloud_shape, cloud_samp, uvw, 0.0).r;
+        let dens = smoothstep(1.0 - cov, 1.0, n_val) * smoothstep(0.02, 0.18, dir.y);
+        let hg = 0.55 + 0.45 * pow(max(cos_sun, 0.0), 4.0) * atmos.cloud_wind_extra.z;
+        let cloud_lit = atmos.sun_color_radius.rgb * max(atmos.sun_dir_intensity.w, 0.35) * hg * 0.95 + sky * 0.45;
+        sky = mix(sky, cloud_lit, clamp(dens * 0.85, 0.0, 0.92));
+    }
+
+    return vec4<f32>(max(sky, vec3<f32>(0.0)), 1.0);
+}
+"#;
 
 const ATMOS_COMMON_WGSL: &str = r#"
 struct AtmosphereUniforms {

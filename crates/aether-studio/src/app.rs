@@ -24,7 +24,7 @@ use crate::viewport::{
 use crate::win32_shell::{MouseButton, Win32Window, WindowEvent};
 use aether_core::world_doc::{EntityId, MeshRef};
 use aether_host::{AppConfig, HostCore};
-use aether_render::{GizmoMode, HdrEnvironment, Renderer};
+use aether_render::{GizmoMode, GraphicsPreset, HdrEnvironment, Renderer, UpscalerCapabilities};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -903,6 +903,55 @@ impl StudioApp {
             tx += tw + 3.0;
         }
 
+        // Graphics preset quick-toggles (only shown when toolbar has horizontal headroom)
+        let preset_btns = [
+            (
+                "tb.preset.ultra",
+                "Ultra",
+                self.viewport.graphics_preset == GraphicsPreset::UltraCinema,
+            ),
+            (
+                "tb.preset.pt",
+                "PT",
+                self.viewport.graphics_preset == GraphicsPreset::PathTracer,
+            ),
+            ("tb.preset.sky", "Sky", self.viewport.atmosphere_enabled),
+        ];
+        for (id, label, active) in preset_btns {
+            let pw = 54.0;
+            if tx + pw > tb.right() {
+                break;
+            }
+            if self
+                .ui
+                .button(PanelId::Toolbar, id, Rect::new(tx, tb.y + 1.0, pw, th), label, active)
+            {
+                match id {
+                    "tb.preset.ultra" => {
+                        self.viewport
+                            .apply_graphics_preset(GraphicsPreset::UltraCinema, self.viewport.atmosphere_enabled);
+                        self.status_message = "Graphics: Ultra Cinema (HW RT + SVGF + AgX)".to_string();
+                    }
+                    "tb.preset.pt" => {
+                        self.viewport
+                            .apply_graphics_preset(GraphicsPreset::PathTracer, self.viewport.atmosphere_enabled);
+                        self.status_message = "Graphics: Hardware Path Tracer".to_string();
+                    }
+                    "tb.preset.sky" => {
+                        let next_sky = !self.viewport.atmosphere_enabled;
+                        self.viewport
+                            .apply_graphics_preset(self.viewport.graphics_preset, next_sky);
+                        self.status_message = format!(
+                            "Bruneton Physical Sky: {}",
+                            if next_sky { "ON" } else { "OFF" }
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            tx += pw + 3.0;
+        }
+
         // 2. Left: Scene Outliner (locked during active PIE so UndoStack & scene are never polluted)
         self.outliner.render_panel_with_lock(
             &mut self.ui,
@@ -917,8 +966,9 @@ impl StudioApp {
             .panel_frame(PanelId::Viewport, layout.viewport, None);
         if self.active_tab == StudioTab::SceneViewport && !self.pie.active {
             let overlay = format!(
-                "{} | Mode: {:?} | Snap: {} | {:.1} ms",
+                "{} | {} | Mode: {:?} | Snap: {} | {:.1} ms",
                 self.config.backend.label(),
+                self.viewport.graphics_preset.as_str(),
                 self.gizmo.mode,
                 if self.gizmo.snap_enabled { "ON" } else { "OFF" },
                 self.last_frame_ms
@@ -1067,9 +1117,21 @@ impl StudioApp {
             .ui
             .panel_frame(PanelId::StatusBar, layout.status_bar, None);
         let tier_label = self.host.license().effective_tier().display_name();
+        let caps = UpscalerCapabilities::detect();
+        let upscaler_tag = if caps.dlss_dll.is_some() {
+            "DLSS 3.10 + TSR"
+        } else if caps.fsr_dll.is_some() {
+            "FSR 2.4 + TSR"
+        } else if caps.xess_dll.is_some() {
+            "XeSS 3.0 + TSR"
+        } else {
+            "TSR Native"
+        };
         let status_line = format!(
-            "Aether Studio | {} | 0% Royalty | {} | Entities: {} | Undo: {}/{} | {}",
+            "Aether Studio | {} | {} | {} | 0% Royalty | {} | Entities: {} | Undo: {}/{} | {}",
             tier_label,
+            self.viewport.graphics_preset.as_str(),
+            upscaler_tag,
             self.status_message,
             self.host.unified().scene.len(),
             self.host.unified().scene.undo_len(),
@@ -1131,6 +1193,9 @@ impl StudioApp {
 
     /// Interactive Win32 + DX12/Vulkan swapchain desktop event loop.
     pub fn run_interactive(&mut self) -> Result<SwapchainNegotiationReport, String> {
+        if self.config.graphics_preset.requires_rt() {
+            self.config.ray_traced_shadows = true;
+        }
         let drop_q = Some(self.drop_queue.clone());
         let report = self
             .viewport
@@ -2084,4 +2149,176 @@ fn run_headless_ui_test_inner(mut config: StudioConfig) -> Result<HeadlessUiTest
         total_hit_regions_checked,
         frame: final_frame,
     })
+}
+
+/// Render a full native Studio frame (Ultra Cinema 3D viewport + Segoe UI charcoal chrome) to PNG.
+pub fn run_capture_png(config: StudioConfig) -> Result<PathBuf, String> {
+    run_on_large_stack(move || run_capture_png_inner(config))
+}
+
+fn run_capture_png_inner(mut config: StudioConfig) -> Result<PathBuf, String> {
+    let out_path = config
+        .capture_png
+        .clone()
+        .ok_or_else(|| "run_capture_png called without --capture-png path".to_string())?;
+    config.offline = true;
+    config.ray_traced_shadows = true;
+    let unique = format!(
+        "aether_studio_cap_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
+    let tmp_dir = std::env::temp_dir().join(unique);
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    config.vault_path = Some(tmp_dir.join("vault.json"));
+    config.cache_dir = Some(tmp_dir.join("cache"));
+    if config.license_path.is_none() {
+        config.license_path = Some(tmp_dir.join("license.json"));
+    }
+
+    let mut app = StudioApp::new(config.clone())?;
+    app.viewport.open_offscreen(&app.config)?;
+    app.force_resync = true;
+    app.sync_gpu()?;
+
+    let (w, h) = app.viewport.current_size;
+    let _ = app.build_ui_and_handle_input(w, h, UiInputState::default(), 1.0 / 60.0);
+
+    // Warm up 6 frames for TAA, SVGF RT reflections & Histogram Auto-Exposure convergence.
+    let base_rgba = {
+        let r = app
+            .viewport
+            .offscreen_renderer
+            .as_mut()
+            .ok_or_else(|| "offscreen renderer unavailable for --capture-png".to_string())?;
+        for _ in 0..6 {
+            r.frame();
+        }
+        pollster::block_on(r.capture_rgba()).map_err(|e| format!("capture_rgba failed: {e}"))?
+    };
+
+    // Composite native Studio Segoe UI chrome over the 3D Ultra Cinema framebuffer on the GPU.
+    let final_rgba = if let (Some(r), Some(ui_ren)) = (
+        app.viewport.offscreen_renderer.as_ref(),
+        app.viewport.ui_renderer.as_mut(),
+    ) {
+        if let Some((dev, queue)) = r.device_queue() {
+            let comp_tex = dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some("aether-studio-capture-comp"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &comp_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &base_rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            let comp_view = comp_tex.create_view(&Default::default());
+            ui_ren.render(
+                dev,
+                queue,
+                &comp_view,
+                wgpu::TextureFormat::Rgba8Unorm,
+                (w, h),
+                &app.ui.draw,
+            );
+
+            let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+            let unpadded_row = w * 4;
+            let padded_row = unpadded_row.div_ceil(align) * align;
+            let readback = dev.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("aether-studio-capture-readback"),
+                size: (padded_row as u64) * (h as u64),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("aether-studio-capture-copy"),
+            });
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &comp_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded_row),
+                        rows_per_image: Some(h),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            queue.submit([enc.finish()]);
+
+            let slice = readback.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+            let _ = dev.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(5)),
+            });
+            rx.recv()
+                .map_err(|_| "capture readback channel dropped".to_string())?
+                .map_err(|e| format!("capture readback map failed: {e:?}"))?;
+            let mapped = slice
+                .get_mapped_range()
+                .map_err(|e| format!("capture get_mapped_range failed: {e:?}"))?;
+            let mut out = vec![0u8; (w * h * 4) as usize];
+            for row in 0..h as usize {
+                let src_off = row * padded_row as usize;
+                let dst_off = row * unpadded_row as usize;
+                out[dst_off..dst_off + unpadded_row as usize]
+                    .copy_from_slice(&mapped[src_off..src_off + unpadded_row as usize]);
+            }
+            drop(mapped);
+            readback.unmap();
+            out
+        } else {
+            base_rgba
+        }
+    } else {
+        base_rgba
+    };
+
+    aether_host::write_rgba8_png(&out_path, w, h, &final_rgba)?;
+    drop(app);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    Ok(out_path)
 }
